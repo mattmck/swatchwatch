@@ -1614,7 +1614,7 @@ const BOTTLE_IN_HAND_SQL = `CASE WHEN user_inventory_item.status IN ('wishlist',
 
 /**
  * Save the polish a scan matched: the bottle, the barcode it teaches, and what `undoCaptureSave` needs to
- * take the bottle back ("I didn't buy another"). Runs under the session's lock.
+ * take the bottle back ("I didn't buy another"). No note is written: notes are the user's own. Runs under the session's lock.
  */
 async function saveScanMatch(
   client: PoolClient,
@@ -1684,8 +1684,8 @@ async function addToInventoryFromMatch(
     // makes the partial idx_user_inventory_unique_shade an arbiter too; without it the race
     // fails on that index instead of bumping.
     const inserted = await client.query<{ id: number; status: PolishStatus }>(
-      `INSERT INTO user_inventory_item (user_id, sku_id, shade_id, quantity, status, notes)
-       VALUES ($1, $2, $3, 1, 'owned', $4)
+      `INSERT INTO user_inventory_item (user_id, sku_id, shade_id, quantity, status)
+       VALUES ($1, $2, $3, 1, 'owned')
        ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
          SET quantity = ${BOTTLE_IN_HAND_SQL},
              sku_id = COALESCE(user_inventory_item.sku_id, EXCLUDED.sku_id),
@@ -1693,7 +1693,7 @@ async function addToInventoryFromMatch(
                            ELSE user_inventory_item.status END,
              updated_at = now()
        RETURNING inventory_item_id AS id, status`,
-      [userId, entityId, shadeId, "Added via Rapid Add capture"]
+      [userId, entityId, shadeId]
     );
 
     return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status, shadeId };
@@ -1744,15 +1744,15 @@ async function addToInventoryFromMatch(
   }
 
   const inserted = await client.query<{ id: number; status: PolishStatus }>(
-    `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status, notes)
-     VALUES ($1, $2, 1, 'owned', $3)
+    `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status)
+     VALUES ($1, $2, 1, 'owned')
      ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
        SET quantity = ${BOTTLE_IN_HAND_SQL},
            status = CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 'owned'
                          ELSE user_inventory_item.status END,
            updated_at = now()
      RETURNING inventory_item_id AS id, status`,
-    [userId, entityId, "Added via Rapid Add capture"]
+    [userId, entityId]
   );
   return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status, shadeId: entityId };
 }

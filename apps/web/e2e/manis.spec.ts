@@ -398,7 +398,7 @@ for (const [size, use] of Object.entries({
         await page.reload();
         await page.getByRole("button", { name: /^Edit the mani/ }).click();
         await pick(page, blue);
-        await api.delete(`${API}/polishes/${blue.id}`);
+        await api.delete(`${API}/polishes/${blue.id}`, { data: { confirmed: true } });
         await submit(page, "Save changes");
         await expect(form(page).getByRole("alert")).toContainText(`${nameOf(blue)} is no longer in your collection`);
         expect((await listManis())[0].polishes).toHaveLength(1);

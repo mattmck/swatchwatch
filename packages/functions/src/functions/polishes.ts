@@ -13,6 +13,7 @@ import {
   type HexReviewResponse,
   type HexReviewSort,
   type PolishChangedResponse,
+  type PolishDeleteRequest,
   type PolishDeleteResponse,
   type PolishExpectation,
   type PolishHasDetailsResponse,
@@ -68,7 +69,6 @@ import { deleteNailPhotoBlobs, detachNailPhotosForShade } from "../lib/nail-phot
 import {
   assertAsExpected,
   parseExpectation,
-  parseExpectationQuery,
   planRemoval,
   PolishChangedError,
   PolishHasDetailsError,
@@ -687,8 +687,8 @@ async function applyArchiveEventPlan(
  * `planArchiveEvent`) with the status and the count there were, and `undoArchive` puts exactly those
  * back, whatever `status` and `quantity` say; they count only when the archive is older than its event
  * can be corrected. A polish that is not archived any more is left alone (a repeat of the undo). A move to
- * the wishlist records where the polish was in the same way (`recordWishlisted`). For all of these the row
- * is read under a lock first.
+ * the wishlist records where the polish was in the same way (`recordWishlisted`), unless it is the Undo of
+ * an add (`undoAdd`). For all of these the row is read under a lock first.
  *
  * `firstBottle`: a scan's Add without a number. A wishlist or archived row holds no bottles, whatever
  * count it kept, so the bottle in the hand is the first. Returns the inventory item id.
@@ -794,7 +794,7 @@ export async function upsertInventoryItem(
     const plan = planArchiveEvent(previousStatus, newStatus, fields);
     await applyArchiveEventPlan(client, row.inventoryItemId, previousStatus, previous?.quantity ?? null, plan);
   }
-  if (row?.status === "wishlist" && previous && previous.status !== "wishlist") {
+  if (row?.status === "wishlist" && previous && previous.status !== "wishlist" && !body.undoAdd) {
     await recordWishlisted(client, row.inventoryItemId, previous);
   }
   return row;
@@ -1862,9 +1862,9 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
   }
 }
 
-/** The caller's polish as it is now; null when they cannot see it. */
+/** The polish as it is now for the caller; null when they cannot see it, as another user's private one. */
 async function readPolish(request: HttpRequest, userId: number, shadeId: number): Promise<Polish | null> {
-  const { rows } = await query<Polish>(`${POLISH_SELECT}\n   WHERE s.shade_id = $2`, [userId, shadeId]);
+  const { rows } = await query<Polish>(`${POLISH_SELECT}\n   WHERE s.shade_id = $2 AND ${POLISH_VISIBLE_SQL}`, [userId, shadeId]);
   return rows[0] ? withReadableSwatchUrl(rows[0], request.url) : null;
 }
 
@@ -1883,7 +1883,7 @@ async function polishChangedAnswer(
 
 /**
  * `DELETE /api/polishes/{id}`: takes the polish off the caller's list. What a row with the user's own
- * details on it needs, and `offWishlist=true` (the ♡ switched off, which deletes no such row):
+ * details on it needs, and `offWishlist` (the ♡ switched off, which deletes no such row):
  * `planRemoval`.
  */
 async function deletePolish(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
@@ -1901,19 +1901,15 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
       return { status: 400, jsonBody: { error: "Invalid polish id" } };
     }
 
-    const params = new URL(request.url).searchParams;
-    let expected: PolishExpectation | undefined;
-    let removal: { offWishlist: boolean; confirmed: boolean };
-    try {
-      expected = parseExpectationQuery(params);
-      removal = {
-        offWishlist: parseBooleanFlag("offWishlist", params.get("offWishlist")),
-        confirmed: parseBooleanFlag("confirmed", params.get("confirmed")),
-      };
-    } catch (error) {
-      if (error instanceof InventoryValidationError) return { status: 400, jsonBody: { error: error.message } };
-      throw error;
+    // Clients from before #1039 send no body.
+    const sent: PolishDeleteRequest = request.headers.get("content-type")?.includes("json")
+      ? await readJsonObject(request)
+      : {};
+    const { offWishlist = false, confirmed = false } = sent;
+    if (typeof offWishlist !== "boolean" || typeof confirmed !== "boolean") {
+      return { status: 400, jsonBody: { error: "offWishlist and confirmed must be true or false" } };
     }
+    const expected = parseExpectation(sent.expected);
 
     // #270: the item and its private nail photo (image_asset rows) are deleted in one transaction;
     // the photo blobs are deleted only after it commits, so a failure leaves both untouched.
@@ -1928,7 +1924,7 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
         [shadeId, userId]
       );
       if (expected) await assertAsExpected(client, userId, shadeId, expected);
-      const plan = await planRemoval(client, userId, shadeId, removal);
+      const plan = await planRemoval(client, userId, shadeId, { offWishlist, confirmed });
       if (plan !== "delete") return { deletedId: null, kept: plan === "kept", nailPhotoBlobUrls: [] };
       const blobUrls = await detachNailPhotosForShade(client, userId, shadeId);
       // inventory_event rows are detached (ON DELETE SET NULL), not deleted: wear history is kept
@@ -1950,7 +1946,7 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
 
     await invalidatePolishCachesForUser(userId, [shadeId]);
 
-    const polish = removal.offWishlist ? await readPolish(request, userId, shadeId) : null;
+    const polish = offWishlist ? await readPolish(request, userId, shadeId) : null;
     const answer: PolishDeleteResponse = {
       message: kept ? "Polish taken off the wishlist" : "Polish deleted successfully",
       id: deletedId ?? String(polish?.inventoryItemId ?? ""),
@@ -1960,6 +1956,10 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
   } catch (error: any) {
     if (error instanceof PolishChangedError) {
       return polishChangedAnswer(request, userId, Number(id), error);
+    }
+    if (error instanceof InventoryValidationError || error instanceof RequestBodyError) {
+      const status = error instanceof RequestBodyError ? error.status : 400;
+      return { status, jsonBody: { error: error.message } };
     }
     if (error instanceof PolishHasDetailsError) {
       const answer: PolishHasDetailsResponse = { error: error.message, code: "polish_has_details" };

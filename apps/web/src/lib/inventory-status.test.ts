@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   archiveReasonUpdate,
+  bottlesText,
   canRebuy,
   formStatusForSave,
   isArchivingChange,
@@ -64,7 +65,10 @@ describe("archive flow (D5c)", () => {
 
   it("builds the reason, undo and rebuy request bodies", () => {
     assert.deepEqual(archiveReasonUpdate("decluttered"), { status: "archived", archiveReason: "decluttered" });
-    assert.deepEqual(undoArchiveUpdate(), { status: "owned", quantity: 1, undoArchive: true });
+    // The API puts back what it recorded; these count when it recorded nothing.
+    assert.deepEqual(undoArchiveUpdate({ quantity: 3 }), { status: "owned", quantity: 3, undoArchive: true });
+    assert.deepEqual(undoArchiveUpdate({ quantity: 0 }), { status: "owned", quantity: 1, undoArchive: true });
+    assert.deepEqual([bottlesText({ quantity: 3 }), bottlesText({ quantity: 1 })], ["3 bottles", undefined]);
     assert.deepEqual(rebuyUpdate(), { status: "wishlist" });
   });
 

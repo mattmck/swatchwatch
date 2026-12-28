@@ -145,6 +145,12 @@ describe("createPolishRequestFromCard", () => {
     });
   });
 
+  it("sends a color the user picked over the photo's as theirs, not as one measured", () => {
+    const request = createPolishRequestFromCard(card, { ...edits, hex: "#2a9d8f" }, "owned");
+    assert.deepEqual([request.vendorHex, request.detectedHex], ["#2a9d8f", undefined]);
+    assert.equal(createPolishRequestFromCard(card, { ...edits, hex: card.hex!.toLowerCase() }, "owned").vendorHex, undefined);
+  });
+
   it("uses quantity 0 for the wishlist", () => {
     const request = createPolishRequestFromCard(card, edits, "wishlist");
     assert.equal(request.status, "wishlist");

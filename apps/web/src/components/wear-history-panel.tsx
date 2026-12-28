@@ -16,12 +16,15 @@ interface WearHistoryPanelProps {
   shadeId: string;
   /** Changes whenever the wear stats do, so a one-tap log or undo refreshes the list. */
   wearCount: number;
-  /** The one-tap "Log today's mani" control, shown in the empty state. */
-  logButton?: React.ReactNode;
+  /** The polish can be worn: offer the mani form with it. "Log today's mani" is at the top of the page. */
+  canLog?: boolean;
 }
 
+const LINK_CLASS =
+  "inline-flex items-center gap-1 rounded-md text-sm text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11";
+
 /** "Worn N times" on the polish detail page: the newest manis this shade appears in (read only). */
-export function WearHistoryPanel({ shadeId, wearCount, logButton }: WearHistoryPanelProps) {
+export function WearHistoryPanel({ shadeId, wearCount, canLog = false }: WearHistoryPanelProps) {
   const load = useCallback(() => listManicures({ shadeId, pageSize: WEAR_HISTORY_PREVIEW_COUNT }), [shadeId]);
   const { data, error, busy, refresh } = useRefreshable(load, "Please try again.", wearCount);
 
@@ -57,7 +60,6 @@ export function WearHistoryPanel({ shadeId, wearCount, logButton }: WearHistoryP
             busy={busy}
           />
         )}
-        {data && entries.length === 0 && logButton}
         {entries.length > 0 && (
           <ul className="space-y-2">
             {entries.map((entry) => (
@@ -88,14 +90,20 @@ export function WearHistoryPanel({ shadeId, wearCount, logButton }: WearHistoryP
             ))}
           </ul>
         )}
-        {data && data.total > 0 && (
-          <Link
-            href={`/manis?shade=${shadeId}`}
-            className="inline-flex items-center gap-1 rounded-md text-sm text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-          >
-            <CalendarHeart className="size-4" aria-hidden="true" />
-            {data.total > entries.length ? `Show all ${data.total}` : "Open in mani log"}
-          </Link>
+        {(canLog || (data && data.total > 0)) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {data && data.total > 0 && (
+              <Link href={`/manis?shade=${shadeId}`} className={LINK_CLASS}>
+                <CalendarHeart className="size-4" aria-hidden="true" />
+                {data.total > entries.length ? `Show all ${data.total}` : "Open in mani log"}
+              </Link>
+            )}
+            {canLog && (
+              <Link href={`/manis?log=${shadeId}`} className={LINK_CLASS}>
+                Log another day, or with more polishes
+              </Link>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>

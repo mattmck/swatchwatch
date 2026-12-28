@@ -33,17 +33,18 @@ import {
 } from "@/lib/capture-verdict";
 import {
   type SavedNotice,
-  bottleAddQuantity,
+  addedText,
   savedNotice,
   undoneNotice,
   bottleEvidence,
   verdictAfterBottleAdd,
   verdictAfterCreate,
+  verdictForPolish,
   verdictFromPickedCandidate,
 } from "@/lib/bottle-rapid-add";
 import { undoCaptureSave } from "@/lib/rapid-add-api";
 import { trackDupeWarningOutcome } from "@/lib/metrics-events";
-import { notifyPolishChanged } from "@/lib/polish-changes";
+import { notifyPolishChanged, onPolishChanged } from "@/lib/polish-changes";
 import {
   withTimeout,
   failureReason,
@@ -54,7 +55,7 @@ import {
   RequestTimeoutError,
   type QuestionAction,
 } from "@/lib/rapid-add-flow";
-import { shelfQuantity, type ShelfActed } from "@/lib/rapid-add-shelf";
+import type { ShelfActed } from "@/lib/rapid-add-shelf";
 import type { ScannedBarcode } from "@/lib/barcode-scan";
 import { nearDupeDetails, type BottleCheck } from "@/hooks/rapid-add/use-bottle-check";
 import type { BottleScan } from "@/hooks/rapid-add/use-bottle-scan";
@@ -106,8 +107,13 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
   const nearDupeReportedRef = useRef<NearDupeVerdict | null>(null);
   /** The result of a save after which the next bottle starts by itself. */
   const advanceRef = useRef<CaptureVerdict | null>(null);
-  /** Bottle count a card's Add or undo is setting: a retry sets the same one, never one more or less. */
-  const cardTargetRef = useRef(new WeakMap<CaptureVerdict, number>());
+  /**
+   * The names of the cards' saves (`saveId`), by scan, polish and what was tapped. The server counts a named
+   * save once, from the polish as it is then, so a retry is the same save and never one bottle more (#1039).
+   */
+  const cardSavesRef = useRef(new Map<string, string>());
+  /** Marks the changes the card made itself (`notifyPolishChanged`). */
+  const sourceRef = useRef({});
   /** The card whose save the saved line can undo. */
   const undoableRef = useRef<CaptureVerdict | null>(null);
   const undoingRef = useRef<string | null>(null);
@@ -304,49 +310,43 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     if (key) dispatchShelf({ type: "acted", key, acted, quantity });
   }
 
-  /** The card's polish as it is now, when its count matters or the shelf changed it; else null. */
-  async function readIfStale(verdict: CheckedVerdict | NearDupeVerdict): Promise<Polish | null> {
-    const { shadeId } = verdict;
-    const counted = verdict.kind === "checked" && verdict.relationship === "owned";
-    if (!shadeId || !(counted || shelfSavedRef.current.has(shadeId))) return null;
+  /** The card's polish as it is now, when the shelf changed it; else null. */
+  async function readIfStale({ shadeId }: CheckedVerdict | NearDupeVerdict): Promise<Polish | null> {
+    if (!shadeId || !shelfSavedRef.current.has(shadeId)) return null;
     return withTimeout(getPolish(shadeId), QUICK_REQUEST_TIMEOUT_MS);
   }
 
   async function handleBottleAdd(verdict: CheckedVerdict | NearDupeVerdict) {
-    if (!verdict.shadeId) return;
+    const { shadeId } = verdict;
+    if (!shadeId) return;
+    const another = verdict.kind === "checked" && verdict.relationship === "owned";
     const scan = scanRef.current;
     const shelfEntry = shelfRef.current.currentKey;
     dispatch({ type: "busy", busy: "finalizing" });
     try {
-      const current = await readIfStale(verdict);
-      const tried = cardTargetRef.current.get(verdict);
-      const quantity =
-        tried === undefined || !current
-          ? bottleAddQuantity(verdict, current)
-          : Math.max(tried, shelfQuantity(current, "add"));
-      cardTargetRef.current.set(verdict, quantity);
-      // Safe to send again after a timeout: it sets the quantity, it does not count up.
+      const captureId = await ensureSession(session.barcode);
+      dispatch({ type: "busy", busy: "finalizing" });
+      const saveKey = `${captureId}:${shadeId}:${another}`;
+      const tried = cardSavesRef.current.get(saveKey);
+      // Only to say what the save did: a polish that was added elsewhere since the check keeps its count.
+      const before = another || tried ? null : await withTimeout(getPolish(shadeId), QUICK_REQUEST_TIMEOUT_MS);
+      const saveId = tried ?? crypto.randomUUID();
+      cardSavesRef.current.set(saveKey, saveId);
       const updated = await withTimeout(
-        updatePolish(verdict.shadeId, {
-          status: "owned",
-          quantity,
-          captureId: session.captureId ?? undefined,
-        }),
+        updatePolish(shadeId, { status: "owned", captureId, saveId, ...(another ? { addBottle: true } : {}) }),
         QUICK_REQUEST_TIMEOUT_MS,
       );
+      notifyPolishChanged(updated, sourceRef.current);
       void loadSnapshot();
       verdictFunnel.outcome(verdict, "added");
       if (scanRef.current !== scan) {
-        markLateSave(shelfEntry, quantity > 1 ? "bought_another" : "added", updated.quantity ?? quantity);
+        markLateSave(shelfEntry, another ? "bought_another" : "added", updated.quantity);
         return;
       }
-      const result = verdictAfterBottleAdd(
-        verdict.kind === "checked" && verdict.relationship === "owned" ? { ...verdict, quantity: quantity - 1 } : verdict,
-        updated.inventoryItemId,
-      );
+      const result = verdictAfterBottleAdd(verdict, updated);
       // "I didn't buy another" on the result card takes back this verdict's add.
       verdictFunnel.follows(result, verdict);
-      showSaved(result);
+      showSaved(result, addedText(before, updated));
     } catch (error) {
       // The user had moved on, or left by a link, while the add was on its way, and it failed:
       // nothing was saved.
@@ -446,7 +446,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
           markLateSave(shelfEntry, "added", updated.quantity);
           return;
         }
-        showSaved(verdictAfterBottleAdd(verdict, updated.inventoryItemId), "Already in your collection");
+        showSaved(verdictAfterBottleAdd(verdict, updated), addedText(updated, updated));
         return;
       }
       verdictFunnel.outcome(verdict, "wishlisted");
@@ -471,22 +471,23 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     cameraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  /**
+   * "I didn't buy another": the server takes back the bottle this scan counted, by the scan's name. One goes
+   * whatever the shelf or another tab counted since (#917), and only once: after a lost answer the repeat
+   * gets the first one's (#1039).
+   */
   async function handleUndoQuantity() {
     const verdict = session.verdict;
-    if (verdict?.kind !== "owned" || !verdict.shadeId) return;
+    const { captureId } = session;
+    if (verdict?.kind !== "owned" || !verdict.shadeId || !captureId) return;
     const scan = scanRef.current;
     const shelfEntry = shelfRef.current.currentKey;
     dispatch({ type: "busy", busy: "undoing" });
     try {
-      let quantity = cardTargetRef.current.get(verdict);
-      if (quantity === undefined) {
-        // The shelf or another tab may have added a bottle since: take back one, not every one after the
-        // card's (#917). Without that answer nothing is written, and Undo can be tapped again.
-        const current = await withTimeout(getPolish(verdict.shadeId), QUICK_REQUEST_TIMEOUT_MS);
-        quantity = Math.max(verdict.previousQuantity, (current.quantity ?? 0) - 1);
-        cardTargetRef.current.set(verdict, quantity);
-      }
-      notifyPolishChanged(await withTimeout(updatePolish(verdict.shadeId, { quantity }), QUICK_REQUEST_TIMEOUT_MS));
+      const { restored } = await withTimeout(undoCaptureSave(captureId, { takeOneBottle: true }), QUICK_REQUEST_TIMEOUT_MS);
+      const quantity = restored?.quantity ?? verdict.previousQuantity;
+      // For whatever page is open by then.
+      void getPolish(verdict.shadeId).then((polish) => notifyPolishChanged(polish, sourceRef.current), () => undefined);
       verdictFunnel.undone(verdict);
       if (scanRef.current !== scan) {
         markLateSave(shelfEntry, undefined, quantity);
@@ -512,6 +513,11 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     } catch (error) {
       if (scanRef.current !== scan) {
         setLateFailure(lateFailureMessage("undo", verdict.display, error));
+        return;
+      }
+      if ((error as { status?: unknown }).status === 409 && error instanceof Error) {
+        // Not in the collection any more, say: trying again cannot work.
+        dispatch({ type: "failed", error: error.message });
         return;
       }
       failAction("undo", error, () => void handleUndoQuantity());
@@ -574,6 +580,19 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
       undoingRef.current = null;
     }
   }
+
+  // The shelf below the card can change its polish: the card then says what there is now.
+  useEffect(
+    () =>
+      onPolishChanged((polish) => {
+        const { verdict, quantityRestored } = sessionRef.current;
+        const next = verdict && verdictForPolish(verdict, polish, { restored: quantityRestored });
+        if (!verdict || !next) return;
+        verdictFunnel.follows(next, verdict);
+        dispatch({ type: "verdict_refreshed", from: verdict, verdict: next });
+      }, sourceRef.current),
+    [dispatch, sessionRef, verdictFunnel],
+  );
 
   // Declared after the shelf effect, which records the result first (and needs `shelfKey`).
   useEffect(() => {

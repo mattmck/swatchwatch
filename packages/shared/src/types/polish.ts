@@ -338,6 +338,11 @@ export type PolishUpdateRequest = Partial<PolishCreateRequest> & {
    * API knows by its `saveId` is answered as the first one was, whatever this says.
    */
   expected?: PolishExpectation;
+  /**
+   * The change is the Undo of an add, so the polish goes back to a list it was on before. With `wishlist`,
+   * the API then does not remember it as a polish that came from the collection.
+   */
+  undoAdd?: boolean;
 };
 
 /** 409 of `PUT` and `DELETE /api/polishes/{id}`: the polish is not as `expected` said, and nothing was written. */
@@ -347,8 +352,21 @@ export interface PolishChangedResponse {
   polish: Polish;
 }
 
+/** The optional JSON body of `DELETE /api/polishes/{id}`. */
+export interface PolishDeleteRequest {
+  /**
+   * Only the ♡ goes. A polish with something of the user's own on it goes back to where it was before the
+   * wishlist, and only a row with nothing on it is deleted. 409 when the polish is not on the wishlist.
+   */
+  offWishlist?: boolean;
+  /** The user was asked: their own details on the polish (notes, rating, photo, …) are deleted with it. */
+  confirmed?: boolean;
+  /** As for `PolishUpdateRequest`. */
+  expected?: PolishExpectation;
+}
+
 /**
- * 409 of `DELETE /api/polishes/{id}` without `confirmed=true`: the row carries the user's own notes,
+ * 409 of `DELETE /api/polishes/{id}` without `confirmed`: the row carries the user's own notes,
  * rating, tags, size, price, dates or photo, which go with it. Nothing was deleted.
  */
 export interface PolishHasDetailsResponse {
@@ -360,7 +378,7 @@ export interface PolishDeleteResponse {
   message: string;
   id: string;
   /**
-   * With `offWishlist=true`: the polish as it is now. It is archived (or where it was before it went on the
+   * With `offWishlist`: the polish as it is now. It is archived (or where it was before it went on the
    * wishlist) when the row held something of the user's own, and on no list (`status` null) otherwise.
    */
   polish?: Polish;

@@ -71,7 +71,8 @@ export function createPolishRequestFromCard(
     // never a count of one (#1017). A polish that is new gets its first.
     ...(status === "owned" ? { addBottle: true } : { quantity: 0 }),
   };
-  if (edits.hex) request.detectedHex = edits.hex;
+  // The color the photo gave, or the one the user picked instead: the polish says which (#1039).
+  if (edits.hex) request[edits.hex.toLowerCase() === card.hex?.toLowerCase() ? "detectedHex" : "vendorHex"] = edits.hex;
   if (edits.finish) request.finishes = [edits.finish];
   if (card.gtin) request.barcode = card.gtin;
   return request;

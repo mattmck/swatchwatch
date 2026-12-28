@@ -428,7 +428,7 @@ test.describe("at phone width", () => {
     await uploadFrontPhoto(page);
     await expect(onShelf(page, nameOf("1"))).toBeVisible();
     await expect(page.getByRole("button", { name: /^Clear/ })).toHaveCount(0);
-    await page.getByRole("button", { name: "Finish" }).click();
+    await page.getByRole("button", { name: "End run" }).click();
     await answer(page, "Done");
     await uploadFrontPhoto(page);
     await expect(notice(page, /we couldn't tell what it is/)).toBeVisible();
@@ -522,9 +522,11 @@ test.describe("at phone width", () => {
     const api = await mockInventoryApi(page, { bottles: [{ shade: "1" }, { pick: ["31", "32"] }] });
     await page.goto("/rapid-add/");
     await expect(mode(page)).not.toBeChecked();
-    // The switch leaves the shutter where it was, above it.
-    const [shutter, below] = [await page.getByRole("button", { name: "Upload photo" }).boundingBox(), await mode(page).boundingBox()];
-    expect(below!.y).toBeGreaterThan(shutter!.y + shutter!.height);
+    // The switch is above the camera, where it stays when it is on, and the way to a photo is still on the first screen.
+    const upload = page.getByRole("button", { name: "Upload photo" });
+    await expect(upload).toBeInViewport({ ratio: 1 });
+    const [shutter, above] = [await upload.boundingBox(), await mode(page).boundingBox()];
+    expect(above!.y + above!.height).toBeLessThan(shutter!.y);
     await uploadFrontPhoto(page);
     await expect(card(page, "You don't own this yet")).toBeVisible();
     await answer(page, "Scan next");

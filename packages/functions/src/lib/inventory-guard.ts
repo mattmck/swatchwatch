@@ -53,19 +53,6 @@ export function parseExpectation(value: unknown): PolishExpectation | undefined 
   return { status, ...(quantity === undefined ? {} : { quantity }), ...(updatedAt === undefined ? {} : { updatedAt }) };
 }
 
-/** The same for a `DELETE`, which has no body: `expectedStatus` (`none` for no list), `expectedQuantity`, `expectedUpdatedAt`. */
-export function parseExpectationQuery(query: URLSearchParams): PolishExpectation | undefined {
-  const status = query.get("expectedStatus");
-  const quantity = query.get("expectedQuantity");
-  const updatedAt = query.get("expectedUpdatedAt");
-  if (status === null && quantity === null && updatedAt === null) return undefined;
-  return parseExpectation({
-    status: status === "none" ? null : (status ?? undefined),
-    ...(quantity === null ? {} : { quantity: /^\d+$/.test(quantity) ? Number(quantity) : NaN }),
-    ...(updatedAt === null ? {} : { updatedAt }),
-  });
-}
-
 /** $1 user_id, $2 shade_id. */
 export const LOCK_EXPECTED_ROW_SQL = `SELECT status, quantity, updated_at AS "updatedAt"
 FROM user_inventory_item
@@ -100,26 +87,33 @@ export async function assertAsExpected(
   }
 }
 
-/** $1 user_id, $2 shade_id. `details`: what deleting the row would lose; `history`: that the user had it before. */
+/**
+ * $1 user_id, $2 shade_id. `details`: what deleting the row would lose. `history`: the user had the polish in
+ * this row, worn or archived. Events older than the row are of an earlier one that was removed (D8): they
+ * outlive this one too, and before the ♡ the polish was on no list.
+ */
 export const SELECT_ROW_CONTENTS_SQL = `SELECT ui.inventory_item_id::text AS "inventoryItemId",
        ui.status,
        NOT (${ROW_BARE_SQL}
          AND ui.tried_at IS NULL
          AND ui.expiration_date IS NULL) AS details,
-       (ui.wear_count > 0 OR EXISTS (
-         SELECT 1 FROM inventory_event ie WHERE ie.inventory_item_id = ui.inventory_item_id
-       )) AS history
+       EXISTS (
+         SELECT 1 FROM inventory_event ie
+         WHERE ie.inventory_item_id = ui.inventory_item_id AND ie.created_at >= ui.created_at
+       ) AS history
 FROM user_inventory_item ui
 WHERE ui.user_id = $1
   AND ui.shade_id = $2`;
 
-/** $1 inventory_item_id. Where the polish was when it last went on the wishlist (`recordWishlisted`). */
-const SELECT_WISHLISTED_FROM_SQL = `SELECT event_payload->>'previousStatus' AS status,
-       (event_payload->>'previousQuantity')::int AS quantity
-FROM inventory_event
-WHERE inventory_item_id = $1::bigint
-  AND event_type = '${WISHLISTED_EVENT_TYPE}'
-ORDER BY created_at DESC, inventory_event_id DESC
+/** $1 inventory_item_id. Where the polish was when it last went on the wishlist (`recordWishlisted`), in this row. */
+const SELECT_WISHLISTED_FROM_SQL = `SELECT ie.event_payload->>'previousStatus' AS status,
+       (ie.event_payload->>'previousQuantity')::int AS quantity
+FROM inventory_event ie
+JOIN user_inventory_item ui ON ui.inventory_item_id = ie.inventory_item_id
+WHERE ie.inventory_item_id = $1::bigint
+  AND ie.event_type = '${WISHLISTED_EVENT_TYPE}'
+  AND ie.created_at >= ui.created_at
+ORDER BY ie.created_at DESC, ie.inventory_event_id DESC
 LIMIT 1`;
 
 /** Remember where a polish was when it goes on the wishlist, so that taking it off puts it back there. */

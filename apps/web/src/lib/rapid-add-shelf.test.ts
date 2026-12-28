@@ -445,6 +445,35 @@ describe("shelfQuantity (#675)", () => {
       assert.equal(shelfQuantity(current, "bought_another"), 1);
     }
   });
+
+  it("keeps the bottles of a polish in Destash, which are still in the drawer", () => {
+    assert.equal(shelfQuantity({ status: "destash", quantity: 2 }, "add"), 2);
+    assert.equal(shelfQuantity({ status: "destash", quantity: 2 }, "bought_another"), 3);
+  });
+});
+
+describe("taking back a bottle from the shelf (#1039)", () => {
+  const CAPTURE = "11111111-1111-4111-8111-111111111111";
+  const counted = entry({ key: "a", captureId: CAPTURE, shadeId: "7", verdict: "owned", acted: "bought_another", quantity: 3 });
+  const state = (e: ShelfEntry) => ({ ...EMPTY_SHELF, entries: [e] });
+
+  it("offers Undo for the bottle counted last, while the server can take it back", () => {
+    assert.deepEqual(shelfQuickActions(counted), ["undo", "bought_another"]);
+    assert.deepEqual(shelfQuickActions({ ...counted, acted: undefined }), ["bought_another"]);
+    assert.deepEqual(shelfQuickActions({ ...counted, captureId: null }), ["bought_another"]);
+    const refused = shelfReducer(state(counted), { type: "undo_refused", key: "a" }).entries[0];
+    assert.deepEqual(shelfQuickActions(refused), ["bought_another"]);
+    // The next bottle can be taken back again.
+    const again = shelfReducer(state(refused), { type: "acted", key: "a", acted: "bought_another", quantity: 4 }).entries[0];
+    assert.deepEqual(shelfQuickActions(again), ["undo", "bought_another"]);
+  });
+
+  it("shows the count that is left, with nothing more to undo", () => {
+    const restored = { status: "owned", quantity: 2 };
+    const undone = shelfReducer(state(counted), { type: "undone", captureId: CAPTURE, restored, shadeDeleted: false }).entries[0];
+    assert.deepEqual([undone.quantity, undone.acted, shelfStatus(undone)], [2, undefined, "owned"]);
+    assert.deepEqual(shelfQuickActions(undone), ["bought_another"]);
+  });
 });
 
 describe("a save made on the manual form", () => {

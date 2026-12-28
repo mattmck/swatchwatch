@@ -257,6 +257,8 @@ export type SessionAction =
   | { type: "status_received"; status: CaptureStatus; question?: CaptureQuestion | null }
   | { type: "outcome_received"; outcome: CaptureOutcome }
   | { type: "verdict_resolved"; verdict: CaptureVerdict | null }
+  /** The polish of `from`, the card on screen, was changed from somewhere else on the page. */
+  | { type: "verdict_refreshed"; from: CaptureVerdict; verdict: CaptureVerdict }
   | { type: "quantity_restored" }
   | { type: "label_requested" }
   | { type: "failed"; error: string }
@@ -289,6 +291,9 @@ export function sessionReducer(state: RapidAddSessionState, action: SessionActio
       return { ...state, outcome: action.outcome, status: action.outcome.status };
     case "verdict_resolved":
       return { ...state, verdict: action.verdict, busy: null };
+    case "verdict_refreshed":
+      // Not `busy`: a save of the card may be on its way.
+      return state.verdict === action.from ? { ...state, verdict: action.verdict } : state;
     case "quantity_restored":
       return { ...state, quantityRestored: true, busy: null };
     case "label_requested":

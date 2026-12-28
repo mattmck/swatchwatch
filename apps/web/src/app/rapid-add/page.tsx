@@ -104,7 +104,8 @@ export default function RapidAddPage() {
   } = scan;
   const { runBottleCheck, handleSkipSurface } = check;
   const { handleCapture, handleRetryFrame, handleRetryFailedFrames, removeFailedFrames } = photos;
-  const { shelf, shelfPendingKey, shelfError, trackShelf, handleShelfAction, handleClearShelf } = scanShelf;
+  const { shelf, shelfPendingKey, shelfError, shelfNote, trackShelf, handleShelfAction, handleShelfUndo, handleClearShelf } =
+    scanShelf;
   const {
     handleFinalize,
     handleRetryResolve,
@@ -215,6 +216,9 @@ export default function RapidAddPage() {
     resume.startOver();
     handleStartOver();
   };
+  // The line about a scan that was brought back has its own "Start over": one is enough (#1039).
+  const resumeOffersStartOver =
+    resume.failure !== null || (Boolean(resume.note) && !notice && phase === "collecting" && canStartOver);
   const errorAlert =
     !captureMode.ready && flagsFailed ? (
       <ScanError
@@ -229,7 +233,9 @@ export default function RapidAddPage() {
   const undoAdd = (key: string, via: "notice" | "shelf") => {
     const entry = shelf.entries.find((candidate) => candidate.key === key);
     if (!entry) return;
-    void inventory.undo(entry, via).then(() =>
+    // The automatic add of an inventory run has an undo of its own.
+    const undone = entry.auto === "added" ? inventory.undo(entry, via) : handleShelfUndo(entry);
+    void undone.then(() =>
       via === "shelf"
         ? focusNext(`[data-shelf-entry="${CSS.escape(key)}"] button`, "[data-run-next]")
         : focusNext("[data-run-next]", "#inventory-mode"),
@@ -242,15 +248,7 @@ export default function RapidAddPage() {
     <FrameStrip frames={frames} onRetry={handleRetryFrame} onRemove={(localId) => removeFailedFrames([localId])} />
   );
 
-  const modeSwitch = inventory.available ? (
-    <InventoryModeSwitch
-      inventory={inventory}
-      onSwitched={() => {
-        // It changes its place, so its focus goes along.
-        focusNext("#inventory-mode");
-      }}
-    />
-  ) : null;
+  const modeSwitch = inventory.available ? <InventoryModeSwitch inventory={inventory} /> : null;
 
   const header = (
     <div className="flex items-center justify-between gap-3 md:items-start">
@@ -288,7 +286,8 @@ export default function RapidAddPage() {
     >
       {header}
 
-      {inventory.on && modeSwitch}
+      {/* In one place, on or off: where it moved to when it was switched on, nobody found it before (#1039). */}
+      {modeSwitch}
 
       {/* Always there, so a result is said also when focus stays in a field the user is typing in. */}
       <p role="status" className="sr-only">
@@ -428,19 +427,17 @@ export default function RapidAddPage() {
           disabled={!finalizeEnabled || !captureMode.ready || resuming}
           hint={findMatchHint}
           onFindMatch={() => (bottleSequence ? void runBottleCheck() : void handleFinalize())}
-          onStartOver={canStartOver ? handleStartOver : undefined}
+          onStartOver={canStartOver && !resumeOffersStartOver ? handleStartOver : undefined}
           startOverDisabled={session.busy === "finalizing"}
         />
       )}
-
-      {/* Below the shutter until it is on, like the batch brand: a small phone has no room for it above (#674). */}
-      {!inventory.on && modeSwitch}
 
       {!batchBrandConfirmed && batchBrandField}
 
       <ShelfList
         entries={shelf.entries}
         repeatKey={shelf.repeatKey}
+        note={shelfNote}
         pendingKey={shelfPendingKey ?? inventory.undoingKey}
         currentKey={session.verdict ? shelf.currentKey : null}
         savingKeys={inventory.saving}

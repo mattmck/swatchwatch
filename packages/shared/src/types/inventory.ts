@@ -63,8 +63,7 @@ export function isArchiveReason(value: unknown): value is ArchiveReason {
 
 /**
  * How a polish was when the client read it, sent with a change made from that (`expected` of
- * `PUT /api/polishes/{id}`; `expectedStatus`, `expectedQuantity` and `expectedUpdatedAt` of `DELETE`).
- * When it is no longer so the API writes nothing and answers 409 (`PolishChangedResponse`).
+ * `PUT` and `DELETE /api/polishes/{id}`). When it is no longer so the API writes nothing and answers 409 (`PolishChangedResponse`).
  */
 export interface PolishExpectation {
   /** `null`: on no list. */

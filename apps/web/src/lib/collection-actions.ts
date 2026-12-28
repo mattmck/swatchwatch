@@ -12,15 +12,19 @@ import { isUntriedInventory } from "swatchwatch-shared";
 export type CollectionAction =
   /** Move the row to a status (creates the inventory row for a catalog-only polish). */
   | { kind: "set-status"; status: PolishStatus }
-  /** Take a wishlist polish off the wishlist: deletes the inventory row (back to catalog-only). */
+  /** Take a wishlist polish off the wishlist: back to where it was, which is on no list when it holds nothing of the user's own. */
   | { kind: "remove-from-wishlist" }
   /** Record the date the polish was first tried (`YYYY-MM-DD`), or `null` to mark it untried. */
   | { kind: "set-tried"; date: string | null };
 
-/** How an action reaches the API: a `PUT /api/polishes/{id}` body, or a `DELETE`. */
+/**
+ * How an action reaches the API: a `PUT /api/polishes/{id}` body, or a `DELETE`. A delete takes the user's
+ * own details only when they were asked (`confirmed`); of a wishlist polish it only switches the ♡ off, and
+ * the polish goes back to where it was when it holds any (`lib/fresh-row.ts`).
+ */
 export type CollectionActionRequest =
   | { method: "update"; body: PolishUpdateRequest }
-  | { method: "delete" };
+  | { method: "delete"; confirmed?: boolean };
 
 /** Fields an action can change on a row. */
 export type InventoryPatch = Partial<Pick<Polish, "status" | "quantity" | "triedAt">>;
