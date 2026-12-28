@@ -41,6 +41,7 @@ export const CONNECTOR_SOURCES_PENDING_APPROVAL: ReadonlySet<string> = new Set([
   // owner locates and reads the site terms and asks for the OK (brand sources plan, Task 15).
   "OpiSitemap",
   // Their terms forbid automated reading; read by decision of the owner, without a store OK (#1073).
+  "EssieSitemap",
   "ZoyaSitemap",
   "SallyHansenSitemap",
   "RevlonSitemap",

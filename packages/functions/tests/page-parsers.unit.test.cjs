@@ -143,3 +143,21 @@ describe("Zoya", () => {
     }
   });
 });
+
+describe("Essie", () => {
+  const url = "https://www.essie.com/nail-polish/enamel/pinks/eternal-optimist";
+
+  it("reads the product, its barcode, and the line from the address", () => {
+    const [shade] = parse("EssieSitemap", url, page("essie.html"));
+    const { externalId, gtin, normalized } = recordOf("Essie", url, shade);
+    assert.equal(externalId, "095008000343");
+    assert.equal(gtin, "0095008000343");
+    assert.equal(normalized.name, "Eternal Optimist");
+    assert.equal(normalized.productLine, "Enamel");
+    assert.doesNotMatch(normalized.primaryImageUrl, /[?&]h(?:ash)?=/, "the full-size picture");
+  });
+
+  it("gives nothing for a list page", () => {
+    assert.deepEqual(parse("EssieSitemap", "https://www.essie.com/nail-polish/enamel/pinks", page("essie.html")), []);
+  });
+});
