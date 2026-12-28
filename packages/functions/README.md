@@ -197,13 +197,14 @@ PGDATABASE=swatchwatch npm run test:e2e --workspace=swatchwatch-functions  # E2E
   remembered), exact matches first in the review queue, and the batch job, whose dry run changes nothing
   and says what the real run does. The catalog shade is compared before and after. It asks the job for
   its own shades only. `tests/private-matches.unit.test.cjs` covers the rule, the bodies and the skips.
-- **CI** (`.github/workflows/ci.yml`, job "API E2E"): every non-docs PR runs `npm run test:e2e`
+- **CI** (`.github/workflows/ci.yml`, job "E2E (API and browser 4 of 4)", part of the check "API E2E"): every
+  non-docs PR runs `npm run test:e2e`
   against a host it starts itself: `pgvector/pgvector:pg17` service + `npm run migrate` (dev seed),
   Azurite for `AzureWebJobsStorage` and for private photos (`AZURE_STORAGE_CONNECTION`, #326), Core Tools v4 on Node 22,
   `AUTH_DEV_BYPASS=true`, `BOTTLE_CAPTURE_ENABLED=true`, `AI_REPLAY_MODE=replay` with placeholder
   Azure settings on `ai-replay.invalid`. It sets `E2E_REQUIRE_HOST=true`, which makes the
   access-control, account-deletion, mani log, capture and inventory mode suites fail instead of skipping when the host or a
-  setting (for the mani log, blob storage) is missing, and uploads the host log as the `func-host-log` artifact when it fails.
+  setting (for the mani log, blob storage) is missing, and uploads the host log as the `func-host-log-browser-4` artifact when it fails.
 
 - **Hex-detection eval** (`npm run eval:hex -- --strategy <name>`): not a test — a ground-truth
   harness that scores detection strategies against a fixture (see
@@ -1594,7 +1595,7 @@ AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://ai-replay.invalid AZURE_DOCUMENT_IN
 PGDATABASE=swatchwatch npm run test:e2e --workspace=swatchwatch-functions   # the host's database
 ```
 
-With the endpoints pointing at `ai-replay.invalid` (a reserved name that never resolves) any call that is not answered from a fixture fails, which proves a replay run makes no network calls. CI's "API E2E" job starts the host the same way (see Testing).
+With the endpoints pointing at `ai-replay.invalid` (a reserved name that never resolves) any call that is not answered from a fixture fails, which proves a replay run makes no network calls. CI's "E2E" jobs start the host the same way (see Testing).
 
 ## Migrations
 
