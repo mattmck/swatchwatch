@@ -65,6 +65,7 @@ export type SupportedConnectorSource =
   | "MooncatShopify"
   | "NailHootShopify"
   | "NailberryShopify"
+  | "NailsIncShopify"
   | "NightOwlLacquerShopify"
   | "NoodlesNailPolishShopify"
   | "OliveAndJuneShopify"
@@ -104,6 +105,7 @@ export type SupportedConnectorSource =
   | "UserCapture"
   | "WetNWildShopify"
   | "ZombieClawPolishShopify"
+  | "ZoyaSitemap"
   | "openFDA_CosmeticEvents";
 
 /** Maps each connector source to its protocol group for UI grouping and bulk selection. */
@@ -167,6 +169,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   MooncatShopify: "Shopify",
   NailHootShopify: "Shopify",
   NailberryShopify: "Shopify",
+  NailsIncShopify: "Shopify",
   NightOwlLacquerShopify: "Shopify",
   NoodlesNailPolishShopify: "Shopify",
   OliveAndJuneShopify: "Shopify",
@@ -206,6 +209,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   UserCapture: "Custom",
   WetNWildShopify: "Shopify",
   ZombieClawPolishShopify: "Shopify",
+  ZoyaSitemap: "SitemapJsonLd",
   openFDA_CosmeticEvents: "Custom",
 };
 
@@ -270,6 +274,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "MooncatShopify",
   "NailHootShopify",
   "NailberryShopify",
+  "NailsIncShopify",
   "NightOwlLacquerShopify",
   "NoodlesNailPolishShopify",
   "OliveAndJuneShopify",
@@ -309,5 +314,6 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "UserCapture",
   "WetNWildShopify",
   "ZombieClawPolishShopify",
+  "ZoyaSitemap",
   "openFDA_CosmeticEvents",
 ];

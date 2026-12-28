@@ -800,6 +800,24 @@ VALUES
     '{"displayName": "Sally Hansen", "brand": "Sally Hansen", "sitemapUrl": "https://www.sallyhansen.com/en-us/sitemap.xml", "productUrlPrefixes": ["https://www.sallyhansen.com/en-us/nail-color/"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Sally Hansen brand store (USD), checked 2026-12-28. One page per line, with every shade in the data the page streams to the browser: barcode, the shop''s own color, finish and pictures, but no price. The lamp-cured Salon Gel line and press-on nails are left out. THE STORE''S TERMS DO NOT ALLOW THIS. Terms of use: any extraction or other use of the content is prohibited, text and data mining included. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
   ),
   (
+    'NailsIncShopify',
+    'api',
+    'https://nailsinc.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://nailsinc.com/pages/terms-conditions',
+    false,
+    '{"displayName": "Nails.INC", "brand": "Nails.INC", "currency": "GBP", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Nails.INC brand store (GBP), checked 2026-12-28. Shopify product list. Titles carry the line (\"Heidi – 1-Step Gel It''s Topless Nail Polish\"), which the name parser cuts. Only the UK listings are read: the US ones have dollar prices in a shop that reports pounds, so about 25 polishes sold only in the US are missing. THE STORE''S TERMS DO NOT ALLOW THIS. Terms and conditions: the site''s content may not be copied, reproduced or republished without written permission. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
+    'ZoyaSitemap',
+    'api',
+    'https://zoya.artofbeauty.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://zoya.artofbeauty.com/content/category/Legal_Statement.html',
+    false,
+    '{"displayName": "Zoya", "brand": "Zoya", "sitemapUrl": "https://zoya.artofbeauty.com/sitemap_zoya.xml", "productUrlPrefixes": ["https://zoya.artofbeauty.com/content/item/"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Zoya brand store (USD), checked 2026-12-28. One page per item without structured data; a page is a shade when it has the color family block. Petite bottles, sets and care items are left out. The item number (ZP587) is the vendor code. THE STORE''S TERMS DO NOT ALLOW THIS. Legal Statement: the site may be used only to place an order or as a shopping resource; any other use needs Art of Beauty''s written permission. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
     'OpiSitemap',
     'api',
     'https://www.opi.com',
