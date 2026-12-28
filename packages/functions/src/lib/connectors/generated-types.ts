@@ -42,6 +42,7 @@ export type SupportedConnectorSource =
   | "HypnoticPolishShopify"
   | "IlnpWooCommerce"
   | "ImpactAffiliateNetwork"
+  | "JenAndBerriesShopify"
   | "JinsoonShopify"
   | "KathleenAndCoShopify"
   | "KbshimmerWooCommerce"
@@ -137,6 +138,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   HypnoticPolishShopify: "Shopify",
   IlnpWooCommerce: "WooCommerce",
   ImpactAffiliateNetwork: "Custom",
+  JenAndBerriesShopify: "Shopify",
   JinsoonShopify: "Shopify",
   KathleenAndCoShopify: "Shopify",
   KbshimmerWooCommerce: "WooCommerce",
@@ -233,6 +235,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "HypnoticPolishShopify",
   "IlnpWooCommerce",
   "ImpactAffiliateNetwork",
+  "JenAndBerriesShopify",
   "JinsoonShopify",
   "KathleenAndCoShopify",
   "KbshimmerWooCommerce",

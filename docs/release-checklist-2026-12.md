@@ -69,7 +69,7 @@ For the owner. Work from top to bottom and tick each line.
 | **Feedback address** | Send feedback is hidden. Privacy and terms say to reply to the invitation | Set `NEXT_PUBLIC_CONTACT_EMAIL` before the deploy |
 | **Label reader model** | Production keeps `gpt-4o-mini`. This is also the plan's current advice: measure again first | A better model needs a Terraform-managed deployment first, then `OPENAI_LABEL_DEPLOYMENT_NAME`. The release creates `rapid-add-reader`, the same model with its own rate limit. A better model is not part of this release |
 | **Duplicate-shade repair** (two jobs) | Existing duplicates stay. New ones are mostly prevented | Read the dry-run report, then apply (section 6, steps 7 and 8) |
-| **Signing in again after deleting an account** | The same sign-in starts a new, empty account | Needs new code (a record of deleted accounts). Accepted for the beta in the plan |
+| **Signing in again after deleting an account** | The person is asked whether to start a new, empty account; a device that was still signed in is refused (since 2026-12-28) | Nothing to do |
 | **Admin records after deletion** | Kept. They can hold an old handle or email address | Needs new code and a change to the privacy page |
 | **Photo limit** | 300 per person per hour, about 75 to 100 bottles | Set `CAPTURE_FRAMES_PER_HOUR`. `0` turns the limit off |
 | **Share links** | Stay on | Set both flags to `false` (section 3) |
@@ -555,7 +555,7 @@ Nobody has verified these. Watch them first.
 - [ ] What a person without an account sees when they try to sign in.
 - [ ] Whether a new invited person must change the password at first sign-in, and whether "Forgot password?" works.
 - [ ] An email-and-password account's email being stored at its next sign-in, so admin search by email finds it (#661). It needs Deploy Infra to have run for production, so tokens carry the email. Not seen on a deployed site.
-- [ ] A device that is still signed in after its account was deleted continues in a new, empty account.
+- [ ] A device that is still signed in after its account was deleted says "Your account was deleted" and starts a new one only when asked. Tested with signed test tokens, not with a real Microsoft sign-in on a deployed site.
 
 **Matching**
 

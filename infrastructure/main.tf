@@ -1920,7 +1920,7 @@ import {
 }
 
 # The API stores a user's email only when the access token carries it with
-# proof that it is verified (getOrCreateUser, packages/functions/src/lib/auth.ts).
+# proof that it is verified (findOrLinkUser, packages/functions/src/lib/auth.ts).
 # Without these claims app_user.email stays empty and the handle falls back
 # to the Entra object id.
 resource "azuread_application_optional_claims" "ciam_web" {

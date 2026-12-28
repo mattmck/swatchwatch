@@ -4,7 +4,7 @@
  * expiry, so every claim here was written by our own External ID tenant.
  *
  * Why it matters: only a proven address is stored on `app_user`, and only a stored address can
- * link a second sign-in method to an existing account (`getOrCreateUser` in `auth.ts`).
+ * link a second sign-in method to an existing account (`findOrLinkUser` in `auth.ts`).
  */
 
 function isTrueClaim(value: unknown): boolean {

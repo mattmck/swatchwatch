@@ -1,13 +1,16 @@
+import { useState } from "react";
 import { View } from "react-native";
+import { DISPLAY_NAME_MAX_LENGTH, normalizeDisplayName } from "swatchwatch-shared";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { API_BASE_URL, DEV_USER_ID } from "@/config/env";
 import { useAuth } from "@/auth/auth-provider";
-import { AppText, Button, Card, ErrorBanner } from "@/components/ui";
+import { FormInput } from "@/components/polish-form-fields";
+import { AppText, Button, Card, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
 import { useTheme } from "@/theme/theme";
 
 /** Sign-in screen, outside the `(app)` group. One body per auth mode. */
 export default function SignInScreen() {
-  const { mode, signIn, busy, error } = useAuth();
+  const { mode, signIn, busy, error, newAccount } = useAuth();
   const theme = useTheme();
 
   return (
@@ -36,7 +39,9 @@ export default function SignInScreen() {
           </Card>
         )}
 
-        {mode === "entra" && (
+        {newAccount && <NewAccountCard suggestedName={newAccount.name} />}
+
+        {mode === "entra" && !newAccount && (
           <Button title="Sign in or create account" variant="brand" loading={busy} onPress={() => void signIn()} />
         )}
 
@@ -54,6 +59,41 @@ export default function SignInScreen() {
         {error && <ErrorBanner message={error} />}
       </View>
     </SafeAreaView>
+  );
+}
+
+/** The sign-in worked but has no account: a new person, or one who deleted theirs. Nothing starts one but this button. */
+function NewAccountCard({ suggestedName }: { suggestedName: string }) {
+  const { createAccount, signOut, busy } = useAuth();
+  const [name, setName] = useState(suggestedName);
+  const displayName = normalizeDisplayName(name);
+  return (
+    <Card testID="new-account">
+      <AppText variant="heading" accessibilityRole="header">
+        Set up your account
+      </AppText>
+      <AppText>There is no SwatchWatch account for this sign-in. Enter your name to start one.</AppText>
+      <FormInput
+        accessibilityLabel="Your name"
+        placeholder="Your name"
+        value={name}
+        onChangeText={setName}
+        autoComplete="name"
+        maxLength={DISPLAY_NAME_MAX_LENGTH}
+        editable={!busy}
+        style={{ minHeight: MIN_TOUCH_TARGET }}
+        testID="new-account-name"
+      />
+      <Button
+        title="Start my account"
+        variant="brand"
+        loading={busy}
+        disabled={!displayName}
+        onPress={() => displayName && void createAccount(displayName)}
+        testID="new-account-start"
+      />
+      <Button title="Sign out" variant="outline" disabled={busy} onPress={() => void signOut()} />
+    </Card>
   );
 }
 

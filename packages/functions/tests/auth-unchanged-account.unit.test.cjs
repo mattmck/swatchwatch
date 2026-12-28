@@ -1,5 +1,5 @@
 /**
- * Checking who is calling writes only when something changed (#727): `getOrCreateUser` reads the
+ * Checking who is calling writes only when something changed (#727): `findOrLinkUser` reads the
  * account on every call and opens its write transaction only for a new or changed email or role, or
  * a last-seen time over an hour old. Suspension and deletion are seen on the very next call.
  *
@@ -14,6 +14,7 @@ let users;
 let identities;
 let reads;
 let transactions;
+let deleteBeforeUpdate;
 
 /** What the read before the transaction returns: ids are BIGINT, so strings. */
 async function poolQuery(sql, params) {
@@ -44,7 +45,9 @@ async function clientQuery(sql, params = []) {
     return { rows: identity ? [{ userId: identity.userId }] : [] };
   }
   if (/UPDATE\s+app_user/.test(sql)) {
+    if (deleteBeforeUpdate) [users, identities] = [[], []];
     const user = users.find((u) => u.id === params[0]);
+    if (!user) return { rows: [] };
     user.email = params[1] ?? user.email;
     user.role = params[2];
     return { rows: [{ role: user.role, suspended: user.suspended === true }] };
@@ -86,19 +89,20 @@ for (const [id, exports] of Object.entries(mocks)) {
   require.cache[key] = { id: key, filename: key, loaded: true, exports };
 }
 
-const { getOrCreateUser } = require("../dist/lib/auth");
+const { findOrLinkUser } = require("../dist/lib/auth");
 
 const signIn = ({ externalId = "ext-a", email = "a@example.com", role = "user", verified = true } = {}) =>
-  getOrCreateUser(externalId, email, role, verified);
+  findOrLinkUser(externalId, email, role, verified);
 
 beforeEach(() => {
   users = [{ id: 7, email: "a@example.com", role: "user" }];
   identities = [{ userId: 7, externalId: "ext-a", email: "a@example.com", seenAt: Date.now() - 1000 }];
   reads = 0;
   transactions = 0;
+  deleteBeforeUpdate = false;
 });
 
-describe("getOrCreateUser — an account with nothing to write", () => {
+describe("findOrLinkUser — an account with nothing to write", () => {
   it("answers from one read, with a numeric id", async () => {
     assert.deepEqual(await signIn(), { userId: 7, role: "user", suspended: false });
     assert.deepEqual([reads, transactions], [1, 0]);
@@ -123,16 +127,25 @@ describe("getOrCreateUser — an account with nothing to write", () => {
     assert.equal(users[0].role, "user");
   });
 
-  it("does not answer for a deleted account: the next call starts a new, empty one", async () => {
+  it("does not answer for a deleted account, and does not bring it back", async () => {
     await signIn();
     users = [];
     identities = [];
-    assert.notEqual((await signIn()).userId, 7);
-    assert.equal(transactions, 1);
+    await assert.rejects(signIn(), { code: "no_account" });
+    assert.deepEqual([users, identities], [[], []]);
   });
 });
 
-describe("getOrCreateUser — writes when something changed", () => {
+describe("findOrLinkUser — an account deleted while its sign-in is being checked", () => {
+  it("is refused, and its identity is not linked again", async () => {
+    // The lookup still sees the account; the update waits for the deletion and matches no row.
+    deleteBeforeUpdate = true;
+    await assert.rejects(signIn({ email: "new@example.com" }), { code: "no_account" });
+    assert.deepEqual([users, identities], [[], []]);
+  });
+});
+
+describe("findOrLinkUser — writes when something changed", () => {
   it("a new email or a new role, once", async () => {
     await signIn({ email: "new@example.com" });
     await signIn({ email: "new@example.com" });

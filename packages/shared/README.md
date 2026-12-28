@@ -328,10 +328,12 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | Type | Description |
 |------|-------------|
 | `ACCOUNT_DELETE_CONFIRMATION` | `"DELETE"`: the value the request body must carry and the web page asks the user to type |
-| `AccountProfile` | `GET` / `PATCH /api/account` body: `userId`, `email` (only a proven address, else null), `displayName` (null until stored) |
+| `AccountCreateRequest` | `POST /api/account` body: `{ displayName }` |
+| `AccountProfile` | `GET` / `POST` / `PATCH /api/account` body: `userId`, `email` (only a proven address, else null), `displayName` (null until stored) |
 | `AccountProfileUpdateRequest` | `PATCH /api/account` body: `{ displayName }` |
 | `normalizeDisplayName`, `DISPLAY_NAME_MAX_LENGTH` | The tidied name, or null when it is not one (empty, over 60 characters, no letter or digit, control or direction-override characters, an email address, or "unknown"). The API and the web use the same rule |
-| `ACCOUNT_DELETE_IDENTITY_NOTE` | What the API response and the UI show: "Your sign-in itself is not deleted. Using SwatchWatch again with it starts a new, empty account." |
+| `ACCOUNT_DELETE_IDENTITY_NOTE` | What the API response and the UI show: "Your sign-in itself is not deleted. If you sign in again, you can start a new, empty account." |
+| `NO_ACCOUNT_CODE`, `isNoAccountError(error)` | `"no_account"`: the 401 of a good sign-in without an account (never started, or deleted), and the check for it on an API error |
 | `DeleteAccountRequest` | `DELETE /api/account` body: `{ confirm: "DELETE" }` |
 | `DeleteAccountResponse` | 200 body: `deleted: true`, `message` (the identity note), `mediaPending` (private photo blobs known to be still in storage, each counted once, left to the orphan-media sweep; normally 0) |
 | `DeleteAccountErrorCode` | `"confirmation_required"` (400) \| `"admin_account"` (403) \| `"owns_admin_data"` (409) \| `"delete_failed"` (500: the transaction rolled back, nothing was deleted) |
