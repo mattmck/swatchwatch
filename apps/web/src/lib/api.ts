@@ -79,6 +79,7 @@ import type {
   PolishListResponse,
   PolishFilters,
   GapSquaresResponse,
+  NearestColorsResponse,
   PolishImageMatchRequest,
   PolishImageMatchResponse,
   PolishImportCreateRequest,
@@ -354,6 +355,24 @@ export async function getGapSquares(options?: { signal?: AbortSignal }): Promise
     signal: options?.signal,
   });
   return handleResponse<GapSquaresResponse>(response);
+}
+
+/**
+ * Per color, the nearest measured polish the user does not own (`GET /api/catalog/nearest-colors`,
+ * at most `NEAREST_COLORS_MAX` colors).
+ */
+export async function getNearestColors(
+  query: { hexes: readonly string[]; brand?: string; finish?: string },
+  options?: { signal?: AbortSignal }
+): Promise<NearestColorsResponse> {
+  const params = new URLSearchParams({ hex: query.hexes.map((hex) => hex.replace(/^#/, "")).join(",") });
+  if (query.brand) params.set("brand", query.brand);
+  if (query.finish) params.set("finish", query.finish);
+  const response = await fetch(`${API_BASE_URL}/catalog/nearest-colors?${params}`, {
+    headers: await getAuthHeaders(),
+    signal: options?.signal,
+  });
+  return handleResponse<NearestColorsResponse>(response);
 }
 
 /**

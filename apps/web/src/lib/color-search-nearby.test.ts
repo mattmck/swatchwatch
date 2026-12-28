@@ -2,22 +2,20 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   LatestLoader,
-  MAX_NEAR_HEX_TARGETS,
-  contextNearbyTargets,
-  listNearbyTargets,
   nearbyQueryKey,
+  nearestColorsKey,
+  nearestFilterKey,
+  rankedColors,
   uniqueHexes,
-  type NearbyTargetsInput,
+  type RankedColorsInput,
 } from "./color-search-nearby";
 
-const base: NearbyTargetsInput = {
+const base: RankedColorsInput = {
   hoverHex: null,
   selectedHex: "#aa0000",
   focusedTargetHex: null,
   similarMode: false,
-  paletteAnchors: [],
-  rawHarmonyColors: ["#00AA00", "#0000AA"],
-  paletteSlotHexes: [],
+  paletteHexes: ["#aa0000", "#00AA00", "#0000AA"],
 };
 
 describe("uniqueHexes", () => {
@@ -26,48 +24,41 @@ describe("uniqueHexes", () => {
   });
 });
 
-describe("listNearbyTargets", () => {
-  it("ranks a harmony list against the selected color and its harmonies, never the hover color", () => {
-    assert.deepEqual(listNearbyTargets({ ...base, hoverHex: "#123456" }), ["#AA0000", "#00AA00", "#0000AA"]);
+describe("rankedColors", () => {
+  it("ranks a harmony list by the colors the page shows for it, never the hover color", () => {
+    assert.deepEqual(rankedColors({ ...base, hoverHex: "#123456" }), ["#AA0000", "#00AA00", "#0000AA"]);
+  });
+
+  it("ranks by nothing while a harmony is still being moved to polishes (#1028)", () => {
+    assert.equal(rankedColors({ ...base, paletteHexes: null }), null);
   });
 
   it("follows the hover color in Similar mode, falling back to the selection", () => {
-    assert.deepEqual(listNearbyTargets({ ...base, similarMode: true, hoverHex: "#123456" }), ["#123456"]);
-    assert.deepEqual(listNearbyTargets({ ...base, similarMode: true }), ["#AA0000"]);
+    assert.deepEqual(rankedColors({ ...base, similarMode: true, hoverHex: "#123456" }), ["#123456"]);
+    assert.deepEqual(rankedColors({ ...base, similarMode: true, paletteHexes: null }), ["#AA0000"]);
+    assert.deepEqual(rankedColors({ ...base, similarMode: true, selectedHex: null }), []);
   });
 
   it("uses only the focused target when one is set", () => {
-    assert.deepEqual(listNearbyTargets({ ...base, focusedTargetHex: "#00aa00", hoverHex: "#123456" }), ["#00AA00"]);
-  });
-
-  it("is empty with no selection in harmony mode, and caps at the API limit", () => {
-    assert.deepEqual(listNearbyTargets({ ...base, selectedHex: null }), []);
-    const many = Array.from({ length: 40 }, (_, i) => `#0000${i.toString(16).padStart(2, "0")}`);
-    assert.equal(listNearbyTargets({ ...base, rawHarmonyColors: many }).length, MAX_NEAR_HEX_TARGETS);
+    assert.deepEqual(rankedColors({ ...base, focusedTargetHex: "#00aa00", hoverHex: "#123456" }), ["#00AA00"]);
   });
 });
 
-describe("contextNearbyTargets", () => {
-  it("covers selection, focus, anchors and harmonies but not the hover color", () => {
-    assert.deepEqual(
-      contextNearbyTargets({ ...base, hoverHex: "#123456", focusedTargetHex: "#00AA00", paletteAnchors: ["#ffffff"] }),
-      ["#AA0000", "#00AA00", "#FFFFFF", "#0000AA"],
-    );
+describe("nearestColorsKey", () => {
+  const answers = { filter: nearestFilterKey({}), byHex: new Map([["#AA0000", null], ["#00AA00", null]]) };
+
+  it("asks nothing for no color, and nothing twice", () => {
+    assert.equal(nearestColorsKey({ hexes: [] }, answers), null);
+    assert.equal(nearestColorsKey({ hexes: ["#00AA00"] }, answers), null);
   });
 
-  it("adds the recommended palettes' slots after the other targets, within the API limit", () => {
-    assert.deepEqual(
-      contextNearbyTargets({ ...base, paletteAnchors: ["#ffffff"], paletteSlotHexes: ["#ffffff", "#123456"] }),
-      ["#AA0000", "#FFFFFF", "#00AA00", "#0000AA", "#123456"],
+  it("asks again for one new color or another filter, whatever the order", () => {
+    assert.ok(nearestColorsKey({ hexes: ["#00AA00", "#123456"] }, answers));
+    assert.ok(nearestColorsKey({ hexes: ["#00AA00"], brand: "OPI" }, answers));
+    assert.equal(
+      nearestColorsKey({ hexes: ["#111111", "#222222"] }, answers),
+      nearestColorsKey({ hexes: ["#222222", "#111111"] }, answers),
     );
-    const many = Array.from({ length: 40 }, (_, i) => `#0000${i.toString(16).padStart(2, "0")}`);
-    assert.equal(contextNearbyTargets({ ...base, paletteSlotHexes: many }).length, MAX_NEAR_HEX_TARGETS);
-  });
-
-  it("does not change while only the hover color moves", () => {
-    const a = contextNearbyTargets({ ...base, similarMode: true, hoverHex: "#111111" });
-    const b = contextNearbyTargets({ ...base, similarMode: true, hoverHex: "#222222" });
-    assert.deepEqual(a, b);
   });
 });
 
@@ -90,6 +81,7 @@ function harness(minIntervalMs = 300) {
   const calls: { params: string; signal: AbortSignal; resolve: (v: string) => void; reject: (e: unknown) => void }[] = [];
   const loaded: [string, string][] = [];
   const failed: string[] = [];
+  const started: string[] = [];
   const loader = new LatestLoader<string, string>({
     minIntervalMs,
     now: () => now,
@@ -105,6 +97,7 @@ function harness(minIntervalMs = 300) {
       new Promise<string>((resolve, reject) => {
         calls.push({ params, signal, resolve, reject });
       }),
+    onStarted: (key) => started.push(key),
     onLoaded: (key, value) => loaded.push([key, value]),
     onFailed: (key) => failed.push(key),
   });
@@ -118,7 +111,7 @@ function harness(minIntervalMs = 300) {
     }
   };
   const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
-  return { loader, calls, loaded, failed, advance, flush, timers };
+  return { loader, calls, loaded, failed, started, advance, flush, timers };
 }
 
 describe("LatestLoader", () => {
@@ -153,23 +146,78 @@ describe("LatestLoader", () => {
     assert.deepEqual(h.calls.map((c) => c.params), ["a"]);
   });
 
-  it("never lets an older response overwrite a newer one, and aborts older requests once a newer one lands", async () => {
+  it("never lets an older answer replace a newer one, and aborts older requests once a newer one answers", async () => {
     const h = harness(0);
     h.loader.request("a", "a");
     h.loader.request("b", "b");
     h.loader.request("c", "c");
-    assert.equal(h.calls.length, 3);
+    assert.equal(h.calls[0].signal.aborted, false, "older requests run on");
     h.calls[1].resolve("rows-b");
     await h.flush();
     assert.deepEqual(h.loaded, [["b", "rows-b"]]);
     assert.equal(h.calls[0].signal.aborted, true, "older request a is aborted");
     assert.equal(h.calls[2].signal.aborted, false, "newer request c keeps running");
     h.calls[0].resolve("rows-a"); // late, stale
-    await h.flush();
     h.calls[2].resolve("rows-c");
     await h.flush();
     assert.deepEqual(h.loaded, [["b", "rows-b"], ["c", "rows-c"]]);
     assert.equal(h.loader.pendingCount, 0);
+  });
+
+  it("follows a drag when every answer takes longer than the interval", async () => {
+    const h = harness(300);
+    // A new color every 100 ms for three seconds; each answer takes 700 ms.
+    const due: { at: number; answer: () => void }[] = [];
+    let seen = 0;
+    const followed: number[] = [];
+    for (let t = 0; t <= 3000; t += 100) {
+      if (t > 0) h.advance(100);
+      h.loader.request(`k${t}`, `k${t}`);
+      for (; seen < h.calls.length; seen++) {
+        const call = h.calls[seen];
+        due.push({ at: t + 700, answer: () => call.resolve(call.params) });
+      }
+      while (due.length > 0 && due[0].at <= t) due.shift()!.answer();
+      await h.flush();
+      if (h.loaded.length > (followed.at(-1) ?? 0)) followed.push(h.loaded.length);
+    }
+    assert.ok(h.loaded.length >= 7, `the list moved ${h.loaded.length} times during the drag`);
+    assert.deepEqual(h.loaded.map(([key]) => key), [...h.loaded.map(([key]) => key)].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))));
+    for (const { answer } of due) answer();
+    h.advance(300);
+    h.calls.at(-1)!.resolve("last");
+    await h.flush();
+    assert.equal(h.loaded.at(-1)![0], "k3000");
+  });
+
+  it("keeps a newer failure when an older request answers after it, until its own retry (#1040)", async () => {
+    const h = harness(0);
+    h.loader.request("a", "a"); // slow, and it would succeed
+    h.loader.request("b", "b"); // fails at once
+    h.calls[1].reject(new Error("500"));
+    await h.flush();
+    assert.deepEqual(h.failed, ["b"]);
+    h.calls[0].resolve("rows-a");
+    await h.flush();
+    assert.equal(h.calls[0].signal.aborted, true);
+    assert.deepEqual(h.loaded, [], "nothing replaces the failure");
+    h.loader.request("b", "b");
+    h.calls[2].resolve("rows-b");
+    await h.flush();
+    assert.deepEqual(h.loaded, [["b", "rows-b"]]);
+  });
+
+  it("does not report the late failure of an older request", async () => {
+    const h = harness(0);
+    h.loader.request("a", "a");
+    h.loader.request("b", "b");
+    h.calls[0].reject(new Error("500"));
+    await h.flush();
+    assert.deepEqual(h.failed, []);
+    assert.equal(h.loader.pendingCount, 1, "b goes on");
+    h.calls[1].resolve("rows-b");
+    await h.flush();
+    assert.deepEqual(h.loaded, [["b", "rows-b"]]);
   });
 
   it("applies intermediate responses during a drag so the rows keep following the color", async () => {
@@ -194,6 +242,7 @@ describe("LatestLoader", () => {
     assert.deepEqual(h.failed, ["a"]);
     h.loader.request("a", "a");
     assert.equal(h.calls.length, 2);
+    assert.deepEqual(h.started, ["a", "a"], "the caller hears of the retry");
   });
 
   it("cancels everything on null and on dispose", () => {

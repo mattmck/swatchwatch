@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
+import { allUserFeatures, colorDistance } from "swatchwatch-shared";
 
 /** Color Search at phone width: a pink and a green, so the ranking shows which color the list follows. */
 const shade = (id: number, name: string, vendorHex: string, status: string | null) => ({
@@ -18,7 +19,52 @@ const shade = (id: number, name: string, vendorHex: string, status: string | nul
 const PINK = shade(1, "Hot Pink", "#C42060", null);
 const GREEN = shade(2, "Deep Green", "#18C280", "owned");
 
+type Shade = Omit<ReturnType<typeof shade>, "vendorHex"> & { vendorHex?: string; nameHex?: string };
+const serverError = (route: Route) => route.fulfill({ status: 500, json: { error: "Internal server error" } });
+
+/** The API over a small catalog, as it ranks: pages by the nearest of the colors, and one nearest per color. */
+async function mockCatalog(page: Page, catalog: Shade[]) {
+  const asked: string[] = [];
+  const hexes = (value: string) => value.split(",").map((hex) => `#${hex}`);
+  await page.route("**/api/polishes?*", (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url.search);
+    const query = url.searchParams;
+    const targets = hexes(query.get("nearHex") ?? "");
+    const pageSize = Number(query.get("pageSize") ?? 50);
+    const rows = catalog
+      .filter((p) => !query.has("status") || query.get("status") === p.status)
+      .filter((p) => !query.has("brand") || query.get("brand") === p.brand);
+    if (query.has("nearHex")) {
+      const near = (p: Shade) => Math.min(...targets.map((hex) => colorDistance(hex, p.vendorHex!)));
+      rows.sort((a, b) => near(a) - near(b));
+    }
+    return route.fulfill({ json: { polishes: rows.slice(0, pageSize), total: rows.length, page: 1, pageSize } });
+  });
+  await page.route("**/api/catalog/nearest-colors?*", (route) => {
+    const url = new URL(route.request().url());
+    asked.push(url.search);
+    const brand = url.searchParams.get("brand");
+    const colors = hexes(url.searchParams.get("hex")!).map((hex) => {
+      const [nearest] = catalog
+        .filter((p) => p.status !== "owned" && p.vendorHex && (!brand || brand === p.brand))
+        .map((p) => ({ shadeId: p.id, brand: p.brand, name: p.name, hex: p.vendorHex!, distance: colorDistance(hex, p.vendorHex!) }))
+        .sort((a, b) => a.distance - b.distance);
+      return { hex, nearest: nearest ?? null };
+    });
+    return route.fulfill({ json: { colors } });
+  });
+  return asked;
+}
+
 async function mockShades(page: Page) {
+  await page.route("**/api/catalog/nearest-colors?*", (route) =>
+    route.fulfill({
+      json: {
+        colors: new URL(route.request().url()).searchParams.get("hex")!.split(",").map((hex) => ({ hex: `#${hex}`, nearest: null })),
+      },
+    })
+  );
   await page.route("**/api/polishes?*", (route) => {
     const query = new URL(route.request().url()).searchParams;
     const polishes = query.has("nearHex") ? [PINK, GREEN] : [GREEN];
@@ -76,6 +122,7 @@ test("the Wishlist filter asks for the wishlist nearest the color (#926)", async
 });
 
 test("a color guessed from the name is not one the user has (#929)", async ({ page }) => {
+  await mockShades(page);
   const guess = { ...shade(4, "Mirage", "", "owned"), vendorHex: undefined, nameHex: "#C2185B" };
   await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [guess], total: 1, page: 1, pageSize: 120 } }));
   await page.goto("/polishes/search/?color=c2185b");
@@ -206,3 +253,304 @@ test("owned polishes still loading are not called missing", async ({ page }) => 
   await expect(page.getByText("Loading your collection…")).toBeVisible();
   await expect(page.getByText("Nothing fits these filters.")).toHaveCount(0);
 });
+
+const VIOLET = shade(400, "Orion's Belt", "#5B3FD8", null);
+/** 300 reds around #C4113C: more than any page holds, as in the real catalog. */
+const REDS = Array.from({ length: 300 }, (_, i) =>
+  shade(100 + i, `Red ${i}`, `#C4${(0x11 + (i % 20)).toString(16)}${(0x3c + Math.floor(i / 20)).toString(16)}`.toUpperCase(), null)
+).map((red, i) => ({ ...red, id: `r${i}`, shadeId: `r${i}` }));
+
+for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 }]) {
+  test.describe(`at ${viewport.width} px`, () => {
+    test.use({ viewport });
+
+    test("a palette color the catalog has is one to buy, however many polishes the others have (#1040)", async ({ page }) => {
+      await mockCatalog(page, [...REDS, VIOLET]);
+      await page.goto("/polishes/search/?color=C4113C&harmony=tetradic");
+      // The audit's example: Orion's Belt is 0.035 from #6A4AD6, well inside the limit of 0.075.
+      await expect(page.getByRole("button", { name: /^blue \(#6A4AD6\): Buy, for example Orion's Belt by OPI/ })).toBeVisible();
+      // The olive has nothing near it: that is said, with how near is near and what comes closest.
+      await expect(page.getByRole("button", { name: /#7A6E00\): No match, nothing is 85% or better\. Closest: Red \d+ by OPI, \d+%$/ })).toBeVisible();
+    });
+
+    test("palettes built from my polishes list the nearest polishes of the catalog (#1028)", async ({ page }) => {
+      const mine = shade(1, "My Silver", "#C0C0C0", "owned");
+      const same = shade(2, "Avalanche", "#C0C0C0", null);
+      // Near the harmony's own colors, which is what the page used to ask for.
+      const decoys = Array.from({ length: 300 }, (_, i) => ({ ...shade(500 + i, `Teal ${i}`, "#1BC5C9", null) }));
+      const asked = await mockCatalog(page, [mine, same, ...decoys]);
+      await page.goto("/polishes/search/?color=E3B23C&harmony=complementary&set=collection");
+      await expect(names(page).first()).toContainText("My Silver");
+      await expect(names(page).nth(1)).toContainText("Avalanche");
+      expect(asked.filter((query) => query.includes("nearHex"))).toEqual([expect.stringContaining("nearHex=E3B23C%2CC0C0C0")]);
+    });
+
+    test("a color with nothing near it lists the closest polishes and says how far they are", async ({ page }) => {
+      await mockCatalog(page, REDS);
+      await page.goto("/polishes/search/?color=18C280");
+      await expect(page.getByText(/^Nothing here is an 85% match or better for this light green\. Closest: Red \d+ by OPI, \d+%\.$/)).toBeVisible();
+      await expect(names(page).first()).toContainText(/Red \d+/);
+    });
+
+    test("a failed load says so, keeps the color and the filters, and can be tried again (#1040)", async ({ page }) => {
+      await page.route("**/api/polishes?*", serverError);
+      await page.route("**/api/catalog/nearest-colors?*", serverError);
+      await page.goto("/polishes/search/?color=C4113C&harmony=tetradic&brand=OPI");
+      const main = page.getByRole("main");
+      const list = main.getByRole("alert").filter({ hasText: "The polishes for this color didn’t load. Something went wrong on our side." });
+      await expect(list).toBeVisible();
+      await expect(main.getByText(/Your collection didn’t load, so we can’t say which colors you have/)).toBeVisible();
+      await expect(main.getByText("Couldn’t check", { exact: true })).toBeVisible();
+      await expect(main.getByText("Nothing fits these filters.")).toHaveCount(0);
+      await expect(main.getByRole("button", { name: /No match/ })).toHaveCount(0);
+      await expect(page.getByText("Internal server error")).toHaveCount(0);
+
+      await mockCatalog(page, [...REDS, VIOLET]);
+      await list.getByRole("button", { name: "Try again" }).click();
+      await expect(names(page).first()).toContainText(/Red \d+/);
+      await main.getByRole("alert").getByRole("button", { name: "Try again" }).click();
+      await expect(main.getByRole("button", { name: /#6A4AD6\): Buy/ })).toBeVisible();
+      await expect(main.getByRole("alert")).toHaveCount(0);
+      await expect(page).toHaveURL(/color=C4113C.*brand=OPI/);
+    });
+
+    test("offline is called offline, and a slow answer is waited for", async ({ page, context }) => {
+      const asked = await mockCatalog(page, [...REDS, VIOLET]);
+      await page.goto("/polishes/search/?color=C4113C");
+      await expect(names(page).first()).toContainText(/Red \d+/);
+      await page.route("**/api/polishes?*", (route) => route.abort());
+      await context.setOffline(true);
+      await page.getByLabel("Color", { exact: true }).fill("#5b3fd8");
+      const alert = page.getByRole("main").getByRole("alert");
+      await expect(alert).toContainText("You're offline.");
+      await expect(names(page)).toHaveCount(0);
+
+      await context.setOffline(false);
+      let answer = () => {};
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      await page.unroute("**/api/polishes?*");
+      await mockCatalog(page, [...REDS, VIOLET]);
+      await page.route("**/api/polishes?*", async (route) => {
+        await held;
+        await route.fallback();
+      });
+      await alert.getByRole("button", { name: "Try again" }).click();
+      await expect(alert.getByRole("button")).toHaveText("Trying…");
+      answer();
+      await expect(names(page).first()).toContainText("Orion's Belt");
+      expect(new Set(asked).size).toBe(asked.length);
+    });
+  });
+}
+
+test("a slow answer for an earlier color does not take away a failure and its Try again (#1040)", async ({ page }) => {
+  await mockCatalog(page, [...REDS, VIOLET]);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let late = 0;
+  // Everything about the red waits; everything about the violet after it fails at once, once.
+  for (const [url, isRed] of [
+    ["**/api/polishes?*nearHex=*", /nearHex=C4113C/],
+    ["**/api/catalog/nearest-colors?*", /hex=C4113C/],
+  ] as const) {
+    let failed = false;
+    await page.route(url, async (route) => {
+      if (isRed.test(route.request().url())) {
+        await held;
+        await route.fallback().catch(() => {});
+        late++;
+        return;
+      }
+      if (failed) return route.fallback();
+      failed = true;
+      return serverError(route);
+    });
+  }
+  await page.goto("/polishes/search/?color=C4113C&harmony=complementary");
+  const main = page.getByRole("main");
+  await expect(main.getByText("Looking for the closest polishes…")).toBeVisible();
+  await page.getByLabel("Color", { exact: true }).fill("#5b3fd8");
+  const list = main.getByRole("alert").filter({ hasText: "The polishes for this color didn’t load." });
+  const palettes = main.getByRole("alert").filter({ hasText: "We couldn’t check which colors you can buy." });
+  await expect(list).toBeVisible();
+  await expect(palettes).toBeVisible();
+
+  answer();
+  await expect.poll(() => late).toBe(2);
+  // Time for a late answer to be drawn, if it were.
+  await page.waitForTimeout(500);
+  await expect(list).toBeVisible();
+  await expect(palettes).toBeVisible();
+  await list.getByRole("button", { name: "Try again" }).click();
+  await expect(names(page).first()).toContainText("Orion's Belt");
+  await palettes.getByRole("button", { name: "Try again" }).click();
+  await expect(main.getByRole("button", { name: /#5B3FD8\): Buy, for example Orion's Belt/ })).toBeVisible();
+  await expect(main.getByRole("alert")).toHaveCount(0);
+});
+
+test("with the panel folded, a harmony the catalog's colors did not load for says so over the list (#1040)", async ({ page }) => {
+  const asked = await mockCatalog(page, [...REDS, VIOLET]);
+  let fail = true;
+  await page.route("**/api/catalog/nearest-colors?*", (route) => (fail ? serverError(route) : route.fallback()));
+  await page.goto("/polishes/search/?color=C4113C&harmony=complementary&set=all");
+  await page.getByRole("button", { name: "Collapse harmonies panel" }).click();
+  const main = page.getByRole("main");
+  const notice = main.getByRole("alert").filter({ hasText: "The catalog’s nearest colors didn’t load, so this list goes by the harmony’s own colors." });
+  await expect(notice).toBeVisible();
+  await expect(names(page).first()).toContainText(/Red \d+/);
+  fail = false;
+  await notice.getByRole("button", { name: "Try again" }).click();
+  await expect(main.getByRole("alert")).toHaveCount(0);
+  // The list is now ranked by the catalog's own color, not by the plain harmony color.
+  await expect.poll(() => new URLSearchParams(asked.filter((query) => query.includes("nearHex")).at(-1)).get("nearHex")).toBe("C4113C,5B3FD8");
+});
+
+test("a collection that did not load is announced once, and its notice stays with the focus while it is tried again (#1040)", async ({ page }) => {
+  await mockCatalog(page, [...REDS, GREEN]);
+  let answer = () => {};
+  let held: Promise<void> | null = null;
+  let fail = true;
+  await page.route("**/api/polishes?status=owned*", async (route) => {
+    await held;
+    return fail ? serverError(route) : route.fallback();
+  });
+  await page.goto("/polishes/search/?color=C4113C&harmony=complementary&scope=collection&wheel=snap&set=collection");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("button", { name: "Try again" })).toHaveCount(3);
+  await expect(main.getByRole("alert")).toHaveCount(1);
+  await expect(main.getByRole("alert")).toContainText("Your collection didn’t load.");
+
+  held = new Promise((resolve) => (answer = resolve));
+  const retry = main.getByRole("alert").getByRole("button");
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  await expect(retry).toHaveText("Trying…");
+  await expect(retry).toBeFocused();
+  answer();
+  await expect(retry).toHaveText("Try again");
+  await expect(retry).toBeFocused();
+
+  fail = false;
+  await page.keyboard.press("Enter");
+  await expect(names(page)).toHaveCount(1);
+  await expect(main.getByRole("alert")).toHaveCount(0);
+  // Not lost to the top of the page: on the card the button was in.
+  await expect(page.locator("[data-slot=card]:focus")).toContainText("Polishes for this harmony");
+});
+
+test("a collection that did not load is announced without a picked color too (#1040)", async ({ page }) => {
+  await mockCatalog(page, REDS);
+  await page.route("**/api/polishes?status=owned*", serverError);
+  await page.goto("/polishes/search/?scope=collection&harmony=triadic");
+  const main = page.getByRole("main");
+  await expect(main.getByText(/^Tap a color on the wheel/)).toBeVisible();
+  await expect(main.getByRole("alert")).toHaveCount(1);
+  await expect(main.getByRole("alert")).toContainText("Your collection didn’t load");
+});
+
+test("an old failure is not shown while its color is being asked for again (#1040)", async ({ page }) => {
+  await mockCatalog(page, [...REDS, VIOLET]);
+  let first = true;
+  // The red fails once; after that nothing answers, neither the violet nor the red.
+  await page.route("**/api/polishes?*nearHex=*", (route) => {
+    if (!first) return;
+    first = false;
+    return serverError(route);
+  });
+  await page.goto("/polishes/search/?color=C4113C");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("alert")).toContainText("The polishes for this color didn’t load.");
+  await page.getByLabel("Color", { exact: true }).fill("#5b3fd8");
+  await expect(main.getByText("Looking for the closest polishes…")).toBeVisible();
+  const again = page.waitForRequest(/nearHex=C4113C/);
+  await page.getByLabel("Color", { exact: true }).fill("#c4113c");
+  await again;
+  await expect(main.getByText("Looking for the closest polishes…")).toBeVisible();
+  await expect(main.getByRole("alert")).toHaveCount(0);
+});
+
+test("how far the closest polish is goes into a live region that was there before it (#1040)", async ({ page }) => {
+  await mockCatalog(page, REDS);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/polishes?*nearHex=*", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto("/polishes/search/?color=18C280");
+  await expect(page.getByRole("main").getByText("Looking for the closest polishes…")).toBeVisible();
+  const region = await page.locator("main [data-slot=card-content] > p[aria-live=polite]").elementHandle();
+  expect(await region!.textContent()).toBe("");
+  answer();
+  await expect.poll(() => region!.textContent()).toContain("Nothing here is an 85% match or better");
+  expect(await region!.evaluate((element) => element.isConnected)).toBe(true);
+});
+
+for (const width of [375, 1280]) {
+  test(`Back brings the picked color back after Color Search was opened afresh at ${width} px (#1040)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await mockCatalog(page, [...REDS, VIOLET]);
+    // With every feature on, the phone's bar holds Color Search under More.
+    await page.route("**/api/config/flags", (route) => route.fulfill({ json: { features: allUserFeatures(true) } }));
+    await page.goto("/polishes/search/");
+    await page.getByLabel("Color", { exact: true }).fill("#c4113c");
+    await expect(page).toHaveURL(/\?color=C4113C$/);
+    if (width < 768) await page.getByRole("button", { name: /^More/ }).click();
+    await page.getByRole("link", { name: "Color Search", exact: true }).click();
+    await expect(page).toHaveURL(/\/polishes\/search\/$/);
+    await expect(page.getByLabel("Color", { exact: true })).toHaveValue("#ffffff");
+    await page.goBack();
+    await expect(page.getByLabel("Color", { exact: true })).toHaveValue("#c4113c");
+    await expect(names(page).first()).toContainText(/Red \d+/);
+    // Longer than the page waits before it writes its state to the address.
+    await page.waitForTimeout(400);
+    await expect(page).toHaveURL(/\?color=C4113C$/);
+  });
+}
+
+test("nothing is asked for twice, and a folded palette asks for nothing", async ({ page }) => {
+  const asked = await mockCatalog(page, [...REDS, VIOLET, GREEN]);
+  await page.goto("/polishes/search/?color=C4113C");
+  await expect(names(page).first()).toContainText(/Red \d+/);
+  expect(asked.some((query) => query.includes("?hex="))).toBe(false);
+  await page.getByRole("button", { name: "Expand harmonies panel" }).click();
+  await expect(page.getByRole("button", { name: /#6A4AD6\): Buy/ }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Tetradic", exact: true }).click();
+  // The collection, the closest list, the palettes' colors (once for all of them), the harmony's list.
+  await expect.poll(() => asked.length).toBe(4);
+  // Owned polishes are all here: ranked without a request.
+  await page.getByRole("button", { name: "My Collection" }).click();
+  await expect(names(page)).toHaveCount(1);
+  await expect(names(page)).toContainText("Deep Green");
+  await page.getByRole("button", { name: "All", exact: true }).last().click();
+  await expect(names(page).first()).toContainText(/Red \d+/);
+  expect(asked.filter((query, i) => asked.indexOf(query) !== i)).toEqual([]);
+  expect(asked).toHaveLength(4);
+});
+
+for (const width of [320, 375, 667, 768]) {
+  test(`controls are 44 px and apart from each other at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 });
+    await mockCatalog(page, [GREEN, ...REDS]);
+    await page.goto("/polishes/search/?color=18C280&harmony=tetradic&focus=18C280,C4113C,1E3A8A,FFD700,2F4F4F,6A0DAD,FF7F50,9FD3C7");
+    await expect(names(page).first()).toContainText("Deep Green");
+    const problems = await page.getByRole("main").evaluate((main) => {
+      const boxes = [...main.querySelectorAll<HTMLElement>("button, input[type=range]")]
+        .filter((el) => el.offsetParent)
+        .map((el) => ({ el, name: el.getAttribute("aria-label") ?? el.textContent ?? "", box: el.getBoundingClientRect() }));
+      const found: string[] = [];
+      for (const { name, box } of boxes) {
+        if (box.width < 43.5 || box.height < 43.5) found.push(`${name}: ${box.width} x ${box.height}`);
+      }
+      for (const a of boxes) for (const b of boxes) {
+        if (a === b || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        const x = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+        const y = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+        if (x > 1 && y > 1) found.push(`${a.name} over ${b.name}: ${x} x ${y}`);
+      }
+      if (document.documentElement.scrollWidth > innerWidth) found.push("the page scrolls sideways");
+      return found;
+    });
+    expect(problems).toEqual([]);
+  });
+}

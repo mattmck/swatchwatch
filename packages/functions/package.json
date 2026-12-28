@@ -13,6 +13,7 @@
     "eval:bottle": "npm run build --workspace=swatchwatch-shared && npm run build && node dist/eval/bottle/cli.js",
     "eval:bottle:replay": "bash scripts/bottle-replay.sh",
     "eval:bottle:import": "npm run build --workspace=swatchwatch-shared && npm run build && node dist/eval/bottle/import/cli.js",
+    "eval:color-search": "npm run build --workspace=swatchwatch-shared && node scripts/eval-color-search.cjs",
     "eval:hex:populate": "npm run build --workspace=swatchwatch-shared && npm run build && node dist/eval/hex/populate.js",
     "backfill:image-variants": "node scripts/backfill-image-variants.cjs",
     "dedupe:gallery-images": "node scripts/dedupe-gallery-images.cjs",

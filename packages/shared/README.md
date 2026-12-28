@@ -615,6 +615,7 @@ The "add it as new" card for a bottle the catalog could not match. Pure.
 | `CollectionGapCell` | Count per hue/lightness cell |
 | `CollectionGapAnalysis` | Structured gap-analysis output (`cells`, `missing`, `underrepresented`) |
 | `GapSquaresResponse`, `GapCellSupply` | `GET /api/catalog/gap-squares`: per gap cell key, how many shades the caller could add (`available`) and how many of those have a measured color (`measured`) |
+| `NearestColorsResponse`, `NearestColorMatch`, `NEAREST_COLORS_MAX` | `GET /api/catalog/nearest-colors`: per color asked for (at most 128), the nearest measured polish the caller does not own and its OKLAB distance, or null (#1040) |
 
 ### `types/color-match.ts`
 
