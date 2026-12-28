@@ -305,6 +305,7 @@ This works for both `ciamlogin.com` (External ID) and `b2clogin.com` (legacy B2C
 
 - **Sites:** one row per `data_source` with kind, connector, on/off, the permission chip (with the "On, no OK recorded" warning), last job, live listings and shades. The side panel (`site-panel.tsx`) runs Mark asked, Record OK & turn on, Record decline, No OK needed (date and note), Turn on / Turn off, the images toggle and Run (one `POST /api/ingestion/jobs`), and shows the source's audit history. Turning on without an OK asks first and sends `override: true`. Non-store sources are read-only.
 - **Brands:** one row per `brand`, zero-shade ones included, with color / other shade counts, own store, retailers, blocker and latest ingest, and a Supplied by filter. **+ Add brand** creates one (a 409 `brand_exists` names the existing brand). The side panel (`brand-panel.tsx`) edits the brand's ingest profile: website, platform, blocker presets or free text, notes and own store.
+- On a wide window (`lg` and up) either side panel stays on screen while the list scrolls (`SOURCE_PANEL_CLASS` in `sites-table.tsx`: sticky, scrolling in itself when taller than the window); below that it sits under the list and `bringIntoView` scrolls to it.
 - Calls go through the Sources functions in `lib/api.ts` (`/api/sources-admin/*`, `/api/brands-admin/*`); every write is audited on the server.
 
 ## Offline: saved copy of the collection
