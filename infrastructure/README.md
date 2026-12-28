@@ -117,6 +117,10 @@ The workflow creates the state container automatically if it does not exist.
 The workflow reads the `pg-password` secret from Key Vault and exports it as `TF_VAR_pg_admin_password` for Terraform.
 In external OpenAI mode (`CREATE_OPENAI_RESOURCES=false`), the workflow resolves the OpenAI account name from `OPENAI_ACCOUNT_NAME`, Terraform output, or endpoint hostname and loads that account key into `TF_VAR_openai_api_key` before Terraform runs.
 
+### Database password for migrations
+
+The `Deploy Functions` job has no `DATABASE_URL` GitHub secret. Before migrating, `deploy.yml` runs `.github/scripts/load-database-url.sh`, which reads the server's host and administrator login from Azure and the password from the Key Vault secret `pg-password` (the one Terraform writes and the Function App reads), and sets `DATABASE_URL` for the steps that follow. A password rotation is therefore one change, in the vault. The job fails if the secret or the Terraform outputs `key_vault_name`, `postgres_server_name` or `postgres_database_name` are missing; it no longer skips the migrations.
+
 ### Migrations from a runner outside Azure
 
 The Postgres firewall has one rule, `AllowAzureServices`. A GitHub-hosted runner is not always in Azure: a `Deploy Functions` job whose runner region is, for example, `us-east-1` or `us-west-2` (see `Region:` under "Set up job") is dropped by the firewall, and `npm run migrate` used to fail after about 130 seconds with `connect ETIMEDOUT` (#599). Before migrating, `deploy.yml` runs `.github/scripts/db-firewall.sh open`, which probes the server:
