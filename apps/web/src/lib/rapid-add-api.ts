@@ -1,4 +1,5 @@
 import type { CaptureUndoRequest, CaptureUndoResponse } from "swatchwatch-shared";
+import { noticeNoAccount } from "./account-gate";
 import { API_BASE_URL, ApiError, getAuthHeaders } from "./api";
 
 /**
@@ -12,6 +13,10 @@ export async function undoCaptureSave(captureId: string, request: CaptureUndoReq
     body: JSON.stringify(request),
   });
   const body = await response.json().catch(() => ({ error: "Unknown error" }));
-  if (!response.ok) throw new ApiError(response.status, body.error ?? "Request failed", body);
+  if (!response.ok) {
+    const failure = new ApiError(response.status, body.error ?? "Request failed", body);
+    noticeNoAccount(failure);
+    throw failure;
+  }
   return body as CaptureUndoResponse;
 }

@@ -310,9 +310,9 @@ export interface PolishCreateRequest {
    */
   archiveReason?: ArchiveReason;
   /**
-   * Undo of an archive (the toast's Undo): with a non-archived `status`, removes the reason
-   * event recorded for the current archive. Not allowed with `status: "archived"` or
-   * `archiveReason`.
+   * Undo of an archive (the toast's Undo): puts back the status and the bottles the archive recorded and
+   * removes its event. `status` and `quantity` count only for an archive with no such record. Changes nothing
+   * when the polish is not archived. Not allowed with `status: "archived"` or `archiveReason`.
    */
   undoArchive?: boolean;
   /** ISO-8601 date or date-time the polish was first tried; `null` clears it (back to untried). */
@@ -383,7 +383,8 @@ export interface PolishDeleteRequest {
 
 /**
  * 409 of `DELETE /api/polishes/{id}` without `confirmed`: the row carries something of the user's own
- * (`details`), which would go with it. Nothing was deleted: ask the user, naming it.
+ * (`details`), which would go with it. Nothing was deleted: ask the user, naming it. `details` is empty for a
+ * wishlist polish that was archived, owned or in Destash before and holds nothing else: send `offWishlist`.
  */
 export interface PolishHasDetailsResponse {
   error: string;

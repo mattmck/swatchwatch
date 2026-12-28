@@ -14,7 +14,7 @@ import { NoColorNote } from "@/components/no-color-note";
 import { Button } from "@/components/ui/button";
 import { ViewSwitch } from "@/components/view-switch";
 import { getCurrentUserId, getPolishDupes, listAllPolishes, listLookShares } from "@/lib/api";
-import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
 import { readStoredSkinTone, writeStoredSkinTone } from "@/lib/looks-skin-tone";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -413,7 +413,7 @@ function LooksPageContent() {
           toast.success("Added to wishlist", { description: `${row.brand} ${row.name} is on your wishlist.` });
         } catch (error) {
           if (error instanceof PolishChangedError) {
-            const { title, description } = changedElsewhereMessage(error.current);
+            const { title, description } = notWrittenMessage(error);
             toast(title, { description });
             return;
           }

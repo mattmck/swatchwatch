@@ -646,7 +646,11 @@ CREATE TABLE admin_audit_event (
       -- #969 (migration 20261226232106956): target_user_id NULL, the feature's name in changes
       'feature_flag.update',
       -- #1023 (migration 20261227140504028): target_user_id NULL, the code and shades in changes
-      'barcode.move', 'barcode.retire', 'barcode.promote', 'barcode.dismiss'
+      'barcode.move', 'barcode.retire', 'barcode.promote', 'barcode.dismiss',
+      -- admin Settings tab (migration 20261228220000000, lib/runtime-settings.ts): a runtime
+      -- setting override saved or removed; target_user_id NULL, the setting name and the value
+      -- before and after in changes
+      'setting.override', 'setting.reset'
     ))
 );
 
@@ -665,6 +669,9 @@ CREATE TABLE user_external_identities (
 CREATE INDEX idx_user_external_identities_user_id
   ON user_external_identities(user_id);
 
+-- System-wide settings. `ingestion` holds the global ingestion switches. Keys `runtime:<ENV_NAME>`
+-- are runtime setting overrides (lib/runtime-settings.ts, admin Settings tab): the value is a JSON
+-- string that replaces that Function App setting on every running instance.
 CREATE TABLE app_settings (
   setting_key TEXT PRIMARY KEY,
   setting_value JSONB NOT NULL,

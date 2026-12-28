@@ -16,8 +16,9 @@ import { USER_FEATURES_STORAGE_KEY } from "./user-features-store";
  *
  * `DELETE /api/account` removes the server data. The browser also holds copies of the user's own
  * data (saved looks waiting to upload, the Rapid Add shelf, saved API responses, skin tone), and a
- * look still waiting to upload would be sent to the new, empty account the next time the app is used. So the
- * page clears them with `clearLocalAccountData` once the server has confirmed the delete.
+ * look still waiting to upload would be sent to a new account started with the same sign-in. So the
+ * page clears them with `clearLocalAccountData` once the server has confirmed the delete, and
+ * `AccountGate` does when it finds that the account was deleted elsewhere.
  */
 
 // The confirmation check and the failure messages are shared with the mobile app.

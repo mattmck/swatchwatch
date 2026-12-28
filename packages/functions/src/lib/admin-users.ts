@@ -16,7 +16,7 @@ import {
  * Admin user management (issue #45): list query parsing + SQL, PATCH validation and planning,
  * and the `admin_audit_event` writer. Handlers live in `functions/admin-users.ts`.
  *
- * Role is deliberately not editable: `getOrCreateUser` (lib/auth.ts) rewrites `app_user.role`
+ * Role is deliberately not editable: `findOrLinkUser` (lib/auth.ts) rewrites `app_user.role`
  * from the Entra `roles` claim on every sign-in, so Entra app-role assignment is authoritative.
  */
 

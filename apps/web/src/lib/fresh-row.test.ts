@@ -1,9 +1,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { Polish, PolishUpdateRequest } from "swatchwatch-shared";
+import type { Polish, PolishDeleteRequest, PolishUpdateRequest } from "swatchwatch-shared";
 import { ApiError } from "./api";
 import { collectionActionRequest } from "./collection-actions";
-import { changedElsewhereMessage, changeFreshPolish, offWishlistMessage, PolishChangedError } from "./fresh-row";
+import {
+  changedElsewhereMessage,
+  changeFreshPolish,
+  EarlierChangeFailedError,
+  notWrittenMessage,
+  offWishlistMessage,
+  PolishChangedError,
+} from "./fresh-row";
 import { quantityChangeUpdate } from "./inventory-status";
 
 const polish = (overrides: Partial<Polish>): Polish => ({
@@ -31,11 +38,11 @@ function server(row: Polish, photo = false) {
         writes.push(`PUT ${JSON.stringify(body)}`);
         return { ...row, ...body } as Polish;
       },
+      getNailPhoto: async () => ({ photo: photo ? ({} as never) : null }),
       deletePolish: async (_id: string | number, how: object = {}) => {
         writes.push(`DELETE ${JSON.stringify(how)}`);
         return { message: "", id: "70" };
       },
-      getNailPhoto: async () => ({ photo: photo ? ({} as never) : null }),
     },
   };
 }
@@ -91,8 +98,8 @@ describe("changeFreshPolish", () => {
         log.push(`wrote ${row.quantity}`);
         return row;
       },
-      deletePolish: async () => ({ message: "", id: "70" }),
       getNailPhoto: async () => ({ photo: null }),
+      deletePolish: async () => ({ message: "", id: "70" }),
     };
     const more = (now: Polish) => ({ method: "update" as const, body: quantityChangeUpdate(now, 1) });
     const shown = polish({ status: "owned", quantity: 1 });
@@ -166,6 +173,7 @@ describe("changeFreshPolish", () => {
     const { api } = server(wished);
     const guarded = {
       ...api,
+      getNailPhoto: async () => ({ photo: null }),
       deletePolish: async (_id: string | number, how: { confirmed?: boolean } = {}) => {
         sent.push(how);
         if (!how.confirmed) throw new ApiError(409, "no", { code: "polish_has_details", details: ["notes", "photo"] });
@@ -212,10 +220,10 @@ function racing(first: Polish, meanwhile: (Partial<Polish> | null)[]) {
         row = { ...row, ...fields, updatedAt: `${row.updatedAt}!` } as Polish;
         return row;
       },
+      getNailPhoto: async () => ({ photo: null }),
       deletePolish: async () => {
         throw refuse();
       },
-      getNailPhoto: async () => ({ photo: null }),
     },
   };
 }
@@ -263,8 +271,8 @@ describe("changeFreshPolish, when the answer is lost", () => {
         return after;
       },
       updatePolish: () => Promise.reject(error),
-      deletePolish: () => Promise.reject(error),
       getNailPhoto: async () => ({ photo: null }),
+      deletePolish: () => Promise.reject(error),
     };
   }
   const later = "2026-01-01T00:00:09.000Z";
@@ -301,8 +309,8 @@ describe("changeFreshPolish, when the answer is lost", () => {
         }
         return row;
       },
-      deletePolish: () => Promise.reject(lost),
       getNailPhoto: async () => ({ photo: null }),
+      deletePolish: () => Promise.reject(lost),
     };
     const shown = row;
     const less = (now: Polish) => ({ method: "update" as const, body: quantityChangeUpdate(now, -1) });
@@ -328,6 +336,120 @@ describe("changeFreshPolish, when the answer is lost", () => {
       assert.equal((err as PolishChangedError).current, other);
       return true;
     });
+  });
+});
+
+describe("changeFreshPolish, after a change of the user's own failed", () => {
+  const down = new ApiError(500, "down");
+  const more = (now: Polish) => ({ method: "update" as const, body: quantityChangeUpdate(now, 1) });
+  /** An API whose first writes fail. */
+  function failing(first: Polish, failures: number) {
+    let row = first;
+    return {
+      become: (next: Partial<Polish>) => (row = { ...row, ...next }),
+      api: {
+        getPolish: async () => row,
+        updatePolish: async (_id: string | number, { expected: _expected, ...body }: PolishUpdateRequest) => {
+          if (failures-- > 0) throw down;
+          row = { ...row, ...body, updatedAt: `${row.updatedAt}+` } as Polish;
+          return row;
+        },
+        getNailPhoto: async () => ({ photo: null }),
+        deletePolish: () => Promise.reject(down),
+      },
+    };
+  }
+
+  it("does not blame someone else for a + tapped while the Add was failing", async () => {
+    const listed = polish({ id: "failed-add", status: null, quantity: undefined });
+    const { api } = failing(listed, 1);
+    const drawn = { ...listed, status: "owned" as const, quantity: 1 };
+    const [added, one, two] = await Promise.allSettled([
+      changeFreshPolish(listed, add, { api }),
+      changeFreshPolish(drawn, more, { api }),
+      changeFreshPolish({ ...drawn, quantity: 2 }, more, { api }),
+    ]);
+    assert.equal(added.status === "rejected" && added.reason, down);
+    for (const later of [one, two]) {
+      assert.ok(later.status === "rejected" && later.reason instanceof EarlierChangeFailedError);
+      assert.equal(later.reason.current, listed, "the row can be shown as it is");
+      assert.deepEqual(notWrittenMessage(later.reason), {
+        title: "OPI Big Apple Red wasn’t added",
+        description: "The add did not go through, so there is nothing to change yet. Try adding it again.",
+      });
+    }
+    // The row shows what is there again, and the same tap works.
+    assert.equal((await changeFreshPolish(listed, add, { api })).quantity, 1);
+    assert.equal((await changeFreshPolish(drawn, more, { api })).quantity, 2);
+  });
+
+  it("counts a + from what there is when the + before it failed", async () => {
+    const owned = polish({ id: "failed-more", status: "owned", quantity: 1 });
+    const { api } = failing(owned, 1);
+    const [first, second] = await Promise.allSettled([
+      changeFreshPolish(owned, more, { api }),
+      changeFreshPolish({ ...owned, quantity: 2 }, more, { api }),
+    ]);
+    assert.equal(first.status, "rejected");
+    assert.equal(second.status === "fulfilled" && second.value.quantity, 2);
+  });
+
+  it("still says so when someone else did change it", async () => {
+    const owned = polish({ id: "failed-and-changed", status: "owned", quantity: 1 });
+    const { api, become } = failing(owned, 1);
+    await assert.rejects(changeFreshPolish(owned, more, { api }), down);
+    become({ status: "archived" });
+    const error = await changeFreshPolish(owned, more, { api }).catch((err: unknown) => err);
+    assert.ok(error instanceof PolishChangedError && !(error instanceof EarlierChangeFailedError));
+    assert.equal(notWrittenMessage(error).title, "OPI Big Apple Red is archived");
+  });
+});
+
+describe("changeFreshPolish, for a removal the user said yes to", () => {
+  const asked = polish({ status: "owned", quantity: 1, notes: "mine" });
+  const removal = () => ({ method: "delete" as const, confirmed: true });
+
+  it("deletes nothing when the polish was changed since they were asked", async () => {
+    for (const since of [{ updatedAt: "2026-01-01T00:00:05.000Z" }, { quantity: 2 }, { status: "destash" as const }]) {
+      const { api, writes } = server({ ...asked, ...since });
+      await assert.rejects(changeFreshPolish(asked, removal, { api, untouchedSince: asked }), PolishChangedError);
+      assert.deepEqual(writes, []);
+    }
+    const same = server(asked);
+    await changeFreshPolish(asked, removal, { api: same.api, untouchedSince: asked });
+    const expected = { status: "owned", quantity: 1, updatedAt: asked.updatedAt };
+    assert.deepEqual(same.writes, [`DELETE ${JSON.stringify({ confirmed: true, expected })}`]);
+  });
+
+  it("sends a yes to the ♡ question only with the polish it was about, and asks again about another", async () => {
+    let row = polish({ id: "asked", status: "wishlist", quantity: 0, notes: "for spring" });
+    let details = ["notes"];
+    const sent: PolishDeleteRequest[] = [];
+    const api = {
+      getPolish: async () => row,
+      updatePolish: () => Promise.reject(new Error("unused")),
+      getNailPhoto: async () => ({ photo: null }),
+      deletePolish: async (_id: string | number, how: PolishDeleteRequest = {}) => {
+        sent.push(how);
+        if (how.expected?.updatedAt !== row.updatedAt) throw new ApiError(409, "changed", { code: "polish_changed", polish: row });
+        if (!how.confirmed) throw new ApiError(409, "no", { code: "polish_has_details", details });
+        return { message: "", id: "70" };
+      },
+    };
+    const questions: unknown[] = [];
+    const ask = async (_polish: unknown, what: readonly string[]) => {
+      questions.push([...what]);
+      if (questions.length === 1) {
+        // A nail photo is saved on another device while the question is open.
+        row = { ...row, updatedAt: "2026-01-01T00:00:01.000Z" };
+        details = ["notes", "photo"];
+      }
+      return true;
+    };
+    await changeFreshPolish(row, (now) => collectionActionRequest(now, { kind: "remove-from-wishlist" }), { api, ask });
+    assert.deepEqual(questions, [["notes"], ["notes", "photo"]]);
+    assert.deepEqual(sent.map(({ confirmed = false }) => confirmed), [false, true, false, true]);
+    assert.equal(sent[1].expected?.updatedAt, "2026-01-01T00:00:00.000Z", "as it was when the user was asked");
   });
 });
 

@@ -1626,7 +1626,7 @@ async function saveScanMatch(
     evidence: CaptureEvidence | null;
     barcodeVia?: BarcodeMatchVia;
   }
-): Promise<{ inventoryItemId: number; status: PolishStatus }> {
+): Promise<{ inventoryItemId: number; status: PolishStatus; shadeId: number | null }> {
   const { entityType, entityId, evidence, barcodeVia } = match;
   const shadeId = await shadeOfEntity(client, entityType, entityId);
   const before = shadeId === null ? null : await readSavedRow(client, userId, shadeId);
@@ -1640,6 +1640,10 @@ async function saveScanMatch(
   }
   return saved;
 }
+
+/** The polish a match is about, for the caches; none for a SKU, whose shade only its save looks up. */
+const savedShadeIds = (match: { entityType: "shade" | "sku"; entityId: number }): number[] =>
+  match.entityType === "shade" ? [match.entityId] : [];
 
 async function addToInventoryFromMatch(
   client: PoolClient,
@@ -2460,7 +2464,9 @@ async function finalizeCapture(
     const scan = { captureId: session.captureId, readStatus: session.status };
     /** Another request on the scan finished first: its result, with nothing written by this one. */
     const answerWithCurrent = async (status: CaptureStatus): Promise<HttpResponseInit> => {
-      if (status === "matched") await invalidatePolishCachesForUser(userId);
+      if (status === "matched") {
+        await invalidatePolishCachesForUser(userId, outcome.status === "matched" ? savedShadeIds(outcome) : []);
+      }
       const response: CaptureFinalizeResponse = {
         captureId: session.captureId,
         status,
@@ -2471,8 +2477,11 @@ async function finalizeCapture(
 
     if (outcome.status === "matched") {
       let ended: EndedCaptureSession | null = null;
+      let shadeIds = savedShadeIds(outcome);
       const result = await writeScanResult(scan, userId, async (client, locked) => {
-        const { inventoryItemId, status: savedStatus } = await saveScanMatch(client, locked, userId, outcome);
+        const saved = await saveScanMatch(client, locked, userId, outcome);
+        const { inventoryItemId, status: savedStatus } = saved;
+        if (saved.shadeId !== null) shadeIds = [saved.shadeId];
 
         await client.query(
           `UPDATE capture_question
@@ -2511,8 +2520,8 @@ async function finalizeCapture(
       });
       if (!result.written) return answerWithCurrent(result.status);
       reportScanEnded(ended);
-      // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
-      await invalidatePolishCachesForUser(userId);
+      // Rapid Add added a bottle: drop the caller's polish list, that polish and the collection stats caches.
+      await invalidatePolishCachesForUser(userId, shadeIds);
       await releaseSessionFrames(context, session, userId);
 
       const response: CaptureFinalizeResponse = {
@@ -3222,8 +3231,8 @@ async function answerCaptureQuestion(
     });
     reportScanEnded(ended);
     if ((updatedStatus as CaptureStatus) === "matched") {
-      // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
-      await invalidatePolishCachesForUser(userId);
+      // Rapid Add added a bottle: drop the caller's polish list, that polish and the collection stats caches.
+      await invalidatePolishCachesForUser(userId, selectedShadeId ? [selectedShadeId] : []);
       await releaseSessionFrames(context, session, userId);
     }
 
@@ -3253,8 +3262,11 @@ async function answerCaptureQuestion(
 
         if (outcome.status === "matched") {
           let endedByAnswer: EndedCaptureSession | null = null;
+          let shadeIds = savedShadeIds(outcome);
           const result = await writeScanResult(scan, userId, async (client, locked) => {
-            const { inventoryItemId, status: savedStatus } = await saveScanMatch(client, locked, userId, outcome);
+            const saved = await saveScanMatch(client, locked, userId, outcome);
+            const { inventoryItemId, status: savedStatus } = saved;
+            if (saved.shadeId !== null) shadeIds = [saved.shadeId];
             await client.query(
               `UPDATE capture_question SET status = 'expired' WHERE capture_session_id = $1 AND status = 'open'`,
               [refreshedSession.id]
@@ -3279,8 +3291,8 @@ async function answerCaptureQuestion(
           });
           updatedStatus = result.written ? "matched" : result.status;
           reportScanEnded(endedByAnswer);
-          // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
-          await invalidatePolishCachesForUser(userId);
+          // Rapid Add added a bottle: drop the caller's polish list, that polish and the collection stats caches.
+          await invalidatePolishCachesForUser(userId, shadeIds);
         } else if (outcome.status === "needs_question") {
           const result = await writeScanResult(scan, userId, async (client) => {
             await client.query(

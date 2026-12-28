@@ -117,6 +117,10 @@ The workflow creates the state container automatically if it does not exist.
 The workflow reads the `pg-password` secret from Key Vault and exports it as `TF_VAR_pg_admin_password` for Terraform.
 In external OpenAI mode (`CREATE_OPENAI_RESOURCES=false`), the workflow resolves the OpenAI account name from `OPENAI_ACCOUNT_NAME`, Terraform output, or endpoint hostname and loads that account key into `TF_VAR_openai_api_key` before Terraform runs.
 
+### Database password for migrations
+
+The `Deploy Functions` job has no `DATABASE_URL` GitHub secret. Before migrating, `deploy.yml` runs `.github/scripts/load-database-url.sh`, which reads the server's host and administrator login from Azure and the password from the Key Vault secret `pg-password` (the one Terraform writes and the Function App reads), and sets `DATABASE_URL` for the steps that follow. A password rotation is therefore one change, in the vault. The job fails if the secret or the Terraform outputs `key_vault_name`, `postgres_server_name` or `postgres_database_name` are missing; it no longer skips the migrations.
+
 ### Migrations from a runner outside Azure
 
 The Postgres firewall has one rule, `AllowAzureServices`. A GitHub-hosted runner is not always in Azure: a `Deploy Functions` job whose runner region is, for example, `us-east-1` or `us-west-2` (see `Region:` under "Set up job") is dropped by the firewall, and `npm run migrate` used to fail after about 130 seconds with `connect ETIMEDOUT` (#599). Before migrating, `deploy.yml` runs `.github/scripts/db-firewall.sh open`, which probes the server:
@@ -124,6 +128,13 @@ The Postgres firewall has one rule, `AllowAzureServices`. A GitHub-hosted runner
 - **It answers:** nothing changes (every runner in an Azure region).
 - **It does not answer, on dev:** the script adds a firewall rule `gha-migrate-<run id>-<attempt>` for the runner's public address, waits until the server answers, and the step after the migrations (`db-firewall.sh close`, `if: always()`) deletes the rule. If that delete fails the job fails and names the rule to remove by hand.
 - **It does not answer, on prod:** the firewall is not touched, because the `CanNotDelete` lock on the server would keep the rule for good. The step fails within about 15 seconds and says to re-run the failed job, which gets another runner.
+
+### Storage connection strings
+
+The storage account key reaches the Function Apps in two ways, and only one of them is a Key Vault reference:
+
+- **`AZURE_STORAGE_CONNECTION`** (the app's own setting: catalog images, private user media, connector payloads) is a Key Vault reference to the secret `storage-connection-string`, which Terraform writes from the account's primary connection string. After the key is regenerated, the next apply writes a new secret version and the apps pick it up without a change to their settings (the reference has no version).
+- **Host storage** stays as the platform sets it: `AzureWebJobsStorage` and `WEBSITE_CONTENTAZUREFILECONNECTIONSTRING` on the Consumption app (from `storage_account_access_key`), and the Flex app's deployment storage (`storage_access_key`). The host reads these before it can resolve references; with a Key Vault reference in the content-share setting Azure skips its validation and an app whose reference does not resolve answers HTTP 500 on every request. Moving these off the account key means managed identity, not Key Vault, and belongs with the move to the Flex app (#885).
 
 ### Azure OpenAI region and replacement guard
 
@@ -157,6 +168,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | Resource Group | `azurerm_resource_group.main` | Container for all resources |
 | Key Vault | `azurerm_key_vault.main` | Secure secrets storage (PG password, API keys) |
 | Key Vault Secret | `azurerm_key_vault_secret.image_proxy_signing_key` (from `random_password.image_proxy_signing_key`) | 64-char HMAC key exposed to Functions as `IMAGE_PROXY_SIGNING_KEY` (Key Vault reference) to sign `/api/images/{id}` capability URLs. Replace the `random_password` to rotate; previously issued image URLs stop working. |
+| Key Vault Secret | `azurerm_key_vault_secret.storage_connection_string` | Connection string of the app's storage account, exposed to Functions as `AZURE_STORAGE_CONNECTION` (Key Vault reference). See "Storage connection strings" below |
 | PostgreSQL Flexible Server | `azurerm_postgresql_flexible_server.main` | PostgreSQL 16 with pg_trgm + pgvector; point-in-time restore for `pg_backup_retention_days` (default 35) |
 | PostgreSQL Database | `azurerm_postgresql_flexible_server_database.main` | `swatchwatch` database |
 | Storage Account | `azurerm_storage_account.main` | Blob storage for images and the Terraform state; blob versioning, change feed, and blob + container soft delete (`blob_soft_delete_retention_days`) |
@@ -628,7 +640,7 @@ Everything else on the registration stays hand-managed: app roles (`admin`), API
 
 **The redirect lists are the whole list.** A redirect URI in the tenant that Terraform does not list is removed on the next apply. To add one (a new web origin, another native scheme), change `local.web_app_origins` or `local.ciam_web_public_client_redirect_uris` in `main.tf`; a URI added in the portal is removed by the next Deploy Infra run.
 
-**Why the claims:** the API stores a user's email only when the access token carries it with proof that it is verified (`email` plus `email_verified` or `xms_edov`; `getOrCreateUser` in `packages/functions/src/lib/auth.ts`). Without the claims `app_user.email` stays empty for Entra users and their handle falls back to the Entra object id. An existing user's email is filled in on their next sign-in.
+**Why the claims:** the API stores a user's email only when the access token carries it with proof that it is verified (`email` plus `email_verified` or `xms_edov`; `findOrLinkUser` in `packages/functions/src/lib/auth.ts`). Without the claims `app_user.email` stays empty for Entra users and their handle falls back to the Entra object id. An existing user's email is filled in on their next sign-in.
 
 **Imports:** a setting that already has values in the tenant is imported, because the provider refuses to create over existing values; one that is empty is created. The import blocks decide this from the registration as it is at plan time.
 

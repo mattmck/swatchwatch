@@ -1,5 +1,5 @@
 /**
- * What keeps a write from losing something (#1039): the condition a client sends with a change of a
+ * What keeps a write from losing something (#1039, #1071): the condition a client sends with a change of a
  * polish ("only while it is still as I read it"), and what taking a polish off the wishlist, or off the
  * list, may delete. Everything runs in the caller's transaction on the caller's own row.
  */
@@ -18,10 +18,18 @@ export class PolishChangedError extends Error {
   }
 }
 
-/** A removal that did not say the user was asked, of a row that carries something of the user's own (`details`). */
+/**
+ * A removal that did not say the user was asked, of a row that carries something of the user's own (`details`),
+ * or of a wishlist polish that was somewhere before (`wasSomewhere`). Clients from before `offWishlist` show
+ * this message as it is, so it has to be true, and to say what to do when there is nothing to ask about.
+ */
 export class PolishHasDetailsError extends Error {
-  constructor(readonly details: PolishDetailKind[]) {
-    super("This polish has your own notes, rating or other details on it, so it was not removed.");
+  constructor(readonly details: PolishDetailKind[], wasSomewhere = false) {
+    super(
+      wasSomewhere && details.every((kind) => kind === "worn")
+        ? "This polish was in your collection, Destash or archive before it went on the wishlist, so it was not deleted. Reload the page or update the app, then take it off the wishlist to put it back where it was."
+        : "This polish has your own notes, rating or other details on it, so it was not removed."
+    );
     this.name = "PolishHasDetailsError";
   }
 }
@@ -86,6 +94,9 @@ export async function assertAsExpected(
   }
 }
 
+/** True for a text with something in it: not NULL, not empty, not only spaces and line breaks. */
+const hasText = (column: string) => `NULLIF(btrim(${column}, E' \\t\\r\\n'), '') IS NOT NULL`;
+
 /**
  * $1 user_id, $2 shade_id. What the row holds of the user's own: all of `PolishDetailKind`, and whether it was
  * archived. Events older than the row are of an earlier one that was removed (D8): they outlive this one too,
@@ -95,9 +106,10 @@ export const SELECT_ROW_CONTENTS_SQL = `SELECT ui.inventory_item_id::text AS "in
        ui.status,
        array_remove(ARRAY[
          CASE WHEN ui.rating IS NOT NULL THEN 'rating' END,
-         CASE WHEN ui.notes IS NOT NULL THEN 'notes' END,
-         CASE WHEN COALESCE(cardinality(ui.tags), 0) > 0 THEN 'tags' END,
-         CASE WHEN ui.size_display IS NOT NULL THEN 'size' END,
+         -- An emptied text is stored as '' by clients that do not send null for it.
+         CASE WHEN ${hasText("ui.notes")} THEN 'notes' END,
+         CASE WHEN EXISTS (SELECT 1 FROM unnest(ui.tags) AS t(tag) WHERE ${hasText("t.tag")}) THEN 'tags' END,
+         CASE WHEN ${hasText("ui.size_display")} THEN 'size' END,
          CASE WHEN ui.purchase_price IS NOT NULL THEN 'price' END,
          CASE WHEN ui.purchase_date IS NOT NULL OR ui.expiration_date IS NOT NULL THEN 'dates' END,
          CASE WHEN ui.tried_at IS NOT NULL THEN 'tried' END,
@@ -154,7 +166,8 @@ export async function recordWishlisted(
  *   nothing of the user's own; else the user is asked first (`PolishHasDetailsError` until `confirmed`).
  * - **A delete** (the user asked to remove the polish) takes everything, so of a row with details the
  *   request has to say that the user was asked. Wear history stays either way (D8), so wears alone are
- *   no reason to ask here.
+ *   no reason to ask here. A page or app from before `offWishlist` sends a plain delete for its ♡, so a
+ *   wishlist polish that was somewhere before is refused too: it would be gone from there.
  *
  * The row must be locked by an earlier statement of the transaction, so that a photo being saved
  * meanwhile is seen.
@@ -172,15 +185,21 @@ export async function planRemoval(
   );
   const row = rows[0];
   if (!row) return "missing";
+  if (offWishlist && row.status !== "wishlist") throw new PolishChangedError();
+  const from =
+    row.status === "wishlist"
+      ? (
+          await client.query<{ status: string | null; quantity: number | null }>(SELECT_WISHLISTED_FROM_SQL, [row.inventoryItemId])
+        ).rows[0]
+      : undefined;
+  const known = isPolishStatus(from?.status) && from.status !== "wishlist";
   if (!offWishlist) {
-    if (row.details.some((kind) => kind !== "worn")) throw new PolishHasDetailsError(row.details);
+    const wasSomewhere = row.status === "wishlist" && (known || row.archived);
+    if (wasSomewhere || row.details.some((kind) => kind !== "worn")) {
+      throw new PolishHasDetailsError(row.details, wasSomewhere);
+    }
     return "delete";
   }
-  if (row.status !== "wishlist") throw new PolishChangedError();
-  const from = (
-    await client.query<{ status: string | null; quantity: number | null }>(SELECT_WISHLISTED_FROM_SQL, [row.inventoryItemId])
-  ).rows[0];
-  const known = isPolishStatus(from?.status) && from.status !== "wishlist";
   if (!known && !row.archived) {
     if (row.details.length > 0 && !confirmed) throw new PolishHasDetailsError(row.details);
     return "delete";

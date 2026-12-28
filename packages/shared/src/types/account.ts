@@ -6,12 +6,23 @@
 export const ACCOUNT_DELETE_CONFIRMATION = "DELETE";
 
 /**
- * Shown by the API response and the UI: the sign-in identity is not deleted. "Using SwatchWatch
- * again", not "signing in again": a browser tab, the installed app or the phone app that is still
- * signed in gets the new account on its next request, without a sign-in.
+ * Shown by the API response and the UI: the sign-in identity is not deleted, and nothing creates a
+ * new account unless the person asks for one (`POST /api/account`).
  */
 export const ACCOUNT_DELETE_IDENTITY_NOTE =
-  "Your sign-in itself is not deleted. Using SwatchWatch again with it starts a new, empty account.";
+  "Your sign-in itself is not deleted. If you sign in again, you can start a new, empty account.";
+
+/**
+ * `code` of the 401 any signed-in route answers when the sign-in is good but has no account: it
+ * never started one, or it was deleted, here or on another device.
+ */
+export const NO_ACCOUNT_CODE = "no_account";
+
+/** True for the API error (`ApiError`, web or mobile) that carries `NO_ACCOUNT_CODE`. */
+export function isNoAccountError(error: unknown): boolean {
+  const { status, body } = (error ?? {}) as { status?: unknown; body?: { code?: unknown } | null };
+  return status === 401 && body?.code === NO_ACCOUNT_CODE;
+}
 
 /** Body of `DELETE /api/account`. A missing or different `confirm` is a 400 and deletes nothing. */
 export interface DeleteAccountRequest {
@@ -43,13 +54,18 @@ export interface DeleteAccountResponse {
 
 export const DISPLAY_NAME_MAX_LENGTH = 60;
 
-/** `GET` / `PATCH /api/account` 200 body. */
+/** `GET` / `POST` / `PATCH /api/account` 200 body. */
 export interface AccountProfile {
   userId: number;
   /** Only an address the sign-in proved; null when it proved none. Never typed by the user. */
   email: string | null;
   /** Null until a name is stored; the web app then asks for one. */
   displayName: string | null;
+}
+
+/** Body of `POST /api/account`, which starts an account. */
+export interface AccountCreateRequest {
+  displayName: string;
 }
 
 /** Body of `PATCH /api/account`. */

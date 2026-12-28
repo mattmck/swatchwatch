@@ -18,7 +18,7 @@ import { showAddedToast } from "@/lib/added-toast";
 import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import type { DownscaledImage } from "@/lib/image-downscale";
 import { cropDownscaledImage } from "@/lib/image-crop";
-import { changedElsewhereMessage, changeFreshPolish, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notWrittenMessage, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
 import { DEFAULT_REGION, type ImageRegion } from "@/lib/image-region";
 import { prepareMatchPhoto } from "@/lib/match-photo";
 import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
@@ -476,7 +476,7 @@ function PolishImageMatchContent() {
             const now = keepRowExtras(err.current, original);
             changedRef.current.set(id, now);
             applyResponse((prev) => replacePolishInResponse(prev, id, now));
-            const { title, description } = changedElsewhereMessage(now);
+            const { title, description } = notWrittenMessage(err);
             toast(title, { description });
             return;
           }
@@ -530,7 +530,12 @@ function PolishImageMatchContent() {
             trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
             return;
           }
-          trackEvent("collection.status_changed", statusChangeEvent(original.status, optimistic.status ?? null, source));
+          // Asked, and kept on the wishlist.
+          if (updated.status === original.status) return;
+          trackEvent("collection.status_changed", statusChangeEvent(original.status, updated.status ?? null, source));
+          // The ♡ is off, and the polish is back where the user's own notes on it are.
+          const kept = action.kind === "remove-from-wishlist" ? offWishlistMessage(updated) : null;
+          if (kept) toast(kept.title, { description: kept.description });
           if (action.kind === "set-status" && action.status === "wishlist") {
             toast.success("Added to wishlist", { description: `${original.brand} ${original.name} is on your wishlist.` });
           } else if (action.kind === "set-status" && action.status === "owned") {

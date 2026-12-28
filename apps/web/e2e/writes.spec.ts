@@ -1,5 +1,5 @@
 /**
- * Writes that must not lose a bottle, a polish's place or its details (#1039), at phone width on the real
+ * Writes that must not lose a bottle, a polish's place or its details (#1039, #1071), at phone width on the real
  * API: each test reads the row back from the database.
  */
 import { createRequire } from "node:module";
@@ -53,7 +53,7 @@ test.afterEach(async ({ request }) => {
 
 const toastText = (page: Page) => page.locator("[data-sonner-toast]");
 
-test.describe("on the list and the polish's page", () => {
+test.describe("on the list, the polish's page and Color Search", () => {
   test.beforeEach(async ({ request }) => {
     shadeId = await seedCatalogShade(LISTED);
     await remove(request);
@@ -109,12 +109,13 @@ test.describe("on the list and the polish's page", () => {
     { button: "Add to wishlist", from: null, meanwhile: { status: "owned", quantity: 3 }, after: "owned, 3" },
     { button: "Add to collection", from: null, meanwhile: { status: "owned", quantity: 3 }, after: "owned, 3" },
     { button: "Increase", from: { status: "owned", quantity: 1 }, meanwhile: { quantity: 5 }, after: "owned, 6" },
+    { button: "Remove last bottle", from: { status: "owned", quantity: 1 }, meanwhile: { quantity: 5 }, after: "owned, 4" },
   ]) {
     test(`an old row on the list: ${button} keeps what was added elsewhere`, async ({ page, request }) => {
       if (from) await elsewhere(request, from);
       const card = await openCard(page);
       await elsewhere(request, { ...meanwhile, notes: "from the other tab" });
-      const name = button === "Add to wishlist" ? /^Add .* to wishlist/ : button === "Increase" ? /increase|add one|one more/i : /^Add to collection/;
+      const name = button === "Add to wishlist" ? /^Add .* to wishlist/ : new RegExp(`^${button}`);
       await card.getByRole("button", { name }).click();
       if (!from) await expect(toastText(page)).toContainText("is already in your collection");
       await expect.poll(place).toBe(after);
@@ -140,6 +141,92 @@ test.describe("on the list and the polish's page", () => {
       await expect(page.getByText(`${meanwhile.quantity} bottles`)).toBeVisible();
     });
   }
+
+  test("an old row on the list: the ♡ off never deletes a polish that was bought elsewhere", async ({ page, request }) => {
+    await elsewhere(request, { status: "wishlist" });
+    const card = await openCard(page);
+    await elsewhere(request, { status: "owned", quantity: 3, notes: "from the other tab" });
+    await card.getByRole("button", { name: /^Remove .* from wishlist/ }).click();
+    await expect(toastText(page)).toContainText("is already in your collection");
+    expect(await row()).toMatchObject({ status: "owned", quantity: 3, notes: "from the other tab" });
+    await expect(card.getByText("Owned", { exact: true })).toBeVisible();
+  });
+
+  /** A polish needs a color to be found in Color Search, so this one is the user's own. */
+  async function openInColorSearch(page: Page, request: APIRequestContext, status: string) {
+    const own = { brand: LISTED.brand, name: "Moss", vendorHex: "#1fa35b", status, quantity: 1 };
+    const made = await request.post(`${API}/polishes`, { headers: USER, data: own });
+    expect(made.status(), await made.text()).toBe(201);
+    shadeId = (await made.json()).id;
+    await page.goto("/polishes/search/?color=1fa35b");
+    const found = page.getByRole("main").getByRole("link").filter({ hasText: own.name }).locator("..");
+    await expect(found).toHaveCount(1);
+    return found;
+  }
+
+  test("an old row in Color Search: + counts from what there is", async ({ page, request }) => {
+    const found = await openInColorSearch(page, request, "owned");
+    await elsewhere(request, { quantity: 5 });
+    await found.getByRole("button", { name: "Increase quantity" }).click();
+    await expect.poll(place).toBe("owned, 6");
+  });
+
+  test("a + tapped while the Add is failing does not say that someone else changed the polish", async ({ page, request }) => {
+    const found = await openInColorSearch(page, request, "wishlist");
+    let failed = false;
+    await page.route(/\/polishes\/\d+$/, async (route) => {
+      if (failed || route.request().method() !== "PUT") return route.fallback();
+      failed = true;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return route.fulfill({ status: 500, json: { error: "down" } });
+    });
+    await found.getByRole("button", { name: /^Add to collection/ }).click();
+    await found.getByRole("button", { name: "Increase quantity" }).click();
+    await expect(toastText(page).filter({ hasText: "The change before this one did not go through" })).toBeVisible();
+    await expect(toastText(page).filter({ hasText: "somewhere else" })).toHaveCount(0);
+    expect(await place()).toBe("wishlist, 1");
+    await expect(found.getByRole("button", { name: /^Add to collection/ })).toBeVisible();
+  });
+
+  test("♡ off: a yes is about what was asked, and the page asks again when that changed", async ({ page, request }) => {
+    await elsewhere(request, { status: "wishlist", notes: "for spring" });
+    const card = await openCard(page);
+    const question = page.getByRole("dialog");
+    await card.getByRole("button", { name: /^Remove .* from wishlist/ }).click();
+    await expect(question).toContainText("Your notes for it are deleted for good.");
+    await elsewhere(request, { rating: 5 });
+    await question.getByRole("button", { name: "Remove" }).click();
+    await expect(question).toContainText("Your rating and notes for it are deleted for good.");
+    expect(await row()).toMatchObject({ status: "wishlist", notes: "for spring", rating: 5 });
+    await question.getByRole("button", { name: "Keep it" }).click();
+    await expect(question).toHaveCount(0);
+    expect(await place()).toBe("wishlist, 0");
+  });
+
+  test("Remove on the polish's page deletes nothing that was changed while it asked", async ({ page, request }) => {
+    await elsewhere(request, { status: "owned", quantity: 1, notes: "mine" });
+    await openPolish(page);
+    const question = page.getByRole("dialog");
+    const asked = page.waitForResponse((answer) => answer.url().endsWith(`/polishes/${shadeId}`));
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await asked;
+    await elsewhere(request, { notes: "from the other tab" });
+    await question.getByRole("button", { name: "Remove" }).click();
+    await expect(toastText(page)).toContainText("was not removed");
+    expect(await row()).toMatchObject({ status: "owned", quantity: 1, notes: "from the other tab" });
+    // Asked again, about the polish as it is now.
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
+    await question.getByRole("button", { name: "Remove" }).click();
+    await expect.poll(place).toBe(null);
+  });
+
+  test("♡ off does not ask about a note that was emptied", async ({ page, request }) => {
+    await elsewhere(request, { status: "wishlist", notes: "for spring" });
+    await elsewhere(request, { notes: "" });
+    const card = await openCard(page);
+    await card.getByRole("button", { name: /^Remove .* from wishlist/ }).click();
+    await expect.poll(place).toBe(null);
+  });
 
   test("♡ on and off leaves an archived polish as it was, notes and all", async ({ page, request }) => {
     const own = { notes: "Wedding polish", rating: 5, tags: ["fave"], size: "15 ml" };

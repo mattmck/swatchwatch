@@ -355,11 +355,11 @@ afterEach(() => {
 // Tests
 // ---------------------------------------------------------------------------
 describe("functions/account — registration and guards", () => {
-  it("registers the profile and deletion methods (+OPTIONS) on account", () => {
+  it("registers the start, profile and deletion methods (+OPTIONS) on account", () => {
     const route = registeredRoutes.account;
     assert.ok(route);
     assert.equal(route.route, "account");
-    assert.deepEqual([...route.methods].sort(), ["DELETE", "GET", "OPTIONS", "PATCH"]);
+    assert.deepEqual([...route.methods].sort(), ["DELETE", "GET", "OPTIONS", "PATCH", "POST"]);
     assert.equal(route.authLevel, "anonymous");
   });
 
