@@ -31,6 +31,8 @@ import { formatBuyPriceLine } from "@/lib/buy-price";
 import { notifyCollectionChanged } from "@/lib/collection-events";
 import { finishLabel } from "@/lib/finishes";
 import { formatWornOn } from "@/lib/mani";
+import { offWishlistMessage, removalText, takeOffWishlist } from "@/lib/off-wishlist";
+import { confirmDestructive } from "@/lib/pick-photo";
 import {
   applyEditPatch,
   defaultCurrency,
@@ -128,9 +130,14 @@ export default function PolishDetailScreen() {
     setNotice(null);
     try {
       if (action.kind === "remove") {
-        await deletePolish(polish.id);
-        setNotice("Removed from your wishlist.");
-        await load();
+        const off = await takeOffWishlist(polish.id, deletePolish, (details) =>
+          confirmDestructive(`Take ${polish.brand} ${polish.name} off your wishlist?`, removalText(details), "Remove"),
+        );
+        if (!off) return;
+        // `polish`: on no list now, or back where it was before the wishlist.
+        if (off.polish) setPolish(off.polish);
+        else await load();
+        setNotice(offWishlistMessage(off.polish ?? { name: polish.name, status: null }));
       } else {
         const updated = await updatePolish(polish.id, statusChangePatch(polish, action.status));
         setPolish(updated);

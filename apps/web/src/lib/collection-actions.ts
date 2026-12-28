@@ -11,7 +11,7 @@ import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shar
 export type CollectionAction =
   /** Move the row to a status (creates the inventory row for a catalog-only polish). */
   | { kind: "set-status"; status: PolishStatus }
-  /** Take a wishlist polish off the wishlist: deletes the inventory row (back to catalog-only). */
+  /** Take a wishlist polish off the wishlist: back where it was before, or off the list (the API decides). */
   | { kind: "remove-from-wishlist" }
   /** Record the date the polish was first tried (`YYYY-MM-DD`), or `null` to mark it untried. */
   | { kind: "set-tried"; date: string | null };
@@ -19,7 +19,8 @@ export type CollectionAction =
 /** How an action reaches the API: a `PUT /api/polishes/{id}` body, or a `DELETE`. */
 export type CollectionActionRequest =
   | { method: "update"; body: PolishUpdateRequest }
-  | { method: "delete" };
+  /** `confirmed`: the user was asked to remove the polish with everything on it. */
+  | { method: "delete"; confirmed?: boolean };
 
 /** Fields an action can change on a row. */
 export type InventoryPatch = Partial<Pick<Polish, "status" | "quantity" | "triedAt">>;
@@ -103,7 +104,8 @@ export function optimisticPolish(polish: Polish, action: CollectionAction): Poli
     case "set-status":
       return applyInventoryPatch(polish, statusChangePatch(polish, action.status));
     case "remove-from-wishlist":
-      // Back to a catalog-only row: no inventory status, no bottles.
+      // Back to a catalog-only row: no inventory status, no bottles. The API's answer replaces it when the
+      // polish was somewhere before the wishlist.
       return { ...polish, status: null, quantity: 0, triedAt: null, isUntried: false, inventoryItemId: undefined };
     case "set-tried":
       return applyInventoryPatch(polish, { triedAt: triedAtTimestamp(action.date) });

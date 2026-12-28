@@ -1591,12 +1591,16 @@ class CaptureShadeNotFoundError extends Error {
   }
 }
 
+/** The polish a match is about, for the caches; none for a SKU, whose shade only its save looks up. */
+const savedShadeIds = (match: { entityType: "shade" | "sku"; entityId: number }): number[] =>
+  match.entityType === "shade" ? [match.entityId] : [];
+
 async function addToInventoryFromMatch(
   client: PoolClient,
   userId: number,
   entityType: "shade" | "sku",
   entityId: number
-): Promise<{ inventoryItemId: number; status: PolishStatus }> {
+): Promise<{ inventoryItemId: number; status: PolishStatus; shadeId: number | null }> {
   if (entityType === "sku") {
     const skuResult = await client.query<{ shadeId: number | null }>(
       `SELECT shade_id AS "shadeId"
@@ -1604,7 +1608,9 @@ async function addToInventoryFromMatch(
        WHERE sku_id = $1`,
       [entityId]
     );
-    const shadeId = skuResult.rows[0]?.shadeId ?? null;
+    const skuShadeId = skuResult.rows[0]?.shadeId ?? null;
+    // bigint comes back as text.
+    const shadeId = skuShadeId === null ? null : Number(skuShadeId);
 
     // A user has at most one row per shade, so the caller's row for the SKU's shade is the one
     // to bump, with or without a sku_id. A row already carrying this SKU wins over a shade row.
@@ -1632,7 +1638,7 @@ async function addToInventoryFromMatch(
          RETURNING status`,
         [existing.rows[0].id, userId, entityId]
       );
-      return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status };
+      return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status, shadeId };
     }
 
     // ON CONFLICT covers a concurrent finalize that inserted the same shade first. The predicate
@@ -1651,7 +1657,7 @@ async function addToInventoryFromMatch(
       [userId, entityId, shadeId, "Added via Rapid Add capture"]
     );
 
-    return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status };
+    return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status, shadeId };
   }
 
   // A shade offered earlier can have changed since, so refuse shades the caller cannot see (any
@@ -1695,7 +1701,7 @@ async function addToInventoryFromMatch(
        RETURNING status`,
       [existing.rows[0].id, userId]
     );
-    return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status };
+    return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status, shadeId: entityId };
   }
 
   const inserted = await client.query<{ id: number; status: PolishStatus }>(
@@ -1709,7 +1715,7 @@ async function addToInventoryFromMatch(
      RETURNING inventory_item_id AS id, status`,
     [userId, entityId, "Added via Rapid Add capture"]
   );
-  return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status };
+  return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status, shadeId: entityId };
 }
 
 /**
@@ -2415,7 +2421,9 @@ async function finalizeCapture(
     const scan = { captureId: session.captureId, readStatus: session.status };
     /** Another request on the scan finished first: its result, with nothing written by this one. */
     const answerWithCurrent = async (status: CaptureStatus): Promise<HttpResponseInit> => {
-      if (status === "matched") await invalidatePolishCachesForUser(userId);
+      if (status === "matched") {
+        await invalidatePolishCachesForUser(userId, outcome.status === "matched" ? savedShadeIds(outcome) : []);
+      }
       const response: CaptureFinalizeResponse = {
         captureId: session.captureId,
         status,
@@ -2426,13 +2434,11 @@ async function finalizeCapture(
 
     if (outcome.status === "matched") {
       let ended: EndedCaptureSession | null = null;
+      let shadeIds = savedShadeIds(outcome);
       const result = await writeScanResult(scan, userId, async (client) => {
-        const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
-          client,
-          userId,
-          outcome.entityType,
-          outcome.entityId
-        );
+        const added = await addToInventoryFromMatch(client, userId, outcome.entityType, outcome.entityId);
+        const { inventoryItemId, status: savedStatus } = added;
+        if (added.shadeId !== null) shadeIds = [added.shadeId];
         await rememberScannedBarcode(
           client,
           userId,
@@ -2480,8 +2486,8 @@ async function finalizeCapture(
       });
       if (!result.written) return answerWithCurrent(result.status);
       reportScanEnded(ended);
-      // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
-      await invalidatePolishCachesForUser(userId);
+      // Rapid Add added a bottle: drop the caller's polish list, that polish and the collection stats caches.
+      await invalidatePolishCachesForUser(userId, shadeIds);
       await releaseSessionFrames(context, session, userId);
 
       const response: CaptureFinalizeResponse = {
@@ -3189,8 +3195,8 @@ async function answerCaptureQuestion(
     });
     reportScanEnded(ended);
     if ((updatedStatus as CaptureStatus) === "matched") {
-      // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
-      await invalidatePolishCachesForUser(userId);
+      // Rapid Add added a bottle: drop the caller's polish list, that polish and the collection stats caches.
+      await invalidatePolishCachesForUser(userId, selectedShadeId ? [selectedShadeId] : []);
       await releaseSessionFrames(context, session, userId);
     }
 
@@ -3220,13 +3226,11 @@ async function answerCaptureQuestion(
 
         if (outcome.status === "matched") {
           let endedByAnswer: EndedCaptureSession | null = null;
+          let shadeIds = savedShadeIds(outcome);
           const result = await writeScanResult(scan, userId, async (client) => {
-            const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
-              client,
-              userId,
-              outcome.entityType,
-              outcome.entityId
-            );
+            const added = await addToInventoryFromMatch(client, userId, outcome.entityType, outcome.entityId);
+            const { inventoryItemId, status: savedStatus } = added;
+            if (added.shadeId !== null) shadeIds = [added.shadeId];
             await rememberScannedBarcode(
               client,
               userId,
@@ -3260,8 +3264,8 @@ async function answerCaptureQuestion(
           });
           updatedStatus = result.written ? "matched" : result.status;
           reportScanEnded(endedByAnswer);
-          // Rapid Add added a bottle: drop the caller's polish list + collection stats caches.
-          await invalidatePolishCachesForUser(userId);
+          // Rapid Add added a bottle: drop the caller's polish list, that polish and the collection stats caches.
+          await invalidatePolishCachesForUser(userId, shadeIds);
         } else if (outcome.status === "needs_question") {
           const result = await writeScanResult(scan, userId, async (client) => {
             await client.query(

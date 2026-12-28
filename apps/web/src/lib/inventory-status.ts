@@ -16,6 +16,11 @@ export function isOwnedPolish(polish: Pick<Polish, "status">): boolean {
   return polish.status === "owned";
 }
 
+/** Bottles in the drawer. A wishlist or archived polish holds none, whatever count it kept. */
+export function heldBottles(polish: Pick<Polish, "status" | "quantity">): number {
+  return polish.status === "owned" || polish.status === "destash" ? Math.max(0, polish.quantity ?? 0) : 0;
+}
+
 /**
  * The PUT body for a quantity-control click (`delta` = +1 / -1).
  *
@@ -60,9 +65,17 @@ export function archiveReasonUpdate(reason: ArchiveReason): PolishUpdateRequest 
   return { status: "archived", archiveReason: reason };
 }
 
-/** PUT body for the archive toast's Undo: back to owned with one bottle, reason removed. */
-export function undoArchiveUpdate(): PolishUpdateRequest {
-  return { status: "owned", quantity: 1, undoArchive: true };
+/**
+ * PUT body for the archive toast's Undo. The API puts back the status and the bottles it recorded with the
+ * archive, and takes the reason away; what is sent here counts only for an archive it has no record of.
+ */
+export function undoArchiveUpdate(archived: Pick<Polish, "quantity">): PolishUpdateRequest {
+  return { status: "owned", quantity: Math.max(1, archived.quantity ?? 0), undoArchive: true };
+}
+
+/** "3 bottles", for a message that says what the user has; undefined for one. */
+export function bottlesText(polish: Pick<Polish, "quantity">): string | undefined {
+  return (polish.quantity ?? 0) > 1 ? `${polish.quantity} bottles` : undefined;
 }
 
 /** True when the polish can be rebought (moved to the wishlist on purpose). */
