@@ -97,7 +97,7 @@ const shade = (id: string, name: string, more: Partial<Shade> = {}): Shade => ({
   id, name, owners: 0, pictures: 1, marked: false, label: null, shown: null, ...more,
 });
 const labeled = (id: string, name: string): Shade => {
-  const point = (x: number) => ({ x, y: 0.5, size: 15, imageWidth: 400, imageHeight: 400 });
+  const point = (x: number) => ({ x, y: 0.5, size: 25, imageWidth: 400, imageHeight: 400 });
   return shade(id, name, {
     label: {
       trainingSampleId: `9${id}`, shadeId: id, hex: PLUM, unreliable: false, imageId: "1", note: null, method: "canvas", samplePoint: point(0.25),
@@ -161,6 +161,8 @@ for (const [device, viewport] of [["375 px", { width: 375, height: 812 }], ["des
       await expect(page.getByRole("listitem").filter({ hasText: "Broken Promises" })).toHaveCount(0);
 
       await page.getByRole("button", { name: "Change Mooncat Never Found It" }).click();
+      await expect(page.getByRole("button", { name: "Pick cold" })).toBeInViewport();
+      await expect(page.getByLabel("Area to average")).toHaveValue("25");
       await expect(page.getByTestId("color-pin")).toHaveCount(2);
       await page.getByRole("button", { name: "Swap cold and warm" }).click();
       await expect(page.getByText("Dark purple when warm, pale pink when cold")).toBeVisible();

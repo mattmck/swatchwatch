@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, ImageOff, Pipette } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -61,7 +61,15 @@ export function ThermalEditor({
   const [imageIndex, setImageIndex] = useState(() =>
     Math.max(0, item.images.findIndex((image) => image.imageId === (start.draft.cold?.imageId ?? item.label?.imageId)))
   );
-  const [sampleSize, setSampleSize] = useState<number>(15);
+  const [sampleSize, setSampleSize] = useState<number>(
+    start.draft.cold?.samplePoint?.size ?? start.draft.warm?.samplePoint?.size ?? 15
+  );
+  const root = useRef<HTMLElement>(null);
+  // Opened from far down a list on a phone, it would start in the middle of the picture.
+  // In braces: it returns a promise in newer browsers, which React would take for a cleanup.
+  useEffect(() => {
+    root.current?.scrollIntoView({ block: "start" });
+  }, []);
   const [busy, setBusy] = useState(false);
   const [canUseEyeDropper] = useState(() => getEyeDropperCtor() !== null);
 
@@ -116,7 +124,7 @@ export function ThermalEditor({
   }
 
   return (
-    <section aria-label={`${item.brand} ${item.name}`} className="space-y-4" data-testid="thermal-editor">
+    <section ref={root} aria-label={`${item.brand} ${item.name}`} className="scroll-mt-20 space-y-4" data-testid="thermal-editor">
       <header>
         <p className="text-sm text-muted-foreground">{item.brand}</p>
         <h3 className="heading-card">{item.name}</h3>
