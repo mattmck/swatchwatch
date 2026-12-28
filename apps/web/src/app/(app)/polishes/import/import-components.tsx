@@ -23,12 +23,13 @@ import {
   decisionValue,
   fieldForColumn,
   formatConfidence,
-  importCountChange,
-  importCountText,
+  importPlanText,
+  lowersCount,
   parseDecisionValue,
   parseStatusChoiceValue,
   statusChoiceValue,
   type ImportColumn,
+  type ImportRowPlan,
 } from "@/lib/polish-import";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -285,12 +286,15 @@ function rowDetails(row: PolishImportRow): string {
 
 export function ReviewTable({
   rows,
+  plans,
   readOnly,
   onDecision,
   onStatusChoice,
   onSearch,
 }: {
   rows: PolishImportRow[];
+  /** What the import does to each row, by row number (`importRowPlans` of the whole sheet). */
+  plans: ReadonlyMap<number, ImportRowPlan>;
   readOnly: boolean;
   onDecision: (rowNumber: number, action: PolishImportRow["action"], shadeId?: string) => void;
   onStatusChoice: (rowNumber: number, choice: PolishImportStatusChoice, reason?: ArchiveReason) => void;
@@ -315,7 +319,7 @@ export function ReviewTable({
                 {row.values.name || <span className="italic text-muted-foreground">no name</span>}
               </div>
               <div className="text-xs text-muted-foreground">{rowDetails(row)}</div>
-              <CountChange row={row} done={readOnly} />
+              <RowPlan plan={plans.get(row.rowNumber)} done={readOnly} />
               {[...row.errors, ...row.warnings].map((message) => (
                 <div key={message} className="mt-1 flex items-start gap-1 text-xs text-amber-700 dark:text-amber-300">
                   <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
@@ -392,18 +396,17 @@ export function ReviewTable({
   );
 }
 
-/** What the sheet's quantity replaces; one that takes bottles away is marked. */
-function CountChange({ row, done }: { row: PolishImportRow; done: boolean }) {
-  const change = importCountChange(row);
-  if (!change) return null;
-  const lowers = change.from !== null && change.to < change.from;
+/** What the import does to the row: a count it replaces, marked when bottles go, or that it is skipped. */
+function RowPlan({ plan, done }: { plan: ImportRowPlan | undefined; done: boolean }) {
+  if (!plan) return null;
+  const lowers = lowersCount(plan);
   return (
     <div
       className={cn("mt-1 flex items-start gap-1 text-xs", lowers ? "font-medium text-amber-700 dark:text-amber-300" : "text-muted-foreground")}
-      data-testid="count-change"
+      data-testid="row-plan"
     >
       {lowers && <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />}
-      {importCountText(change, done)}
+      {importPlanText(plan, done)}
     </div>
   );
 }

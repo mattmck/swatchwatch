@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { PolishImportCandidate, PolishImportRow } from "swatchwatch-shared";
 import {
   looksLikeText,
+  lowersCount,
   acceptTopCandidates,
   actionCounts,
   buildImportPreview,
@@ -12,8 +13,8 @@ import {
   fieldForColumn,
   formatConfidence,
   importColumns,
-  importCountChange,
-  importCountText,
+  importPlanText,
+  importRowPlans,
   importDataRowCount,
   importMappingError,
   importableCount,
@@ -21,7 +22,6 @@ import {
   parseStatusChoiceValue,
   pickSearchResult,
   rowsForTab,
-  rowsLoweringCount,
   rowsNeedingStatus,
   selectedCandidate,
   setActionForState,
@@ -246,9 +246,10 @@ describe("polish-import — quantity-0 rows need a status (D5b)", () => {
   });
 });
 
-describe("counts the sheet replaces (#1041)", () => {
-  const held = (shadeId: string, status: "owned" | "destash" | "wishlist" | "archived", quantity: number) =>
-    ({ ...candidate(shadeId), inCollection: true, held: { status, quantity } });
+describe("what an import does to a row (#1041)", () => {
+  const held = (shadeId: string, status: "owned" | "destash" | "wishlist" | "archived", quantity: number): PolishImportCandidate => ({
+    ...candidate(shadeId), inCollection: true, held: { status, quantity },
+  });
   const matched = (rowNumber: number, quantity: number | undefined, chosen: PolishImportCandidate, over: Partial<PolishImportRow> = {}) =>
     row(rowNumber, {
       values: { brand: "OPI", name: "Big Apple Red", finishes: [], quantity },
@@ -258,49 +259,66 @@ describe("counts the sheet replaces (#1041)", () => {
       candidates: [chosen],
       ...over,
     });
+  const planOf = (only: PolishImportRow) => importRowPlans([only]).get(only.rowNumber);
+  const change = (from: number | null, to: number) => ({ kind: "count", from, to }) as const;
 
   it("says what an import does to the bottles there are", () => {
-    assert.deepEqual(importCountChange(matched(2, 1, held("1", "owned", 2))), { from: 2, to: 1 });
-    assert.deepEqual(importCountChange(matched(2, 4, held("1", "destash", 1))), { from: 1, to: 4 });
-    assert.equal(importCountText({ from: 2, to: 1 }), "You have 2 bottles. This sets it to 1.");
-    assert.equal(importCountText({ from: 2, to: 1 }, true), "2 bottles before, now 1");
+    assert.deepEqual(planOf(matched(2, 1, held("1", "owned", 2))), change(2, 1));
+    assert.deepEqual(planOf(matched(2, 4, held("1", "destash", 1))), change(1, 4));
+    assert.equal(importPlanText(change(2, 1)), "You have 2 bottles. This sets it to 1.");
+    assert.equal(importPlanText(change(2, 1), true), "2 bottles before, now 1");
+    assert.deepEqual([lowersCount(change(2, 1)), lowersCount(change(1, 4)), lowersCount(change(null, 1)), lowersCount(undefined)], [true, false, false, false]);
   });
 
   it("is silent when no count is replaced", () => {
-    assert.equal(importCountChange(matched(2, 2, held("1", "owned", 2))), null, "the same number");
-    assert.equal(importCountChange(matched(2, undefined, held("1", "owned", 2))), null, "the sheet names none");
-    assert.equal(importCountChange(matched(2, 1, held("1", "archived", 3))), null, "an archived row holds no bottles");
-    assert.equal(importCountChange(matched(2, 1, { ...candidate("1"), held: null })), null, "new to the user");
-    assert.equal(importCountChange(matched(2, 1, held("1", "owned", 2), { action: "skip" })), null);
-    assert.equal(importCountChange(matched(2, 1, held("1", "owned", 2), { outcome: "skipped" })), null);
-    assert.equal(importCountChange(matched(2, 0, held("1", "owned", 2))), null, "undecided: the import skips it");
-    assert.deepEqual(importCountChange(matched(2, 0, held("1", "owned", 2), { statusChoice: "archived" })), { from: 2, to: 0 });
+    assert.equal(planOf(matched(2, 2, held("1", "owned", 2))), undefined, "the same number");
+    assert.equal(planOf(matched(2, undefined, held("1", "owned", 2))), undefined, "the sheet names none");
+    assert.equal(planOf(matched(2, 1, held("1", "archived", 3))), undefined, "an archived row holds no bottles");
+    assert.equal(planOf(matched(2, 1, { ...candidate("1"), held: null })), undefined, "new to the user");
+    assert.equal(planOf(matched(2, 1, held("1", "owned", 2), { action: "skip" })), undefined);
+    assert.equal(planOf(matched(2, 1, held("1", "owned", 2), { outcome: "skipped" })), undefined);
+    assert.equal(planOf(matched(2, 0, held("1", "owned", 2))), undefined, "undecided: the import skips it");
+    assert.deepEqual(planOf(matched(2, 0, held("1", "owned", 2), { statusChoice: "archived" })), change(2, 0));
   });
 
   it("does not guess the count of a polish found by search, and says it once it was read", () => {
     const [picked] = pickSearchResult([matched(2, 1, held("1", "owned", 2))], 2, {
       shadeId: "9", brand: "OPI", name: "Other", finishes: [], similarity: 0.5,
     });
-    assert.deepEqual(importCountChange(picked), { from: null, to: 1 });
-    assert.match(importCountText({ from: null, to: 1 }), /^If you have this polish already/);
+    assert.deepEqual(planOf(picked), change(null, 1));
+    assert.match(importPlanText(change(null, 1)), /^If you have this polish already/);
     const [read] = setCandidateHeld([picked], "9", { status: "owned", quantity: 3 });
-    assert.deepEqual(importCountChange(read), { from: 3, to: 1 });
+    assert.deepEqual(planOf(read), change(3, 1));
     const [none] = setCandidateHeld([picked], "9", { status: undefined, quantity: undefined });
-    assert.equal(importCountChange(none), null);
+    assert.equal(planOf(none), undefined);
   });
 
-  it("lists only what goes down, and a polish named twice once: its second row is skipped", () => {
-    const rows = [
-      matched(2, 1, held("1", "owned", 2)),
-      matched(3, 0, held("1", "owned", 2), { statusChoice: "archived" }),
-      matched(4, 5, held("2", "owned", 2)),
-      matched(5, 1, held("3", "destash", 4)),
-    ];
-    assert.deepEqual(rowsLoweringCount(rows).map(({ row: r, from, to }) => [r.rowNumber, from, to]), [[2, 2, 1], [5, 4, 1]]);
+  it("a second row of a polish says that it is skipped, not that it sets a count", () => {
+    const plans = importRowPlans([
+      matched(2, 2, held("1", "owned", 2)),
+      matched(3, 1, held("1", "owned", 2)),
+      matched(4, 1, held("3", "destash", 4)),
+    ]);
+    assert.deepEqual([...plans], [[3, { kind: "duplicate", of: 2 }], [4, change(4, 1)]]);
+    assert.match(importPlanText({ kind: "duplicate", of: 2 }), /same polish as row 2 of your sheet, so this row is skipped/);
+    // A row that is not imported does not stand in the way of the next one.
+    for (const over of [{ action: "skip" }, { action: "pending" }] as const) {
+      const [first, second] = [matched(2, 2, held("1", "owned", 2), over), matched(3, 1, held("1", "owned", 2))];
+      assert.deepEqual([...importRowPlans([first, second])], [[3, change(2, 1)]]);
+    }
   });
 
-  it("a new private polish takes the user's own one of that name when there is one", () => {
-    const mine = { ...candidate("7"), userSubmitted: true, exactMatch: true, inCollection: true, held: { status: "owned" as const, quantity: 3 } };
-    assert.deepEqual(importCountChange(matched(2, 1, mine, { action: "create", shadeId: null })), { from: 3, to: 1 });
+  it("New private shade says what it does to the polish it ends on, the catalog's too", () => {
+    const asNew = (createTarget: PolishImportRow["createTarget"]) =>
+      matched(2, 1, candidate("7"), { action: "create", shadeId: null, createTarget });
+    assert.deepEqual(planOf(asNew({ shadeId: "8", held: { status: "owned", quantity: 3 } })), change(3, 1));
+    assert.equal(planOf(asNew(null)), undefined, "a new shade");
+    assert.equal(planOf(asNew({ shadeId: "8", held: null })), undefined, "there already, not on their list");
+    assert.deepEqual(planOf(asNew(undefined)), change(null, 1), "a review from before this was known");
+    // The same polish named twice, once matched and once as new; and one new name twice.
+    const target = { shadeId: "7", held: { status: "owned", quantity: 3 } } as const;
+    const both = [matched(2, 1, held("7", "owned", 3)), { ...asNew(target), rowNumber: 3 }];
+    assert.deepEqual(importRowPlans(both).get(3), { kind: "duplicate", of: 2 });
+    assert.deepEqual(importRowPlans([asNew(null), { ...asNew(null), rowNumber: 3 }]).get(3), { kind: "duplicate", of: 2 });
   });
 });

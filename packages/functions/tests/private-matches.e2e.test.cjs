@@ -209,6 +209,35 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
       assert.equal((await itemOf(owner, shade)).quantity, 1, "the sheet sets the count, as before");
     });
 
+    await t.test("a review says what New private shade would do to a polish that is there already (#1041)", async () => {
+      // `finish` too: the write goes by it, not by the list of finishes.
+      const listed = await catalogShade(name("Same Name"), { finishes: ["creme"] });
+      await db.query(`UPDATE shade SET finish = 'creme' WHERE shade_id = $1`, [listed]);
+      await hold(owner, listed, "owned", 3);
+      const csv = `Brand,Shade Name,Finish,Quantity\n${TEST_BRAND},${name("Same Name")},creme,1\n${TEST_BRAND},${name("Nobody Has It")},creme,1\n`;
+      const upload = async (user) => (await api("/polish-imports", { method: "POST", user, body: { csv, fileName: "new.csv" } })).json;
+      const mine = await upload(owner);
+      assert.deepEqual(mine.rows.map((r) => r.createTarget), [{ shadeId: String(listed), held: { status: "owned", quantity: 3 } }, null]);
+      assert.deepEqual((await upload(other)).rows[0].createTarget, { shadeId: String(listed), held: null }, "nothing of another user's");
+
+      await db.query(`UPDATE user_inventory_item SET quantity = 4 WHERE user_id = $1 AND shade_id = $2`, [owner, listed]);
+      const again = (await api(`/polish-imports/${mine.id}`, { user: owner })).json;
+      assert.equal(again.rows[0].createTarget.held.quantity, 4, "read again");
+      const decisions = mine.rows.map(({ rowNumber }) => ({ rowNumber, action: "create" }));
+      const { session } = (await api(`/polish-imports/${mine.id}/commit`, { method: "POST", user: owner, body: { decisions } })).json;
+      assert.deepEqual(session.rows.map((r) => r.outcome), ["updated", "created"]);
+      assert.equal(session.rows[0].shadeId, String(listed), "the write ended where the review said");
+      assert.deepEqual(session.rows[0].createTarget, { shadeId: String(listed), held: { status: "owned", quantity: 4 } }, "with the count it replaced");
+      assert.equal((await itemOf(owner, listed)).quantity, 1);
+
+      // A private polish of another user is never named, and a new shade is made beside it.
+      const hidden = await addPrivate(other, name("Hidden Name"), { finishes: ["creme"], finish: "creme" });
+      const secret = `Brand,Shade Name,Finish,Quantity\n${TEST_BRAND},${name("Hidden Name")},creme,1\n`;
+      const seen = async (user) => (await api("/polish-imports", { method: "POST", user, body: { csv: secret } })).json.rows[0].createTarget;
+      assert.equal(await seen(owner), null);
+      assert.equal((await seen(other)).shadeId, String(hidden));
+    });
+
     await t.test("suggestions, dupe lists and hints never hold another user's private polish (#1041)", async () => {
       // The same color and finish for all: only access keeps them apart.
       const own = async (user, label) =>

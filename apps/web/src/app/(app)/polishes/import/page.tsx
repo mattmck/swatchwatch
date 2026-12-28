@@ -28,12 +28,13 @@ import {
   importColumns,
   importDataRowCount,
   importMappingError,
+  importRowPlans,
   importableCount,
   looksLikeText,
+  lowersCount,
   pickSearchResult,
   setCandidateHeld,
   rowsForTab,
-  rowsLoweringCount,
   rowsNeedingStatus,
   setActionForState,
   setColumnField,
@@ -217,8 +218,20 @@ function PolishImportWizard() {
   const tabRows = useMemo(() => rowsForTab(rows, tab), [rows, tab]);
   const statusRows = useMemo(() => rowsNeedingStatus(rows).length, [rows]);
   const statusUndecided = useMemo(() => undecidedStatusCount(rows), [rows]);
-  const importable = useMemo(() => importableCount(rows), [rows]);
-  const lowering = useMemo(() => rowsLoweringCount(rows), [rows]);
+  const plans = useMemo(() => importRowPlans(rows), [rows]);
+  // A second row of one polish is skipped, so it is no polish more.
+  const importable = useMemo(
+    () => importableCount(rows) - [...plans.values()].filter((plan) => plan.kind === "duplicate").length,
+    [rows, plans]
+  );
+  const lowering = useMemo(
+    () =>
+      rows.flatMap((row) => {
+        const plan = plans.get(row.rowNumber);
+        return lowersCount(plan) ? [{ row, from: plan.from, to: plan.to }] : [];
+      }),
+    [rows, plans]
+  );
 
   const onDecision = useCallback((rowNumber: number, action: PolishImportRow["action"], shadeId?: string) => {
     setRows((current) => setRowDecision(current, rowNumber, action, shadeId));
@@ -416,6 +429,7 @@ function PolishImportWizard() {
               <div className="overflow-x-auto">
                 <ReviewTable
                   rows={tabRows.slice(0, visible)}
+                  plans={plans}
                   readOnly={step === "summary"}
                   onDecision={onDecision}
                   onStatusChoice={onStatusChoice}
@@ -518,7 +532,7 @@ function StepIndicator({ step }: { step: Step }) {
 const LOWERED_SHOWN = 5;
 
 /** Said before anything is written: the import replaces a count, also with a smaller one (#1041). */
-function LoweredCounts({ rows }: { rows: ReturnType<typeof rowsLoweringCount> }) {
+function LoweredCounts({ rows }: { rows: { row: PolishImportRow; from: number; to: number }[] }) {
   const more = rows.length - LOWERED_SHOWN;
   return (
     <div

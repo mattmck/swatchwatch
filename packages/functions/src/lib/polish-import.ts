@@ -578,6 +578,12 @@ export function buildUpsertRequest(
   return { body, fields: parseInventoryFields(body) };
 }
 
+/** The brand a new private shade is made under: the catalog's spelling when a candidate is of the same brand. */
+export function createBrand(row: Pick<PolishImportRow, "values" | "candidates">): string {
+  const brandKey = importMatchKey(row.values.brand);
+  return row.candidates.find((candidate) => importMatchKey(candidate.brand) === brandKey)?.brand ?? row.values.brand;
+}
+
 /** Key for spotting the same new shade twice in one sheet. */
 export function createKey(values: Pick<PolishImportRowValues, "brand" | "name">): string {
   return `${importMatchKey(values.brand)}|${importMatchKey(values.name)}`;

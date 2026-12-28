@@ -28,7 +28,11 @@ test("the column pickers fit the screen", async ({ page }) => {
 });
 
 /** The review of a file of three rows, answered here: two lower a count, one is found by search. */
-async function review(page: Page, held: (shadeId: string) => { status: string; quantity: number } | null) {
+async function review(
+  page: Page,
+  held: (shadeId: string) => { status: string; quantity: number } | null,
+  change: (rows: { values: { quantity: number }; shadeId: string; candidates: unknown[] }[]) => void = () => {}
+) {
   const row = (rowNumber: number, name: string, quantity: number) => ({
     rowNumber,
     values: { brand: "OPI", name, finishes: [], quantity },
@@ -43,6 +47,7 @@ async function review(page: Page, held: (shadeId: string) => { status: string; q
     errors: [],
   });
   const rows = [row(2, "Big Apple Red", 1), row(3, "Cajun Shrimp", 4), row(4, "Lincoln Park", 0)];
+  change(rows);
   const session = {
     id: "0b7f7a1e-3c55-4c0e-9a51-0a6f6d1c2b3a", fileName: "mine.csv", status: "review", delimiter: ",", headers: [], headerRowIndex: 0,
     mapping: { brand: 0, name: 1, quantity: 2 }, rows, counts: { total: 3, matched: 3, ambiguous: 0, unmatched: 0, invalid: 0 },
@@ -68,7 +73,7 @@ for (const width of [375, 1280]) {
       const note = page.getByTestId("lowered-counts");
       await expect(note).toContainText("1 polish will have fewer bottles than now.");
       await expect(note).toContainText("OPI Big Apple Red: 3 now, 1 after");
-      await expect(page.getByTestId("count-change")).toHaveText(["You have 3 bottles. This sets it to 1.", "You have 1 bottle. This sets it to 4."]);
+      await expect(page.getByTestId("row-plan")).toHaveText(["You have 3 bottles. This sets it to 1.", "You have 1 bottle. This sets it to 4."]);
       // 0 in the sheet lowers a count too, once the user has said what it means.
       await page.getByRole("button", { name: "Mark as archived" }).click();
       await expect(note).toContainText("2 polishes will have fewer bottles than now.");
@@ -84,7 +89,7 @@ for (const width of [375, 1280]) {
 test("an import that lowers nothing says nothing about it, and a polish found by search is looked up (#1041)", async ({ page }) => {
   await review(page, () => null);
   await expect(page.getByTestId("lowered-counts")).toHaveCount(0);
-  await expect(page.getByTestId("count-change")).toHaveCount(0);
+  await expect(page.getByTestId("row-plan")).toHaveCount(0);
 
   await page.route("**/api/catalog/search?*", (route) =>
     route.fulfill({ json: { results: [{ shadeId: "9", brand: "OPI", name: "Big Apple Blue", similarity: 0.7 }], query: "", total: 1 } })
@@ -97,8 +102,21 @@ test("an import that lowers nothing says nothing about it, and a polish found by
   });
   await page.getByRole("button", { name: "Search" }).first().click();
   await page.getByRole("button", { name: /Big Apple Blue/ }).click();
-  await expect(page.getByTestId("count-change")).toHaveText("If you have this polish already, its count becomes 1.");
+  await expect(page.getByTestId("row-plan")).toHaveText("If you have this polish already, its count becomes 1.");
   answer();
-  await expect(page.getByTestId("count-change")).toHaveText("You have 5 bottles. This sets it to 1.");
+  await expect(page.getByTestId("row-plan")).toHaveText("You have 5 bottles. This sets it to 1.");
   await expect(page.getByTestId("lowered-counts")).toContainText("5 now, 1 after");
+});
+
+test("a second row of one polish says that it is skipped, and is not counted (#1041)", async ({ page }) => {
+  await review(page, () => ({ status: "owned", quantity: 2 }), (rows) => {
+    const [first, second] = rows;
+    first.values.quantity = 2;
+    Object.assign(second, { shadeId: first.shadeId, candidates: first.candidates });
+    second.values.quantity = 1;
+  });
+  await expect(page.getByTestId("row-plan")).toHaveText(["The same polish as row 2 of your sheet, so this row is skipped."]);
+  await expect(page.getByTestId("lowered-counts")).toHaveCount(0);
+  // The third row still waits for its status.
+  await expect(page.getByRole("button", { name: "Import 1 polish" })).toBeEnabled();
 });

@@ -83,6 +83,11 @@ export interface PolishImportRow {
   /** Shade the row is matched to when `action === "match"`. */
   shadeId: string | null;
   /**
+   * The polish `action === "create"` would end on because the user can see one of this brand, name and
+   * finish already, the catalog's too, with what they have of it. Null: a new private shade would be made.
+   */
+  createTarget?: { shadeId: string; held: PolishImportCandidate["held"] } | null;
+  /**
    * Status picked in review for a row that needs one (`importRowNeedsStatus`: quantity 0 and
    * no status cell). Collector sheets use 0 both for "want it" and "used it up", so those rows
    * start undecided (absent / `null`) and commit skips them until the user picks (D5b).

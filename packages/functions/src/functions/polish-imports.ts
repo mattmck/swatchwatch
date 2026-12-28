@@ -37,6 +37,7 @@ import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { loadFinishCatalog } from "../lib/finishes";
+import { existingShadeSql } from "../lib/shade-identity";
 import {
   ImportRequestError,
   applyDecisions,
@@ -44,6 +45,7 @@ import {
   buildUpsertRequest,
   rowStatusUndecided,
   countRows,
+  createBrand,
   createKey,
   isExactHit,
   parseDecisions,
@@ -55,6 +57,7 @@ import {
 import {
   findOrCreateShade,
   invalidateCatalogCaches,
+  normalizeFinish,
   upsertInventoryItem,
 } from "./polishes";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
@@ -258,7 +261,7 @@ function toHit(row: ShadeHitRow, brandSimilarity: number): CatalogHit {
     brandSimilarity,
     nameSimilarity: Number(row.nameSimilarity) || 0,
     inCollection: Boolean(row.inCollection),
-    held: row.heldStatus ? { status: row.heldStatus, quantity: Number(row.heldQuantity) || 0 } : null,
+    held: heldOf(row),
     userSubmitted: Boolean(row.userSubmitted),
   };
 }
@@ -372,6 +375,35 @@ async function loadVisibleShades(
   return out;
 }
 
+/**
+ * What "New private shade" would end on for each row (`createTarget`), found as the commit finds it
+ * (`existingShadeSql`), in one query.
+ */
+async function withCreateTargets(db: Pick<PoolClient, "query">, userId: number, rows: PolishImportRow[]): Promise<PolishImportRow[]> {
+  const valid = rows.flatMap((row, idx) => (row.matchState === "invalid" ? [] : [{ row, idx }]));
+  if (valid.length === 0) return rows;
+  const result = await db.query<{ idx: number; shadeId: string; heldStatus: PolishStatus | null; heldQuantity: number | null }>(
+    `SELECT i.idx::int AS idx, target.id::text AS "shadeId", ui.status AS "heldStatus", ui.quantity AS "heldQuantity"
+     FROM unnest($2::int[], $3::text[], $4::text[], $5::text[]) AS i(idx, brand, name, finish)
+     JOIN brand b ON b.name_canonical = i.brand
+     CROSS JOIN LATERAL (${existingShadeSql({ brandId: "b.brand_id", name: "i.name", finish: "i.finish", userId: "$1" })}) x
+     CROSS JOIN LATERAL (SELECT COALESCE(x.merged_into_shade_id, x.shade_id) AS id) target
+     LEFT JOIN user_inventory_item ui ON ui.shade_id = target.id AND ui.user_id = $1`,
+    [
+      userId,
+      valid.map(({ idx }) => idx),
+      valid.map(({ row }) => createBrand(row)),
+      valid.map(({ row }) => row.values.name),
+      valid.map(({ row }) => normalizeFinish(row.values.finishes[0])),
+    ]
+  );
+  const targets = new Map(result.rows.map((hit) => [Number(hit.idx), { shadeId: String(hit.shadeId), held: heldOf(hit) }]));
+  return rows.map((row, idx) => (row.matchState === "invalid" ? row : { ...row, createTarget: targets.get(idx) ?? null }));
+}
+
+const heldOf = (row: { heldStatus: PolishStatus | null; heldQuantity: number | null }) =>
+  row.heldStatus ? { status: row.heldStatus, quantity: Number(row.heldQuantity) || 0 } : null;
+
 /** The row with its candidates as the caller has them now: a review can be days old. */
 function withCurrentHeld(row: PolishImportRow, visible: ReadonlyMap<string, CatalogHit>): PolishImportRow {
   return {
@@ -434,6 +466,9 @@ async function applyReviewDecisions(
 // Handlers
 // ---------------------------------------------------------------------------
 
+/** Outside a transaction, for the readers that take a client. */
+const poolDb = { query } as Pick<PoolClient, "query">;
+
 async function createImport(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   context.log("POST /api/polish-imports");
   try {
@@ -461,7 +496,7 @@ async function createImport(request: HttpRequest, context: InvocationContext, us
       headerRowIndex: body.headerRowIndex,
       finishCatalog: await loadFinishCatalog(),
     });
-    const rows = await matchImportRows(userId, parsed.rows);
+    const rows = await withCreateTargets(poolDb, userId, await matchImportRows(userId, parsed.rows));
     const payload: StoredPayload = {
       delimiter: parsed.delimiter,
       headers: parsed.headers,
@@ -519,8 +554,8 @@ async function getImport(request: HttpRequest, context: InvocationContext, userI
     const session = toSession(result.rows[0]);
     if (session.status === "review") {
       const shadeIds = [...new Set(session.rows.flatMap((row) => row.candidates.map((candidate) => candidate.shadeId)))];
-      const visible = await loadVisibleShades({ query } as Pick<PoolClient, "query">, userId, shadeIds);
-      session.rows = session.rows.map((row) => withCurrentHeld(row, visible));
+      const visible = await loadVisibleShades(poolDb, userId, shadeIds);
+      session.rows = await withCreateTargets(poolDb, userId, session.rows.map((row) => withCurrentHeld(row, visible)));
     }
     return { status: 200, jsonBody: session };
   } catch (error) {
@@ -617,6 +652,7 @@ async function commitRows(
 
   const out: PolishImportRow[] = [];
   for (const reviewed of rows) {
+    let createTarget = reviewed.createTarget;
     // As it is at this moment: the result says which count was replaced.
     const row = withCurrentHeld(reviewed, visible);
     if (row.matchState === "invalid") {
@@ -666,8 +702,7 @@ async function commitRows(
       let shadeCreated = false;
       if (row.action === "create") {
         // Reuse the catalog spelling of the brand when a candidate has the same brand.
-        const brandKey = importMatchKey(row.values.brand);
-        const brand = row.candidates.find((candidate) => importMatchKey(candidate.brand) === brandKey)?.brand ?? row.values.brand;
+        const brand = createBrand(row);
         const finishes = row.values.finishes;
         const created = await findOrCreateShade(
           client,
@@ -688,10 +723,16 @@ async function commitRows(
           continue;
         }
         // A shade inserted by this transaction has created_at = now() (the transaction start).
-        const state = await client.query<{ shadeCreated: boolean; inCollection: boolean; triedAt: Date | string | null }>(
+        const state = await client.query<{
+          shadeCreated: boolean;
+          inCollection: boolean;
+          triedAt: Date | string | null;
+          heldStatus: PolishStatus | null;
+          heldQuantity: number | null;
+        }>(
           `SELECT (s.created_at = now() AND s.created_by_user_id = $1) AS "shadeCreated",
                   (ui.inventory_item_id IS NOT NULL) AS "inCollection",
-                  ui.tried_at AS "triedAt"
+                  ui.tried_at AS "triedAt", ui.status AS "heldStatus", ui.quantity AS "heldQuantity"
            FROM shade s
            LEFT JOIN user_inventory_item ui ON ui.shade_id = s.shade_id AND ui.user_id = $1
            WHERE s.shade_id = $2`,
@@ -699,6 +740,7 @@ async function commitRows(
         );
         const info = state.rows[0];
         shadeCreated = Boolean(info?.shadeCreated);
+        createTarget = shadeCreated || !info ? null : { shadeId, held: heldOf(info) };
         existing = { inCollection: Boolean(info?.inCollection), triedAt: iso(info?.triedAt ?? null) };
       }
 
@@ -715,6 +757,7 @@ async function commitRows(
       out.push({
         ...finish(row, existing.inCollection ? "updated" : "created", shadeCreated ? "New private shade" : undefined),
         shadeId,
+        createTarget,
       });
     } catch (error) {
       await client.query("ROLLBACK TO SAVEPOINT polish_import_row");

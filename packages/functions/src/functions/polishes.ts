@@ -82,6 +82,7 @@ import {
 } from "../lib/finishes";
 import { DETECTED_FINISHES_SQL, FINISH_SORT_SQL, finishFilterSql } from "../lib/detected-finishes";
 import { withBuyUrls } from "../lib/buy-link";
+import { existingShadeSql } from "../lib/shade-identity";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
 import {
@@ -127,7 +128,7 @@ const FINISH_NORMALIZATION_MAP: Record<string, string> = {
   cream: "creme",
 };
 
-function normalizeFinish(value?: string | null): string | null {
+export function normalizeFinish(value?: string | null): string | null {
   if (!value) return null;
   const normalized = value.trim().toLowerCase();
   return FINISH_NORMALIZATION_MAP[normalized] || normalized || null;
@@ -516,28 +517,9 @@ export async function findOrCreateShade(
   );
   const brandId = brandResult.rows[0].brand_id;
 
-  // Find an existing shade the caller can see (match on brand + name + finish, with NULL-safe
-  // finish comparison). Another user's private `user_submitted` shade is never matched: the
-  // caller must not be linked to (or learn about) it. idx_shade_unique includes product_line_id
-  // (NULL here, and NULLs are distinct in a unique index), so the caller can still get their own
-  // row with the same brand + name + finish. Catalog rows are preferred over private ones.
-  // A submission an admin merged into a catalog shade (review queue) resolves to its merge target.
+  // An existing shade the caller can see, the catalog's before a private one.
   const existingShade = await client.query<{ shade_id: number; own_submitted: boolean; merged_into_shade_id: number | null }>(
-    `SELECT s.shade_id,
-            (s.status = 'user_submitted' AND s.created_by_user_id = $4 AND s.merged_into_shade_id IS NULL) AS own_submitted,
-            s.merged_into_shade_id
-     FROM shade s
-     WHERE s.brand_id = $1
-       AND s.shade_name_canonical = $2
-       AND s.product_line_id IS NULL
-       AND COALESCE(s.finish, '') = COALESCE($3, '')
-       AND (
-         s.status <> 'user_submitted'
-         OR s.created_by_user_id = $4
-         OR EXISTS (SELECT 1 FROM user_inventory_item ui WHERE ui.shade_id = s.shade_id AND ui.user_id = $4)
-       )
-     ORDER BY (s.status = 'user_submitted') ASC, (s.merged_into_shade_id IS NOT NULL) ASC, s.shade_id ASC
-     LIMIT 1`,
+    existingShadeSql({ brandId: "$1", name: "$2", finish: "$3", userId: "$4" }),
     [brandId, shadeName, normalizeFinish(finish), userId]
   );
 
