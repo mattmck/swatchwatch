@@ -12,7 +12,6 @@ delete process.env.EMAIL_ENABLED;
 const TOKEN = "0123456789abcdef0123456789abcdef";
 const OTHER_TOKEN = "fedcba9876543210fedcba9876543210";
 const UNKNOWN_TOKEN = "a".repeat(32);
-const DECIDED_AT = "2026-12-01T00:00:00Z";
 
 let rows;
 let sqlCalls;
@@ -26,9 +25,7 @@ const preference = () => ({
   welcome: true,
   newsletter: true,
   source: "first_sign_in",
-  wordingVersion: "v1",
-  decidedAt: DECIDED_AT,
-  updatedAt: DECIDED_AT,
+  updatedAt: "2026-12-01T00:00:00Z",
 });
 
 async function fakeQuery(sql, params = []) {
@@ -103,10 +100,10 @@ const header = (token) => ({ authorization: `Share ${token}` });
 
 const assertOff = (token) => {
   const row = rows.get(token);
-  assert.deepEqual(
-    [row.welcome, row.newsletter, row.source, row.updatedAt, row.decidedAt, row.wordingVersion],
-    [false, false, "unsubscribe", "now", DECIDED_AT, "v1"]
-  );
+  assert.deepEqual([row.welcome, row.newsletter, row.source, row.updatedAt], [false, false, "unsubscribe", "now"]);
+  // The record of what the person agreed to, and when, stays.
+  assert.ok(sqlCalls.length > 0);
+  for (const { sql } of sqlCalls) assert.doesNotMatch(sql, /decided_at|wording_version/i);
 };
 
 beforeEach(() => {

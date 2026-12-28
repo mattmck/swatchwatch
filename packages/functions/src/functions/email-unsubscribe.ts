@@ -17,7 +17,7 @@ import { trackEvent } from "../lib/telemetry";
 const TOKEN_PATTERN = /^[0-9a-f]{32}$/;
 
 /** Matches the row again on a repeat, so a second press is a success like the first. */
-const UNSUBSCRIBE_SQL = `
+export const UNSUBSCRIBE_SQL = `
   UPDATE user_email_preference
   SET welcome_opt_in = false, newsletter_opt_in = false, source = 'unsubscribe', updated_at = now()
   WHERE unsubscribe_token = $1`;

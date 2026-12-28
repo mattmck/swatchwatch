@@ -158,3 +158,13 @@ test("an unsubscribe that does not reach the server can be tried again", async (
   await expect(page.getByRole("status")).toContainText(DONE);
   expect(posts).toBe(2);
 });
+
+test("a 404 that is not about the token, as from an API not yet deployed, can be tried again", async ({ page }) => {
+  await page.route(UNSUBSCRIBE_API, (route) =>
+    route.request().method() === "OPTIONS" ? route.fulfill({ json: {} }) : route.fulfill({ status: 404, body: "" }),
+  );
+  await page.goto(`/unsubscribe/?token=${EMAIL_TOKEN}`);
+  await page.getByRole("button", { name: "Stop tips and news" }).click();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByText("This link no longer works")).toHaveCount(0);
+});

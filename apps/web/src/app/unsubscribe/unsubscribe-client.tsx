@@ -21,7 +21,10 @@ export function UnsubscribeClient() {
       await unsubscribeFromEmail(token);
       setState("done");
     } catch (error) {
-      setState(error instanceof ApiError && error.status === 404 ? "gone" : "failed");
+      // Any other 404 comes from something else, such as an API without this route yet.
+      const unknownToken =
+        error instanceof ApiError && error.status === 404 && (error.body as { code?: unknown } | undefined)?.code === "unknown_token";
+      setState(unknownToken ? "gone" : "failed");
     }
   };
 

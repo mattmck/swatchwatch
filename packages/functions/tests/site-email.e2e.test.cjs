@@ -105,6 +105,43 @@ test("the owner's yes covers only accounts from before 2026-12-29", (t) =>
     assert.equal(queued.rows[0].n, 0, "the backfill queues no email");
   }));
 
+test("unsubscribe: both choices off for that account only, and the consent record is kept", (t) =>
+  rolledBack(t, async (client) => {
+    const { UNSUBSCRIBE_SQL } = require("../dist/functions/email-unsubscribe");
+    const agreed = async () => {
+      const userId = await createUser(client);
+      const { rows } = await client.query(
+        `INSERT INTO user_email_preference
+           (user_id, welcome_opt_in, newsletter_opt_in, source, wording_version, decided_at, updated_at)
+         VALUES ($1, true, true, 'first_sign_in', 'v1', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')
+         RETURNING unsubscribe_token AS token`,
+        [userId]
+      );
+      return { userId, token: rows[0].token };
+    };
+    const rowOf = async ({ userId }) =>
+      (await client.query(`SELECT * FROM user_email_preference WHERE user_id = $1`, [userId])).rows[0];
+    const person = await agreed();
+    const other = await agreed();
+    const before = await rowOf(person);
+    const otherBefore = await rowOf(other);
+
+    assert.equal((await client.query(UNSUBSCRIBE_SQL, [person.token])).rowCount, 1);
+    const after = await rowOf(person);
+    assert.ok(after.updated_at > before.updated_at);
+    assert.deepEqual(after, {
+      ...before,
+      welcome_opt_in: false,
+      newsletter_opt_in: false,
+      source: "unsubscribe",
+      updated_at: after.updated_at,
+    });
+
+    assert.equal((await client.query(UNSUBSCRIBE_SQL, [person.token])).rowCount, 1, "a repeat finds the row");
+    assert.equal((await client.query(UNSUBSCRIBE_SQL, ["0".repeat(32)])).rowCount, 0);
+    assert.deepEqual(await rowOf(other), otherBefore);
+  }));
+
 /** The statements `mergeUsers` runs on the two email tables, then the source account's delete. */
 async function mergeEmail(client, sourceUserId, targetUserId) {
   const sql = require("../dist/lib/admin-users");
