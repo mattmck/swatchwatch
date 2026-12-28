@@ -64,7 +64,7 @@ Admin Hex Labeling tool (admin console tab, routes `/api/hex-labels-admin/*`): h
 | `SHADE_FINISHES_MAX` | Most finishes an admin can set on one shade (8) |
 | `ShadeFinishesUpdateRequest` / `ShadeFinishesUpdateResponse` | `PUT /api/shades-admin/{shadeId}/finishes`: `{ finishes }` in; `{ shadeId, finishes, finishesSource, changed }` out |
 | `HexLabelPromoteResponse` | `{ shadeId, vendorHex, vendorHexSource, promotedLabelId, vendorHexPrevious, extraColor, changed }` from `POST`/`DELETE /api/hex-labels-admin/labels/{id}/promote` and `DELETE /api/hex-labels-admin/shades/{shadeId}/promotion` |
-| `THERMAL_LABEL_STATES` / `ThermalLabelState`, `ThermalLabelItem`, `ThermalLabelListResponse`, `ThermalCheckRequest` | The admin's lists of thermals (#1070): `todo`, `no-picture`, `labeled`, with counts; and the pair of colors called right |
+| `THERMAL_LABEL_STATES` / `ThermalLabelState`, `ThermalLabelItem`, `ThermalLabelListResponse`, `ThermalCheckRequest`, `ThermalColorsResponse` | The admin's lists of thermals (#1070): `todo`, `no-picture`, `labeled`, with counts; the pair of colors called right; and the answer of saving, removing or undoing them, with its `undoId` |
 
 ### `types/inventory.ts`
 

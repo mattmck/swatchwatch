@@ -1,4 +1,4 @@
-import type { HexLabelPromoteResponse, HexLabelQueueItem } from "swatchwatch-shared";
+import { isThermal, type ExtraColor, type HexLabelPromoteResponse, type HexLabelQueueItem } from "swatchwatch-shared";
 
 /**
  * "Promote to vendor hex" (#321, decision D12): what the admin labeler offers for a shade.
@@ -25,14 +25,19 @@ export function vendorHexPromotionState(item: HexLabelQueueItem): VendorHexPromo
   if (item.vendorHexSource === "manual_label") {
     const previous = item.vendorHexPrevious;
     if (label && item.promotedLabelId === label.trainingSampleId) {
-      const sameExtra =
-        label.extraColor?.hex === item.extraColor?.hex && label.extraColor?.role === item.extraColor?.role;
-      if (promotable && promotable.hex === item.vendorHex && (sameExtra || !label.extraColor)) return { kind: "promoted", ...promotable, previous };
+      const second = promotedSecondColor(item);
+      const isShown = !second || (second.hex === item.extraColor?.hex && second.role === item.extraColor.role);
+      if (promotable && promotable.hex === item.vendorHex && isShown) return { kind: "promoted", ...promotable, previous };
       if (promotable) return { kind: "stale", ...promotable, promotedHex: item.vendorHex, previous };
     }
     return { kind: "orphaned", promotedHex: item.vendorHex, previous };
   }
   return promotable ? { kind: "available", ...promotable } : { kind: "none" };
+}
+
+/** The second color a Promote of the saved label publishes with the first (#1070); only a thermal has one. */
+export function promotedSecondColor(item: HexLabelQueueItem): ExtraColor | null {
+  return item.label?.extraColor && isThermal(item) ? item.label.extraColor : null;
 }
 
 /** Apply a promote/undo response to the loaded queue item. Pure. */

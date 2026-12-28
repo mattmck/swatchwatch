@@ -5,20 +5,19 @@ import {
   otherThermalState,
   resolveDisplayHex,
   type ExtraColor,
-  type HexLabelPromoteResponse,
+  type HexLabelImage,
   type HexLabelQueueItem,
   type HexLabelRequest,
   type HexLabelSampleMethod,
   type HexLabelSamplePoint,
-  type HexLabelSaveResponse,
+  type ThermalColorsResponse,
   type ThermalState,
 } from "swatchwatch-shared";
-import { labelToRequest } from "./hex-sampling";
 
 /**
  * Labeling the two colors of a thermal (#1070, /admin?tab=hex-labeling, "Thermals"). The admin thinks in cold and warm;
  * the shade stores a main color (its display color, which the Gap Map and the color families go by) and
- * the other one. This module is the way between the two, and the one Undo for whatever was changed.
+ * the other one. This module is the way between the two, and the calls that change it.
  */
 
 /** A color as it was picked: on a picture, with the browser's eyedropper, or typed. */
@@ -35,8 +34,8 @@ export const EMPTY_THERMAL_DRAFT: ThermalDraft = { cold: null, warm: null };
 
 export type LabeledItem = Pick<
   HexLabelQueueItem,
-  "shadeId" | "label" | "extraColor" | "vendorHex" | "vendorHexSource" | "detectedHex" | "nameHex"
->;
+  "shadeId" | "label" | "extraColor" | "vendorHex" | "detectedHex" | "nameHex"
+> & { images: readonly Pick<HexLabelImage, "imageId">[] };
 
 const displayHexOf = (item: LabeledItem) =>
   normalizeHexColor(
@@ -49,9 +48,17 @@ const displayHexOf = (item: LabeledItem) =>
 
 const typed = (hex: string): ThermalPick => ({ hex, imageId: null, method: "manual", samplePoint: null });
 
-/** The colors to start from: those users see, with the points they were picked at; else a label not shown yet. */
+/**
+ * The colors to start from: those users see, with the points they were picked at; else a label not shown yet.
+ * A point on a picture the polish no longer has is left out and the color stays, so that it can still be
+ * looked at, swapped and saved.
+ */
 export function draftOf(item: LabeledItem): { draft: ThermalDraft; main: ThermalState | null } {
   const { label, extraColor } = item;
+  const onPicture = (pick: ThermalPick): ThermalPick =>
+    pick.imageId === null || item.images.some(({ imageId }) => imageId === pick.imageId)
+      ? pick
+      : { ...pick, imageId: null, samplePoint: null };
   const display = displayHexOf(item);
   const labeled = label?.hex && label.extraColor ? { label, hex: label.hex, extra: label.extraColor } : null;
   const isShown = (hex: string, extra: ExtraColor) =>
@@ -62,7 +69,7 @@ export function draftOf(item: LabeledItem): { draft: ThermalDraft; main: Thermal
     const { imageId, method, samplePoint } = labeled.label;
     const main = otherThermalState(role);
     return {
-      draft: { ...EMPTY_THERMAL_DRAFT, [main]: { hex: labeled.hex, imageId, method, samplePoint }, [role]: extra },
+      draft: { ...EMPTY_THERMAL_DRAFT, [main]: onPicture({ hex: labeled.hex, imageId, method, samplePoint }), [role]: onPicture(extra) },
       main,
     };
   }
@@ -82,9 +89,13 @@ export function suggestedMain(draft: ThermalDraft, item: LabeledItem): ThermalSt
 
 export const swapStates = (draft: ThermalDraft): ThermalDraft => ({ cold: draft.warm, warm: draft.cold });
 
-/** Why the draft cannot be saved yet, in words; null when it can. */
-export function draftProblem({ cold, warm }: ThermalDraft): string | null {
-  if (!cold && !warm) return "Pick the cold color and the warm color on the picture.";
+/** Why the draft cannot be saved yet, in words; null when it can. `hasPictures`: there is something to tap. */
+export function draftProblem({ cold, warm }: ThermalDraft, hasPictures = true): string | null {
+  if (!cold && !warm) {
+    return hasPictures
+      ? "Pick the cold color and the warm color on the picture."
+      : "Type the code of the cold color and of the warm color, or pick them from the screen.";
+  }
   if (!cold) return "Now pick the cold color.";
   if (!warm) return "Now pick the warm color.";
   if (!areTwoColors(cold.hex, warm.hex)) {
@@ -103,46 +114,23 @@ export function draftRequest(item: LabeledItem, draft: ThermalDraft, main: Therm
 }
 
 export interface ThermalLabelApi {
-  saveHexLabel(request: HexLabelRequest): Promise<HexLabelSaveResponse>;
-  deleteHexLabel(trainingSampleId: string): Promise<unknown>;
-  promoteHexLabel(trainingSampleId: string): Promise<HexLabelPromoteResponse>;
-  undoVendorHexPromotion(shadeId: string): Promise<HexLabelPromoteResponse>;
+  saveThermalColors(shadeId: string, request: HexLabelRequest): Promise<ThermalColorsResponse>;
+  removeThermalColor(shadeId: string): Promise<ThermalColorsResponse>;
+  undoThermalColors(shadeId: string, undoId: string): Promise<ThermalColorsResponse>;
 }
 
-/** Brings the shade back to how it was before the last change, in one call. */
-export type ThermalUndo = () => Promise<void>;
+/** Brings the polish back to exactly how it was before the change (the API kept it); refused when it changed again since. */
+export type ThermalUndo = () => Promise<unknown>;
 
-/** Saves both colors and shows them to users, as Save and then Promote do. Resolves to its Undo. */
-export async function saveThermal(api: ThermalLabelApi, before: LabeledItem, request: HexLabelRequest): Promise<ThermalUndo> {
-  const saved = await api.saveHexLabel(request);
-  await api.promoteHexLabel(saved.label.trainingSampleId);
-  return async () => {
-    if (before.extraColor) return showAgain(api, before);
-    const { previous } = saved;
-    if (before.vendorHexSource === "manual_label" && before.vendorHex) {
-      // A first color was promoted before: that one stays, only the second color goes.
-      const kept: HexLabelRequest =
-        previous?.hex === before.vendorHex ? labelToRequest(previous) : { shadeId: before.shadeId, method: "manual" };
-      const { label } = await api.saveHexLabel({ ...kept, hex: before.vendorHex, extraColor: null });
-      await api.promoteHexLabel(label.trainingSampleId);
-    } else {
-      await api.undoVendorHexPromotion(before.shadeId);
-    }
-    if (previous) await api.saveHexLabel(labelToRequest(previous));
-    else await api.deleteHexLabel(saved.label.trainingSampleId);
-  };
+const undoOf = (api: ThermalLabelApi, { shadeId, undoId }: ThermalColorsResponse): ThermalUndo | null =>
+  undoId === null ? null : () => api.undoThermalColors(shadeId, undoId);
+
+/** Saves both colors and shows them to users. Resolves to its Undo. */
+export async function saveThermal(api: ThermalLabelApi, request: HexLabelRequest): Promise<ThermalUndo | null> {
+  return undoOf(api, await api.saveThermalColors(request.shadeId, request));
 }
 
-/** Takes both colors away again, as Undo of the Promote does. Resolves to its Undo. */
-export async function removeThermal(api: ThermalLabelApi, before: LabeledItem): Promise<ThermalUndo> {
-  await api.undoVendorHexPromotion(before.shadeId);
-  return () => showAgain(api, before);
-}
-
-async function showAgain(api: ThermalLabelApi, before: LabeledItem): Promise<void> {
-  const { draft, main } = draftOf(before);
-  const request = main && draftRequest(before, draft, main);
-  if (!request) throw new Error("There were no two colors to bring back");
-  const { label } = await api.saveHexLabel(request);
-  await api.promoteHexLabel(label.trainingSampleId);
+/** Takes the second color away; the first one stays as it is. Resolves to its Undo, null when there was none to take. */
+export async function removeThermal(api: ThermalLabelApi, shadeId: string): Promise<ThermalUndo | null> {
+  return undoOf(api, await api.removeThermalColor(shadeId));
 }

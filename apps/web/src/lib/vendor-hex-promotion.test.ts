@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { HexLabel, HexLabelQueueItem } from "swatchwatch-shared";
-import { applyPromotionResponse, vendorHexPromotionState } from "./vendor-hex-promotion";
+import { applyPromotionResponse, promotedSecondColor, vendorHexPromotionState } from "./vendor-hex-promotion";
 
 const label: HexLabel = {
   trainingSampleId: "9",
@@ -84,7 +84,11 @@ describe("vendorHexPromotionState", () => {
 
 it("a label whose second color users do not see yet is stale (#1070)", () => {
   const extraColor = { hex: "#F4C2C2", role: "warm" as const, imageId: null, method: null, samplePoint: null };
-  const relabeled = { ...promoted, label: { ...label, extraColor } };
+  const relabeled = { ...promoted, finishes: ["thermal"], label: { ...label, extraColor } };
+  assert.equal(promotedSecondColor(relabeled)?.hex, "#F4C2C2", "the question names it");
+  const noThermal = { ...relabeled, finishes: ["creme"] };
+  assert.equal(promotedSecondColor(noThermal), null, "on any other polish it is not published");
+  assert.equal(vendorHexPromotionState(noThermal).kind, "promoted");
   assert.equal(vendorHexPromotionState(relabeled).kind, "stale");
   const shown = { hex: "#F4C2C2", role: "warm" as const, setAt: "", checkedAt: null, checkedBy: null };
   assert.equal(vendorHexPromotionState({ ...relabeled, extraColor: shown }).kind, "promoted");

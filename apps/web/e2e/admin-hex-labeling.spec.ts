@@ -86,3 +86,32 @@ test("while a hex is promoted, Back twice leaves the question open (#1042)", asy
   await expect(question).toHaveCount(0);
   await expect(page).toHaveURL(/tab=hex-labeling/);
 });
+
+test("Promote says that a second color picked under Thermals is published with the first (#1070)", async ({ page }) => {
+  const item = (id: string, name: string, finishes: string[]) => ({
+    shadeId: id, brand: "Mooncat", name, finishes, finishesSource: "rule", productCategory: "color", productCategorySource: "rule",
+    vendorHex: "#50244C", detectedHex: null, nameHex: null, hexAgreement: null, detectedHexConfidence: null, detectedHexMethod: null, flagged: false,
+    images: [], vendorText: null, vendorHexSource: "vendor", promotedLabelId: null, vendorHexPrevious: null, extraColor: null,
+    label: {
+      trainingSampleId: `9${id}`, shadeId: id, hex: "#4B1F47", unreliable: false, imageId: null, note: null, method: "manual", samplePoint: null,
+      extraColor: { hex: "#F4C2C2", role: "warm", imageId: null, method: "manual", samplePoint: null }, labeledByUserId: null, labeledAt: "2026-12-28T10:00:00Z",
+    },
+  });
+  await page.route("**/api/**", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+  await page.route("**/api/hex-labels-admin/queue**", (route) =>
+    route.fulfill({
+      json: { items: [item("1", "Broken Promises", ["thermal"]), item("2", "Plain Plum", ["creme"])], nextCursor: null, total: 2, labeled: 2, pageSize: 20, disagreementThreshold: 0.1 },
+    })
+  );
+  await page.goto("/admin/?tab=hex-labeling");
+  const question = page.getByRole("dialog", { name: "Promote to vendor hex?" });
+  await page.getByRole("button", { name: "Promote to vendor hex" }).click();
+  await expect(question).toContainText("Its second color from Thermals is published with it: pale pink #F4C2C2 when warm.");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  // On a polish that is no thermal the API leaves it out, and the question says nothing of it.
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("heading", { name: "Plain Plum" })).toBeVisible();
+  await page.getByRole("button", { name: "Promote to vendor hex" }).click();
+  await expect(question).toContainText("the vendor hex changes from");
+  await expect(question).not.toContainText("second color");
+});

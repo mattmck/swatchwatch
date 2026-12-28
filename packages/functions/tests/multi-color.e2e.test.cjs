@@ -12,7 +12,7 @@ const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { classifyHexToGapCell, gapCellKey, nearestDistance, undertone } = require("swatchwatch-shared");
 const { mergeShadeInto } = require("../dist/lib/shade-review");
-const { EXTRA_COLOR_JOIN_SQL, buildNearHexDistanceSql } = require("../dist/lib/near-hex");
+const { EXTRA_COLOR_JOIN_SQL, NEAR_HEX_TIER_SQL, buildNearHexDistanceSql } = require("../dist/lib/near-hex");
 const { pgConfig } = require("./helpers/catalog-barcode.cjs");
 
 const BASE = (process.env.E2E_API_BASE || "http://localhost:7071/api").replace(/\/+$/, "");
@@ -325,29 +325,57 @@ scenario("a merge keeps the survivor's second color, or takes the copy's when it
   assert.equal(await pair("Already warm", { hex: "#EFB5B8" }), null, "the survivor's own color is the warm state");
 });
 
-scenario("the distance and the role in SQL are the shared rule", async () => {
+scenario("the distance and the role in SQL are the shared rule, for several colors, with ties", async () => {
   const hexes = Array.from({ length: 60 }, (_, i) => `#${((i * 2654435761) >>> 8).toString(16).padStart(6, "0").slice(-6).toUpperCase()}`);
-  const { sql, roleSql, params } = buildNearHexDistanceSql(["#8A5A9C"], 3, { extraColors: true });
-  // Stand-ins for the two tables, so this reads nothing and writes nothing.
-  const { rows } = await db.query(
-    `WITH shade AS (
-       SELECT i AS shade_id, hex, (hex_to_oklab(hex))[1] AS oklab_l, (hex_to_oklab(hex))[2] AS oklab_a, (hex_to_oklab(hex))[3] AS oklab_b
-       FROM unnest($1::text[]) WITH ORDINALITY AS t(hex, i)
-     ), shade_extra_color AS (
-       SELECT i AS shade_id, 1 AS position, 'warm' AS role, hex,
-              (hex_to_oklab(hex))[1] AS oklab_l, (hex_to_oklab(hex))[2] AS oklab_a, (hex_to_oklab(hex))[3] AS oklab_b
-       FROM unnest($2::text[]) WITH ORDINALITY AS t(hex, i)
-       WHERE i % 3 <> 0
-     )
-     SELECT s.hex, xc.hex AS extra, ${sql} AS distance, ${roleSql} AS role
-     FROM shade s ${EXTRA_COLOR_JOIN_SQL}`,
-    [hexes, [...hexes].reverse(), ...params]
-  );
-  assert.equal(rows.length, hexes.length);
-  assert.ok(rows.some((row) => row.role === "warm") && rows.some((row) => row.extra && row.role === null));
-  for (const row of rows) {
-    const expected = nearestDistance({ vendorHex: row.hex, extraColors: row.extra ? [{ hex: row.extra, role: "warm" }] : null }, "#8A5A9C");
-    assert.ok(Math.abs(row.distance - expected.distance) < 1e-12, row.hex);
-    assert.equal(row.role, expected.role, row.hex);
+  const targets = ["#8A5A9C", "#1F4D2E", "#F4C2C2"];
+  // Every fifth pair is one color twice: the same distance to the last bit, which the first color wins.
+  const extras = hexes.map((hex, i) => (i % 5 === 0 ? hex : hexes[hexes.length - 1 - i]));
+  for (const asked of [targets.slice(0, 1), targets]) {
+    const { sql, roleSql, params } = buildNearHexDistanceSql(asked, 3, { extraColors: true });
+    // Stand-ins for the two tables, so this reads nothing and writes nothing.
+    const { rows } = await db.query(
+      `WITH shade AS (
+         SELECT i AS shade_id, hex, (hex_to_oklab(hex))[1] AS oklab_l, (hex_to_oklab(hex))[2] AS oklab_a, (hex_to_oklab(hex))[3] AS oklab_b
+         FROM unnest($1::text[]) WITH ORDINALITY AS t(hex, i)
+       ), shade_extra_color AS (
+         SELECT i AS shade_id, 1 AS position, 'warm' AS role, hex,
+                (hex_to_oklab(hex))[1] AS oklab_l, (hex_to_oklab(hex))[2] AS oklab_a, (hex_to_oklab(hex))[3] AS oklab_b
+         FROM unnest($2::text[]) WITH ORDINALITY AS t(hex, i)
+         WHERE i % 3 <> 0
+       )
+       SELECT s.hex, xc.hex AS extra, ${sql} AS distance, ${roleSql} AS role
+       FROM shade s ${EXTRA_COLOR_JOIN_SQL}`,
+      [hexes, extras, ...params]
+    );
+    assert.equal(rows.length, hexes.length);
+    const ties = rows.filter((row) => row.extra === row.hex);
+    assert.ok(ties.length >= 5 && ties.every((row) => row.role === null), "the first color wins a tie");
+    assert.ok(rows.some((row) => row.role === "warm") && rows.some((row) => row.extra && row.extra !== row.hex && row.role === null));
+    for (const row of rows) {
+      const polish = { vendorHex: row.hex, extraColors: row.extra ? [{ hex: row.extra, role: "warm" }] : null };
+      const expected = asked.map((target) => nearestDistance(polish, target)).reduce((a, b) => (b.distance < a.distance ? b : a));
+      assert.ok(Math.abs(row.distance - expected.distance) < 1e-12, row.hex);
+      assert.equal(row.role, expected.role, row.hex);
+    }
+  }
+});
+
+scenario("while a polish has one color, looking for a second one changes neither the rows nor their order", async () => {
+  for (const targets of [["#8A5A9C"], ["#8A5A9C", "#1F4D2E", "#F4C2C2", "#101010"]]) {
+    const order = (distance, join) =>
+      `SELECT array_agg(s.shade_id ORDER BY ${NEAR_HEX_TIER_SQL}, ${distance.sql} NULLS LAST, s.shade_id) AS ids,
+              count(*) FILTER (WHERE ${distance.sql} <= 0.1) AS within
+       FROM shade s ${join}
+       WHERE NOT EXISTS (SELECT 1 FROM shade_extra_color own WHERE own.shade_id = s.shade_id)`;
+    const plain = buildNearHexDistanceSql(targets, 1);
+    const both = buildNearHexDistanceSql(targets, 1, { extraColors: true });
+    // One statement, so one snapshot: the other suites add shades meanwhile.
+    const { rows } = await db.query(
+      `SELECT a.ids = b.ids AS same, a.within = b.within AS same_count, cardinality(a.ids) AS shades
+       FROM (${order(plain, "")}) a, (${order(both, EXTRA_COLOR_JOIN_SQL)}) b`,
+      plain.params
+    );
+    assert.deepEqual([rows[0].same, rows[0].same_count], [true, true]);
+    assert.ok(rows[0].shades > 20, `the seeded catalog (${rows[0].shades} shades)`);
   }
 });

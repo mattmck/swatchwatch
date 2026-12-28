@@ -15,8 +15,17 @@ colors. Still open: everything under "Leave out of the first slice".
   second color.
 - The local catalog has 64 active color thermals (65 with another category), as counted here.
 - "A save from the labeler writes one hex" was not enough: the plain labeler knows nothing of the second color and
-  must keep it, so a request that leaves it out keeps it.
+  must keep it, so a request that leaves it out keeps it. On a polish that is no thermal it is dropped.
 - A merge can take the copy's color only when the survivor's own color is not that state already.
+- "Promote writes both colors with one audit row and one Undo" holds for the plain labeler. The Thermals page has a call
+  of its own for save, remove and undo: the Undo of a promotion takes the first color with it, and that one may have
+  been picked long before the second.
+- A detection run can still move the first color of a polish whose color no admin picked (a merge can leave such a
+  one). The check then ends by itself, and a pair within 0.05 is listed to be labeled again, as planned below.
+- The label's second picture needs the same protection from the gallery cleanup as its first.
+- A polish without any picture can be labeled by typing the two codes.
+- One small table more, for "no picture shows both states", and three columns for who checked a pair, when, and
+  with which first color.
 - The finish is painted on swatches since the new look. Over two halves it hides them, so it is left out there.
 
 This takes the earlier plan, `docs/superpowers/specs/2026-10-24-multi-color-shades-design.md` ("the

@@ -201,6 +201,9 @@ describe("hex-labels — admin-only access", () => {
     ["admin-hex-labels-thermals", { method: "GET" }],
     ["admin-hex-labels-shade-checked", { method: "POST", params: { shadeId: "10" }, body: {} }],
     ["admin-hex-labels-shade-no-picture", { method: "POST", params: { shadeId: "10" } }],
+    ["admin-hex-labels-shade-two-colors", { method: "PUT", params: { shadeId: "10" }, body: {} }],
+    ["admin-hex-labels-shade-two-colors", { method: "DELETE", params: { shadeId: "10" } }],
+    ["admin-hex-labels-shade-two-colors-undo", { method: "POST", params: { shadeId: "10" }, body: {} }],
   ];
   for (const [name, options] of cases) {
     it(`${name}: 403 for a regular user, no handler SQL`, async () => {

@@ -1217,6 +1217,8 @@ describe("access control — admin routes reject non-admin users", () => {
       "admin-hex-labels-thermals",
       "admin-hex-labels-shade-checked",
       "admin-hex-labels-shade-no-picture",
+      "admin-hex-labels-shade-two-colors",
+      "admin-hex-labels-shade-two-colors-undo",
       "bottle-eval-admin-samples",
       "bottle-eval-admin-sample",
       "bottle-eval-admin-frames",

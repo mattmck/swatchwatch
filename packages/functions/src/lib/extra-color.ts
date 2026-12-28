@@ -16,16 +16,24 @@ export const EXTRA_COLORS_JSON_SQL = `(
       WHERE x.shade_id = s.shade_id
     )`;
 
+/** The display hex of a shade as `#RRGGBB` (`normalizeHexColor` of `resolveDisplayHex`). */
+const displayHexSql = (shade: string) =>
+  `'#' || upper(ltrim(btrim(COALESCE(NULLIF(${shade}.vendor_hex, ''), NULLIF(${shade}.detected_hex, ''), NULLIF(${shade}.name_hex, ''))), '#'))`;
+
+/** A check counts while both colors are those that were looked at. A write of the extra one clears it. */
+const CHECK_HOLDS_SQL = `(x.checked_at IS NOT NULL AND x.checked_first_hex = ${displayHexSql("own")})`;
+
 /** The extra color of the shade in `shadeId` as `ShadeExtraColor`, NULL when it has none. Admin answers only. */
 export const shadeExtraColorSql = (shadeId: string) => `(
       SELECT jsonb_build_object(
                'hex', x.hex,
                'role', x.role,
                'setAt', x.set_at,
-               'checkedAt', x.checked_at,
-               'checkedBy', CASE WHEN x.checked_at IS NULL THEN NULL
-                                 ELSE COALESCE(checker.email, checker.handle, '#' || checker.user_id::text) END)
+               'checkedAt', CASE WHEN ${CHECK_HOLDS_SQL} THEN x.checked_at END,
+               'checkedBy', CASE WHEN ${CHECK_HOLDS_SQL}
+                                 THEN COALESCE(checker.email, checker.handle, '#' || checker.user_id::text) END)
       FROM shade_extra_color x
+      JOIN shade own ON own.shade_id = x.shade_id
       LEFT JOIN app_user checker ON checker.user_id = x.checked_by_user_id
       WHERE x.shade_id = ${shadeId}
         AND x.position = 1
@@ -71,7 +79,8 @@ export async function writeExtraColor(
        set_by_user_id = EXCLUDED.set_by_user_id,
        set_at = now(),
        checked_at = NULL,
-       checked_by_user_id = NULL`,
+       checked_by_user_id = NULL,
+       checked_first_hex = NULL`,
     [shadeId, color.hex, color.role, by.labelId, by.adminUserId]
   );
 }

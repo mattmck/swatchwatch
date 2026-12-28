@@ -1384,7 +1384,7 @@ CREATE INDEX idx_shade_vendor_hex_label ON shade (vendor_hex_label_id) WHERE ven
 -- The other color of a shade that has two: today a thermal polish (#1070, migration 20261228230100000_shade-extra-color).
 -- Only the extra color; the first stays the shade's display color. role = the state the extra color is, so the
 -- display color is the other state. Position 1 only so far. Written by an admin's Promote and carried by a shade
--- merge, never by ingestion or a user. checked_* = an admin called both colors right; any change clears them.
+-- merge, never by ingestion or a user. checked_* = an admin called both colors right; it stops counting when either color changes.
 CREATE TABLE shade_extra_color (
   shade_id BIGINT NOT NULL REFERENCES shade(shade_id) ON DELETE CASCADE,
   position SMALLINT NOT NULL CONSTRAINT shade_extra_color_position_check CHECK (position BETWEEN 1 AND 3),
@@ -1395,6 +1395,7 @@ CREATE TABLE shade_extra_color (
   set_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   checked_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
   checked_at TIMESTAMPTZ,
+  checked_first_hex TEXT,  -- the first color that was looked at (migration 20261228230200000): the check holds only while the shade shows it
   oklab_l DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[1]) STORED,
   oklab_a DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[2]) STORED,
   oklab_b DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[3]) STORED,

@@ -16,7 +16,7 @@ import { getEyeDropperCtor, ImageSampler } from "@/components/hex-sampler";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { deleteHexLabel, promoteHexLabel, saveHexLabel, undoVendorHexPromotion } from "@/lib/api";
+import { removeThermalColor, saveThermalColors, undoThermalColors } from "@/lib/api";
 import { normalizeHexInput } from "@/lib/hex-sampling";
 import {
   draftOf,
@@ -32,7 +32,7 @@ import {
 import { cn } from "@/lib/utils";
 import { AsUsersSeeIt, STATE_LABELS, StateColor, capitalize, pinsOn } from "./thermal-colors";
 
-export const THERMAL_API = { saveHexLabel, deleteHexLabel, promoteHexLabel, undoVendorHexPromotion };
+export const THERMAL_API = { saveThermalColors, removeThermalColor, undoThermalColors };
 
 const STATES = ["cold", "warm"] as const;
 
@@ -48,7 +48,7 @@ export function ThermalEditor({
   onNoPicture,
 }: {
   item: HexLabelQueueItem;
-  onSaved: (undo: ThermalUndo) => void;
+  onSaved: (undo: ThermalUndo | null) => void;
   onCancel: () => void;
   /** "No picture shows both colors"; left out while changing a label. */
   onNoPicture?: () => Promise<void>;
@@ -76,7 +76,7 @@ export function ThermalEditor({
   const image = item.images[imageIndex] ?? null;
   const main = chosenMain ?? suggestedMain(draft, item);
   const role = otherThermalState(main);
-  const problem = draftProblem(draft);
+  const problem = draftProblem(draft, item.images.length > 0);
   const pair = { displayHex: draft[main]?.hex ?? "", finishes: item.finishes, extraColors: draft[role] && [{ hex: draft[role].hex, role }] };
   const colors = twoColors({ vendorHex: pair.displayHex, extraColors: pair.extraColors });
 
@@ -104,7 +104,7 @@ export function ThermalEditor({
     if (problem || !request) return;
     setBusy(true);
     try {
-      onSaved(await saveThermal(THERMAL_API, item, request));
+      onSaved(await saveThermal(THERMAL_API, request));
     } catch (error) {
       toast.error("The colors were not saved", {
         description: error instanceof Error && error.message ? error.message : "Try again.",
@@ -151,14 +151,14 @@ export function ThermalEditor({
                 <span className="min-w-0">
                   <span className="block">{STATE_LABELS[state]}</span>
                   <span className="block text-xs font-normal">
-                    {draft[state] ? capitalize(describeHexColor(draft[state].hex)) : "Tap the picture"}
+                    {draft[state] ? capitalize(describeHexColor(draft[state].hex)) : image ? "Tap the picture" : "Type its code"}
                   </span>
                 </span>
               </Button>
             ))}
           </div>
           <p className="text-sm text-muted-foreground" role="status">
-            {problem ?? "Both colors are picked. Tap the picture to correct the chosen one."}
+            {problem ?? (image ? "Both colors are picked. Tap the picture to correct the chosen one." : "Both colors are picked.")}
           </p>
           {image ? (
             <ImageSampler
@@ -173,7 +173,7 @@ export function ThermalEditor({
             />
           ) : (
             <p className="flex min-h-40 items-center justify-center gap-2 rounded-lg border border-dashed text-sm text-muted-foreground">
-              <ImageOff className="size-5" /> No pictures. Type the two colors.
+              <ImageOff className="size-5" /> No pictures of this polish
             </p>
           )}
           {item.images.length > 1 ? (
@@ -201,7 +201,7 @@ export function ThermalEditor({
             </div>
           ) : null}
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <label className="flex items-center gap-2">
+            <label className={cn("flex items-center gap-2", !image && "hidden")}>
               Area to average
               <select
                 value={sampleSize}

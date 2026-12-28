@@ -17,7 +17,7 @@ export function ThermalReview({
 }: {
   thermals: readonly ThermalLabelItem[];
   onDone: () => void;
-  onSaved: (name: string, undo: ThermalUndo) => void;
+  onSaved: (name: string, undo: ThermalUndo | null) => void;
 }) {
   // What was unchecked when the review began: the list behind it may shrink meanwhile.
   const [queue] = useState(thermals);

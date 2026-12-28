@@ -87,7 +87,7 @@ export interface HexLabelExtraColor extends ExtraColor {
 /** The second color users see on a shade (`shade_extra_color`). Admin-only fields beside it. */
 export interface ShadeExtraColor extends ExtraColor {
   setAt: string;
-  /** When an admin looked at both colors and called them right; null until then and after any change. */
+  /** When an admin looked at both colors and called them right; null until then, and once either color is another. */
   checkedAt: string | null;
   /** Who did, as the admin pages name a user. */
   checkedBy: string | null;
@@ -238,6 +238,7 @@ export interface HexLabelPromoteResponse {
 /**
  * The three lists of thermals: `todo` has no second color yet and a picture that may show both states,
  * `no-picture` has no picture at all or an admin found none that shows both, `labeled` has its second color.
+ * One whose two colors have become almost the same is `todo` again (`nearlySame`).
  */
 export const THERMAL_LABEL_STATES = ["todo", "no-picture", "labeled"] as const;
 export type ThermalLabelState = (typeof THERMAL_LABEL_STATES)[number];
@@ -256,6 +257,8 @@ export interface ThermalLabelItem {
   imageUrl: string | null;
   /** An admin said that no picture shows both states. */
   markedNoPicture: boolean;
+  /** It has a second color, but the first one is now almost the same: listed under `todo` again. */
+  nearlySame: boolean;
 }
 
 /** `GET /api/hex-labels-admin/thermals?state=todo|no-picture|labeled&search=`, most owned first. */
@@ -263,6 +266,15 @@ export interface ThermalLabelListResponse {
   items: ThermalLabelItem[];
   /** Of all thermals, whatever `search` says. */
   counts: { todo: number; noPicture: number; labeled: number; checked: number };
+}
+
+/** Answer of `PUT|DELETE …/shades/{shadeId}/two-colors` and of `POST …/two-colors/undo` (body `{ undoId }`). */
+export interface ThermalColorsResponse {
+  shadeId: string;
+  /** The second color users see now. */
+  extraColor: ShadeExtraColor | null;
+  /** What Undo of this change needs; null when there is nothing to undo. */
+  undoId: string | null;
 }
 
 /** Body of `POST …/shades/{shadeId}/checked`: the colors the admin looked at. 409 when they changed since. */

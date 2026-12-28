@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { HexLabel, HexLabelRequest, ShadeExtraColor } from "swatchwatch-shared";
+import type { HexLabel } from "swatchwatch-shared";
 import {
   draftOf,
   draftProblem,
@@ -25,69 +25,32 @@ const item = (overrides: Partial<LabeledItem> = {}): LabeledItem => ({
   label: null,
   extraColor: null,
   vendorHex: null,
-  vendorHexSource: null,
   detectedHex: "#52264E",
   nameHex: null,
+  images: [{ imageId: "1" }, { imageId: "2" }],
   ...overrides,
 });
 
-/** The label routes, for one shade: what users see, and the saved label. */
-function fakeApi(start: LabeledItem) {
-  let next = 900;
-  const state = { shade: { ...start }, original: { ...start }, promotions: 0 };
-  const toLabel = (request: HexLabelRequest, id: string): HexLabel => {
-    const extra = request.extraColor;
-    return {
-      trainingSampleId: id,
-      shadeId: request.shadeId,
-      hex: request.hex ?? null,
-      unreliable: false,
-      imageId: request.imageId ?? null,
-      note: request.note ?? null,
-      method: request.method ?? null,
-      samplePoint: request.samplePoint ?? null,
-      extraColor: extra ? { imageId: null, method: null, samplePoint: null, ...extra } : null,
-      labeledByUserId: null,
-      labeledAt: "",
-    };
-  };
-  const answer = () => ({
-    shadeId: "10",
-    vendorHex: state.shade.vendorHex,
-    vendorHexSource: state.shade.vendorHexSource,
-    promotedLabelId: null,
-    vendorHexPrevious: null,
-    extraColor: state.shade.extraColor,
-    changed: true,
-  });
-  const api: ThermalLabelApi = {
-    saveHexLabel: async (request) => {
-      const previous = state.shade.label;
-      const label = toLabel(request, previous?.trainingSampleId ?? String(next++));
-      state.shade.label = label;
-      return { label, previous };
-    },
-    deleteHexLabel: async () => {
-      state.shade.label = null;
-    },
-    promoteHexLabel: async () => {
-      const { hex, extraColor } = state.shade.label!;
-      state.promotions += 1;
-      const shown: ShadeExtraColor | null = extraColor && {
-        hex: extraColor.hex, role: extraColor.role, setAt: "", checkedAt: null, checkedBy: null,
-      };
-      state.shade = { ...state.shade, vendorHex: hex, vendorHexSource: "manual_label", extraColor: shown };
-      return answer();
-    },
-    undoVendorHexPromotion: async () => {
-      state.shade = { ...state.shade, vendorHex: null, vendorHexSource: null, extraColor: null };
-      return answer();
-    },
-  };
-  return { api, state };
-}
-
 describe("the draft", () => {
+  it("asks for codes where there is no picture to tap", () => {
+    assert.match(draftProblem({ cold: null, warm: null }, false)!, /^Type the code/);
+  });
+
+  it("keeps a color whose picture is gone, without its point, so it can be swapped and saved", () => {
+    const extraColor = { hex: PINK, role: "warm" as const, setAt: "", checkedAt: null, checkedBy: null };
+    const label: HexLabel = {
+      trainingSampleId: "9", shadeId: "10", hex: PLUM, unreliable: false, note: null, imageId: "1", method: "canvas", samplePoint: point(0.2),
+      extraColor: { ...draft.warm!, role: "warm" }, labeledByUserId: null, labeledAt: "",
+    };
+    const labeled = (imageIds: string[]) =>
+      draftOf(item({ vendorHex: PLUM, extraColor, label, images: imageIds.map((imageId) => ({ imageId })) }));
+    assert.deepEqual(labeled(["1", "2"]), { draft, main: "cold" });
+    const { draft: left, main } = labeled(["1"]);
+    assert.deepEqual(left, { cold: draft.cold, warm: { ...draft.warm, imageId: null, samplePoint: null } });
+    assert.equal(draftRequest(item(), swapStates(left), main!)!.extraColor?.hex, PLUM);
+    assert.equal(draftRequest(item(), swapStates(left), "cold")!.imageId, null, "no picture the API would refuse");
+  });
+
   it("says what is still missing", () => {
     assert.match(draftProblem({ cold: null, warm: null })!, /cold color and the warm/);
     assert.match(draftProblem({ ...draft, warm: null })!, /warm/);
@@ -116,45 +79,48 @@ describe("the draft", () => {
   });
 });
 
-describe("save, change, remove, and the one Undo of each", () => {
-  const seen = (shade: LabeledItem) => [shade.vendorHex, shade.extraColor && `${shade.extraColor.hex} ${shade.extraColor.role}`];
+describe("save and remove, and the one Undo of each", () => {
+  /** The three calls as the server answers them: each keeps what it replaced, and nothing else is asked of it. */
+  function fakeApi(start: unknown) {
+    const state = { now: start, calls: [] as string[] };
+    const before: unknown[] = [];
+    const change = (call: string, next: unknown) => {
+      state.calls.push(call);
+      before.push(state.now);
+      state.now = next;
+      return { shadeId: "10", extraColor: null, undoId: String(before.length) };
+    };
+    const api: ThermalLabelApi = {
+      saveThermalColors: async (shadeId, request) => change(`save ${shadeId}`, request),
+      removeThermalColor: async (shadeId) =>
+        state.now === null ? { shadeId, extraColor: null, undoId: null } : change(`remove ${shadeId}`, null),
+      undoThermalColors: async (shadeId, undoId) => {
+        state.calls.push(`undo ${shadeId} ${undoId}`);
+        state.now = before[Number(undoId) - 1];
+        return { shadeId, extraColor: null, undoId: null };
+      },
+    };
+    return { api, state };
+  }
+  const request = draftRequest(item(), draft, "cold")!;
 
-  it("a first label: Undo leaves nothing behind", async () => {
-    const { api, state } = fakeApi(item());
-    const undo = await saveThermal(api, item(), draftRequest(item(), draft, "cold")!);
-    assert.deepEqual(seen(state.shade), [PLUM, `${PINK} warm`]);
-    assert.deepEqual(draftOf(state.shade), { draft, main: "cold" });
-    await undo();
-    assert.deepEqual(state.shade, item());
+  it("a save is one call, and its Undo gives back whatever was there", async () => {
+    const { api, state } = fakeApi("what was there");
+    const undo = await saveThermal(api, request);
+    assert.equal(state.now, request);
+    await undo!();
+    assert.equal(state.now, "what was there");
+    assert.deepEqual(state.calls, ["save 10", "undo 10 1"]);
   });
 
-  it("cold and warm swapped: Undo brings back the pair before, points and all", async () => {
-    const { api, state } = fakeApi(item());
-    await saveThermal(api, item(), draftRequest(item(), draft, "cold")!);
-    const before = { ...state.shade };
-    const undo = await saveThermal(api, before, draftRequest(before, swapStates(draft), "warm")!);
-    assert.deepEqual(seen(state.shade), [PLUM, `${PINK} cold`]);
-    await undo();
-    assert.deepEqual(seen(state.shade), [PLUM, `${PINK} warm`]);
-    assert.deepEqual(draftOf(state.shade), { draft, main: "cold" });
+  it("a removal never sends a color, so it can promote none", async () => {
+    const { api, state } = fakeApi("two colors");
+    await (await removeThermal(api, "10"))!();
+    assert.equal(state.now, "two colors");
+    assert.deepEqual(state.calls, ["remove 10", "undo 10 1"]);
   });
 
-  it("removed: Undo shows both again", async () => {
-    const { api, state } = fakeApi(item());
-    await saveThermal(api, item(), draftRequest(item(), draft, "cold")!);
-    const undo = await removeThermal(api, { ...state.shade });
-    assert.deepEqual(seen(state.shade), [null, null]);
-    await undo();
-    assert.deepEqual(seen(state.shade), [PLUM, `${PINK} warm`]);
-  });
-
-  it("a first color promoted earlier stays when the second one is undone", async () => {
-    const { api, state } = fakeApi(item());
-    await api.saveHexLabel({ shadeId: "10", hex: PLUM, extraColor: null });
-    await api.promoteHexLabel("900");
-    const before = { ...state.shade };
-    const undo = await saveThermal(api, before, draftRequest(before, draft, "cold")!);
-    await undo();
-    assert.deepEqual(state.shade, before);
+  it("offers no Undo when there was nothing to remove", async () => {
+    assert.equal(await removeThermal(fakeApi(null).api, "10"), null);
   });
 });

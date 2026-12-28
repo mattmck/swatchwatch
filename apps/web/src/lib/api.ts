@@ -116,6 +116,7 @@ import type {
   HexLabelSaveResponse,
   ShadeExtraColor,
   ThermalCheckRequest,
+  ThermalColorsResponse,
   ThermalLabelListResponse,
   ThermalLabelState,
   Manicure,
@@ -1551,6 +1552,24 @@ export async function getThermalLabels(state: ThermalLabelState, search = ""): P
   });
   return handleResponse<ThermalLabelListResponse>(response);
 }
+
+async function changeThermalColors(shadeId: string, path: string, method: string, body?: object): Promise<ThermalColorsResponse> {
+  const response = await fetch(`${API_BASE_URL}/hex-labels-admin/shades/${encodeURIComponent(shadeId)}/two-colors${path}`, {
+    method,
+    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(await getAuthHeaders({ admin: true })) },
+    body: body && JSON.stringify(body),
+  });
+  return handleResponse<ThermalColorsResponse>(response);
+}
+
+/** Save both colors of a thermal and show them to users (`PUT …/shades/{shadeId}/two-colors`, #1070). */
+export const saveThermalColors = (shadeId: string, request: HexLabelRequest) => changeThermalColors(shadeId, "", "PUT", request);
+
+/** Take the second color away; the first one is not touched. */
+export const removeThermalColor = (shadeId: string) => changeThermalColors(shadeId, "", "DELETE");
+
+/** Put back what a save or a removal replaced; 409 when the colors changed again since. */
+export const undoThermalColors = (shadeId: string, undoId: string) => changeThermalColors(shadeId, "/undo", "POST", { undoId });
 
 /** Record that both colors of a thermal were looked at and are right; 409 when they changed since. */
 export async function checkThermalLabel(shadeId: string, seen: ThermalCheckRequest): Promise<{ extraColor: ShadeExtraColor }> {

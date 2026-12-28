@@ -22,7 +22,7 @@ import { THERMAL_API, ThermalEditor } from "./thermal-editor";
 import { ThermalReview } from "./thermal-review";
 
 const EMPTY: Record<ThermalLabelState, string> = {
-  todo: "No thermal is waiting for its second color.",
+  todo: "No thermal with a picture is waiting for its second color.",
   "no-picture": "Every thermal has a picture that may show both colors.",
   labeled: "No thermal has a second color yet.",
 };
@@ -69,13 +69,13 @@ export function ThermalLabeling() {
     void toast.error(title, { description: error instanceof Error && error.message ? error.message : "Try again." });
 
   /** Every change of the two colors says so with the one Undo that takes it back. */
-  function announce(title: string, undo: ThermalUndo) {
+  function announce(title: string, undo: ThermalUndo | null) {
     refresh();
     toast.success(title, {
       // One at a time: Undo is for the last change, and a pile of them covers a phone.
       id: "thermal-change",
       duration: 15_000,
-      action: {
+      action: undo && {
         label: "Undo",
         onClick: () => void undo().then(() => toast.success("Undone"), failed("Undo did not work")).finally(refresh),
       },
@@ -96,7 +96,7 @@ export function ThermalLabeling() {
   async function remove(thermal: ThermalLabelItem) {
     setOpening(thermal.shadeId);
     try {
-      const undo = await removeThermal(THERMAL_API, await getHexLabelShade(thermal.shadeId));
+      const undo = await removeThermal(THERMAL_API, thermal.shadeId);
       announce(`${thermal.brand} ${thermal.name}: second color removed`, undo);
     } catch (error) {
       failed("The second color was not removed")(error);
@@ -145,7 +145,7 @@ export function ThermalLabeling() {
         key={open.shadeId}
         item={open}
         onCancel={() => setOpen(null)}
-        onNoPicture={open.extraColor ? undefined : () => mark(open, true)}
+        onNoPicture={open.extraColor || state === "no-picture" ? undefined : () => mark(open, true)}
         onSaved={(undo) => {
           setOpen(null);
           announce(`${open.brand} ${open.name}: both colors saved`, undo);
@@ -166,8 +166,8 @@ export function ThermalLabeling() {
   return (
     <div className="space-y-4" data-testid="thermal-labeling">
       <p className="text-sm text-muted-foreground">
-        A thermal polish has one color when cold and another when warm. Pick both on its picture. Users then see the two halves,
-        and Color Search finds the polish by either color.
+        A thermal polish has one color when cold and another when warm. Pick both on its picture, or from the bottle. Users then
+        see the two halves, and Color Search finds the polish by either color.
       </p>
       <ViewSwitch label="Thermals" options={views} value={state} onChange={setState} />
       <div className="flex flex-wrap items-center gap-2">
@@ -247,6 +247,9 @@ function ThermalRow({
         <p className="text-muted-foreground">{thermal.brand}</p>
         <p className="font-medium">{thermal.name}</p>
         {colors ? <p>{describeTwoColors(colors)}</p> : null}
+        {thermal.nearlySame ? (
+          <p>Its two colors are now nearly the same, so users see one: the first color has changed since. Pick them again.</p>
+        ) : null}
         <p className="text-muted-foreground">
           {thermal.owners === 0 ? "Nobody owns it" : `Owned by ${thermal.owners}`}
           {state === "no-picture"
@@ -262,7 +265,7 @@ function ThermalRow({
         </p>
       </div>
       <div className="flex gap-2">
-        {state === "todo" ? (
+        {state !== "labeled" ? (
           <Button type="button" size="sm" disabled={busy} aria-label={`Label ${name}`} onClick={onEdit}>
             Label
           </Button>

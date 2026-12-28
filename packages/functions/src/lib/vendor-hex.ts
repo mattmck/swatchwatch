@@ -184,15 +184,19 @@ async function lockManualLabel(client: Pick<PoolClient, "query">, labelId: numbe
 /**
  * Promote a manual label's hex to its shade's `vendor_hex`, inside the caller's transaction.
  * 404: not a manual label. 409: the label is flagged unreliable (`rejected`), has no hex, or the
- * shade is a private `user_submitted` one, or the label has a second color and the shade is no thermal.
- * A label without a second color leaves one alone that did not come from it. Idempotent: promoting the already-promoted label with
- * an unchanged hex changes nothing and writes no audit row. Promoting again after the label was
- * re-saved with a new hex updates `vendor_hex` and keeps the original `vendor_hex_previous`.
+ * shade is a private `user_submitted` one. A label's second color counts only on a thermal: the plain
+ * labeler does not show it, so on a polish that was wrongly taken for one it must not stand in the way.
+ * A label without a second color leaves one alone that did not come from it. Idempotent: promoting the
+ * already-promoted label with unchanged colors changes nothing and writes no audit row. Promoting again
+ * after the label was re-saved with a new hex updates `vendor_hex` and keeps the original
+ * `vendor_hex_previous`. `undo` (`lib/thermal-colors.ts`) goes into the audit row, which is then always
+ * written: also a save that only moved a point can be undone.
  */
 export async function promoteManualLabel(
   client: Pick<PoolClient, "query">,
   labelId: number,
-  adminUserId: number
+  adminUserId: number,
+  undo?: () => Promise<Record<string, unknown>>
 ): Promise<PromotionResult> {
   const label = await lockManualLabel(client, labelId);
   if (!label) return { ok: false, status: 404, error: "Label not found" };
@@ -210,16 +214,14 @@ export async function promoteManualLabel(
   }
 
   // The label also holds where each color was picked; the shade takes the color and its state.
-  const labeledExtra = label.extraColor ? { hex: label.extraColor.hex, role: label.extraColor.role } : null;
-  if (labeledExtra && !isThermal(shade)) {
-    return { ok: false, status: 409, error: "Only a thermal has a second color. Set the finish to thermal first" };
-  }
+  const labeledExtra =
+    label.extraColor && isThermal(shade) ? { hex: label.extraColor.hex, role: label.extraColor.role } : null;
   const stored = await readExtraColor(client, shade.shadeId);
   const extraColor = labeledExtra ?? (stored.labelId === label.labelId ? null : stored.color);
   const extraChanged = !sameExtraColor(stored.color, extraColor);
 
   const alreadyPromoted = shade.vendorHexSource === VENDOR_HEX_SOURCE_MANUAL_LABEL;
-  if (alreadyPromoted && shade.vendorHexLabelId === label.labelId && shade.vendorHex === label.hex && !extraChanged) {
+  if (alreadyPromoted && shade.vendorHexLabelId === label.labelId && shade.vendorHex === label.hex && !extraChanged && !undo) {
     return { ok: true, body: await toResponse(client, shade, false) };
   }
   // A repeat promotion keeps the vendor hex the first one replaced.
@@ -254,6 +256,7 @@ export async function promoteManualLabel(
       vendorHex: { from: shade.vendorHex, to: label.hex },
       vendorHexSource: { from: shade.vendorHexSource, to: VENDOR_HEX_SOURCE_MANUAL_LABEL },
       ...extraColorChange(stored.color, extraColor),
+      ...(undo ? { undo: await undo() } : {}),
     },
   });
 
@@ -261,7 +264,7 @@ export async function promoteManualLabel(
 }
 
 /** The second color's part of an audit record; nothing for a shade that has none before and after. */
-function extraColorChange(from: ExtraColor | null, to: ExtraColor | null) {
+export function extraColorChange(from: ExtraColor | null, to: ExtraColor | null) {
   const plain = (color: ExtraColor | null) => color && { hex: color.hex, role: color.role };
   return from || to ? { extraColor: { from: plain(from), to: plain(to) } } : {};
 }
@@ -280,6 +283,7 @@ async function beforePromotion(
      FROM admin_audit_event
      WHERE action = 'shade.vendor_hex_promote'
        AND changes->>'shadeId' = $1::text
+       AND changes->'vendorHexSource' IS NOT NULL
        AND changes->'vendorHexSource'->>'from' IS DISTINCT FROM '${VENDOR_HEX_SOURCE_MANUAL_LABEL}'
      ORDER BY created_at DESC
      LIMIT 1`,
@@ -293,9 +297,9 @@ async function beforePromotion(
 /**
  * Undo a promotion on a shade, inside the caller's transaction: restore `vendor_hex_previous`
  * (`vendor_hex_source` back to what it was, or NULL when there was no vendor hex) and clear the
- * provenance; the second color goes back to what it was before the promotion too, but for one that did not
- * come from this label (a merge brought it). On a shade that is not promoted it removes a second color; without
- * one it is a no-op (changed: false, no audit row).
+ * provenance; the second color this label gave goes back to what it was before the promotion too. One that
+ * came from elsewhere (a merge) stays, and one that was removed since stays removed. A no-op (changed: false,
+ * no audit row) when the shade is not promoted.
  */
 export async function demoteShadeVendorHex(
   client: Pick<PoolClient, "query">,
@@ -306,21 +310,12 @@ export async function demoteShadeVendorHex(
   if (!shade) return { ok: false, status: 404, error: "Shade not found" };
   const stored = await readExtraColor(client, shade.shadeId);
   if (shade.vendorHexSource !== VENDOR_HEX_SOURCE_MANUAL_LABEL) {
-    if (stored.color) {
-      await writeExtraColor(client, shade.shadeId, null, { labelId: null, adminUserId });
-      await recordAdminAuditEvent(client, {
-        actorUserId: adminUserId,
-        targetUserId: null,
-        action: "shade.vendor_hex_demote",
-        changes: { shadeId: shade.shadeId, labelId: stored.labelId, ...extraColorChange(stored.color, null) },
-      });
-    }
-    return { ok: true, body: await toResponse(client, shade, stored.color !== null) };
+    return { ok: true, body: await toResponse(client, shade, false) };
   }
 
   const before = await beforePromotion(client, shade);
   const restoredSource = shade.vendorHexPrevious ? before.source : null;
-  const restoredExtra = stored.labelId === shade.vendorHexLabelId ? before.extraColor : stored.color;
+  const restoredExtra = stored.color && stored.labelId === shade.vendorHexLabelId ? before.extraColor : stored.color;
   if (!sameExtraColor(stored.color, restoredExtra)) {
     await writeExtraColor(client, shade.shadeId, restoredExtra, { labelId: null, adminUserId });
   }

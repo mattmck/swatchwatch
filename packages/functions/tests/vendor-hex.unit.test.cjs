@@ -347,15 +347,25 @@ describe("the two colors of a thermal (#1070)", () => {
     assert.deepEqual([colors(db), db.extra.labelId], [["#ABCDEF", warm], "77"]);
     await demoteShadeVendorHex(db.client, 5, 3);
     assert.deepEqual(colors(db), ["#111111", warm]);
-    await demoteShadeVendorHex(db.client, 5, 3);
-    assert.deepEqual(colors(db), ["#111111", null], "and can be removed on a shade that is not promoted");
-    assert.equal(db.audits.length, 3);
+    assert.equal((await demoteShadeVendorHex(db.client, 5, 3)).body.changed, false, "Undo promotion takes away no second color");
+    assert.deepEqual(colors(db), ["#111111", warm]);
+    assert.equal(db.audits.length, 2);
   });
 
-  it("refuses a second color on a polish that is no thermal", async () => {
+  it("leaves the second color out on a polish that is no thermal: the plain labeler does not show it", async () => {
     const db = fakeDb({ label: both, shade: { ...baseShade, finishes: ["creme"] } });
-    assert.equal((await promoteManualLabel(db.client, 9, 3)).status, 409);
-    assert.equal(db.updates, 0);
+    assert.equal((await promoteManualLabel(db.client, 9, 3)).body.changed, true);
+    assert.deepEqual(colors(db), ["#ABCDEF", null]);
+  });
+
+  it("one that was removed since does not come back with Undo", async () => {
+    const cold = { hex: "#C0E0F0", role: "cold" };
+    const db = fakeDb({ label: both, shade: thermal, extra: { ...cold, labelId: null } });
+    await promoteManualLabel(db.client, 9, 3);
+    db.extra = null;
+    db.shade.vendorHexLabelId = null; // its label is gone as well
+    await demoteShadeVendorHex(db.client, 5, 3);
+    assert.deepEqual(colors(db), ["#111111", null]);
   });
 });
 
