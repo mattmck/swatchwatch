@@ -25,7 +25,8 @@ export default defineConfig({
   // Every test signs in as the same dev user, so they share one collection.
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
+  // CI splits the suite over runners and merges their blob reports into one HTML report (ci.yml, #1097).
+  reporter: process.env.CI ? [["list"], ["blob"]] : "list",
   use: {
     baseURL: WEB_URL,
     browserName: "chromium",
