@@ -329,6 +329,45 @@ describe("renaming a saved look", () => {
   });
 });
 
+describe("a look's own name, later", () => {
+  const FRIDAY = { ...LOOK, name: "Office Friday" };
+  const rename = async (screen: Rendered) => {
+    await screen.press("Rename French Modern");
+    await screen.type("Name for French Modern", "Office Friday");
+    await screen.press("Save name");
+  };
+
+  it("is not in the list that is copied to be sent", async () => {
+    const mine = saved([step("1"), step("77", "accent", "Tip")], { name: "For Sam's wedding" });
+    const screen = await openSaved({ "GET /looks": { looks: [mine] }, "GET /polishes/77": polish("77", "#FFFFFF", { status: null }) });
+    await screen.press(/^What to add/);
+    await screen.press("Copy list");
+    assert.match(clipboard[0], /^Shopping list for French Modern\n/);
+    assert.doesNotMatch(clipboard[0], /wedding/);
+  });
+
+  it("waits longer than a saved copy lives: a year later it is still sent", async () => {
+    const screen = await render(inApp(LooksRoute), {
+      api: { ...api, "PATCH /looks": FRIDAY },
+      saved: { "look-names": { [LOOK.id]: "Office Friday" } },
+      savedAt: Date.now() - 365 * 24 * 60 * 60 * 1000,
+    });
+    assert.deepEqual(screen.bodies("PATCH /looks"), [{ id: LOOK.id, name: "Office Friday" }]);
+  });
+
+  it("answered after the screen was left and opened again, it is on the new screen", async () => {
+    const slow = later(FRIDAY);
+    await rename(await openSaved({ "PATCH /looks": slow.answer }));
+    // Left, and opened again: the account's list still has the old name.
+    const again = await openSaved({ "PATCH /looks": offline });
+    assert.match(card(), /Office Friday/, "while it is on its way");
+    await slow.arrive();
+    assert.match(card(), /Office Friday/, "and once it is taken");
+    assert.doesNotMatch(card(), /not in your account/);
+    assert.equal(again.bodies("PATCH /looks").length, 0, "it was not sent twice");
+  });
+});
+
 describe("Looks with this polish", () => {
   /** A clear red: French Modern and the other soft everyday looks would not choose it by themselves. */
   const red = polish("3", "#C0392B");

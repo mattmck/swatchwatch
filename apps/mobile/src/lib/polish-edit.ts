@@ -287,6 +287,18 @@ function buildCatalogPatch(form: PolishEditForm, polish: Polish): PolishUpdateRe
   return patch;
 }
 
+/** The polish has everything `patch` says already: an earlier try whose answer was lost got through. */
+export function isPatchSaved(now: Polish, patch: PolishUpdateRequest): boolean {
+  const saved = applyEditPatch(now, patch);
+  const text = (value: string | null | undefined) => (value ?? "").trim();
+  return (
+    (["brand", "name", "color", "vendorHex", "notes", "purchaseCurrency"] as const).every((key) => text(saved[key]) === text(now[key])) &&
+    (["rating", "quantity", "purchasePrice"] as const).every((key) => (saved[key] ?? null) === (now[key] ?? null)) &&
+    text(saved.purchaseDate).slice(0, 10) === text(now.purchaseDate).slice(0, 10) &&
+    sameList(resolvePolishFinishes(saved), resolvePolishFinishes(now))
+  );
+}
+
 /** When the count was changed on another device since the sheet was opened: nothing was saved. */
 export function bottlesChangedMessage(now: Pick<Polish, "name" | "status" | "quantity">): string {
   return now.status === "owned"

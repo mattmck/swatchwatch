@@ -52,7 +52,7 @@ describe("changePolish", () => {
 
   it("a removal whose answer was lost is looked up", async () => {
     const { change } = collection("wishlist", 0, { write: lost });
-    assert.equal((await change("7", () => ({ kind: "remove" }))).polish.status, null);
+    assert.equal((await change("7", () => ({ kind: "remove", confirmed: false }))).polish.status, null);
   });
 
   it("fails when looking does not work either", async () => {

@@ -38,15 +38,17 @@ export function localIsoDate(now: Date = new Date()): string {
 }
 
 /**
- * The PUT body for a status quick action (web: `statusChangePatch`): owned / destash keep at
- * least one bottle; wishlist / archived leave quantity alone.
+ * The PUT body for a status quick action (web: `statusChangePatch`). Owned and destash keep the bottles
+ * there are, at least one; a wishlist or archived row holds none, whatever count it kept, so from there it
+ * is exactly one (`docs/agents/inventory-and-wear.md`). Wishlist and archived leave the count alone.
  */
 export function statusChangePatch(
-  polish: Pick<Polish, "quantity">,
+  polish: Pick<Polish, "status" | "quantity">,
   status: PolishStatus,
 ): { status: PolishStatus; quantity?: number } {
   if (status === "owned" || status === "destash") {
-    return { status, quantity: Math.max(1, polish.quantity ?? 0) };
+    const holdsBottles = polish.status === "owned" || polish.status === "destash";
+    return { status, quantity: holdsBottles ? Math.max(1, polish.quantity ?? 0) : 1 };
   }
   return { status };
 }

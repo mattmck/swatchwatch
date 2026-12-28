@@ -1,4 +1,5 @@
 import { cacheWriter, currentSession, readCache } from "./api-cache";
+import type { SavedLook } from "swatchwatch-shared";
 import { LOOK_NAMES_CACHE_KEY, parseLookNames, type LookNames } from "./look-names";
 
 /**
@@ -32,7 +33,7 @@ export const lookNameStore = {
   async open(scope: string): Promise<void> {
     if (kept?.scope === scope && kept.sameSession()) return;
     const next: Kept = { scope, sameSession: currentSession(), save: cacheWriter(), names: NONE };
-    const names = parseLookNames((await readCache<unknown>(scope, LOOK_NAMES_CACHE_KEY))?.data);
+    const names = parseLookNames((await readCache<unknown>(scope, LOOK_NAMES_CACHE_KEY, { keep: true }))?.data);
     if (!next.sameSession() || (kept?.scope === scope && kept.sameSession())) return;
     kept = { ...next, names };
     tell();
@@ -44,6 +45,16 @@ export const lookNameStore = {
     tell();
   },
 };
+
+const takenListeners = new Set<(look: SavedLook) => void>();
+/** The account took a name: every screen with that look hears it, also one opened after the name was sent. */
+export function onNameTaken(listener: (look: SavedLook) => void): () => void {
+  takenListeners.add(listener);
+  return () => void takenListeners.delete(listener);
+}
+export function nameTaken(look: SavedLook): void {
+  for (const listener of [...takenListeners]) listener(look);
+}
 
 let onTheWay: ReadonlySet<string> = new Set();
 /** Looks whose name is being sent. */

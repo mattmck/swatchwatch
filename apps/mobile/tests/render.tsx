@@ -72,11 +72,11 @@ export interface Rendered {
   bodies: (request: string) => Record<string, unknown>[];
 }
 
-export async function render(screen: ReactElement, options: { api: Api; saved?: Record<string, unknown>; params?: Record<string, string> }): Promise<Rendered> {
+export async function render(screen: ReactElement, options: { api: Api; saved?: Record<string, unknown>; savedAt?: number; params?: Record<string, string> }): Promise<Rendered> {
   await unmount();
   await AsyncStorage.clear();
   for (const [key, data] of Object.entries(options.saved ?? {})) {
-    await AsyncStorage.setItem(cacheStorageKey("1", key), JSON.stringify({ data, savedAt: Date.now() }));
+    await AsyncStorage.setItem(cacheStorageKey("1", key), JSON.stringify({ data, savedAt: options.savedAt ?? Date.now() }));
   }
   setDevSignedIn(true);
   api = options.api;

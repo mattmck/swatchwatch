@@ -61,6 +61,13 @@ export function createManiDelete(api: ManiDeleteApi) {
   /** Deletes sent without an answer, by mani, with what puts it back: one that is gone later was deleted by them. */
   const unanswered = new Map<string, ManicureCreateRequest | null>();
 
+  /** Manis put back with an Undo, by the id they had before: a screen can still hold that one. */
+  const restoredAs = new Map<string, string>();
+  const idNow = (id: string): string => {
+    const next = restoredAs.get(id);
+    return next === undefined ? id : idNow(next);
+  };
+
   const goneNow = (id: string): ManiDelete => {
     const restore = unanswered.get(id);
     unanswered.delete(id);
@@ -68,14 +75,14 @@ export function createManiDelete(api: ManiDeleteApi) {
   };
 
   /** The mani while it is as `shown`; else what came of the delete, which is then not sent. */
-  async function look(shown: Manicure): Promise<{ kind: "same"; mani: Manicure } | ManiDelete> {
+  async function look(shown: Manicure, id = shown.id): Promise<{ kind: "same"; mani: Manicure } | ManiDelete> {
     try {
-      const mani = await api.read(shown.id);
+      const mani = await api.read(id);
       return isSameMani(mani, shown) ? { kind: "same", mani } : { kind: "changed", current: mani };
     } catch (error) {
-      if (isGone(error)) return goneNow(shown.id);
+      if (isGone(error)) return goneNow(id);
       // After a delete that got no answer, nobody can say that it is still there.
-      return { kind: unanswered.has(shown.id) ? "unclear" : "kept", error };
+      return { kind: unanswered.has(id) ? "unclear" : "kept", error };
     }
   }
 
@@ -119,13 +126,22 @@ export function createManiDelete(api: ManiDeleteApi) {
       const second = await look(shown);
       return second.kind === "same" ? send(shown.id, null, sameSession) : second;
     },
-    /** Undo of a one-tap log: the mani goes only while it is what that log answered. */
+    /**
+     * Undo of a one-tap log: the mani goes only while it is what that log answered, also when it was
+     * deleted and put back in the meantime.
+     */
     async undoLog(logged: Manicure): Promise<ManiDelete> {
       const sameSession = api.session();
-      const now = await look(logged);
-      return now.kind === "same" ? send(logged.id, null, sameSession) : now;
+      const id = idNow(logged.id);
+      const now = await look(logged, id);
+      return now.kind === "same" ? send(id, null, sameSession) : now;
     },
+    /** The mani `deletedId` was put back as `restoredId`. */
+    putBack: (deletedId: string, restoredId: string) => void restoredAs.set(deletedId, restoredId),
     /** Sign-out. */
-    clear: () => unanswered.clear(),
+    clear(): void {
+      unanswered.clear();
+      restoredAs.clear();
+    },
   };
 }

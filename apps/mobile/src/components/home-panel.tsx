@@ -20,7 +20,7 @@ import {
   type RandomSource,
 } from "@/lib/pick-for-me";
 import { homeNewUserText, insightsButtonTitle } from "@/lib/entry-points";
-import { maniNotUndoneText, maniUndoneText, withWearStat } from "@/lib/mani";
+import { MANI_ALREADY_REMOVED, maniNotUndoneText, maniUndoneText, withWearStat } from "@/lib/mani";
 import { logWithOneTap, undoLog } from "@/lib/quick-log";
 import { localIsoDate } from "@/lib/status";
 import { useIsMounted } from "@/lib/use-is-mounted";
@@ -167,7 +167,7 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
       // The server's stats, for the cooldown: an undo does not make a polish untried again.
       setData((prev) => withOwned(prev, (p) => withWearStat(p, stats)));
       setLogged(null);
-      setUndone(maniUndoneText(stats.find((s) => s.shadeId === pick?.polish.id), pick?.polish.productCategory));
+      setUndone(result.kind === "gone" ? MANI_ALREADY_REMOVED : maniUndoneText(stats.find((s) => s.shadeId === pick?.polish.id), pick?.polish.productCategory));
     } else if (result.kind !== "cancelled") {
       setActionError(maniNotUndoneText(result));
       if (result.kind === "changed") setLogged({ ...logged, undoable: false });

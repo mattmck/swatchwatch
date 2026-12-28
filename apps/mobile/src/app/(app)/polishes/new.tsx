@@ -79,7 +79,7 @@ function NewPolishScreen() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [finishTypes, setFinishTypes] = useState<FinishType[] | null>(null);
-  const [saved, setSaved] = useState<{ polish: PolishCreateResponse; asked: PolishStatus; repeated: boolean } | null>(null);
+  const [saved, setSaved] = useState<{ polish: PolishCreateResponse; asked: PolishStatus; repeated: boolean; savedEarlier: boolean } | null>(null);
   /** The polishes whose add got no answer, by name: they may be saved, so adding one again is a repeat. */
   const unanswered = useRef(new Set<string>());
   const isMounted = useIsMounted();
@@ -141,8 +141,13 @@ function NewPolishScreen() {
         if (outcomeUnknown(err)) unanswered.current.add(namedPolish(form));
         throw err;
       }
-      unanswered.current.delete(namedPolish(form));
-      if (isMounted()) setSaved({ polish, asked: request.status ?? "owned", repeated });
+      const { alreadyHeld, anotherBottle } = savedOf(polish);
+      // A scan saves one polish: the API answers with that of a try whose answer was lost, whatever is sent now.
+      const savedEarlier =
+        Boolean(request.captureId) && !repeated && unanswered.current.size > 0 && alreadyHeld && !anotherBottle && namedPolish(polish) !== namedPolish(form);
+      if (request.captureId) unanswered.current.clear();
+      else unanswered.current.delete(namedPolish(form));
+      if (isMounted()) setSaved({ polish, asked: request.status ?? "owned", repeated, savedEarlier });
     } catch (err) {
       if (!isMounted()) return;
       const message = errorMessage(err, "Couldn't add the polish.");

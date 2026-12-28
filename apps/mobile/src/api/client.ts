@@ -279,9 +279,13 @@ export function updatePolish(id: string | number, data: PolishUpdateRequest): Pr
   });
 }
 
-/** Remove the caller's inventory row (used to take a polish off the wishlist). */
-export function deletePolish(id: string | number): Promise<{ message: string; id: number }> {
-  return collectionWrite(apiRequest(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE" }));
+/**
+ * Remove the caller's inventory row, with everything on it. Only `takeOffWishlist`
+ * (`lib/use-polish-status.ts`) calls it. `how` is for the API of #1039, which then keeps what is the
+ * user's own unless they `confirmed`; an API before it ignores the body.
+ */
+export function deletePolish(id: string | number, how?: { offWishlist: true } | { confirmed: true }): Promise<{ message: string; id: number }> {
+  return collectionWrite(apiRequest(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE", body: how }));
 }
 
 /** Owned near-dupes of a shade (#265). */

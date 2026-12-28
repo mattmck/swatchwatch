@@ -3,7 +3,7 @@ import type { SavedLook, SavedLookInput } from "swatchwatch-shared";
 import { deleteSavedLook, errorMessage, listSavedLooks, renameSavedLook, saveLook } from "@/api/client";
 import { currentSession } from "./api-cache";
 import { outcomeUnknown } from "./collection-writes";
-import { inNameOrder, lookNamesOnTheWay, lookNameStore } from "./look-name-store";
+import { inNameOrder, lookNamesOnTheWay, lookNameStore, nameTaken, onNameTaken } from "./look-name-store";
 import { namesToSend, withName, withNames, withoutName } from "./look-names";
 import { addSavedLook } from "./looks";
 import { SIGNED_OUT } from "./polish-write";
@@ -51,7 +51,8 @@ export function useSavedLooks(scope: string | null) {
         const over = () => lookNameStore.update((waiting) => (waiting[id] === name ? withoutName(waiting, id) : waiting));
         try {
           const renamed = await renameSavedLook(id, name);
-          changed((looks) => looks.map((look) => (look.id === id ? renamed : look)));
+          // Before the waiting name goes, so that no screen shows the old one in between.
+          nameTaken(renamed);
           over();
           return { kind: "renamed" };
         } catch (err) {
@@ -61,8 +62,10 @@ export function useSavedLooks(scope: string | null) {
           return { kind: "refused", message: errorMessage(err, "Try again.") };
         }
       }),
-    [changed, sameSession],
+    [sameSession],
   );
+  // Not only for a name sent from this screen: one sent before it was opened can be answered now.
+  useEffect(() => onNameTaken((renamed) => changed((looks) => looks.map((look) => (look.id === renamed.id ? renamed : look)))), [changed]);
 
   /** The list as it is once nothing was changed here while it was on its way; null when it is not wanted any more. */
   const ask = useCallback(async (): Promise<{ looks: SavedLook[] } | { error: string } | null> => {

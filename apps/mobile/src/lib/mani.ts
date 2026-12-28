@@ -208,6 +208,9 @@ export function maniNotDeletedText(result: Extract<ManiDelete, { kind: "changed"
   }
 }
 
+/** An Undo that came too late: somebody, or another screen, had deleted the mani. */
+export const MANI_ALREADY_REMOVED = "That mani was already removed.";
+
 /** The same for the Undo of a one-tap log. */
 export function maniNotUndoneText(result: Extract<ManiDelete, { kind: "changed" | "kept" | "unclear" }>): string {
   if (result.kind === "changed") return "That mani was changed since, so it wasn't undone. You can delete it in the mani log.";

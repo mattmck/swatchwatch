@@ -1,15 +1,12 @@
 /**
  * Moving a polish between Owned, Wishlist and the rest (#1013), through the one write path
- * (`polish-write.ts`): when the polish is no longer what the row said, nothing is sent. An owned bottle
+ * (`polish-write.ts`; taking one off the wishlist is `off-wishlist.ts`): when the polish is no longer what the row said, nothing is sent. An owned bottle
  * must never be moved to the wishlist by an old button.
  */
 import type { Polish, PolishStatus } from "swatchwatch-shared";
 import type { AddGuardChoice } from "./add-guard";
-import { createPolishWrites, SIGNED_OUT, type PolishWriteApi } from "./polish-write";
+import { SIGNED_OUT, type ChangePolish } from "./polish-write";
 import { statusChangePatch } from "./status";
-
-/** `null`: off every list (what "Remove from wishlist" does). */
-export type StatusTarget = PolishStatus | null;
 
 export type StatusChange =
   | { kind: "cancelled" }
@@ -18,7 +15,7 @@ export type StatusChange =
   /** It was something else than the row said, so nothing was sent. `message` says what it is now. */
   | { kind: "outdated"; polish: Polish; message: string };
 
-const statusOf = (polish: Pick<Polish, "status">): StatusTarget => polish.status ?? null;
+const statusOf = (polish: Pick<Polish, "status">): PolishStatus | null => polish.status ?? null;
 
 const PLACES: Record<PolishStatus, string> = {
   owned: "is already in your collection",
@@ -50,17 +47,17 @@ export function keepShownExtras(updated: Polish, shown: Polish): Polish {
   };
 }
 
-export function createStatusChange(api: PolishWriteApi, changePolish = createPolishWrites(api)) {
+export function createStatusChange(changePolish: ChangePolish, session: () => () => boolean) {
   /**
    * Move `shown` to `target`. `ask` is the add guard, which may choose the wishlist instead or cancel.
    * Rejects when the polish could not be read (nothing was sent) or the write failed.
    */
   return async function changeStatus(
     shown: Polish,
-    target: StatusTarget,
+    target: PolishStatus,
     ask?: (id: string, target: "owned" | "wishlist") => Promise<AddGuardChoice>,
   ): Promise<StatusChange> {
-    const sameSession = api.session();
+    const sameSession = session();
     let to = target;
     if (ask && (target === "owned" || target === "wishlist")) {
       const choice = await ask(shown.id, target);
@@ -70,7 +67,7 @@ export function createStatusChange(api: PolishWriteApi, changePolish = createPol
     }
     const { polish, wrote } = await changePolish(shown.id, (now) => {
       if (statusOf(now) === to || statusOf(now) !== statusOf(shown)) return { kind: "nothing" };
-      return to === null ? { kind: "remove" } : { kind: "write", patch: statusChangePatch(now, to) };
+      return { kind: "write", patch: statusChangePatch(now, to) };
     });
     if (!wrote && statusOf(polish) !== to) return { kind: "outdated", polish, message: outdatedMessage(polish) };
     return { kind: "done", polish: keepShownExtras(polish, shown) };

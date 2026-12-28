@@ -36,6 +36,14 @@ describe("api cache", () => {
     assert.equal(await cache.read("1", "bad"), null);
   });
 
+  it("keeps what only this device has, however old", async () => {
+    let now = 0;
+    const cache = createApiCache(memoryStore(), () => now);
+    await cache.write("1", "look-names", "mine");
+    now = MAX_AGE_MS * 50;
+    assert.equal((await cache.read("1", "look-names", { keep: true }))?.data, "mine");
+  });
+
   it("clear removes only cache entries", async () => {
     const store = memoryStore();
     const cache = createApiCache(store);

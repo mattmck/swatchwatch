@@ -63,7 +63,7 @@ import {
   type MovedStatuses,
   type SwapOverrides,
 } from "@/lib/looks";
-import { openSavedLook, savedLookFacts } from "@/lib/saved-look-view";
+import { openSavedLook, savedLookFacts, templateNameOf } from "@/lib/saved-look-view";
 import { maniLoggedText, type ManiEntry } from "@/lib/mani";
 import { confirmDestructive } from "@/lib/pick-photo";
 import { useRefreshOnCollectionChange, useRowsOnCollectionChange } from "@/lib/use-collection-changes";
@@ -575,7 +575,8 @@ function LooksScreen() {
         feedback={feedback}
         onDismissFeedback={dismissFeedback}
         onWishlist={(polish) => void setStatus(savedShop?.id ?? sheetLook?.templateId ?? "", polish, "wishlist")}
-        onCopy={(look) => void copy(savedShop?.id ?? look.templateId, shoppingListText(look), "Shopping list copied.")}
+        // A list is copied to be sent: it has the look's own title, never the user's name for it.
+        onCopy={(look) => void copy(savedShop?.id ?? look.templateId, shoppingListText(savedShop ? { ...look, name: templateNameOf(savedShop) } : look), "Shopping list copied.")}
         onClose={closeSheet}
       />
       <LogManiSheet

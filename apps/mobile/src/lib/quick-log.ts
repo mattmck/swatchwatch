@@ -17,8 +17,9 @@ export const { undoLog, deleteMani } = deletes;
 /** Put the deleted mani `deletedId` back. The request's own id makes a second try log nothing twice. */
 export async function restoreMani(deletedId: string, request: ManicureCreateRequest & { clientRequestId: string }): Promise<void> {
   const restored = await createManicure(request);
-  // A one-tap button that logged it has to find it again, not log it twice.
+  // A one-tap button that logged it has to find it again, not log it twice, and its Undo has to mean this one.
   attempts.replace(deletedId, request.clientRequestId, restored.id);
+  deletes.putBack(deletedId, restored.id);
 }
 
 /** Sign-out: forget which manis were logged and deleted. */

@@ -1,12 +1,13 @@
 /** Deleting a mani and its Undo (#1043): the web's rules, on a server that keeps what is written. */
-import { answerQuestions, offline, refusal, render, unmount, type Api, type Rendered } from "./render";
+import { answerQuestions, behindAnotherScreen, offline, refusal, render, unmount, type Api, type Rendered } from "./render";
 import { BASE, inApp, mani as shadeMani, OWNED, page } from "./fixtures";
 import assert from "node:assert/strict";
 import { afterEach, describe, it, mock } from "node:test";
 import type { Manicure, ManicureCreateRequest, Polish } from "swatchwatch-shared";
+import CollectionScreen from "@/app/(app)/(tabs)/index";
 import ManisRoute from "@/app/(app)/(tabs)/manis";
 import PolishDetailScreen from "@/app/(app)/polishes/[id]";
-import { clearQuickLogs } from "@/lib/quick-log";
+import { clearQuickLogs, deleteMani, restoreMani } from "@/lib/quick-log";
 import { localIsoDate } from "@/lib/status";
 
 afterEach(async () => {
@@ -235,6 +236,62 @@ describe("the one-tap button", () => {
     assert.deepEqual(now().map((m) => m.id), [restored.id]);
     assert.match(again.text(), /Already in today's log/);
   });
+
+  /** What the Manis screen does when its Delete and Undo are tapped, while the other screen stays open under it. */
+  const deleteAndPutBack = async (mani: Manicure) => {
+    const deleted = await deleteMani(mani, async () => true);
+    assert.ok(deleted.kind === "deleted" && deleted.restore);
+    await restoreMani(mani.id, { ...deleted.restore, clientRequestId: crypto.randomUUID() });
+  };
+  const places: [string, (api: Api) => Promise<Rendered>][] = [
+    ["the polish screen", (api) => openPolish(api)],
+    [
+      "Home",
+      async (api) => {
+        const home = await render(inApp(CollectionScreen), {
+          api: { ...api, "GET /polishes?": page([]), "GET /polishes?status=owned": page([owned[0]]) },
+          saved: { "getting-started": { started: false, dismissed: true, opened: [] } },
+        });
+        await home.press("Pick for me");
+        return home;
+      },
+    ],
+  ];
+  for (const [where, start] of places) {
+    it(`${where}: its Undo takes away the mani that was deleted and put back meanwhile`, async () => {
+      const { api, now } = server([], owned);
+      const screen = await start(api);
+      await screen.press("Log today's mani");
+      const [first] = now();
+      await behindAnotherScreen(() => deleteAndPutBack(first));
+      await behindAnotherScreen(() => deleteAndPutBack(now()[0]));
+      assert.notEqual(now()[0].id, first.id);
+      await screen.press("Undo logging today's mani");
+      assert.deepEqual(now(), []);
+      assert.match(screen.text(), /Mani log undone\./);
+    });
+
+    it(`${where}: the one put back keeps what was added to it since`, async () => {
+      const { api, now, become } = server([], owned);
+      const screen = await start(api);
+      await screen.press("Log today's mani");
+      await behindAnotherScreen(() => deleteAndPutBack(now()[0]));
+      become(now().map((m) => ({ ...m, photoImageId: "9" })));
+      await screen.press("Undo logging today's mani");
+      assert.equal(now().length, 1);
+      assert.match(screen.text(), /That mani was changed since, so it wasn't undone\./);
+    });
+
+    it(`${where}: a mani that is really gone is not called undone`, async () => {
+      const { api, now } = server([], owned);
+      const screen = await start(api);
+      await screen.press("Log today's mani");
+      await behindAnotherScreen(() => deleteMani(now()[0], async () => true));
+      await screen.press("Undo logging today's mani");
+      assert.match(screen.text(), /That mani was already removed\./);
+      assert.doesNotMatch(screen.text(), /Mani log undone/);
+    });
+  }
 
   it("offers no Undo for an earlier mani that holds more than it logged", async () => {
     const { api, now, become } = server([], owned);

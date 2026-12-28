@@ -19,13 +19,23 @@ const WHERE: Record<PolishStatus, string> = {
 };
 
 export function savedMessage(
-  polish: Pick<Polish, "brand" | "name" | "status" | "quantity">,
+  polish: Pick<Polish, "brand" | "name" | "status" | "quantity" | "ownSubmitted">,
   saved: PolishSaved,
-  /** `repeated`: an earlier try of the same add got no answer, so this one was sent with `retry`. */
-  options: { asked: PolishStatus; repeated: boolean },
+  /**
+   * `repeated`: an earlier try of the same add got no answer, so this one was sent with `retry`.
+   * `savedEarlier`: an earlier try of the scan, under another name, turned out to be saved; a scan saves one
+   * polish, so nothing of this try was.
+   */
+  options: { asked: PolishStatus; repeated: boolean; savedEarlier?: boolean },
 ): { title: string; text: string } {
   const label = `${polish.brand} ${polish.name}`;
   const count = polish.quantity ? bottlesText(polish.quantity) : null;
+  if (options.savedEarlier) {
+    return {
+      title: "Saved earlier",
+      text: `Your first try did get through: this scan is saved as ${label}. What you changed since was not saved. ${polish.ownSubmitted ? "Open the polish to edit it." : "Open the polish to see it."}`,
+    };
+  }
   if (saved.anotherBottle) {
     return { title: "Another bottle added", text: `${label} was in your collection already. You now have ${count}. What you had written on it was kept.` };
   }

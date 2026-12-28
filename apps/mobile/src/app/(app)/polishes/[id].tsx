@@ -1,5 +1,5 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 import {
   canBeInLook,
@@ -29,16 +29,18 @@ import { ColorDot, Swatch } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, Notice } from "@/components/ui";
 import { cacheWriter, readCache } from "@/lib/api-cache";
 import { formatBuyPriceLine } from "@/lib/buy-price";
+import { outcomeUnknown } from "@/lib/collection-writes";
 import { colorTitle } from "@/lib/color-words";
 import { logWithOneTap, undoLog } from "@/lib/quick-log";
 import { finishLabel } from "@/lib/finishes";
-import { maniNotUndoneText, maniUndoneText, wearLine, withWearStat } from "@/lib/mani";
+import { MANI_ALREADY_REMOVED, maniNotUndoneText, maniUndoneText, wearLine, withWearStat } from "@/lib/mani";
 import {
   applyEditPatch,
   bottlesChangedMessage,
   defaultCurrency,
   formatPurchaseLine,
   initialEditForm,
+  isPatchSaved,
   isShadeIdentityTaken,
   SHADE_IDENTITY_TAKEN_MESSAGE,
   type PolishEditErrors,
@@ -52,12 +54,13 @@ import {
   statusActionsFor,
   type StatusAction,
 } from "@/lib/status";
+import { removalWarning } from "@/lib/off-wishlist";
 import { confirmDestructive } from "@/lib/pick-photo";
 import { useRowChanges } from "@/lib/row-changes";
 import { keepShownExtras } from "@/lib/status-change";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
 import { useIsMounted } from "@/lib/use-is-mounted";
-import { changePolish, changeStatus } from "@/lib/use-polish-status";
+import { changePolish, changeStatus, takeOffWishlist } from "@/lib/use-polish-status";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -86,6 +89,8 @@ export default function PolishDetailScreen() {
   const [editErrors, setEditErrors] = useState<PolishEditErrors | undefined>(undefined);
   /** Why the last save did not work, said in the reopened sheet: the page behind it is not seen. */
   const [editFailure, setEditFailure] = useState<string | null>(null);
+  /** Bottle counts this screen sent without an answer: they may be saved. */
+  const unansweredCounts = useRef(new Set<number>());
 
   const { replace, load: loadRow } = useRowChanges(
     useCallback((changedId: string, next: Polish) => setPolish((now) => (now?.id === changedId ? keepShownExtras(next, now) : now)), []),
@@ -148,18 +153,18 @@ export default function PolishDetailScreen() {
 
   async function runStatusAction(action: StatusAction) {
     if (!polish) return;
-    // Taking it off the wishlist deletes the row, and with it what the user wrote on it (web: "Remove" asks too).
-    if (action.kind === "remove" && (polish.notes || polish.rating || polish.purchasePrice != null || polish.tags?.length)) {
-      if (!(await confirmDestructive(`Remove ${polish.name}?`, "Your notes, rating and other details for it go too.", "Remove"))) return;
-    }
     setBusy("status");
     setActionError(null);
     setNotice(null);
     try {
-      const change = await changeStatus(polish, action.kind === "remove" ? null : action.status);
+      const change =
+        action.kind === "remove"
+          ? await takeOffWishlist(polish.id, (now, details) => confirmDestructive(`Remove ${now.name} from your wishlist?`, removalWarning(details), "Remove"))
+          : await changeStatus(polish, action.status);
       if (change.kind === "cancelled") return;
       replace(polish.id, change.polish);
       if (change.kind === "outdated") setActionError(change.message);
+      else if (change.kind === "archived") setNotice("Off your wishlist. It is in Archived, with everything on it.");
       else setNotice(action.kind === "remove" ? "Removed from your wishlist." : statusNotice(action.status));
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't update this polish."));
@@ -190,17 +195,25 @@ export default function PolishDetailScreen() {
     setPolish(applyEditPatch(before, patch));
     setActionError(null);
     setNotice(null);
-    changePolish(before.id, (now) =>
-      // The count typed here was meant to replace the one on screen, not one set elsewhere since.
-      patch.quantity !== undefined && (now.status !== before.status || (now.quantity ?? 1) !== (before.quantity ?? 1)) ? { kind: "nothing" } : { kind: "write", patch },
-    )
-      .then(({ polish: updated, wrote }) => {
-        if (!wrote) {
+    const { quantity } = patch;
+    let bottlesChanged = false;
+    changePolish(before.id, (now) => {
+      if (now.status === before.status && isPatchSaved(now, patch)) return { kind: "nothing" };
+      const count = now.quantity ?? 1;
+      // The count typed here was meant to replace the one on screen, or one that an earlier try of this
+      // form saved without an answer; not one set elsewhere since.
+      const known = count === (before.quantity ?? 1) || count === quantity || unansweredCounts.current.has(count);
+      bottlesChanged = quantity !== undefined && (now.status !== before.status || !known);
+      return bottlesChanged ? { kind: "nothing" } : { kind: "write", patch };
+    })
+      .then(({ polish: updated }) => {
+        if (bottlesChanged) {
           setPolish(keepShownExtras(updated, before));
           setEditFailure(bottlesChangedMessage(updated));
           setEditForm(form);
           return;
         }
+        unansweredCounts.current.clear();
         setPolish(updated.id === before.id ? keepShownExtras(updated, before) : updated);
         setNotice("Details saved.");
         // Renaming a private shade resolves it by its new identity, which can be another shade.
@@ -208,6 +221,7 @@ export default function PolishDetailScreen() {
         if (patch.purchaseCurrency && scope) void save(scope, LAST_CURRENCY_KEY, patch.purchaseCurrency);
       })
       .catch((err: unknown) => {
+        if (quantity !== undefined && outcomeUnknown(err)) unansweredCounts.current.add(quantity);
         setPolish(before);
         if (isShadeIdentityTaken(err)) {
           // The rename collides with another shade: keep the draft and flag the name.
@@ -267,7 +281,7 @@ export default function PolishDetailScreen() {
     if (result.kind === "deleted" || result.kind === "gone") {
       const stats = result.kind === "deleted" ? (result.wearStats ?? []) : [];
       setLoggedMani(null);
-      setNotice(maniUndoneText(stats.find((s) => s.shadeId === polish?.id), polish?.productCategory));
+      setNotice(result.kind === "gone" ? MANI_ALREADY_REMOVED : maniUndoneText(stats.find((s) => s.shadeId === polish?.id), polish?.productCategory));
       await load();
     } else if (result.kind !== "cancelled") {
       setActionError(maniNotUndoneText(result));

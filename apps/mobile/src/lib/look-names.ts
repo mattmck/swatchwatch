@@ -1,7 +1,8 @@
 /**
  * New names for saved looks that the account has not taken yet (#1043, web: the pending list of
- * `lib/looks-saved.ts`). Kept per user under the API cache's prefix, so sign-out wipes them, and sent
- * again whenever the saved looks are loaded, until the account has them. Pure.
+ * `lib/looks-saved.ts`). Kept per user under the API cache's prefix, so sign-out wipes them, but without its expiry: only this
+ * device has them. Each is sent again whenever the saved looks are loaded, until the account has it, the
+ * user chooses another, or the account no longer has the look or refuses the name. Pure.
  */
 import { normalizeLookName, type SavedLook } from "swatchwatch-shared";
 

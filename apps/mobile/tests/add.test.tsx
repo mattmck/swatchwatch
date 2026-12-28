@@ -1,5 +1,5 @@
 /** Adding a polish by hand and from a scan (#1043): what is said is what the API answered. */
-import { answerQuestions, flags, offline, refusal, render, route, unmount, type Api, type Rendered } from "./render";
+import { answerQuestions, answerWith, flags, offline, refusal, render, route, unmount, type Api, type Rendered } from "./render";
 import { BASE, inApp, page, polish } from "./fixtures";
 import assert from "node:assert/strict";
 import { afterEach, describe, it, mock } from "node:test";
@@ -188,6 +188,37 @@ describe("adding by hand", () => {
       await screen.press("Add to collection");
       assert.deepEqual(posts(screen).map((body) => body.retry), [undefined, undefined]);
     });
+  });
+});
+
+describe("a scan finished by hand, tried again under a corrected name", () => {
+  const CAPTURE = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+  const typo = polish("41", "#D4A0A0", { brand: "Mooncat", name: "Tedy Girl", ownSubmitted: true });
+  async function correct(second: unknown) {
+    const screen = await render(inApp(NewPolishRoute), {
+      api: { ...BASE, "GET /reference/finishes": { finishTypes: [] }, "GET /polishes?status=owned": page([]), "POST /polishes": offline },
+      params: { capture: CAPTURE, brand: "Mooncat", name: "Tedy Girl" },
+    });
+    await screen.press("Add to collection");
+    await screen.type("Shade name", "Teddy Girl");
+    answerWith({ "POST /polishes": second });
+    await screen.press("Add to collection");
+    assert.deepEqual(posts(screen).map((body) => [body.name, body.retry]), [["Tedy Girl", undefined], ["Teddy Girl", undefined]]);
+    return screen;
+  }
+
+  it("the first try was saved: says under which name, and that the new one was not", async () => {
+    const screen = await correct({ ...typo, saved: { as: "private", alreadyHeld: true } });
+    assert.match(screen.text(), /Saved earlier/);
+    assert.match(screen.text(), /this scan is saved as Mooncat Tedy Girl\. What you changed since was not saved\. Open the polish to edit it\./);
+    assert.doesNotMatch(screen.text(), /Added to your collection|one of your lists/);
+  });
+
+  it("the first try never arrived: the corrected polish is saved like any other", async () => {
+    const wished = await correct({ ...typo, name: "Teddy Girl", ownSubmitted: false, saved: { as: "catalog", alreadyHeld: true } });
+    assert.match(wished.text(), /Added to your collection/);
+    const fresh = await correct({ ...typo, name: "Teddy Girl", saved: { as: "private", alreadyHeld: false } });
+    assert.match(fresh.text(), /Saved as your own polish/);
   });
 });
 
