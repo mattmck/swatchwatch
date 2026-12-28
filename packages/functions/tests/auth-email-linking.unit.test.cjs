@@ -109,7 +109,7 @@ for (const [id, exports] of Object.entries(mocks)) {
   require.cache[key] = { id: key, filename: key, loaded: true, exports };
 }
 
-const { authenticateRequest, isEmailVerifiedClaim } = require("../dist/lib/auth");
+const { authenticateRequest, createAccount, isEmailVerifiedClaim } = require("../dist/lib/auth");
 
 process.env.AZURE_AD_B2C_TENANT = "testtenant";
 process.env.AZURE_AD_B2C_CLIENT_ID = "test-client";
@@ -117,12 +117,18 @@ delete process.env.AUTH_DEV_BYPASS;
 // OIDC discovery falls back to the legacy b2clogin metadata when this fails.
 global.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
 
+const request = { headers: { get: (n) => (n.toLowerCase() === "authorization" ? "Bearer header.payload.sig" : null) } };
+const context = { log() {}, error() {}, warn() {} };
+
 function authenticate(payload) {
   jwtPayload = payload;
-  return authenticateRequest(
-    { headers: { get: (n) => (n.toLowerCase() === "authorization" ? "Bearer header.payload.sig" : null) } },
-    { log() {}, error() {}, warn() {} }
-  );
+  return authenticateRequest(request, context);
+}
+
+/** `POST /api/account`: what a sign-in without an account needs to get one. */
+function start(payload) {
+  jwtPayload = payload;
+  return createAccount(request, context, "Ada");
 }
 
 beforeEach(() => {
@@ -152,7 +158,7 @@ describe("isEmailVerifiedClaim", () => {
 
 describe("account linking by email", () => {
   it("does NOT link an unverified email to an existing account", async () => {
-    const auth = await authenticate({ oid: "ext-attacker", idp: "facebook.com", email: "victim@example.com" });
+    const auth = await start({ oid: "ext-attacker", idp: "facebook.com", email: "victim@example.com" });
     assert.notEqual(auth.userId, 1, "must not take over the victim's account");
     assert.equal(db.users.length, 2);
     const created = db.users.find((u) => u.user_id === auth.userId);
@@ -165,7 +171,7 @@ describe("account linking by email", () => {
   });
 
   it("does NOT link when email_verified is explicitly false", async () => {
-    const auth = await authenticate({
+    const auth = await start({
       oid: "ext-attacker",
       idp: "facebook.com",
       email: "victim@example.com",
@@ -175,7 +181,7 @@ describe("account linking by email", () => {
   });
 
   it("does NOT link a federated address whose xms_edov is false", async () => {
-    const auth = await authenticate({
+    const auth = await start({
       oid: "ext-attacker",
       idp: "facebook.com",
       email: "victim@example.com",
@@ -187,7 +193,7 @@ describe("account linking by email", () => {
 
   it("stores the email of the tenant's own email-and-password account, whose xms_edov is false", async () => {
     // The token seen on dev: no idp claim, xms_edov false. Entra sent a code to the address at sign-up.
-    const auth = await authenticate({
+    const auth = await start({
       oid: "ext-password",
       email: "New@Example.com",
       preferred_username: "new@example.com",
@@ -201,7 +207,7 @@ describe("account linking by email", () => {
   });
 
   it("does NOT store a local account's email that is not the address it signs in with", async () => {
-    const auth = await authenticate({
+    const auth = await start({
       oid: "ext-password",
       email: "victim@example.com",
       preferred_username: "attacker@example.com",
@@ -212,14 +218,14 @@ describe("account linking by email", () => {
   });
 
   it("does NOT link a legacy `emails` address on a federated token", async () => {
-    const auth = await authenticate({ oid: "ext-attacker", idp: "facebook.com", emails: ["victim@example.com"] });
+    const auth = await start({ oid: "ext-attacker", idp: "facebook.com", emails: ["victim@example.com"] });
     assert.notEqual(auth.userId, 1);
     assert.equal(db.users.find((u) => u.user_id === auth.userId).email, null);
   });
 
   it("still signs a new account in when another account holds its address as a handle", async () => {
     db.users.push({ user_id: 5, external_id: "ext-other", email: null, handle: "new@example.com", role: "user" });
-    const auth = await authenticate({
+    const auth = await start({
       oid: "ext-password",
       email: "new@example.com",
       preferred_username: "new@example.com",
@@ -263,9 +269,24 @@ describe("account linking by email", () => {
   });
 
   it("creates a new user and stores the email when it is verified and unknown", async () => {
-    const auth = await authenticate({ oid: "ext-new", email: "new@example.com", email_verified: true });
+    const auth = await start({ oid: "ext-new", email: "new@example.com", email_verified: true });
     assert.notEqual(auth.userId, 1);
     assert.equal(db.users.find((u) => u.user_id === auth.userId).email, "new@example.com");
+  });
+
+  it("refuses a sign-in without an account, and creates nothing, until it is asked to", async () => {
+    const payload = { oid: "ext-new", email: "new@example.com", email_verified: true };
+    await assert.rejects(authenticate(payload), { code: "no_account" });
+    assert.equal(db.users.length, 1);
+    assert.equal(db.identities.length, 1);
+    const started = await start(payload);
+    assert.equal((await authenticate(payload)).userId, started.userId);
+  });
+
+  it("starting an account links a proven address to the account that has it, as signing in does", async () => {
+    const auth = await start({ oid: "ext-second-idp", email: "victim@example.com", email_verified: true });
+    assert.equal(auth.userId, 1);
+    assert.equal(db.users.length, 1);
   });
 
   it("an already-linked external id keeps resolving without any email trust", async () => {

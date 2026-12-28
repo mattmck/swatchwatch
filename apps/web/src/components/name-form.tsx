@@ -18,15 +18,23 @@ function refusedNameMessage(typed: string): string {
 
 const NOT_SAVED = "We couldn't save your name. Your connection may be down. Wait a moment, then try again.";
 
-/** The one field that sets the account's name: on the first-run screen and on `/account`. */
+/** The one field that sets the account's name: when it is started, on the first-run screen and on `/account`. */
 export function NameForm({
   initialName = "",
   submitLabel,
+  savingLabel = "Saving…",
+  save = saveDisplayName,
+  failedMessage = NOT_SAVED,
   onChange,
   onSaved,
 }: {
   initialName?: string;
   submitLabel: string;
+  savingLabel?: string;
+  /** What submitting does with the name. Default: stores it on the account. */
+  save?: (name: string) => Promise<AccountProfile>;
+  /** Shown when the server could not be reached or failed. */
+  failedMessage?: string;
   /** Each change to the field, before anything is saved. */
   onChange?: (name: string) => void;
   onSaved: (profile: AccountProfile) => void;
@@ -49,13 +57,13 @@ export function NameForm({
     setError(null);
     setSaving(true);
     try {
-      const profile = await saveDisplayName(tidied);
+      const profile = await save(tidied);
       setName(tidied);
       onSaved(profile);
     } catch (error) {
       // A refusal carries the server's own reason; anything else is a failed connection or server.
       const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
-      fail(refused ? error.message : NOT_SAVED);
+      fail(refused ? error.message : failedMessage);
     } finally {
       setSaving(false);
     }
@@ -84,7 +92,7 @@ export function NameForm({
           aria-describedby={error ? `${id}-error` : undefined}
         />
         <Button type="submit" disabled={saving}>
-          {saving ? "Saving…" : submitLabel}
+          {saving ? savingLabel : submitLabel}
         </Button>
       </div>
       {error && (

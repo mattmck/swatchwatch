@@ -112,8 +112,11 @@ import type {
   CollectionExportFormat,
   CollectionStatsResponse,
 } from "swatchwatch-shared";
+import { noticeNoAccount } from "./account-gate";
 import { WISHLIST_SHARE_FEATURE_DISABLED_CODE, type FeatureFlagsResponse } from "swatchwatch-shared";
-import { ACCOUNT_DELETE_CONFIRMATION, type DeleteAccountRequest, type DeleteAccountResponse } from "swatchwatch-shared";
+import { ACCOUNT_DELETE_CONFIRMATION,
+  ACCOUNT_DELETE_IDENTITY_NOTE,
+  isNoAccountError, type DeleteAccountRequest, type DeleteAccountResponse } from "swatchwatch-shared";
 
 import type { NailPhotoResponse } from "swatchwatch-shared";
 
@@ -172,7 +175,9 @@ async function getAuthHeadersWithin(signal: AbortSignal): Promise<Record<string,
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: "Unknown error" }));
-    throw new ApiError(response.status, error.error || error.message || "Request failed", error);
+    const failure = new ApiError(response.status, error.error || error.message || "Request failed", error);
+    noticeNoAccount(failure);
+    throw failure;
   }
   return response.json();
 }
@@ -183,8 +188,8 @@ async function handleResponse<T>(response: Response): Promise<T> {
  */
 const ACCOUNT_TIMEOUT_MS = 30_000;
 
-/** `GET` / `PATCH /api/account`. Use `getAccountProfile` or `saveDisplayName` (`account-api.ts`). */
-export async function accountRequest(init: { method?: "PATCH"; body?: string }): Promise<AccountProfile> {
+/** `GET` / `POST` / `PATCH /api/account`. Use `getAccountProfile`, or `startAccount` and `saveDisplayName` (`account-api.ts`). */
+export async function accountRequest(init: { method?: "POST" | "PATCH"; body?: string }): Promise<AccountProfile> {
   const signal = AbortSignal.timeout(ACCOUNT_TIMEOUT_MS);
   const headers = await getAuthHeadersWithin(signal);
   // No token could be renewed (the sign-in host is unreachable): sending the request anyway would
@@ -257,6 +262,13 @@ export async function deleteAccount(): Promise<DeleteAccountResponse> {
     body: JSON.stringify(body),
     signal,
   });
+  if (response.status === 401) {
+    const answer: unknown = await response.clone().json().catch(() => null);
+    // An earlier try went through and only its answer was lost.
+    if (isNoAccountError({ status: 401, body: answer })) {
+      return { deleted: true, message: ACCOUNT_DELETE_IDENTITY_NOTE, mediaPending: 0 };
+    }
+  }
   return handleResponse<DeleteAccountResponse>(response);
 }
 

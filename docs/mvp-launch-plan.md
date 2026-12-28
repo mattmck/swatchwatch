@@ -244,8 +244,8 @@ One PR each unless marked owner. Priority: P0 blocks inviting anyone, P1 should 
     operator, has no governing-law or liability-limit clause, and promises the retention periods
     the infrastructure has today (database backups up to 1 year, logs 90 days). Changing any of
     the 18 decisions listed at the top of that PR is a new edit to the two pages.
-  - Account deletion (PR #576, merged to `dev`): the same sign-in starts a new empty account afterwards (accepted
-    for the beta, or add a tombstone); keep or scrub `admin_audit_event` rows; suspended users
+  - Account deletion (PR #576, merged to `dev`): the same sign-in started a new empty account by itself (changed
+    2026-12-28: only when the person asks); keep or scrub `admin_audit_event` rows; suspended users
     and admins cannot delete themselves.
   - Invited-only sign-up (PR #580, merged to `dev`; the tenant change is still to do): follow the runbook in `docs/agents/auth-telemetry-backups.md`;
     look at the existing tenant users first (dev 4, prod 2); invited people sign in with email
