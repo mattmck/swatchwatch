@@ -10,6 +10,7 @@
  */
 import { app } from "@azure/functions";
 import { isFeatureEnabled } from "./feature-flags";
+import { refreshRuntimeSettings } from "./runtime-settings";
 
 /**
  * Ends a timer's run as failed when something in it went wrong. A timer that caught its error and
@@ -23,10 +24,25 @@ export function failTimerRun(timer: string, problems: readonly unknown[]): void 
   throw new Error(`${timer} failed: ${texts.join("; ")}`, { cause: problems[0] });
 }
 
+/**
+ * Runs `handler` after this instance has picked up the runtime setting overrides an admin saved
+ * (lib/runtime-settings.ts), so a timer or queue message reads the same flags and limits as a request.
+ */
+function withRuntimeSettings<Args extends unknown[], Result>(
+  handler: (...args: Args) => Result | Promise<Result>
+): (...args: Args) => Promise<Result> {
+  return async (...args) => {
+    await refreshRuntimeSettings();
+    return handler(...args);
+  };
+}
+
 export const registerTimer: typeof app.timer = (name, options) => {
-  if (!isFeatureEnabled("backgroundFunctionsDisabled")) app.timer(name, options);
+  if (isFeatureEnabled("backgroundFunctionsDisabled")) return;
+  app.timer(name, { ...options, handler: withRuntimeSettings(options.handler) });
 };
 
 export const registerStorageQueue: typeof app.storageQueue = (name, options) => {
-  if (!isFeatureEnabled("backgroundFunctionsDisabled")) app.storageQueue(name, options);
+  if (isFeatureEnabled("backgroundFunctionsDisabled")) return;
+  app.storageQueue(name, { ...options, handler: withRuntimeSettings(options.handler) });
 };
