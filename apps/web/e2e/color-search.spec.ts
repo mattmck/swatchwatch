@@ -343,6 +343,51 @@ for (const viewport of [{ width: 375, height: 812 }, { width: 1280, height: 800 
   });
 }
 
+test("a slow answer for an earlier color does not take away a failure and its Try again (#1040)", async ({ page }) => {
+  await mockCatalog(page, [...REDS, VIOLET]);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let late = 0;
+  // Everything about the red waits; everything about the violet after it fails at once, once.
+  for (const [url, isRed] of [
+    ["**/api/polishes?*nearHex=*", /nearHex=C4113C/],
+    ["**/api/catalog/nearest-colors?*", /hex=C4113C/],
+  ] as const) {
+    let failed = false;
+    await page.route(url, async (route) => {
+      if (isRed.test(route.request().url())) {
+        await held;
+        await route.fallback().catch(() => {});
+        late++;
+        return;
+      }
+      if (failed) return route.fallback();
+      failed = true;
+      return serverError(route);
+    });
+  }
+  await page.goto("/polishes/search/?color=C4113C&harmony=complementary");
+  const main = page.getByRole("main");
+  await expect(main.getByText("Looking for the closest polishes…")).toBeVisible();
+  await page.getByLabel("Color", { exact: true }).fill("#5b3fd8");
+  const list = main.getByRole("alert").filter({ hasText: "The polishes for this color didn’t load." });
+  const palettes = main.getByRole("alert").filter({ hasText: "We couldn’t check which colors you can buy." });
+  await expect(list).toBeVisible();
+  await expect(palettes).toBeVisible();
+
+  answer();
+  await expect.poll(() => late).toBe(2);
+  // Time for a late answer to be drawn, if it were.
+  await page.waitForTimeout(500);
+  await expect(list).toBeVisible();
+  await expect(palettes).toBeVisible();
+  await list.getByRole("button", { name: "Try again" }).click();
+  await expect(names(page).first()).toContainText("Orion's Belt");
+  await palettes.getByRole("button", { name: "Try again" }).click();
+  await expect(main.getByRole("button", { name: /#5B3FD8\): Buy, for example Orion's Belt/ })).toBeVisible();
+  await expect(main.getByRole("alert")).toHaveCount(0);
+});
+
 test("nothing is asked for twice, and a folded palette asks for nothing", async ({ page }) => {
   const asked = await mockCatalog(page, [...REDS, VIOLET, GREEN]);
   await page.goto("/polishes/search/?color=C4113C");

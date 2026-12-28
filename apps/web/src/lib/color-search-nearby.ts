@@ -87,7 +87,7 @@ export function nearbyQueryKey(query: NearbyQuery): string | null {
 
 export interface LatestLoaderOptions<P, T> {
   load: (params: P, signal: AbortSignal) => Promise<T>;
-  /** A response newer than every one applied so far; older responses are dropped. */
+  /** The answer of the newest request; an earlier request never answers once a newer one started. */
   onLoaded: (key: string, value: T) => void;
   onFailed?: (key: string, error: unknown) => void;
   /** At most one request starts per interval; the latest key is always fetched in the end. */
@@ -100,8 +100,9 @@ export interface LatestLoaderOptions<P, T> {
 /**
  * Throttled "latest wins" loader. While the key keeps changing it starts a request at most
  * every `minIntervalMs` (leading and trailing), so the rows follow a moving color instead of
- * waiting for it to stop. Responses apply in request order: a slow older response never
- * overwrites a newer one, and once a newer response lands the older requests are aborted.
+ * waiting for it to stop. One request runs at a time: a newer one aborts the one before it, whose
+ * late answer or failure then changes nothing. So a failure stays until its own retry, or a newer
+ * request, replaces it (#1040).
  * At most one result is ever held by the caller, so nothing grows with the number of colors.
  */
 export class LatestLoader<P, T> {
@@ -114,9 +115,7 @@ export class LatestLoader<P, T> {
   private lastStartedKey: string | null = null;
   private lastStartAt = Number.NEGATIVE_INFINITY;
   private timer: unknown = null;
-  private seq = 0;
-  private appliedSeq = 0;
-  private readonly inFlight = new Map<number, AbortController>();
+  private running: AbortController | null = null;
   private disposed = false;
 
   constructor(options: LatestLoaderOptions<P, T>) {
@@ -133,7 +132,7 @@ export class LatestLoader<P, T> {
     this.wantedParams = params;
     if (key === null) {
       this.cancelTimer();
-      this.abortWhere(() => true);
+      this.abortRunning();
       this.lastStartedKey = null;
       return;
     }
@@ -157,36 +156,34 @@ export class LatestLoader<P, T> {
   dispose(): void {
     this.disposed = true;
     this.cancelTimer();
-    this.abortWhere(() => true);
+    this.abortRunning();
   }
 
-  /** Requests started and not yet settled (for tests). */
-  get pendingCount(): number {
-    return this.inFlight.size;
+  /** Whether a request is running (for tests). */
+  get isRunning(): boolean {
+    return this.running !== null;
   }
 
   private start(): void {
     const key = this.wantedKey;
     const params = this.wantedParams;
     if (this.disposed || key === null || params === null || key === this.lastStartedKey) return;
-    const seq = ++this.seq;
+    this.abortRunning();
     const controller = new AbortController();
-    this.inFlight.set(seq, controller);
+    this.running = controller;
     this.lastStartedKey = key;
     this.lastStartAt = this.now();
     this.options.load(params, controller.signal).then(
       (value) => {
-        this.inFlight.delete(seq);
-        if (this.disposed || controller.signal.aborted || seq <= this.appliedSeq) return;
-        this.appliedSeq = seq;
-        this.abortWhere((other) => other < seq);
+        if (controller.signal.aborted) return;
+        this.running = null;
         this.options.onLoaded(key, value);
       },
       (error: unknown) => {
-        this.inFlight.delete(seq);
-        if (this.disposed || controller.signal.aborted || seq <= this.appliedSeq) return;
+        if (controller.signal.aborted) return;
+        this.running = null;
         // A failed request can be retried by asking for the same key again.
-        if (this.lastStartedKey === key) this.lastStartedKey = null;
+        this.lastStartedKey = null;
         if (this.wantedKey === key) this.wantedKey = null;
         this.options.onFailed?.(key, error);
       },
@@ -199,11 +196,8 @@ export class LatestLoader<P, T> {
     this.timer = null;
   }
 
-  private abortWhere(predicate: (seq: number) => boolean): void {
-    for (const [seq, controller] of this.inFlight) {
-      if (!predicate(seq)) continue;
-      controller.abort();
-      this.inFlight.delete(seq);
-    }
+  private abortRunning(): void {
+    this.running?.abort();
+    this.running = null;
   }
 }

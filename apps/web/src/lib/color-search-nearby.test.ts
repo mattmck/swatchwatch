@@ -144,23 +144,47 @@ describe("LatestLoader", () => {
     assert.deepEqual(h.calls.map((c) => c.params), ["a"]);
   });
 
-  it("never lets an older response overwrite a newer one, and aborts older requests once a newer one lands", async () => {
+  it("aborts the request before it when a newer one starts, whose late answer changes nothing", async () => {
     const h = harness(0);
     h.loader.request("a", "a");
     h.loader.request("b", "b");
-    h.loader.request("c", "c");
-    assert.equal(h.calls.length, 3);
+    assert.equal(h.calls[0].signal.aborted, true);
+    assert.equal(h.calls[1].signal.aborted, false);
+    h.calls[1].resolve("rows-b");
+    await h.flush();
+    h.calls[0].resolve("rows-a");
+    await h.flush();
+    assert.deepEqual(h.loaded, [["b", "rows-b"]]);
+    assert.equal(h.loader.isRunning, false);
+  });
+
+  it("keeps a newer failure when an older request answers after it, until its own retry (#1040)", async () => {
+    const h = harness(0);
+    h.loader.request("a", "a"); // slow, and it would succeed
+    h.loader.request("b", "b"); // fails at once
+    h.calls[1].reject(new Error("500"));
+    await h.flush();
+    assert.deepEqual(h.failed, ["b"]);
+    h.calls[0].resolve("rows-a");
+    await h.flush();
+    assert.deepEqual(h.loaded, [], "nothing replaces the failure");
+    h.loader.request("b", "b");
+    h.calls[2].resolve("rows-b");
+    await h.flush();
+    assert.deepEqual(h.loaded, [["b", "rows-b"]]);
+  });
+
+  it("does not report the late failure of an older request", async () => {
+    const h = harness(0);
+    h.loader.request("a", "a");
+    h.loader.request("b", "b");
+    h.calls[0].reject(new Error("500"));
+    await h.flush();
+    assert.deepEqual(h.failed, []);
+    assert.equal(h.loader.isRunning, true, "b goes on");
     h.calls[1].resolve("rows-b");
     await h.flush();
     assert.deepEqual(h.loaded, [["b", "rows-b"]]);
-    assert.equal(h.calls[0].signal.aborted, true, "older request a is aborted");
-    assert.equal(h.calls[2].signal.aborted, false, "newer request c keeps running");
-    h.calls[0].resolve("rows-a"); // late, stale
-    await h.flush();
-    h.calls[2].resolve("rows-c");
-    await h.flush();
-    assert.deepEqual(h.loaded, [["b", "rows-b"], ["c", "rows-c"]]);
-    assert.equal(h.loader.pendingCount, 0);
   });
 
   it("applies intermediate responses during a drag so the rows keep following the color", async () => {
