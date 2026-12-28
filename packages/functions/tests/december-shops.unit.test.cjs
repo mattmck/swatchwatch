@@ -135,6 +135,27 @@ const SHOPS = {
       "4oz Whipped Sugar Scrub": null,
     },
   },
+  ClionadhShopify: {
+    brand: "Clionadh Cosmetics",
+    fixture: "clionadh-products.json",
+    migration: "20261228220200000_reopen-clionadh-source.sql",
+    updatesRow: true,
+    products: {
+      "Ginto | Maggie's Mocktails": "Ginto | color",
+      "Cemetery Nail Lacquer": "Cemetery | color",
+      "H₂Olo Nail Lacquer": "H₂Olo | color",
+      "Euphoric | Juicy Jelly Nail Lacquer": "Euphoric | topper",
+      "Cloud 9 | Topper Nail Lacquer": "Cloud 9 | topper",
+      "Don't Open Inside! Nail Lacquer": "Don't Open Inside! | color",
+      "Palace Nail Lacquer": "Palace | color",
+      "Palace | Pearlescent Multichrome Pigment": null,
+      "Haunted Hollow Nail Lacquer Bundle": null,
+      "Mystery Nail Lacquer Quad": null,
+      "2025 Nail Lacquer Countdown Box Overpours": null,
+      "Nail Lacquer Magnet Wand": null,
+      "Clionadh Nail File": null,
+    },
+  },
 };
 
 function rowOf(sql, source) {
