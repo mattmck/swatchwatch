@@ -17,6 +17,7 @@ const ISSUER = "https://11111111-1111-1111-1111-111111111111.ciamlogin.com/11111
 const JWKS_URI = "https://testtenant.ciamlogin.com/keys";
 
 let created = [];
+let hasAccount = true;
 let dbError = null;
 async function clientQuery(sql, params = []) {
   if (dbError) throw dbError;
@@ -24,8 +25,11 @@ async function clientQuery(sql, params = []) {
   if (/^\s*(SAVEPOINT|RELEASE|ROLLBACK)/i.test(text)) return { rows: [] };
   if (/INSERT\s+INTO\s+app_user/i.test(text)) {
     created.push(params[0]);
+    hasAccount = true;
     return { rows: [{ userId: 7, role: params[3] }] };
   }
+  if (hasAccount && /UPDATE\s+app_user/i.test(text)) return { rows: [{ role: params[2] }] };
+  if (hasAccount && /FROM\s+user_external_identities/i.test(text)) return { rows: [{ userId: 7 }] };
   return { rows: [] };
 }
 
@@ -113,6 +117,7 @@ before(async () => {
 
 beforeEach(() => {
   created = [];
+  hasAccount = true;
   dbError = null;
   metadata = "ok";
   jwksStatus = 200;
@@ -133,7 +138,14 @@ describe("lib/auth token validation", () => {
     const res = await call(loadAuth(), await sign());
     assert.equal(res.status, 200);
     assert.deepEqual(res.jsonBody, { userId: 7 });
-    assert.deepEqual(created, ["oid-1"]);
+  });
+
+  it("answers a good token without an account with 401 no_account, and creates none", async () => {
+    hasAccount = false;
+    const res = await call(loadAuth(), await sign());
+    assert.equal(res.status, 401);
+    assert.equal(res.jsonBody.code, "no_account");
+    assert.deepEqual(created, []);
   });
 
   it("accepts the api:// audience and a token that expired a few seconds ago", async () => {
@@ -158,7 +170,11 @@ describe("lib/auth token validation", () => {
   };
   for (const [what, make] of Object.entries(refused)) {
     it(`refuses ${what} with 401 and creates no account`, async () => {
-      const res = await call(loadAuth(), await make());
+      const auth = loadAuth();
+      const token = await make();
+      hasAccount = false;
+      await assert.rejects(auth.createAccount(request(token), context, "Ada"), auth.AuthError);
+      const res = await call(auth, token);
       assert.equal(res.status, 401);
       assert.match(res.jsonBody.error, /sign in again/i);
       assert.deepEqual(created, []);

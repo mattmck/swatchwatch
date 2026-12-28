@@ -627,7 +627,7 @@ Everything else on the registration stays hand-managed: app roles (`admin`), API
 
 **The redirect lists are the whole list.** A redirect URI in the tenant that Terraform does not list is removed on the next apply. To add one (a new web origin, another native scheme), change `local.web_app_origins` or `local.ciam_web_public_client_redirect_uris` in `main.tf`; a URI added in the portal is removed by the next Deploy Infra run.
 
-**Why the claims:** the API stores a user's email only when the access token carries it with proof that it is verified (`email` plus `email_verified` or `xms_edov`; `getOrCreateUser` in `packages/functions/src/lib/auth.ts`). Without the claims `app_user.email` stays empty for Entra users and their handle falls back to the Entra object id. An existing user's email is filled in on their next sign-in.
+**Why the claims:** the API stores a user's email only when the access token carries it with proof that it is verified (`email` plus `email_verified` or `xms_edov`; `findOrLinkUser` in `packages/functions/src/lib/auth.ts`). Without the claims `app_user.email` stays empty for Entra users and their handle falls back to the Entra object id. An existing user's email is filled in on their next sign-in.
 
 **Imports:** a setting that already has values in the tenant is imported, because the provider refuses to create over existing values; one that is empty is created. The import blocks decide this from the registration as it is at plan time.
 
