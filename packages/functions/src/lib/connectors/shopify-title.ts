@@ -20,6 +20,9 @@ import { parseSwampGlossTitle } from "./store-filters/swamp-gloss.js";
 import { parsePiColorsTitle } from "./store-filters/pi-colors.js";
 import { parseLuridLacquerTitle } from "./store-filters/lurid-lacquer.js";
 import { parseJessicaTitle } from "./store-filters/jessica.js";
+import { parseBcbLacquersTitle } from "./store-filters/bcb-lacquers.js";
+import { parseClionadhTitle } from "./store-filters/clionadh.js";
+import { parseArcanaLacquerTitle } from "./store-filters/arcana-lacquer.js";
 import { UNTYPED_SHOP_TITLE_PARSERS } from "./store-filters/untyped-shops.js";
 import type { LineAndShadeTitle } from "./store-filters/brand-store-titles.js";
 import type { OtherSizeTitle, StoreFilterProduct, StoreTitleParser } from "./store-filters/types.js";
@@ -77,6 +80,9 @@ export const SHOPIFY_STORE_TITLE_PARSERS: Readonly<Record<string, StoreTitlePars
   // Limited edition, doorbuster and group custom notes after the shade name.
   GlamPolishShopify: parseGlamPolishTitle,
   ...UNTYPED_SHOP_TITLE_PARSERS,
+  ArcanaLacquerShopify: parseArcanaLacquerTitle,
+  ClionadhShopify: parseClionadhTitle,
+  BcbLacquersShopify: parseBcbLacquersTitle,
   JessicaWooCommerce: parseJessicaTitle,
   LuridLacquerShopify: parseLuridLacquerTitle,
   PiColorsShopify: parsePiColorsTitle,

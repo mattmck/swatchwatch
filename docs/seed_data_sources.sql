@@ -74,9 +74,9 @@ VALUES
     'api',
     'https://clionadhcosmetics.com',
     'Storefront terms apply (verify metadata/image usage obligations)',
-    NULL,
+    'https://clionadhcosmetics.com/policies/terms-of-service',
     false,
-    '{"displayName":"Clionadh Cosmetics","priority":"high","mvp":"yes","notes":"Clionadh Cosmetics Shopify store. Storefront is password-locked (/products.json returns 401 as of 2026-10-14); disabled."}'::jsonb
+    '{"displayName": "Clionadh Cosmetics", "currency": "CAD", "priority": "high", "mvp": "yes", "pendingApproval": true, "notes": "Clionadh Cosmetics Shopify store. Storefront is password-locked (/products.json returns 401 as of 2026-10-14); disabled. Update 2026-12-28: the shop is open again, so the password-locked wording above no longer applies. /products.json returns 200 with 399 products (CAD); 133 are single polishes, the rest eyeshadow, sets and tools. robots.txt does not disallow products.json. The terms cover orders, returns and shipping: no automated-access clause. Still disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 399, "accepted": 133, "termsScrapingClause": false}}'::jsonb
   ),
   (
     'OrlyShopify',
@@ -717,6 +717,24 @@ VALUES
     NULL,
     false,
     '{"displayName": "Jessica", "brand": "Jessica", "currency": "GBP", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Jessica WooCommerce store (GBP). Verified 2026-12-28: The WooCommerce Store API returns 200 with 311 products; 253 are single polishes, coats or nail treatments (connectors/store-filters/jessica.ts). No terms page was found on the site (only a privacy policy). robots.txt does not disallow /wp-json/. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "storeApi": true, "robotsTxt": "store-api-not-disallowed", "products": 311, "accepted": 253, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
+    'BcbLacquersShopify',
+    'api',
+    'https://bcblacquers.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    NULL,
+    false,
+    '{"displayName": "BCB Lacquers", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "BCB Lacquers Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 209 products; 170 are single polishes, coats or nail treatments (connectors/store-filters/bcb-lacquers.ts). robots.txt does not disallow products.json. The terms page (/policies/terms-of-service) answers 404, so no terms were found to read. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 209, "accepted": 170, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
+    'ArcanaLacquerShopify',
+    'api',
+    'https://arcanalacquer.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    'https://arcanalacquer.com/policies/terms-of-service',
+    false,
+    '{"displayName": "Arcana Lacquer", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Arcana Lacquer Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 134 products; 131 are single polishes, coats or nail treatments (connectors/store-filters/arcana-lacquer.ts). robots.txt does not disallow products.json. The terms page has no terms text: no automated-access clause. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 134, "accepted": 131, "termsScrapingClause": false}}'::jsonb
   ),
   (
     'RevlonShopify',

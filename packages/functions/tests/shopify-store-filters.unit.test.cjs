@@ -400,7 +400,9 @@ describe("store-filters — shopifyStoreProductVerdict", () => {
   it("registers filters for the retailers, the indie stores and the brand stores that need one (Shopify and not), and no other source", () => {
     assert.deepEqual(Object.keys(SHOPIFY_STORE_PRODUCT_FILTERS).sort(), [
       "AlchemyLacquersShopify",
+      "ArcanaLacquerShopify",
       "BarryMShopify",
+      "BcbLacquersShopify",
       "BeyondPolishShopify",
       "ChinaGlazeShopify",
       "CirqueColorsShopify",
