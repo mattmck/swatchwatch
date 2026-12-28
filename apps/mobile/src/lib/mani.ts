@@ -12,6 +12,7 @@ import {
   MAX_MANICURE_POLISHES,
   resolvePolishFinishes,
   resolveDisplayHex,
+  type ExtraColor,
   type ManicureCreateRequest,
   type ManicurePolish,
   type ManicurePolishRole,
@@ -28,6 +29,7 @@ export interface ManiEntry {
   brand: string;
   name: string;
   hex?: string;
+  extraColors?: ExtraColor[];
 }
 
 export const ROLE_LABELS: Record<ManicurePolishRole, string> = {
@@ -43,8 +45,11 @@ export function defaultRoleFor(polish: Pick<Polish, "finish" | "finishes">): Man
   return resolvePolishFinishes(polish).some((f) => f.toLowerCase() === "topper") ? "topper" : DEFAULT_MANICURE_POLISH_ROLE;
 }
 
+/** The other color of a labeled thermal, to draw it (#1070). */
+const withExtra = ({ extraColors }: Pick<Polish, "extraColors">) => (extraColors ? { extraColors } : {});
+
 export function entryFromPolish(polish: Polish, role: ManicurePolishRole = defaultRoleFor(polish)): ManiEntry {
-  return { shadeId: polish.id, role, brand: polish.brand, name: polish.name, hex: resolveDisplayHex(polish) };
+  return { shadeId: polish.id, role, brand: polish.brand, name: polish.name, hex: resolveDisplayHex(polish), ...withExtra(polish) };
 }
 
 export function entryFromManicurePolish(polish: ManicurePolish): ManiEntry {
@@ -54,8 +59,12 @@ export function entryFromManicurePolish(polish: ManicurePolish): ManiEntry {
     brand: polish.brand,
     name: polish.name,
     hex: polish.vendorHex ?? polish.detectedHex ?? polish.nameHex ?? undefined,
+    ...withExtra(polish),
   };
 }
+
+/** What a dot of the entry shows. */
+export const dotOf = ({ hex, extraColors }: ManiEntry) => ({ hex, extraColors });
 
 /** Add an entry unless the same polish already has that role, or the cap is reached. */
 export function addEntry(entries: readonly ManiEntry[], entry: ManiEntry): ManiEntry[] {

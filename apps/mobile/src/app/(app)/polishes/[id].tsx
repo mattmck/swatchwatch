@@ -70,6 +70,7 @@ import { keepShownExtras } from "@/lib/status-change";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { changePolish, changeStatus, takeOffWishlist } from "@/lib/use-polish-status";
+import { useThermalWords } from "@/lib/thermal";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -93,6 +94,7 @@ export default function PolishDetailScreen() {
   const { user } = useAuth();
   const scope = user ? String(user.userId) : null;
   const show = useEntryPoints();
+  const thermal = useThermalWords();
   const isMounted = useIsMounted();
   const [editForm, setEditForm] = useState<PolishEditForm | null>(null);
   const [editErrors, setEditErrors] = useState<PolishEditErrors | undefined>(undefined);
@@ -463,6 +465,14 @@ export default function PolishDetailScreen() {
           {knownColors(polish).map(({ hex, source }) => (
             <HexRow key={source} hex={hex} source={source} />
           ))}
+          {thermal.mark(polish) && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
+              {thermal.both(polish) && <ColorDot hex={displayHex} extraColors={polish.extraColors} size={28} />}
+              <AppText variant="small" style={{ flex: 1 }} testID="thermal-colors">
+                {[thermal.mark(polish), thermal.both(polish)].filter(Boolean).join(". ")}
+              </AppText>
+            </View>
+          )}
           {knownColors(polish).length === 0 && (
             <AppText variant="small" muted>
               No color recorded.

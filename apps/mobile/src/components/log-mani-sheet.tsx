@@ -21,6 +21,7 @@ import {
   buildManiRequest,
   closeManiQuestion,
   cycleRole,
+  dotOf,
   entryFromPolish,
   isManiDraftChanged,
   maniLoggedText,
@@ -283,7 +284,7 @@ function SheetBody({
             )}
             {entries.map((entry, index) => (
               <View key={`${entry.shadeId}:${entry.role}`} style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
-                <ColorDot hex={entry.hex} size={22} />
+                <ColorDot {...dotOf(entry)} size={22} />
                 <View style={{ flex: 1 }}>
                   <AppText variant="tiny" muted numberOfLines={1}>
                     {entry.brand}
@@ -338,7 +339,7 @@ function SheetBody({
                   backgroundColor: pressed ? theme.colors.muted : "transparent",
                 })}
               >
-                <ColorDot hex={entryFromPolish(polish).hex} size={20} />
+                <ColorDot {...dotOf(entryFromPolish(polish))} size={20} />
                 <AppText style={{ flex: 1 }} numberOfLines={1}>
                   {polish.brand} — {polish.name}
                 </AppText>

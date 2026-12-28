@@ -4,6 +4,7 @@ import { Pressable, View } from "react-native";
 import { type Polish, type PolishStatus } from "swatchwatch-shared";
 import { finishLine } from "@/lib/finishes";
 import { POLISH_STATUS_LABELS } from "@/lib/status";
+import { useThermalWords } from "@/lib/thermal";
 import { useTheme } from "@/theme/theme";
 import { Swatch } from "./swatch";
 import { AppText, Button, Chip } from "./ui";
@@ -22,13 +23,14 @@ export function SearchRow({
   badge?: ReactNode;
 }) {
   const theme = useTheme();
+  const thermal = useThermalWords();
   const finishes = finishLine(polish);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(3), paddingHorizontal: theme.spacing(4), paddingVertical: theme.spacing(3) }}>
       <Pressable
         style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: theme.spacing(3) }}
         accessibilityRole="button"
-        accessibilityLabel={`${polish.brand} ${polish.name}`}
+        accessibilityLabel={[`${polish.brand} ${polish.name}`, thermal.both(polish) ?? thermal.mark(polish)].filter(Boolean).join(", ")}
         onPress={() => router.push({ pathname: "/polishes/[id]", params: { id: polish.id } })}
       >
         <Swatch polish={polish} size={52} />

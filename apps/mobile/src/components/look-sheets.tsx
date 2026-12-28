@@ -121,7 +121,7 @@ function CandidateRow({ polish, action }: { polish: Polish; action: ReactNode })
   const theme = useTheme();
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
-      <ColorDot hex={resolveDisplayHex(polish)} size={22} />
+      <ColorDot hex={resolveDisplayHex(polish)} extraColors={polish.extraColors} size={22} />
       <View style={{ flex: 1 }}>
         <AppText variant="small" style={{ fontWeight: "600" }} numberOfLines={1}>
           {polish.name}

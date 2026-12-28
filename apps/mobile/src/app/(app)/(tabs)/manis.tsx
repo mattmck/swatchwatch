@@ -16,7 +16,7 @@ import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, Notice } from 
 import { newClientRequestId } from "@/lib/client-request-id";
 import { lookAtManisAgain, outcomeUnknown } from "@/lib/collection-writes";
 import { findNotLoggable } from "@/lib/fresh-mani";
-import { deleteManiQuestion, entryFromManicurePolish, formatWornOn, maniLoggedText, maniNotDeletedText, notLoggableText, ROLE_LABELS } from "@/lib/mani";
+import { deleteManiQuestion, dotOf, entryFromManicurePolish, formatWornOn, maniLoggedText, maniNotDeletedText, notLoggableText, ROLE_LABELS } from "@/lib/mani";
 import { emptyManiList, isManiListLoading, MANI_PAGE_SIZE, maniListFor, maniListReducer, reloadPages } from "@/lib/mani-list";
 import { confirmDestructive } from "@/lib/pick-photo";
 import { deleteMani, restoreMani } from "@/lib/quick-log";
@@ -292,7 +292,7 @@ function ManiCard({ mani, deleting, disabled, onDelete, onPhotoRetry }: { mani: 
       ) : null}
       {mani.polishes.map((polish) => (
         <View key={`${polish.shadeId}:${polish.role}`} style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
-          <ColorDot hex={entryFromManicurePolish(polish).hex} size={20} />
+          <ColorDot {...dotOf(entryFromManicurePolish(polish))} size={20} />
           <AppText variant="small" style={{ flex: 1 }} numberOfLines={1}>
             {polish.brand} — {polish.name}
           </AppText>

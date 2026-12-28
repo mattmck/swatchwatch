@@ -2,6 +2,7 @@ import { Pressable, View } from "react-native";
 import { PRODUCT_CATEGORY_LABELS, resolveProductCategory, type Polish } from "swatchwatch-shared";
 import { finishLine } from "@/lib/finishes";
 import { POLISH_STATUS_LABELS } from "@/lib/status";
+import { useThermalWords } from "@/lib/thermal";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 import { Swatch } from "./swatch";
@@ -11,11 +12,12 @@ import { AppText, Chip } from "./ui";
 export function PolishRow({ polish, onPress, note }: { polish: Polish; onPress: () => void; /** A line under the name. */ note?: string }) {
   const theme = useTheme();
   const show = useEntryPoints();
+  const thermal = useThermalWords();
   const finishes = finishLine(polish);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${polish.brand} ${polish.name}${note ? `, ${note.toLowerCase()}` : ""}`}
+      accessibilityLabel={[`${polish.brand} ${polish.name}`, note?.toLowerCase(), thermal.both(polish) ?? thermal.mark(polish)].filter(Boolean).join(", ")}
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: "row",

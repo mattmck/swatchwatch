@@ -206,7 +206,7 @@ src/
                           photo match palette rules, private image URLs and memory cache,
                           photo picking (`pick-photo.ts`, camera/library → `prepareJpeg`),
                           color search (By color), Goes with, brand list price line
-                          for the buy link (`buy-price.ts`), import file reading (`read-import-file.ts`),
+                          for the buy link (`buy-price.ts`), the words for thermals (`thermal.ts`, #1070), import file reading (`read-import-file.ts`),
                           wishlist value (`use-wishlist-value.ts`), polish edit (`polish-edit.ts`),
                           the Profile entries (`account-menu.ts`, `feedback.ts`, `web-pages.ts`),
                           account deletion (`account-deletion.ts`),
