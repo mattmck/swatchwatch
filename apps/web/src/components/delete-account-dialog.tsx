@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { ACCOUNT_DELETE_CONFIRMATION, ACCOUNT_DELETE_IDENTITY_NOTE } from "swatchwatch-shared";
+import { CollectionExportButtons, EXPORT_CONTENTS_NOTE } from "@/components/collection-export-menu";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -78,6 +79,11 @@ export function DeleteAccountDialog({ open, onOpenChange, onDelete, onDeleted }:
               <li>Your nail and mani photos</li>
               <li>Your saved looks, and every wishlist or look link you shared</li>
             </ul>
+            <div className="space-y-2 rounded-lg border p-3">
+              <p className="text-sm font-medium">Keep a copy first?</p>
+              <p className="text-sm text-muted-foreground">{EXPORT_CONTENTS_NOTE}</p>
+              <CollectionExportButtons />
+            </div>
             <p className="text-sm text-muted-foreground">{ACCOUNT_DELETE_IDENTITY_NOTE}</p>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>

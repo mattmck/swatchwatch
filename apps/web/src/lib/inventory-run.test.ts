@@ -34,6 +34,7 @@ import {
   shelfReducer,
   shelfStorageKey,
   writeShelf,
+  withDupeHint,
   type ShelfAttempt,
   type ShelfEntry,
   type ShelfState,
@@ -354,6 +355,27 @@ describe("answering a pick list", () => {
       assert.equal(picked.shadeId, "8");
       assert.deepEqual(unpickedEntry(picked), entry, "and the list is still there");
     }
+  });
+
+  const similar = { ...hint!, best: { ...hint!.best!, grade: "medium" as const }, dupeCount: 2, highCount: 0 };
+
+  it("holds a picked shade for a close dupe only, and mentions similar ones (#1041)", () => {
+    const picked = pickedEntry(entry, candidate, { quantity: 0 }, similar);
+    assert.deepEqual([picked.hold?.reason, picked.verdict, picked.dupe, picked.similarCount], ["confirm", "new", undefined, 2]);
+    assert.deepEqual(unpickedEntry(picked), entry, "and the list is still there");
+    const close = pickedEntry(entry, candidate, { quantity: 0 }, hint);
+    assert.deepEqual([close.hold?.reason, close.verdict, close.similarCount], ["near_dupe", "near_dupe", undefined]);
+    assert.equal(pickedEntry(entry, candidate, { status: "wishlist", inventoryItemId: "5" }, similar).similarCount, undefined);
+  });
+
+  it("looked up again, the same bottle meets the same rule (#1041)", () => {
+    const verdict = { kind: "checked", relationship: "notOwned", display: "OPI — Red", shadeId: "8", gtin: "" } as const;
+    const found = runEntry(verdict, { ...input, reason: "confirm" });
+    const again = withDupeHint(found, similar);
+    assert.deepEqual([again.hold?.reason, again.verdict, again.similarCount], ["confirm", "new", 2]);
+    const close = withDupeHint(again, hint);
+    assert.deepEqual([close.hold?.reason, close.verdict, close.dupe?.name, close.similarCount], ["near_dupe", "near_dupe", "OPI Red", undefined]);
+    assert.deepEqual(withDupeHint(found, null), found);
   });
 
   it("None of these offers the new shade that was read, else a bottle to type in", () => {

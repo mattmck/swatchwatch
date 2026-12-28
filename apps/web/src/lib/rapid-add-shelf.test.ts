@@ -16,6 +16,7 @@ import {
   shelfActionEvent,
   shelfCounts,
   shelfDupeFromHint,
+  similarCountFromHint,
   shelfEntryFromVerdict,
   shelfNeedsDupeCheck,
   shelfQuantity,
@@ -302,6 +303,9 @@ describe("shelf views", () => {
     } as unknown as PolishDupeHint;
     assert.deepEqual(shelfDupeFromHint(hint), { grade: "high", name: "Zoya Sooki" });
     assert.equal(shelfDupeFromHint({ ...hint, best: null }), null);
+    const similar = { ...hint, best: { ...hint.best!, grade: "medium" as const }, dupeCount: 3, highCount: 0 };
+    assert.equal(shelfDupeFromHint(similar), null, "a similar color is no dupe (#1041)");
+    assert.deepEqual([similarCountFromHint(similar), similarCountFromHint(hint), similarCountFromHint(null)], [3, undefined, undefined]);
     assert.equal(shelfDupeFromHint(undefined), null);
   });
 

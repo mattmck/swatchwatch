@@ -413,6 +413,8 @@ export interface PolishSaved {
    * `retry`, or a create that asked for `wishlist` or `destash`, which leaves the polish owned.
    */
   anotherBottle?: true;
+  /** The list the polish was on until this save, when the save moved it ("Moved from your wishlist"). */
+  movedFrom?: PolishStatus;
 }
 
 /** `201` body of `POST /api/polishes`: the polish, and what was saved. */

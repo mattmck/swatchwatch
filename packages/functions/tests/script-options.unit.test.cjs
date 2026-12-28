@@ -64,3 +64,18 @@ test("the same-name job refuses a request field it does not know", () => {
   assert.match(String(parseNameDuplicateBody({ dryRun: false, approvedPair: [[5, 8378]] })), /approvedPair/);
   assert.equal(typeof parseNameDuplicateBody({ afterBrandId: 0, limit: 5, dryRun: false, approvedPairs: [[5, 8378]] }), "object");
 });
+
+for (const script of ["eval-dupe-rates.cjs", "eval-dupe-pairs.cjs"]) {
+  test(`${script} reads no database that was not named (#1041)`, async () => {
+    const env = { ...process.env };
+    // Neither may stand in for it: they name the database of some other work.
+    delete env.DATABASE_URL;
+    env.PGDATABASE = "swatchwatch";
+    const args = script === "eval-dupe-pairs.cjs" ? ["--out", path.join(require("node:os").tmpdir(), "dupe-pairs-unused")] : [];
+    const child = spawn(process.execPath, [path.join(__dirname, "..", "scripts", script), ...args], { env });
+    let stderr = "";
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    assert.equal(await new Promise((resolve) => child.on("close", resolve)), 2);
+    assert.match(stderr, /Set DATABASE_URL/);
+  });
+}

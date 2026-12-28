@@ -28,7 +28,7 @@ export interface AddGuardRequest {
   status: PolishStatus | null | undefined;
   intent: AddGuardIntent;
   surface: AddGuardSurface;
-  /** Batch hint already loaded on the page (`useDupeHints`); `best: null` skips the call. */
+  /** Batch hint already loaded on the page (`useDupeHints`); without a close dupe the call is skipped. */
   hint?: PolishDupeHint | null;
   /** One dupe lookup, normally `() => getPolishDupes(id)`. Null = nothing to guard. */
   loadDupes: () => Promise<PolishDupesResponse | null>;

@@ -9,6 +9,7 @@ import {
   POLISH_IMPORT_MAX_BYTES,
   POLISH_IMPORT_MAX_ROWS,
   detectPolishImportHeader,
+  importMatchKey,
   importRowNeedsStatus,
   parseCsv,
   stripFormulaGuard,
@@ -16,6 +17,7 @@ import {
   type ArchiveReason,
   type CatalogSearchResult,
   type CsvDelimiter,
+  type Polish,
   type PolishImportAction,
   type PolishImportCandidate,
   type PolishImportColumnMapping,
@@ -284,6 +286,109 @@ export function parseStatusChoiceValue(value: string): { choice: PolishImportSta
     return { choice: "archived", reason: value.slice("archived:".length) as ArchiveReason };
   }
   return null;
+}
+
+// ── What an import does to a row (#1041) ─────────────────────────────────────
+
+/** What importing a row does to the bottles the user has of that polish; `from` is null when not known. */
+export interface ImportCountChange {
+  kind: "count";
+  from: number | null;
+  to: number;
+}
+
+/** The import skips it: an earlier row of the sheet, `of`, is the same polish. */
+export interface ImportDuplicate {
+  kind: "duplicate";
+  of: number;
+}
+
+export type ImportRowPlan = ImportCountChange | ImportDuplicate;
+
+const willImport = (row: PolishImportRow) =>
+  row.matchState !== "invalid" &&
+  row.outcome !== "skipped" &&
+  row.outcome !== "failed" &&
+  (row.action === "match" || row.action === "create") &&
+  (!importRowNeedsStatus(row.values) || Boolean(row.statusChoice));
+
+/**
+ * The count a row replaces: the import sets the number the sheet names, it does not add to it. Null when
+ * it names no quantity, for a polish without bottles in the collection or on the destash list, and when
+ * the number stays what it is.
+ */
+function countChange(row: PolishImportRow): ImportCountChange | null {
+  const to = row.values.quantity;
+  if (to === undefined) return null;
+  // "New private shade" ends on a polish that exists already when there is one, the catalog's too: the
+  // server says which (`createTarget`).
+  const target = row.action === "create" ? row.createTarget : selectedCandidate(row);
+  if (target === null) return null;
+  if (target?.held === undefined) return { kind: "count", from: null, to };
+  const { held } = target;
+  if (!held || (held.status !== "owned" && held.status !== "destash") || held.quantity === to) return null;
+  return { kind: "count", from: held.quantity, to };
+}
+
+/**
+ * What the import will do to each row that is worth a word, by row number: rows are taken in the sheet's
+ * order, and a later row of a polish that is dealt with already is skipped, as the commit does it.
+ */
+export function importRowPlans(rows: readonly PolishImportRow[]): Map<number, ImportRowPlan> {
+  const plans = new Map<number, ImportRowPlan>();
+  const dealtWith = new Map<string, number>();
+  for (const row of rows) {
+    if (!willImport(row)) continue;
+    const shadeId = row.action === "match" ? row.shadeId : row.createTarget?.shadeId;
+    const keys = [
+      ...(shadeId ? [`shade:${shadeId}`] : []),
+      ...(row.action === "create" ? [`new:${importMatchKey(row.values.brand)}|${importMatchKey(row.values.name)}`] : []),
+    ];
+    const of = keys.map((key) => dealtWith.get(key)).find((earlier) => earlier !== undefined);
+    if (of !== undefined) {
+      plans.set(row.rowNumber, { kind: "duplicate", of });
+      continue;
+    }
+    for (const key of keys) dealtWith.set(key, row.rowNumber);
+    const change = countChange(row);
+    if (change) plans.set(row.rowNumber, change);
+  }
+  return plans;
+}
+
+const bottleCount = (count: number) => (count === 1 ? "1 bottle" : `${count} bottles`);
+
+/** A row's plan in words, before the import or (`done`) after it. */
+export function importPlanText(plan: ImportRowPlan, done = false): string {
+  if (plan.kind === "duplicate") return `The same polish as row ${plan.of} of your sheet, so this row is skipped.`;
+  if (plan.from === null) return `If you have this polish already, its count becomes ${plan.to}.`;
+  return done
+    ? `${bottleCount(plan.from)} before, now ${plan.to}`
+    : `You have ${bottleCount(plan.from)}. This sets it to ${plan.to}.`;
+}
+
+/** Whether the plan takes bottles away. */
+export function lowersCount(plan: ImportRowPlan | undefined): plan is ImportCountChange & { from: number } {
+  return plan?.kind === "count" && plan.from !== null && plan.to < plan.from;
+}
+
+/** What the user has of a polish found by search, once it was read. */
+export function setCandidateHeld(
+  rows: readonly PolishImportRow[],
+  shadeId: string,
+  polish: Pick<Polish, "status" | "quantity">
+): PolishImportRow[] {
+  const held = polish.status ? { status: polish.status, quantity: polish.quantity ?? 0 } : null;
+  return rows.map((row) =>
+    row.candidates.some((candidate) => candidate.shadeId === shadeId && candidate.held === undefined)
+      ? {
+          ...row,
+          candidates: row.candidates.map((candidate) =>
+            candidate.shadeId === shadeId && candidate.held === undefined ? { ...candidate, held, inCollection: held !== null } : candidate
+          ),
+        }
+      : row
+  );
 }
 
 /** Decisions that differ from what the server stored (sent with commit). */

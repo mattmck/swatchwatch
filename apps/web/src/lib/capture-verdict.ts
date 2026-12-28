@@ -143,6 +143,8 @@ export interface CheckedVerdict {
   gtin: string;
   /** Set right after Rapid Add put it on the wishlist. */
   wishlistedNow?: boolean;
+  /** Owned polishes of a similar color, none close enough to ask about (#1041): said, never a question. */
+  similarCount?: number;
 }
 
 /** The scanned barcode matches nothing yet: photograph the label, or add it by hand. */
@@ -155,8 +157,8 @@ export interface UnknownBarcodeVerdict {
 }
 
 /**
- * A scanned barcode matched a shade the caller does not own, but they own HIGH/MEDIUM
- * near-dupes of it (#265): "New to you — but close". Nothing is added yet; the card offers
+ * A scanned barcode matched a shade the caller does not own, but they own a close dupe of it
+ * (#265; `isStoppingDupe`, #1041): "New to you — but close". Nothing is added yet; the card offers
  * Add anyway / Wishlist instead / Cancel. Built from a `checked` verdict by `withNearDupes`.
  */
 export interface NearDupeVerdict {
@@ -537,7 +539,9 @@ export interface NearDupeCheckResult {
 
 /**
  * The near-dupe step of a scan: for a `checked` shade the caller neither owns nor wishlists, ask
- * for its owned dupes (one call, `ADD_GUARD_TIMEOUT_MS`, never throws) and upgrade the verdict.
+ * for its owned dupes (one call, `ADD_GUARD_TIMEOUT_MS`, never throws) and upgrade the verdict when
+ * one is close enough to ask about. Similar colors only go on the verdict (`similarCount`), so
+ * inventory mode adds the bottle and says so.
  * Honours the add guard's "don't warn me again this session" flag. Every other verdict passes
  * through untouched with no call.
  */
@@ -563,7 +567,10 @@ export async function resolveNearDupeVerdict(
   });
   if (outcome.kind === "warn") return { verdict: withNearDupes(verdict, outcome.response), answered: true };
   if (outcome.kind === "proceed-unchecked") return { verdict, answered: false, failure: outcome };
-  return { verdict, answered: outcome.reason === "no-dupes" };
+  return {
+    verdict: outcome.similar ? { ...verdict, similarCount: outcome.similar.dupeCount } : verdict,
+    answered: outcome.reason === "no-dupes",
+  };
 }
 
 /** A few words for a verdict, shown over the live camera so the result is visible without scrolling. */

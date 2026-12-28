@@ -1,5 +1,6 @@
 import {
   DUPE_LIMITS,
+  DUPE_STOP_GRADE,
   type DupeGrade,
   type FinishCompatibility,
   type Polish,
@@ -7,6 +8,7 @@ import {
   type PolishDupeHint,
   type PolishDupesBatchResponse,
   type PolishDupesResponse,
+  isStoppingDupe,
   resolveProductCategory,
 } from "swatchwatch-shared";
 import { detailHref } from "./detail-href";
@@ -27,9 +29,9 @@ export const DUPE_GRADE_META: Record<DupeGrade, { label: string; badgeClassName:
     description: "Reads as the same color",
   },
   medium: {
-    label: "Near dupe",
+    label: "Similar",
     badgeClassName: "border border-border bg-card font-medium text-muted-foreground",
-    description: "Same color family, slightly different shade or finish",
+    description: "A similar color, or the same color in another finish",
   },
 };
 
@@ -101,32 +103,59 @@ export function keepDupeHints(
   return kept;
 }
 
-/** Short row hint ("Dupe owned" / "Near dupe owned"), or null when there is no owned dupe. */
+/** Short row hint ("Dupe owned" / "Similar to 3 you own"), or null when there is nothing like it. */
 export function dupeHintLabel(hint: PolishDupeHint | null | undefined): string | null {
   if (!hint?.best) return null;
-  return hint.best.grade === "high" ? "Dupe owned" : "Near dupe owned";
+  return hint.best.grade === "high" ? "Dupe owned" : similarText(hint.dupeCount);
 }
 
-/** Tooltip text for a row hint, naming the best owned dupe. */
+/**
+ * The row hint in full, naming the closest owned polish: its tooltip and spoken name, which begins
+ * with the words on screen so that voice control finds it.
+ */
 export function dupeHintTitle(hint: PolishDupeHint | null | undefined): string | null {
-  if (!hint?.best) return null;
+  const label = dupeHintLabel(hint);
+  if (!hint?.best || !label) return null;
   const { best } = hint;
   const others = hint.dupeCount - 1;
-  const suffix = others > 0 ? ` (+${others} more)` : "";
-  return `You own ${best.brand} ${best.name} — ${DUPE_GRADE_META[best.grade].label.toLowerCase()}, ${FINISH_COMPATIBILITY_LABELS[best.finishCompatibility].toLowerCase()}${suffix}`;
+  const more = others > 0 ? `, and ${others} more` : "";
+  return `${label}: ${best.brand} ${best.name}, ${FINISH_COMPATIBILITY_LABELS[best.finishCompatibility].toLowerCase()}${more}`;
 }
 
-/** Detail-page callout headline, e.g. "You own 2 close dupes"; null when there are none. */
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** "Similar to 3 you own", for a count of similar colors; null for none. */
+export function similarText(similarCount: number | null | undefined): string | null {
+  return similarCount ? `Similar to ${similarCount} you own` : null;
+}
+
+/** Detail-page callout headline, e.g. "You own 2 close dupes"; null when there is nothing like it. */
 export function dupeCalloutText(response: Pick<PolishDupesResponse, "dupeCount" | "highCount"> | null | undefined): string | null {
   if (!response || response.dupeCount <= 0) return null;
   const { dupeCount, highCount } = response;
-  if (highCount === dupeCount) {
-    return `You own ${dupeCount} close ${dupeCount === 1 ? "dupe" : "dupes"}`;
-  }
-  if (highCount === 0) {
-    return `You own ${dupeCount} near ${dupeCount === 1 ? "dupe" : "dupes"}`;
-  }
-  return `You own ${dupeCount} possible dupes (${highCount} close)`;
+  if (highCount === 0) return similarText(dupeCount);
+  const close = `You own ${count(highCount, "close dupe", "close dupes")}`;
+  const similar = dupeCount - highCount;
+  return similar > 0 ? `${close} and ${count(similar, "similar color", "similar colors")}` : close;
+}
+
+/**
+ * The part of an answer that may stop an add (`DUPE_STOP_GRADE`) and the part that is only worth a
+ * line on the page. `stopping` and `similar` hold what the answer listed, the counts are for all.
+ */
+export function splitDupes(response: Pick<PolishDupesResponse, "dupes" | "dupeCount" | "highCount">): {
+  stopping: PolishDupe[];
+  stoppingCount: number;
+  similar: PolishDupe[];
+  similarCount: number;
+} {
+  const stoppingCount = DUPE_STOP_GRADE === "high" ? response.highCount : response.dupeCount;
+  return {
+    stopping: response.dupes.filter(isStoppingDupe),
+    stoppingCount,
+    similar: response.dupes.filter((dupe) => !isStoppingDupe(dupe)),
+    similarCount: response.dupeCount - stoppingCount,
+  };
 }
 
 /**

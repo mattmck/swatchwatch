@@ -363,14 +363,155 @@ test("an older search never replaces the answer for what is typed now (#1008)", 
   await expect(page.getByRole("option", { name: /Result for red/ })).toHaveCount(0);
 });
 
-test("a polish the user has cannot be added over, only opened (#1008)", async ({ page }) => {
-  await mockAddForm(page, { search: () => [catalogRow({ status: "owned", quantity: 3 })] });
+test("a picked polish the user has is offered as another bottle, as its name typed is (#1041)", async ({ page }) => {
+  const owned = catalogRow({ status: "owned", quantity: 3 });
+  const { saves } = await mockAddForm(page, {
+    search: () => [owned],
+    save: () => ({ status: 201, json: { ...owned, quantity: 4, saved: { as: "catalog", alreadyHeld: true } } }),
+  });
+  await page.getByText("More details").click();
+  await page.getByRole("combobox", { name: "Status" }).click();
+  await page.getByRole("option", { name: "Wishlist" }).click();
   await page.getByLabel(/^Name/).fill("Big Apple Red");
   await page.getByRole("option", { name: /Big Apple Red.*Owned/ }).click();
   await expect(page.getByTestId("picked-polish")).toContainText("You already have this polish");
-  await expect(page.getByRole("button", { name: "Save Polish" })).toBeDisabled();
   await expect(page.getByRole("link", { name: "Open it" })).toHaveAttribute("href", /id=12/);
+  await expect(page.getByRole("combobox", { name: "Status" }), "a bottle to add is an owned one").toHaveCount(0);
+  await page.getByRole("button", { name: "Add another bottle" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "You now have 4 bottles" })).toBeFocused();
+  expect(saves).toHaveLength(1);
+  expect(saves[0]).toMatchObject({ shadeId: "12", addBottle: true, status: "owned" });
+  expect(saves[0]).not.toHaveProperty("quantity");
 });
+
+test("the page says from where a polish moved, and sends the number in the box (#1041)", async ({ page }) => {
+  for (const [from, title] of [["wishlist", "Moved from your wishlist"], ["archived", "Moved from your archive"]] as const) {
+    const { saves } = await mockAddForm(page, {
+      save: (body) => ({
+        status: 201,
+        json: { ...catalogRow({ status: "owned", quantity: body.quantity }), saved: { as: "catalog", alreadyHeld: true, movedFrom: from } },
+      }),
+    });
+    await fillRequired(page);
+    await page.getByRole("button", { name: "Save Polish" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    await expect(page.getByTestId("saved-polish")).toContainText("You have 1 bottle of it.");
+    await expect(page.getByTestId("saved-polish")).not.toContainText("nothing was added");
+    expect(saves[0].quantity, "an archived polish does not come back with its old count").toBe(1);
+  }
+});
+
+test("a polish saved without a swatch says what is missing and where to add it (#1041)", async ({ page }) => {
+  await mockAddForm(page, {
+    save: (body) => ({
+      status: 201,
+      json: { ...catalogRow({ ...body, id: "90", vendorHex: undefined, ownSubmitted: true, status: "owned" }), saved: { as: "private", alreadyHeld: false } },
+    }),
+  });
+  await expect(page.getByText("Swatch (optional)")).toBeVisible();
+  await expect(page.getByText(/leave a polish without one out/)).toBeVisible();
+  await fillRequired(page);
+  await page.getByRole("button", { name: "Save Polish" }).click();
+  const saved = page.getByTestId("saved-polish");
+  await expect(saved.getByTestId("no-color")).toHaveText("No color yet. Add one");
+  await expect(saved.locator("[data-paint]"), "no made-up swatch").toHaveCount(0);
+
+  await page.route("**/api/polishes/90", (route) => route.fulfill({ json: catalogRow({ id: "90", vendorHex: undefined, ownSubmitted: true, status: "owned" }) }));
+  await saved.getByRole("link", { name: /Add one/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Edit Polish" })).toBeVisible();
+  await expect(page.locator("#colorHex")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Mint" })).toBeInViewport();
+});
+
+for (const [device, viewport] of [["375 px", phone], ["desktop", desktop]] as const) {
+  test.describe(`the dupe check of the add form, ${device} (#1041)`, () => {
+    test.use(viewport === desktop ? { viewport, isMobile: false, hasTouch: false } : { viewport });
+
+    const lilacs = [
+      catalogRow({ id: "1", name: "Do You Lilac It?", vendorHex: "#C8A2C8", status: "owned" }),
+      catalogRow({ id: "2", brand: "Cirque Colors", name: "Lullaby", vendorHex: "#B4A7D6", status: "owned" }),
+      catalogRow({ id: "3", brand: "Zoya", name: "Willa", vendorHex: "#C9A0DC", status: "owned" }),
+    ];
+    async function add(page: Page, hex: string, finish: string) {
+      const { saves } = await mockAddForm(page, {
+        save: (body) => ({
+          status: 201,
+          json: { ...catalogRow({ ...body, id: "90", ownSubmitted: true, status: body.status }), saved: { as: "private", alreadyHeld: false } },
+        }),
+      });
+      await page.route("**/api/polishes?*status=owned*", (route) => route.fulfill({ json: { polishes: lilacs, total: 3, page: 1, pageSize: 250 } }));
+      await fillRequired(page);
+      await page.getByLabel("Color code").fill(hex);
+      await page.getByRole("button", { name: finish, exact: true }).click();
+      await page.getByRole("button", { name: "Save Polish" }).click();
+      return saves;
+    }
+
+    test("a dusty rose is saved at once by someone who owns three lilacs", async ({ page }) => {
+      const saves = await add(page, "#D4A0A0", "Creme");
+      await expect(page.getByRole("heading", { name: "Saved as your own polish" })).toBeVisible();
+      await expect(page.getByTestId("add-guard-dialog")).toHaveCount(0);
+      await expect(page.getByTestId("similar-owned")).toHaveCount(0);
+      expect(saves).toHaveLength(1);
+    });
+
+    test("a true dupe still asks, with the names in full", async ({ page }) => {
+      const saves = await add(page, "#C9A2C9", "Creme");
+      const dialog = page.getByTestId("add-guard-dialog");
+      await expect(dialog.getByRole("heading", { name: "You already own a close dupe" })).toBeVisible();
+      const name = dialog.getByText("Do You Lilac It?");
+      expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth), "not cut short").toBe(true);
+      await expect(dialog.getByRole("link", { name: /Lullaby/ }), "only what is close is listed").toHaveCount(0);
+      expect(saves).toHaveLength(0);
+      const save = page.getByRole("button", { name: "Save Polish" });
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(save, "back to where it was asked from").toBeFocused();
+      expect(saves).toHaveLength(0);
+      await save.click();
+      await dialog.getByRole("button", { name: "Add anyway" }).click();
+      await expect.poll(() => saves.length).toBe(1);
+    });
+
+    test("what they own like it is asked for the polish that was saved, not for what was typed", async ({ page }) => {
+      const asked: string[] = [];
+      const like = {
+        target: { shadeId: "90", displayHex: "#C8A2C8", displayHexSource: "vendor", finishes: ["glitter"] },
+        dupes: [{ shadeId: "1", brand: "OPI", name: "Do You Lilac It?", finishes: ["creme"], displayHex: "#C8A2C8", displayHexSource: "vendor", distance: 0, colorGrade: "high", grade: "medium", finishCompatibility: "different" }],
+        dupeCount: 1, highCount: 0, candidateCount: 3,
+      };
+      // Private and new; the catalog's polish instead of the typed one; one they had already.
+      for (const [saved, ids] of [
+        [{ as: "private", alreadyHeld: false }, ["90"]],
+        [{ as: "catalog", alreadyHeld: false }, ["90", "90"]],
+        [{ as: "catalog", alreadyHeld: true, anotherBottle: true }, ["90", "90"]],
+      ] as const) {
+        await mockAddForm(page, {
+          save: (body) => ({ status: 201, json: { ...catalogRow({ ...body, id: "90", quantity: 2 }), saved } }),
+        });
+        await page.route("**/api/polishes/*/dupes*", (route) => {
+          asked.push(new URL(route.request().url()).pathname.split("/")[3]);
+          return route.fulfill({ json: like });
+        });
+        await page.route("**/api/polishes?*status=owned*", (route) => route.fulfill({ json: { polishes: lilacs, total: 3, page: 1, pageSize: 250 } }));
+        await fillRequired(page);
+        await page.getByLabel("Color code").fill("#C8A2C8");
+        await page.getByRole("button", { name: "Glitter", exact: true }).click();
+        await page.getByRole("button", { name: "Save Polish" }).click();
+        await expect(page.getByTestId("saved-polish")).toBeVisible();
+        await expect(page.getByTestId("add-guard-dialog")).toHaveCount(0);
+        if (saved.alreadyHeld) {
+          await expect(page.getByRole("heading", { name: "You now have 2 bottles" })).toBeVisible();
+          await page.waitForLoadState("networkidle");
+          await expect(page.getByTestId("similar-owned")).toHaveCount(0);
+        } else {
+          await expect(page.getByTestId("similar-owned")).toContainText("Similar to 1 you own");
+          await expect(page.getByTestId("similar-owned").getByRole("link", { name: /Do You Lilac It\?.*Different finish/ })).toHaveAttribute("href", /id=1/);
+        }
+        expect(asked).toEqual(ids);
+      }
+    });
+  });
+}
 
 test("the seeded catalog answers what is typed (real API, nothing saved)", async ({ page }) => {
   await page.goto("/polishes/new/");
@@ -510,8 +651,8 @@ test("another bottle that got no answer is sent as a retry, but not once another
   expect(saves.map((body) => [body.shadeId, body.addBottle, body.retry])).toEqual([["12", true, undefined], ["12", true, true], ["11", true, undefined]]);
 });
 
-test("an owned polish named again for the wishlist or the destash list stays, and the page says so", async ({ page }) => {
-  for (const [status, list] of [["Wishlist", "wishlist"], ["Destash", "destash list"]] as const) {
+test("an owned polish named again for another list stays, and the page says so", async ({ page }) => {
+  for (const [status, list] of [["Wishlist", "wishlist"], ["Destash", "destash list"], ["Archived", "archive"]] as const) {
     await mockAddForm(page, { save: () => ({ status: 201, json: { ...catalogRow({ status: "owned", quantity: 3 }), saved: { as: "catalog", alreadyHeld: true } } }) });
     await fillRequired(page);
     await page.getByText("More details").click();

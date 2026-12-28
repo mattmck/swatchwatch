@@ -22,7 +22,7 @@ import { verdictFromBottleCheck } from "@/lib/capture-verdict";
 import { holdReasonForExisting, planInventoryMode } from "@/lib/inventory-mode";
 import { noneOfTheseEntry, pickedEntry, runEntry, runSummary, unpickedEntry } from "@/lib/inventory-run";
 import { failureReason, MATCH_REQUEST_TIMEOUT_MS, QUICK_REQUEST_TIMEOUT_MS, withTimeout } from "@/lib/rapid-add-flow";
-import { shelfDupeFromHint, type ShelfCandidate, type ShelfEntry } from "@/lib/rapid-add-shelf";
+import { withDupeHint, type ShelfCandidate, type ShelfEntry } from "@/lib/rapid-add-shelf";
 import { trackEvent } from "@/lib/telemetry";
 import type { InventoryRun } from "@/hooks/rapid-add/use-inventory-run";
 import type { ScanShelf } from "@/hooks/rapid-add/use-scan-shelf";
@@ -238,7 +238,7 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
       const check = await withTimeout(checkCapture(entry.captureId), MATCH_REQUEST_TIMEOUT_MS);
       const verdict = verdictFromBottleCheck(check, { afterNoneOfThese: false, evidence: bottleEvidence(check, entry.gtin) });
       const plan = planInventoryMode(verdict, { dupesChecked: true, brandConflict: Boolean(check.brandConflict) });
-      const found = runEntry(verdict, {
+      let found = runEntry(verdict, {
         captureId: entry.captureId,
         run: entry.run,
         now: entry.lastScannedAt,
@@ -248,8 +248,7 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
       });
       if (plan.action === "add") {
         const hints = await withTimeout(getPolishDupeHints([plan.shadeId]), QUICK_REQUEST_TIMEOUT_MS).catch(() => null);
-        const dupe = shelfDupeFromHint(hints?.results[plan.shadeId]);
-        if (dupe) Object.assign(found, { dupe, verdict: "near_dupe", hold: { reason: "near_dupe", state: "waiting" } });
+        found = withDupeHint(found, hints?.results[plan.shadeId]);
       }
       dispatchShelf({ type: "replaced", key: entry.key, entry: found });
       return false;

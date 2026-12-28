@@ -12,6 +12,7 @@ import {
   dupeVerdict,
   fetchDupeHints,
   keepDupeHints,
+  splitDupes,
 } from "./dupes";
 
 function dupe(overrides: Partial<PolishDupe> = {}): PolishDupe {
@@ -106,31 +107,39 @@ describe("chunkShadeIds / fetchDupeHints", () => {
 });
 
 describe("labels", () => {
-  it("dupeHintLabel distinguishes close and near dupes", () => {
+  it("dupeHintLabel calls only the closest grade a dupe (#1041)", () => {
     assert.equal(dupeHintLabel(hint(dupe())), "Dupe owned");
-    assert.equal(dupeHintLabel(hint(dupe({ grade: "medium" }))), "Near dupe owned");
+    assert.equal(dupeHintLabel(hint(dupe({ grade: "medium" }), 3, 0)), "Similar to 3 you own");
     assert.equal(dupeHintLabel(hint(null)), null);
     assert.equal(dupeHintLabel(undefined), null);
   });
 
-  it("dupeHintTitle names the best dupe and the remainder", () => {
-    assert.equal(
-      dupeHintTitle(hint(dupe(), 3, 2)),
-      "You own Holo Taco Red Velvet — close dupe, same finish (+2 more)"
-    );
+  it("dupeHintTitle begins with the words on screen, then names the closest and the remainder", () => {
+    assert.equal(dupeHintTitle(hint(dupe(), 3, 2)), "Dupe owned: Holo Taco Red Velvet, same finish, and 2 more");
     assert.equal(
       dupeHintTitle(hint(dupe({ grade: "medium", finishCompatibility: "different" }))),
-      "You own Holo Taco Red Velvet — near dupe, different finish"
+      "Similar to 1 you own: Holo Taco Red Velvet, different finish"
     );
   });
 
-  it("dupeCalloutText pluralizes and splits close/near", () => {
+  it("dupeCalloutText pluralizes and says apart what is a dupe and what is only similar", () => {
     assert.equal(dupeCalloutText({ dupeCount: 2, highCount: 2 }), "You own 2 close dupes");
     assert.equal(dupeCalloutText({ dupeCount: 1, highCount: 1 }), "You own 1 close dupe");
-    assert.equal(dupeCalloutText({ dupeCount: 1, highCount: 0 }), "You own 1 near dupe");
-    assert.equal(dupeCalloutText({ dupeCount: 3, highCount: 1 }), "You own 3 possible dupes (1 close)");
+    assert.equal(dupeCalloutText({ dupeCount: 1, highCount: 0 }), "Similar to 1 you own");
+    assert.equal(dupeCalloutText({ dupeCount: 3, highCount: 1 }), "You own 1 close dupe and 2 similar colors");
     assert.equal(dupeCalloutText({ dupeCount: 0, highCount: 0 }), null);
     assert.equal(dupeCalloutText(null), null);
+  });
+
+  it("splitDupes keeps what stops an add apart, and counts what the answer did not list", () => {
+    const close = dupe({ shadeId: "1" });
+    const similar = dupe({ shadeId: "2", grade: "medium" });
+    assert.deepEqual(splitDupes({ dupes: [close, similar], dupeCount: 9, highCount: 1 }), {
+      stopping: [close],
+      stoppingCount: 1,
+      similar: [similar],
+      similarCount: 8,
+    });
   });
 });
 

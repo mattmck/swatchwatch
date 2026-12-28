@@ -135,6 +135,11 @@ describe("addGuardPrecheck — when to show", () => {
       { action: "check" }
     );
     assert.deepEqual(
+      addGuardPrecheck({ status: null, intent: "own", guardKey: KEY, suppressed: NONE, hint: hint(dupe({ grade: "medium" })) }),
+      { action: "skip", reason: "hint-none" },
+      "similar colors never stop an add"
+    );
+    assert.deepEqual(
       addGuardPrecheck({ status: null, intent: "own", guardKey: KEY, suppressed: NONE, hint: undefined }),
       { action: "check" }
     );
@@ -151,12 +156,21 @@ describe("resolveAddGuard", () => {
       suppressed: NONE,
       loadDupes: async () => {
         calls += 1;
-        return response([dupe({ grade: "medium" })]);
+        return response([dupe(), dupe({ shadeId: "8", grade: "medium" })]);
       },
     });
     assert.equal(calls, 1, "one GET /dupes call");
     assert.equal(outcome.kind, "warn");
-    if (outcome.kind === "warn") assert.equal(outcome.verdict, "near-dupe-owned");
+    if (outcome.kind === "warn") {
+      assert.equal(outcome.verdict, "dupe-owned");
+      assert.equal(outcome.response.dupeCount, 2);
+    }
+  });
+
+  it("does not stop for similar colors, and hands them back for the page (#1041)", async () => {
+    const similar = response([dupe({ grade: "medium" })]);
+    const outcome = await resolveAddGuard({ status: null, intent: "own", guardKey: KEY, suppressed: NONE, loadDupes: async () => similar });
+    assert.deepEqual(outcome, { kind: "proceed", reason: "no-dupes", similar });
   });
 
   it("proceeds without a dialog when there are no dupes", async () => {
@@ -336,6 +350,22 @@ describe("dupesForNewShade", () => {
     };
   }
 
+  it("does not stop a dusty rose for a lavender (the audit's collection, #1041)", async () => {
+    const lilacs = [
+      owned({ id: "1", name: "Do You Lilac It?", vendorHex: "#C8A2C8" }),
+      owned({ id: "2", name: "Lullaby", vendorHex: "#B4A7D6" }),
+      owned({ id: "3", name: "Willa", vendorHex: "#C9A0DC" }),
+    ];
+    const outcome = await resolveAddGuard({
+      status: null,
+      intent: "own",
+      guardKey: KEY,
+      suppressed: NONE,
+      loadDupes: async () => dupesForNewShade({ brand: "Butter London", name: "Teddy Girl", hex: "#D4A0A0", finishes: ["creme"] }, lilacs),
+    });
+    assert.deepEqual(outcome, { kind: "proceed", reason: "no-dupes" });
+  });
+
   it("grades the entered hex against owned shades with the shared rule", () => {
     const result = dupesForNewShade({ brand: "New", name: "One", hex: "#B0303A", finishes: ["creme"] }, [
       owned({ id: "10", vendorHex: "#B1313B", name: "Near Twin" }),
@@ -386,6 +416,9 @@ describe("dupesForNewShade", () => {
       dupesForNewShade({ brand: "brand ", name: "SHADE", hex: "#B0303A", finishes: [] }, [owned({ vendorHex: "#B0303A" })]),
       null
     );
+    // Typed as the server reads it: not a dupe of itself (#1041).
+    const lilac = owned({ name: "Do You Lilac It?", vendorHex: "#C8A2C8" });
+    assert.equal(dupesForNewShade({ brand: "Brand", name: "do you lilac it", hex: "#C8A2C8", finishes: [] }, [lilac]), null);
   });
 
   it("returns null for an unusable hex and an empty result when nothing is close", () => {
