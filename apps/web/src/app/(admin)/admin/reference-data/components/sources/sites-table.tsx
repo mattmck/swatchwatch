@@ -49,6 +49,14 @@ const CHIP_TONE = {
   blue: "bg-blue-600/15 text-blue-800 dark:text-blue-400",
 } as const;
 
+/**
+ * The details beside the list. On a wide window they stay on screen while the list scrolls, and
+ * scroll in themselves when taller than the window, so a click on a row far down never moves the
+ * page. Below `lg` they sit under the list and `bringIntoView` scrolls to them.
+ */
+export const SOURCE_PANEL_CLASS =
+  "w-full shrink-0 scroll-mt-4 space-y-4 rounded-lg border p-4 text-sm lg:sticky lg:top-4 lg:max-h-[calc(100svh-2rem)] lg:w-80 lg:overflow-y-auto";
+
 export function Chip({ tone, children, className }: { tone: keyof typeof CHIP_TONE; children: React.ReactNode; className?: string }) {
   return <Badge variant="outline" className={cn("border-transparent", CHIP_TONE[tone], className)}>{children}</Badge>;
 }
