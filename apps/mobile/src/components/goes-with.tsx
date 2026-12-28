@@ -1,9 +1,10 @@
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
-import { describeHexColor, resolveProductCategory, type Polish } from "swatchwatch-shared";
+import { resolveProductCategory, type Polish } from "swatchwatch-shared";
 import { listOwnedColorPolishes } from "@/api/client";
 import { polishHex } from "@/lib/color-search";
+import { colorWords } from "@/lib/color-words";
 import { goesWithTargets, hexRouteParam, type GoesWithTarget } from "@/lib/goes-with";
 import { useTheme } from "@/theme/theme";
 import { ColorDot, Swatch } from "./swatch";
@@ -86,11 +87,11 @@ function TargetRow({ target }: { target: GoesWithTarget }) {
       <Swatch hex={target.targetHex} size={40} />
       <View style={{ flex: 1 }}>
         <AppText variant="tiny" muted numberOfLines={1}>
-          {target.label} · {describeHexColor(target.targetHex)}
+          {target.label} · {colorWords(target.targetHex)}
         </AppText>
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={`Find ${describeHexColor(target.targetHex)} shades in the catalog`}
+          accessibilityLabel={`Find ${colorWords(target.targetHex)} shades in the catalog`}
           onPress={() => router.navigate({ pathname: "/search", params: { hex: hexRouteParam(target.targetHex), at: String(Date.now()) } })}
           style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
         >

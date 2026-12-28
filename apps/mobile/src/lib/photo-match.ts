@@ -11,7 +11,6 @@
  */
 import {
   classifyPaletteColor,
-  describeHexColor,
   type ColorMatchGroup,
   type ExtractedColor,
   type MatchConfidence,
@@ -146,12 +145,6 @@ const SCOPE_PLACES: Record<MatchScope, string> = { owned: "in your collection", 
 /** "Compared with 40 polishes in your collection." */
 export function comparedText(count: number, scope: MatchScope): string {
   return `Compared with ${count.toLocaleString("en-US")} ${count === 1 ? "polish" : "polishes"} ${SCOPE_PLACES[scope]}.`;
-}
-
-/** A photo color in words ("Dark blue"): a hex code means nothing to most people. */
-export function photoColorName(hex: string): string {
-  const name = describeHexColor(hex);
-  return name[0].toUpperCase() + name.slice(1);
 }
 
 /** Replace one polish in every group after a status change (Add / Wishlist on a match row). */

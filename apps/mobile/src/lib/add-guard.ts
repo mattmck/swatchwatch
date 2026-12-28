@@ -58,15 +58,18 @@ export async function confirmDupes(
   });
 }
 
-export type AlreadyOwnedChoice = "view" | "cancel";
+export type AlreadyOwnedChoice = "another" | "view" | "cancel";
 
 /**
- * The manual add form found an owned polish with the same brand and shade name: saving would
- * update that row, so offer to open it instead (nothing is saved either way).
+ * The manual add form found an owned polish with the same brand and shade name. `bottles` is what the
+ * form would add to it, null when it was not to be added to the collection: naming it again never moves
+ * it to the wishlist, so then there is only its own screen.
  */
-export function confirmAlreadyOwned(label: string): Promise<AlreadyOwnedChoice> {
-  const message = `${label} is already in your collection. Open it to change its bottles or status.`;
+export function confirmAlreadyOwned(label: string, bottles: number | null): Promise<AlreadyOwnedChoice> {
+  const message = `${label} is already in your collection. ${bottles === null ? "Open it to move it to another list." : "Adding it again counts as another bottle and keeps what you wrote on it."}`;
+  const add = bottles === 1 ? "Add another bottle" : `Add ${bottles} bottles`;
   if (Platform.OS === "web") {
+    if (bottles !== null && globalThis.confirm?.(`${message}\n\n${add}?`)) return Promise.resolve("another");
     return Promise.resolve(globalThis.confirm?.(`${message}\n\nOpen it?`) ? "view" : "cancel");
   }
   return new Promise((resolve) => {
@@ -76,6 +79,7 @@ export function confirmAlreadyOwned(label: string): Promise<AlreadyOwnedChoice> 
       [
         { text: "Cancel", style: "cancel", onPress: () => resolve("cancel") },
         { text: "View polish", onPress: () => resolve("view") },
+        ...(bottles === null ? [] : [{ text: add, onPress: () => resolve("another") }]),
       ],
       { cancelable: true, onDismiss: () => resolve("cancel") },
     );

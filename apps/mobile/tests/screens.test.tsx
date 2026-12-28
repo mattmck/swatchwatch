@@ -1,7 +1,8 @@
 import { answerWith, behindAnotherScreen, flags, kept, later, offline, pending, refusal, render, route, settle, signOut, switchFeatures, unmount, type Api, type Rendered } from "./render";
+import { BASE, inApp, mani, OWNED, page, polish } from "./fixtures";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { act, createElement, type ComponentType } from "react";
+import { act, type ComponentType } from "react";
 import type { CollectionStatsResponse, Manicure, Polish } from "swatchwatch-shared";
 import GapsRoute from "@/app/(app)/gaps";
 import InsightsRoute from "@/app/(app)/insights";
@@ -13,23 +14,6 @@ import ManisRoute from "@/app/(app)/(tabs)/manis";
 import SearchScreen from "@/app/(app)/(tabs)/search";
 import PolishDetailScreen from "@/app/(app)/polishes/[id]";
 import { deletePolish, updatePolish } from "@/api/client";
-import { useUserFeaturesLifecycle } from "@/lib/use-user-features";
-
-/** The screen inside what `(app)/_layout` does: nothing is drawn before the features are known. */
-function inApp(Screen: ComponentType) {
-  return createElement(function App() {
-    return useUserFeaturesLifecycle("1") ? createElement(Screen) : null;
-  });
-}
-
-const polish = (id: string, vendorHex: string, extra: Partial<Polish> = {}): Polish =>
-  ({ id, shadeId: id, userId: "1", brand: "Brand", name: `Shade ${id}`, status: "owned", quantity: 1, vendorHex, finishes: ["creme"], createdAt: "2026-01-01", updatedAt: "", ...extra }) as Polish;
-const page = (polishes: Polish[]) => ({ polishes, total: polishes.length, page: 1, pageSize: 250 });
-const OWNED = ["#D8BFAA", "#A8846A", "#C0392B", "#1F3A93", "#F4C2C2", "#111111"].map((hex, i) => polish(String(i + 1), hex));
-const mani = (id: string, wornOn: string, name: string): Manicure =>
-  ({ id, wornOn, notes: null, photoImageId: null, photoUrl: null, polishes: [{ ...polish("1", "#C0392B"), name, role: "color", position: 0, inventoryItemId: "1" }], createdAt: "", updatedAt: "" }) as unknown as Manicure;
-
-const BASE: Api = { "GET /config/flags": flags() };
 
 afterEach(unmount);
 
@@ -103,7 +87,7 @@ describe("Looks", () => {
     it("is worn with the polishes owned today, not with those owned when it was saved", async () => {
       const screen = await render(inApp(LooksRoute), { api: withLook });
       await screen.press("Saved, 1 of 30");
-      await screen.press("Wear this");
+      await screen.press(/^Wear this/);
       assert.ok(screen.button("Remove Shade 1") !== undefined);
       assert.ok(screen.button("Remove Shade 2") !== undefined, "bought since");
       assert.equal(screen.button("Remove Shade 77") === undefined, true, "used up since");
@@ -371,7 +355,7 @@ describe("a polish that changed while its row was behind another screen", () => 
       name: "What a look is missing",
       screen: LooksRoute,
       api: (p) => ({ "GET /looks": { looks: [] }, "GET /polishes?": nearest(p), "GET /polishes?status=owned": page([polish("1", "#1D3B90")]) }),
-      open: (s) => s.press(/^Add missing items/),
+      open: (s) => s.press(/^What to add/),
       wishlist: "Add Shade 50 to wishlist",
       add: "Add Shade 50 to your collection",
     },
@@ -529,7 +513,7 @@ describe("Rapid Add", () => {
     await screen.type("Shade hint", "shade 50");
     await screen.press("Check my collection");
     assert.match(screen.text(), /You don't own this yet/);
-    return { screen, sent, become: (next: Partial<Polish>) => void (stored = { ...stored, ...next }) };
+    return { screen, sent, now: () => stored, become: (next: Partial<Polish>) => void (stored = { ...stored, ...next }) };
   }
   afterEach(() => mock.restoreAll());
 
@@ -553,11 +537,24 @@ describe("Rapid Add", () => {
     assert.match(screen.text(), /You now have 5 bottles/);
   });
 
-  it("another bottle, tried again after its answer was lost, is one bottle", async () => {
+  it("another bottle whose answer was lost is looked up, and said as it is", async () => {
     const { screen, sent, become } = await scan();
     become({ status: "owned", quantity: 1 });
     await screen.press("Add to collection");
     answerWith({ "PUT /polishes/50": offline });
+    await screen.press("I bought another");
+    assert.deepEqual(sent.map((body) => body.quantity), [2]);
+    assert.match(screen.text(), /You now have 2 bottles/);
+    assert.doesNotMatch(screen.text(), /Can't reach/);
+  });
+
+  it("another bottle, tried again after its answer was lost, is one bottle", async () => {
+    const { screen, sent, become, now } = await scan();
+    become({ status: "owned", quantity: 1 });
+    await screen.press("Add to collection");
+    // Neither the write nor the look after it is answered.
+    let reads = 0;
+    answerWith({ "PUT /polishes/50": offline, "GET /polishes/50": () => (++reads === 2 ? offline() : now()) });
     await screen.press("I bought another");
     assert.match(screen.text(), /Can't reach SwatchWatch/);
     await screen.press("I bought another");
@@ -849,6 +846,7 @@ describe("undoing a mani", () => {
         ...BASE,
         "GET /polishes/1": color,
         "GET /manicures": { manicures: [], total: 0 },
+        "GET /manicures/5": mani("5", "2026-12-27", "Shade 1"),
         "GET /inventory/1/nail-photo": { photo: null },
         "GET /polishes?category=color": page([]),
         "POST /manicures": { ...mani("5", "2026-12-27", "Shade 1"), wearStats: [stat] },

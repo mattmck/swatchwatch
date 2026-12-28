@@ -9,6 +9,7 @@ import {
   gradeLabel,
   HUE_STOPS,
   LIGHTNESS_STEPS,
+  matchesInOrder,
   normalizeHexParam,
   pickerHex,
   rankByColor,
@@ -91,6 +92,23 @@ describe("rankByColor", () => {
     assert.equal(gradeLabel("high"), "HIGH");
     assert.equal(gradeLabel("medium"), "MEDIUM");
     assert.equal(gradeLabel("low"), null);
+  });
+});
+
+describe("matchesInOrder", () => {
+  it("keeps the API's order and distance, whatever this app would have made of the hexes", () => {
+    const rows = [
+      polish("first", { vendorHex: "#1F4E9C", colorDistance: 0.01 }),
+      polish("topper", { vendorHex: "#C0392B", productCategory: "topper" }),
+      polish("second", { vendorHex: "#C0392B", colorDistance: 0.09 }),
+      polish("guess", { nameHex: "#C0392B", colorDistance: 0 }),
+    ];
+    const matches = matchesInOrder(rows, "#C0392B");
+    assert.deepEqual(matches.map((m) => m.polish.id), ["first", "second", "guess"]);
+    assert.deepEqual(matches.map((m) => m.distance), [0.01, 0.09, 0]);
+    assert.equal(matches[0].grade, "high");
+    assert.equal(matches[2].grade, "low", "a guess is never a match");
+    assert.equal(matchesInOrder(rows, "#C0392B", 2).length, 2);
   });
 });
 

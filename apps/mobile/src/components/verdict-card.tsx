@@ -18,6 +18,7 @@ import { finishLabel } from "@/lib/finishes";
 import { buildFinishOptions } from "@/lib/manual-add";
 import type { CaptureFrameEntry, RapidAddVerdict } from "@/lib/rapid-add";
 import { candidateBrandBadge, confidenceLabel } from "@/lib/rapid-add";
+import { bottlesText } from "@/lib/saved-message";
 import { useTheme } from "@/theme/theme";
 import { FrameStrip } from "./frame-strip";
 import { ColorField, Field, FormInput } from "./polish-form-fields";
@@ -76,7 +77,7 @@ export function VerdictCard(props: VerdictCardProps) {
       title = "You own this";
       body = (
         <AppText variant="small" muted>
-          You have {verdict.quantity} {verdict.quantity === 1 ? "bottle" : "bottles"}. Nothing was added.
+          You have {bottlesText(verdict.quantity)}. Nothing was added{verdict.keptFromWishlist ? ", and it was not moved to your wishlist" : ""}.
         </AppText>
       );
       actions = (
@@ -215,11 +216,11 @@ export function VerdictCard(props: VerdictCardProps) {
       tone = "done";
       icon = "checkmark-circle";
       eyebrow = verdict.status === "owned" ? "Saved" : "Saved for later";
-      title = verdict.status === "owned" ? "Added to your collection" : "Added to your wishlist";
+      title = verdict.anotherBottle ? "Another bottle added" : verdict.status === "owned" ? "Added to your collection" : "Added to your wishlist";
       body =
         verdict.quantity && verdict.quantity > 1 ? (
           <AppText variant="small" muted>
-            You now have {verdict.quantity} bottles.
+            You {verdict.anotherBottle ? "now have" : "have"} {bottlesText(verdict.quantity)}.
           </AppText>
         ) : null;
       actions = Boolean(verdict.candidate.shadeId) ? <Button title="View polish" variant="outline" compact onPress={() => openPolish(verdict.candidate.shadeId)} /> : null;

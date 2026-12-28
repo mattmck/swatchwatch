@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ExtractedColor, Polish, PolishMatch } from "swatchwatch-shared";
+import { colorTitle } from "./color-words";
 import {
   activeColorGroups,
   activePaletteColors,
@@ -11,7 +12,6 @@ import {
   matchPercent,
   normalizePaletteHex,
   paletteChipState,
-  photoColorName,
   replaceMatchedPolish,
   togglePaletteColor,
 } from "./photo-match";
@@ -108,7 +108,9 @@ describe("words on the match screen", () => {
   });
 
   it("names a photo color in words, never by its code", () => {
-    assert.equal(photoColorName("#1F2A6B"), "Dark blue");
-    assert.doesNotMatch(photoColorName("#C0392B"), /#/);
+    assert.equal(colorTitle("#1F2A6B"), "Dark blue");
+    assert.doesNotMatch(colorTitle("#C0392B"), /#/);
+    assert.equal(colorTitle("#E8664D"), "Coral", "as the web calls it");
+    assert.equal(colorTitle("#C0392B"), "Red");
   });
 });

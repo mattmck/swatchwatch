@@ -368,6 +368,22 @@ dbTest("the Undo of an add from the wishlist is not where the polish came from",
   assert.equal((await put(shadeId, { status: "owned", undoAdd: "yes" })).status, 400);
 });
 
+dbTest("archived with no bottles and nothing written, then wishlisted elsewhere: the ♡ off keeps the archive record", async () => {
+  // It looks bare: only the API knows that it was archived. With what the move to the wishlist records, and without.
+  for (const recorded of [true, false]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status: "owned", quantity: 1 });
+    await put(shadeId, { status: "archived", quantity: 0 });
+    await put(shadeId, { status: "wishlist" });
+    if (!recorded) await db.query(`DELETE FROM inventory_event WHERE event_type = 'wishlisted' AND shade_id = $1`, [shadeId]);
+    // The body of the Expo app.
+    const off = await remove(shadeId, { offWishlist: true });
+    assert.deepEqual([off.status, off.body.polish.status], [200, "archived"]);
+    assert.equal(await place(shadeId), "archived, 0");
+    assert.deepEqual(await events(shadeId), ["used_up"]);
+  }
+});
+
 dbTest("a delete takes the user's details only when it says that they were asked", async () => {
   const shadeId = await catalogShade();
   await put(shadeId, { status: "wishlist", ...OWN });
