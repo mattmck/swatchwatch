@@ -57,6 +57,8 @@ import type {
   ShadeSourceProductsResponse,
   Polish,
   PolishCreateRequest,
+  PolishDeleteRequest,
+  PolishDeleteResponse,
   PolishUpdateRequest,
   PolishListResponse,
   PolishFilters,
@@ -396,12 +398,18 @@ export async function updatePolish(id: string | number, data: PolishUpdateReques
   return handleResponse<Polish>(response);
 }
 
-export async function deletePolish(id: string | number): Promise<{ message: string; id: number }> {
+/**
+ * Takes a polish off the user's list. `offWishlist`: only the ♡ goes; a polish that was somewhere before is
+ * back there, and the answer's `polish` says where. Else a row with the user's own details is deleted only
+ * when they were asked (`confirmed`), and only while it is as `expected`.
+ */
+export async function deletePolish(id: string | number, request: PolishDeleteRequest = {}): Promise<PolishDeleteResponse> {
   const response = await fetch(`${API_BASE_URL}/polishes/${id}`, {
     method: "DELETE",
-    headers: await getAuthHeaders(),
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify(request),
   });
-  return handleResponse<{ message: string; id: number }>(response);
+  return handleResponse<PolishDeleteResponse>(response);
 }
 
 /** List the caller's manicures (`GET /api/manicures`), newest first. */

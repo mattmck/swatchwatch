@@ -10,11 +10,12 @@ import type { IconType } from "react-icons";
 import { BsCurrencyDollar, BsPlusLg, BsQuestionCircleFill, BsTrash3Fill } from "react-icons/bs";
 import { GiPerfumeBottle } from "react-icons/gi";
 import { ArrowDown, ArrowLeft, ChevronDown, ChevronUp, Loader2, SlidersHorizontal } from "lucide-react";
-import { getPolishDupes, listAllPolishes, listPolishes, updatePolish } from "@/lib/api";
+import { getPolishDupes, listAllPolishes, listPolishes } from "@/lib/api";
 import { buildBrandOptions, matchesBrandFilter } from "@/lib/polish-filters";
 import { isArchivingChange, isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
 import { showArchivedToast } from "@/components/archived-toast";
 import { applyInventoryPatch } from "@/lib/collection-actions";
+import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
 import {
   colorDistance,
   hexToHsl,
@@ -894,17 +895,29 @@ function ColorSearchPageContent() {
 
   // Optimistic inventory update (rolled back on failure)
   const applyInventoryChange = useCallback(
-    (original: Polish, change: Pick<PolishUpdateRequest, "quantity" | "status">) => {
-      upsertPolish(applyInventoryPatch(original, change));
+    (
+      original: Polish,
+      changeOf: (polish: Polish) => Pick<PolishUpdateRequest, "quantity" | "status">,
+      onSaved?: () => void
+    ) => {
+      upsertPolish(applyInventoryPatch(original, changeOf(original)));
 
-      updatePolish(original.id, change)
+      // From the polish as it is now, not as this list shows it (#1071).
+      changeFreshPolish(original, (now) => ({ method: "update", body: changeOf(now) }))
         .then((updated) => {
           upsertPolish(updated);
-          if (isArchivingChange(original, change)) {
+          if (updated.status && isArchivingChange(original, { status: updated.status })) {
             showArchivedToast({ polish: updated, onUpdated: upsertPolish });
           }
+          onSaved?.();
         })
-        .catch(() => {
+        .catch((err: unknown) => {
+          if (err instanceof PolishChangedError) {
+            upsertPolish(err.current);
+            const { title, description } = changedElsewhereMessage(err.current);
+            toast(title, { description });
+            return;
+          }
           upsertPolish(original);
           toast.error(`Couldn’t update ${original.brand} ${original.name}`);
         });
@@ -927,19 +940,20 @@ function ColorSearchPageContent() {
           loadDupes: () => getPolishDupes(original.id),
           proceed: (intent) => {
             if (intent === "wishlist") {
-              applyInventoryChange(original, wishlistInsteadUpdate());
-              toast.success("Added to wishlist", {
-                description: `${original.brand} ${original.name} is on your wishlist.`,
-              });
+              applyInventoryChange(original, wishlistInsteadUpdate, () =>
+                toast.success("Added to wishlist", {
+                  description: `${original.brand} ${original.name} is on your wishlist.`,
+                })
+              );
               return;
             }
-            applyInventoryChange(original, quantityChangeUpdate(original, delta));
+            applyInventoryChange(original, (now) => quantityChangeUpdate(now, delta));
           },
         });
         return;
       }
 
-      applyInventoryChange(original, quantityChangeUpdate(original, delta));
+      applyInventoryChange(original, (now) => quantityChangeUpdate(now, delta));
     },
     [allPolishes, guardAdd, applyInventoryChange]
   );

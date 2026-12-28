@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation";
 import type { ManicureWearStat, Polish, PolishDupesResponse } from "swatchwatch-shared";
 import { COLOR_FAMILY_LABELS, isEstimatedDisplayHex, isUntriedInventory, resolveDisplayHex, resolvePolishFinishes, resolveShownFinishes } from "swatchwatch-shared";
 import { ChevronLeft, Heart } from "lucide-react";
-import { ApiError, getPolish, getPolishDupes, deletePolish, listPolishes, updatePolish } from "@/lib/api";
+import { ApiError, getPolish, getPolishDupes, listPolishes } from "@/lib/api";
 import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
 import { useConfirm } from "@/components/confirm-dialog";
 import { showArchivedToast } from "@/components/archived-toast";
+import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
 import {
   DUPE_GRADE_META,
   FINISH_COMPATIBILITY_LABELS,
@@ -41,7 +42,7 @@ import { StatusChip } from "@/components/status-chip";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
 import { useAddGuard } from "@/hooks/use-add-guard";
 import { shadeGuardKey, wishlistInsteadUpdate, type AddGuardIntent } from "@/lib/add-guard";
-import { statusChangeEvent } from "@/lib/collection-actions";
+import { statusChangeEvent, type CollectionActionRequest } from "@/lib/collection-actions";
 import { trackEvent } from "@/lib/telemetry";
 import { cn } from "@/lib/utils";
 import { BrandSpinner } from "@/components/brand-spinner";
@@ -281,13 +282,30 @@ export default function PolishDetailClient({
     });
   }
 
+  /**
+   * Change this polish as it is now, which may not be what the page shows (#1071). Null when it had been
+   * changed somewhere else: nothing was written, the page shows it as it is and says so.
+   */
+  async function change(shown: Polish, request: (now: Polish) => CollectionActionRequest): Promise<Polish | null> {
+    try {
+      const updated = await changeFreshPolish(shown, request);
+      setPolish((current) => ({ ...current, ...updated }));
+      return updated;
+    } catch (err: unknown) {
+      if (!(err instanceof PolishChangedError)) throw err;
+      setPolish((current) => ({ ...current, ...err.current }));
+      const { title, description } = changedElsewhereMessage(err.current);
+      toast(title, { description });
+      return null;
+    }
+  }
+
   /** Rebuy: move an archived polish to the wishlist on purpose (never automatic). */
   async function handleRebuy() {
     if (!polish) return;
     try {
       setRebuying(true);
-      const updated = await updatePolish(polish.id, rebuyUpdate());
-      setPolish((current) => ({ ...current, ...updated }));
+      if (!(await change(polish, () => ({ method: "update", body: rebuyUpdate() })))) return;
       toast.success("Added to your wishlist", { description: `${polish.brand} ${polish.name}` });
     } catch (err: unknown) {
       toast.error("Rebuy failed", {
@@ -309,7 +327,10 @@ export default function PolishDetailClient({
     if (!confirmed) return;
     try {
       setDeleting(true);
-      await deletePolish(polish.id);
+      if (!(await change(polish, () => ({ method: "delete", confirmed: true })))) {
+        setDeleting(false);
+        return;
+      }
       toast.success("Polish removed", {
         description: `${polish.brand} ${polish.name} is no longer on your list.`,
       });
@@ -337,9 +358,11 @@ export default function PolishDetailClient({
       onCancel: () => setAdding(false),
       proceed: async (finalIntent) => {
         try {
-          const change = finalIntent === "wishlist" ? wishlistInsteadUpdate() : quantityChangeUpdate(polish, 1);
-          const updated = await updatePolish(polish.id, change);
-          setPolish((current) => ({ ...current, ...updated }));
+          const updated = await change(polish, (now) => ({
+            method: "update",
+            body: finalIntent === "wishlist" ? wishlistInsteadUpdate() : quantityChangeUpdate(now, 1),
+          }));
+          if (!updated) return;
           trackEvent(
             "collection.status_changed",
             statusChangeEvent(polish.status, finalIntent === "wishlist" ? "wishlist" : "owned", "quick-action")

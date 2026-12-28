@@ -111,7 +111,8 @@ describe("Polishes API — pagination and quantity controls", () => {
       if (p.brand === TEST_BRAND) {
         await fetch(`${BASE}/polishes/${p.id}`, {
           method: "DELETE",
-          headers: AUTH_HEADERS,
+          headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
+          body: JSON.stringify({ confirmed: true }),
         });
       }
     }
@@ -126,7 +127,8 @@ describe("Polishes API — pagination and quantity controls", () => {
     for (const id of createdIds) {
       await fetch(`${BASE}/polishes/${id}`, {
         method: "DELETE",
-        headers: AUTH_HEADERS,
+        headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
+        body: JSON.stringify({ confirmed: true }),
       });
     }
     // Belt-and-suspenders: also clean up by brand search
@@ -321,7 +323,8 @@ describe("Polishes API — pagination and quantity controls", () => {
 
     const delRes = await fetch(`${BASE}/polishes/${created.id}`, {
       method: "DELETE",
-      headers: AUTH_HEADERS,
+      headers: { "Content-Type": "application/json", ...AUTH_HEADERS },
+      body: JSON.stringify({ confirmed: true }),
     });
     assert.equal(delRes.status, 200);
 

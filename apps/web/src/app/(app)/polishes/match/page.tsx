@@ -12,7 +12,8 @@ import type {
 } from "swatchwatch-shared";
 import { ImageUp, X } from "lucide-react";
 import { toast } from "sonner";
-import { deletePolish, getPolishDupes, matchPolishesToImage, updatePolish } from "@/lib/api";
+import { getPolishDupes, matchPolishesToImage } from "@/lib/api";
+import { changedElsewhereMessage, changeFreshPolish, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
 import { downscaleImageFile, type DownscaledImage } from "@/lib/image-downscale";
 import { cropDownscaledImage } from "@/lib/image-crop";
 import type { ImageRegion } from "@/lib/image-region";
@@ -384,6 +385,13 @@ function PolishImageMatchContent() {
           onSuccess?.(server);
         })
         .catch((err: unknown) => {
+          if (err instanceof PolishChangedError) {
+            const now = keepRowExtras(err.current, original);
+            applyResponse((prev) => replacePolishInResponse(prev, id, now, optimistic));
+            const { title, description } = changedElsewhereMessage(now);
+            toast(title, { description });
+            return;
+          }
           applyResponse((prev) => replacePolishInResponse(prev, id, original, optimistic));
           const reason = err instanceof Error && err.message ? `: ${err.message}` : "";
           toast.error(`Couldn’t update ${original.brand} ${original.name}${reason}`);
@@ -410,22 +418,24 @@ function PolishImageMatchContent() {
 
   const runAction = useCallback(
     (original: Polish, action: CollectionAction, source: QuickActionSource) => {
-      const request = collectionActionRequest(original, action);
-      if (!request) return;
+      if (!collectionActionRequest(original, action)) return;
       const optimistic = optimisticPolish(original, action);
       sendUpdate(
         original,
         optimistic,
-        () =>
-          request.method === "delete"
-            ? deletePolish(original.id).then(() => optimistic)
-            : updatePolish(original.id, request.body),
+        // From the polish as it is now, not as this list shows it (#1071).
+        () => changeFreshPolish(original, (now) => collectionActionRequest(now, action)),
         (updated) => {
           if (action.kind === "set-tried") {
             trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
             return;
           }
-          trackEvent("collection.status_changed", statusChangeEvent(original.status, optimistic.status ?? null, source));
+          // Asked, and kept on the wishlist.
+          if (updated.status === original.status) return;
+          trackEvent("collection.status_changed", statusChangeEvent(original.status, updated.status ?? null, source));
+          // The ♡ is off, and the polish is back where the user's own notes on it are.
+          const kept = action.kind === "remove-from-wishlist" ? offWishlistMessage(updated) : null;
+          if (kept) toast(kept.title, { description: kept.description });
           if (action.kind === "set-status" && action.status === "wishlist") {
             toast.success("Added to wishlist", { description: `${original.brand} ${original.name} is on your wishlist.` });
           } else if (action.kind === "set-status" && action.status === "owned") {
@@ -498,9 +508,11 @@ function PolishImageMatchContent() {
         rank,
         fromStatus: original.status,
       });
-      const change = quantityChangeUpdate(original, delta);
-      sendUpdate(original, applyInventoryPatch(original, change), () => updatePolish(original.id, change), (updated) => {
-        if (isArchivingChange(original, change)) showArchivedToast({ polish: updated, onUpdated: onArchivedToastUpdate });
+      const send = () => changeFreshPolish(original, (now) => ({ method: "update", body: quantityChangeUpdate(now, delta) }));
+      sendUpdate(original, applyInventoryPatch(original, quantityChangeUpdate(original, delta)), send, (updated) => {
+        if (updated.status && isArchivingChange(original, { status: updated.status })) {
+          showArchivedToast({ polish: updated, onUpdated: onArchivedToastUpdate });
+        }
       });
     },
     [pendingById, sendUpdate, onArchivedToastUpdate]
