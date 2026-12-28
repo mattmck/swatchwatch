@@ -11,6 +11,7 @@ import { toImageProxyUrl } from "../lib/image-proxy";
 import { NailPhotoInputError, normalizeNailPhoto, parseNailPhotoDataUrl } from "../lib/nail-photo-image";
 import { readPhotoUploadBody } from "../lib/nail-photo-upload";
 import { deleteNailPhotoBlobs } from "../lib/nail-photos";
+import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { trackEvent } from "../lib/telemetry";
 
 /**
@@ -167,6 +168,22 @@ async function lockItemWithPhoto(
   return client.query<NailPhotoRow>(SELECT_ITEM_WITH_PHOTO, [inventoryItemId, userId]);
 }
 
+/**
+ * A changed photo changes the polish (#1051). The photo is stored apart from the row, so without this a client's
+ * `expected` would still hold, and a delete confirmed before the photo was added or replaced would take a
+ * photo the user was never asked about. In the transaction of the change, on the row it has locked.
+ */
+async function touchItem(client: PoolClient, inventoryItemId: number, userId: number): Promise<void> {
+  await client.query(`UPDATE user_inventory_item SET updated_at = now() WHERE inventory_item_id = $1 AND user_id = $2`, [
+    inventoryItemId,
+    userId,
+  ]);
+}
+
+/** The cached polish holds the old `updatedAt`. */
+const invalidateItem = (userId: number, shadeId: string | null) =>
+  invalidatePolishCachesForUser(userId, shadeId === null ? [] : [Number(shadeId)]);
+
 async function getNailPhoto(
   request: HttpRequest,
   context: InvocationContext,
@@ -261,6 +278,7 @@ async function putNailPhoto(
         );
         previous = removed.rows[0]?.storageUrl ?? null;
       }
+      await touchItem(client, inventoryItemId, userId);
 
       const row: NailPhotoRow = {
         inventoryItemId: current.inventoryItemId,
@@ -277,6 +295,7 @@ async function putNailPhoto(
       return { saved: row, previousStorageUrl: previous };
     });
     uploadedStorageUrl = null; // committed: the blob is now referenced
+    await invalidateItem(userId, saved.shadeId);
 
     if (previousStorageUrl) {
       await deleteNailPhotoBlobs([previousStorageUrl], context);
@@ -314,7 +333,7 @@ async function deleteNailPhoto(
   }
 
   try {
-    const removedStorageUrl = await transaction(async (client) => {
+    const removed = await transaction(async (client) => {
       const locked = await lockItemWithPhoto(client, inventoryItemId, userId);
       const current = locked.rows[0];
       if (!current) throw new InventoryItemNotFoundError();
@@ -326,18 +345,20 @@ async function deleteNailPhoto(
            AND image_id = $2`,
         [inventoryItemId, current.imageId]
       );
-      const removed = await client.query<{ storageUrl: string }>(
+      const asset = await client.query<{ storageUrl: string }>(
         `DELETE FROM image_asset
          WHERE image_id = $1
            AND owner_type = 'user'
          RETURNING storage_url AS "storageUrl"`,
         [current.imageId]
       );
-      return removed.rows[0]?.storageUrl ?? null;
+      await touchItem(client, inventoryItemId, userId);
+      return { shadeId: current.shadeId, storageUrl: asset.rows[0]?.storageUrl ?? null };
     });
 
-    if (removedStorageUrl) {
-      await deleteNailPhotoBlobs([removedStorageUrl], context);
+    if (removed) await invalidateItem(userId, removed.shadeId);
+    if (removed?.storageUrl) {
+      await deleteNailPhotoBlobs([removed.storageUrl], context);
       trackEvent("nail_photo.deleted");
     }
     return { status: 204, headers: NO_STORE_HEADERS };

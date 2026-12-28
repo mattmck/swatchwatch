@@ -7,12 +7,14 @@ import { buildFinishOptions } from "@/lib/manual-add";
 import { finishLabel } from "@/lib/finishes";
 import {
   buildEditPatch,
+  changedMeanwhileMessage,
   clampQuantity,
   currencyOptions,
   draftFor,
   hasEditErrors,
   MAX_QUANTITY,
   nextEditRating,
+  placeOf,
   startsWithOneBottle,
   validateEditForm,
   type PolishEditErrors,
@@ -57,8 +59,11 @@ function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSav
   const [form, setForm] = useState<PolishEditForm>(initialForm);
   /** The polish the form was made from. When it is changed elsewhere the draft goes on from what it is now. */
   const [base, setBase] = useState(polish);
+  const [changed, setChanged] = useState<string | null>(null);
+  const problem = changed ?? failure;
   if (polish !== base) {
     setBase(polish);
+    if (placeOf(polish) !== placeOf(base)) setChanged(changedMeanwhileMessage(polish));
     setForm(draftFor(form, base, polish));
   }
   const [errors, setErrors] = useState<PolishEditErrors>(initialErrors ?? {});
@@ -118,7 +123,7 @@ function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSav
           <Button title="Save" variant="brand" compact onPress={save} testID="edit-details-save" />
         </View>
         <ScrollView contentContainerStyle={{ padding: theme.spacing(4), gap: theme.spacing(4) }} keyboardShouldPersistTaps="handled">
-          {failure && <ErrorBanner message={failure} testID="edit-failure" />}
+          {problem && <ErrorBanner message={problem} testID="edit-failure" />}
           {ownShade ? (
             <>
               <AppText variant="small" muted>

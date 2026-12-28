@@ -110,8 +110,17 @@ export function collectionOf(first: Partial<Polish>, options: { id?: string; fro
     now: () => row,
     /** Another device changes it. */
     become: change,
-    /** Another device adds a nail photo, which changes nothing on the polish itself. */
-    addPhoto: () => void (photo = true),
+    /** Another device adds or replaces its nail photo: nothing of the row but its timestamp shows it (#1051). */
+    savePhoto: () => {
+      photo = true;
+      change({});
+    },
+    /** Another device does that right before the app's next write is looked at. */
+    savePhotoBetween: () =>
+      void between.push(() => {
+        photo = true;
+        change({});
+      }),
     /** Another device changes it between the app's read and its next write; more than one: the writes after it. */
     meanwhile: (...changes: Partial<Polish>[]) => void between.push(...changes.map((next) => () => change(next))),
     /** What happens to the next writes: "lost" is carried out and nobody hears of it. */

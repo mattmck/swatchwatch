@@ -168,8 +168,13 @@ export default function PolishDetailScreen() {
     try {
       const change =
         action.kind === "remove"
-          ? await takeOffWishlist(polish.id, (now, details) =>
-              confirmDestructive(`Take ${now.brand} ${now.name} off your wishlist?`, removalText(details), "Remove", "Keep it"),
+          ? await takeOffWishlist(polish.id, (now, details, again) =>
+              confirmDestructive(
+                `Take ${now.brand} ${now.name} off your wishlist?`,
+                `${again ? "It was changed somewhere else just now. " : ""}${removalText(details)}`,
+                "Remove",
+                "Keep it",
+              ),
             )
           : await changeStatus(polish, action.status);
       if (!isMounted() || change.kind === "cancelled") return;

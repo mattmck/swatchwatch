@@ -4,6 +4,7 @@ import type { Polish } from "swatchwatch-shared";
 import {
   applyEditPatch,
   buildEditPatch,
+  changedMeanwhileMessage,
   currencyOptions,
   defaultCurrency,
   draftFor,
@@ -158,6 +159,13 @@ describe("edit form", () => {
     const owned = polish();
     const archived = polish({ status: "archived", quantity: 3 });
     const typed = { ...initialEditForm(owned, "USD"), notes: "x", quantity: 4 };
+    for (const status of ["owned", "destash"] as const) {
+      const before = polish({ status, quantity: 2 });
+      const now = polish({ status, quantity: 5 });
+      const draft = draftFor({ ...initialEditForm(before, "USD"), quantity: 3, notes: "x" }, before, now);
+      assert.deepEqual([draft.quantity, draft.notes, buildEditPatch(draft, now)?.quantity], [5, "x", undefined], status);
+    }
+    assert.equal(changedMeanwhileMessage(polish({ status: "destash", quantity: 5 })).startsWith("You have 5 bottles in Destash now:"), true);
     assert.deepEqual(draftFor(typed, owned, archived), { ...typed, status: "archived" });
     const noted = draftFor(typed, owned, polish({ rating: 5, purchasePrice: 9, purchaseCurrency: "EUR" }));
     assert.deepEqual([noted.notes, noted.rating, noted.price, noted.currency], ["x", 5, "9.00", "EUR"], "what was left alone is as it is now");

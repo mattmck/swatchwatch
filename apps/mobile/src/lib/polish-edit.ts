@@ -320,7 +320,8 @@ export function placeOf(polish: Pick<Polish, "status" | "quantity">): string {
 /**
  * The draft to go on from when the polish was changed since the sheet was opened with it as `before`:
  * everything the user typed. What they left alone is that of `now`, so that saving does not put an old note
- * or count back, and so is a status that the polish can't be moved to from there.
+ * or count back. So is a status that the polish can't be moved to from there, and a count that was typed over
+ * another one than there is now: the next Save would replace bottles nobody saw here.
  */
 export function draftFor(form: PolishEditForm, before: Polish, now: Polish): PolishEditForm {
   const opened = initialEditForm(before, before.purchaseCurrency ?? form.currency);
@@ -329,14 +330,17 @@ export function draftFor(form: PolishEditForm, before: Polish, now: Polish): Pol
     Object.entries(form).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(opened[key as keyof PolishEditForm])),
   ) as Partial<PolishEditForm>;
   const chosen = form.status !== opened.status && form.status && now.status && statusChoicesFor(now.status).includes(form.status);
-  return { ...current, ...typed, status: chosen ? form.status : current.status };
+  const recount = holdsBottles(now.status) && placeOf(now) !== placeOf(before);
+  return { ...current, ...typed, status: chosen ? form.status : current.status, ...(recount ? { quantity: current.quantity } : {}) };
 }
 
-/** When the count or the status was changed on another device since the sheet was opened: nothing was saved. */
+/**
+ * When the count or the status was changed on another device since the sheet was opened. Nothing was saved, and
+ * the sheet shows the count there is (`draftFor`).
+ */
 export function changedMeanwhileMessage(now: Pick<Polish, "name" | "status" | "quantity">): string {
-  return now.status === "owned"
-    ? `You have ${bottlesText(now.quantity ?? 1)} now: it was changed somewhere else, so nothing was saved. Check the number, then save again.`
-    : outdatedMessage(now);
+  if (!holdsBottles(now.status)) return outdatedMessage(now);
+  return `You have ${bottlesText(heldBottles(now))}${now.status === "destash" ? " in Destash" : ""} now: it was changed somewhere else, so nothing was saved. Check the number, then save again.`;
 }
 
 /** The polish as it will look once `patch` is saved (optimistic update). */
