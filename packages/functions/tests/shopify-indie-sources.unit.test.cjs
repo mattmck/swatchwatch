@@ -12,6 +12,7 @@ const {
   isShopifyRetailerSource,
   resolveShopifyVendor,
 } = require("../dist/lib/connectors/shopify-generic");
+const { sourceBlockedReason } = require("../dist/lib/ingestion-run-guard");
 const { SUPPORTED_SOURCES } = require("../dist/lib/connectors/generated-types");
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -19,6 +20,8 @@ const REPO_ROOT = resolve(__dirname, "../../..");
 const withoutDisplayName = (key, value) => (key === "displayName" ? undefined : value);
 /** These got their vendorAliases later too (split-brands.unit.test.cjs). */
 const ALIASED_LATER = ["GlamPolishShopify", "MavalaShopify"];
+/** Known-blocked since 2026-12-28: only the terms link, notes, verification and `blocked` changed. */
+const BLOCKED_LATER = ["RevlonShopify"];
 const SEED_SQL = readFileSync(resolve(REPO_ROOT, "docs/seed_data_sources.sql"), "utf8");
 const MIGRATIONS_DIR = resolve(__dirname, "../migrations");
 
@@ -479,7 +482,8 @@ describe("clause-bound brand stores pending approval (brand sources plan, Task 1
       const meta = metadataOf(SEED_SQL, source);
       assert.equal(meta.pendingApproval, true, source);
       assert.equal(meta.verification.termsScrapingClause, true, source);
-      assert.equal(meta.verification.robotsTxt, "products-json-not-disallowed", source);
+      assert.equal(meta.verification.robotsTxt, BLOCKED_LATER.includes(source) ? "site-allowed" : "products-json-not-disallowed", source);
+      assert.equal(meta.blocked, BLOCKED_LATER.includes(source) ? "terms" : undefined, source);
       assert.equal(meta.currency, currency, source);
       assert.match(meta.notes, clause === "own" ? /Terms: own clause/ : /Terms: Shopify clause/, source);
       assert.match(meta.notes, /pending the owner's email/, source);
@@ -502,12 +506,37 @@ describe("clause-bound brand stores pending approval (brand sources plan, Task 1
       delete fromMigration.insertedByMigration;
       const seeded = metadataOf(SEED_SQL, name);
       if (ALIASED_LATER.includes(name)) delete seeded.vendorAliases;
+      if (BLOCKED_LATER.includes(name)) {
+        assert.ok(seeded.notes.startsWith(fromMigration.notes), `${name}: the older notes are kept`);
+        for (const key of ["blocked", "notes", "verification"]) delete seeded[key], delete fromMigration[key];
+      }
       assert.deepEqual(fromMigration, seeded, name);
       assert.ok(down.includes(`'${name}'`), `${name} not reverted`);
     }
     assert.match(up, /ON CONFLICT \(name\) DO NOTHING/, "the pending rows are insert-only");
     assert.doesNotMatch(up, /DO UPDATE/);
     assert.match(down, new RegExp(`metadata->>'insertedByMigration' = '${id}'\\s+AND NOT EXISTS`));
+  });
+});
+
+describe("Revlon, known-blocked by its terms (#1060)", () => {
+  const FILE = "20261228210000000_block-revlon-shopify.sql";
+
+  it("is refused by the run guard even when somebody turns the row on", () => {
+    const metadata = JSON.parse(/'(\{.*\})'?$/s.exec(seedTuple(SEED_SQL, "RevlonShopify"))[1].replace(/''/g, "'"));
+    assert.equal(sourceBlockedReason({ metadata }), "terms");
+    assert.match(metadata.notes, /answers 404/);
+    assert.match(metadata.notes, /written OK or a product feed/);
+    assert.equal(metadata.permission, undefined, "no store OK is claimed");
+  });
+
+  it("the migration writes the seed's notes, enables nothing, and its Down reverts only its own row", () => {
+    const [up, down] = readFileSync(resolve(MIGRATIONS_DIR, FILE), "utf8").split("-- Down Migration");
+    const note = /\|\| '( Update 2026-12-28: (?:[^']|'')*)'/.exec(up)[1];
+    assert.ok(seedTuple(SEED_SQL, "RevlonShopify").includes(note));
+    assert.doesNotMatch(up, /enabled\s*=|'permission'|pendingApproval/);
+    assert.match(up, /WHERE name = 'RevlonShopify'\s+AND NOT \(metadata \? 'blocked'\)/);
+    assert.match(down, /AND metadata->>'blockedByMigration' = '20261228210000000'/);
   });
 });
 
