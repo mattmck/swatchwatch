@@ -28,16 +28,16 @@ let sessionExtras: Pick<StoredAuth, "user" | "tokenEndpoint"> = {};
 export function setSessionExtras(extras: Pick<StoredAuth, "user" | "tokenEndpoint">): void {
   sessionExtras = extras;
 }
-let sessionExpiredHandler: (() => void) | null = null;
+let sessionExpiredHandler: ((reason?: "no_account") => void) | null = null;
 
 /** The auth provider registers this to send the user back to sign-in. */
-export function setSessionExpiredHandler(handler: (() => void) | null): void {
+export function setSessionExpiredHandler(handler: ((reason?: "no_account") => void) | null): void {
   sessionExpiredHandler = handler;
 }
 
-/** The session can't be used any more (refresh token rejected, or the API answered 401). */
-export function notifySessionExpired(): void {
-  sessionExpiredHandler?.();
+/** The session can't be used any more (refresh token rejected, or the API answered 401; `no_account`: its account was deleted). */
+export function notifySessionExpired(reason?: "no_account"): void {
+  sessionExpiredHandler?.(reason);
 }
 
 /** Refresh this many seconds before expiry so a request never carries a stale token. */

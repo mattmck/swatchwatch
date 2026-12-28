@@ -12,7 +12,7 @@
 
 ## Before starting
 
-- **Order with the deleted-accounts work.** `2026-12-28-no-silent-account-design.md` (proposed, another session) makes `POST /api/account` the only place an account is created and changes `AccountGate`. If the owner approves it, land it first. Then Task 2's `saveEmailChoice` is also called from `POST /api/account`, and Task 3 puts the email part on "Set up your account". Names and tests below stay the same.
+- **Accounts are created only by `POST /api/account`** (mattmck/swatchwatch#1087, on `dev`). Tasks 2 and 3 follow "Amendment" below where it differs from their text. Build order: 1, 4, 5, 6, 7, 2, 3, 8.
 - Issue: mattmck/swatchwatch#1081. Branch: `feat/1081-site-email` off `origin/dev`. Run `npm run setup:worktree`.
 - Read `docs/agents/auth-telemetry-backups.md`, `web-routes.md` and `environment-variables.md`.
 
@@ -49,6 +49,30 @@
 | `packages/functions/src/functions/email-sender.ts`, `email-unsubscribe.ts` | Timer and public route |
 | `apps/web/src/components/email-choice.tsx` | The shared email wording and checkbox |
 | `apps/web/src/app/unsubscribe/` | Public page |
+
+---
+
+## Amendment: Tasks 2 and 3 after mattmck/swatchwatch#1087
+
+This wins over the tasks' text where they differ. #1087 is on dev (95508629).
+
+**API (Task 2)**
+
+- `AccountCreateRequest` also takes `emailPreferences?: EmailPreferences` and `emailWordingVersion?: string`. The source is always `first_sign_in`; a client-sent source on POST is ignored.
+- `createAccount` calls `saveEmailChoice` in the same transaction that finds or creates the account. A repeated or simultaneous POST leaves one account, one preference row and at most one welcome. A failed choice write rolls the new account back.
+- Invalid choices on POST: 400 `invalid_email_preferences`, nothing created. Flag off: choices ignored.
+- Someone without an account has no profile yet, so the web cannot know whether to ask. The `no_account` 401 body gains `emailChoiceFor: string`, the address the caller's own token proves, only while EMAIL_ENABLED is on and only when the token proves one. Type it in shared next to the no-account helpers.
+- POST, GET and PATCH all return `emailPreferences` (absent / null / value).
+- Queue a welcome only on a first choice; never by "opted in and has no welcome row" (existing accounts are opted in).
+
+**Web (Task 3)**
+
+- The email part shows on "Set up your account" and "Your account was deleted" when the refusal carries `emailChoiceFor`, and on the existing-account screen (`needs-setup`) when `emailPreferences` is null and `email` is set. Without it those screens are exactly as they are now.
+- `startAccount` takes `AccountCreateRequest`. Starting sends name and choices in one POST.
+- "Not now" exists only on the existing-account screen; on the set-up screen the choice is part of starting.
+- `NameForm` already has `save`, `savingLabel`, `failedMessage`; add only `children`.
+- Gate state `no-account` gains `emailChoiceFor: string | null`.
+- The phone app sends no choices: its accounts have no preference row, get no optional email, and are asked on the web's next visit. No mobile change.
 
 ---
 
