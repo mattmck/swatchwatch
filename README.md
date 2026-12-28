@@ -146,7 +146,8 @@ Claude assistant workflows (`.github/workflows/claude.yml`, `.github/workflows/c
 
 App deploy workflow requirements (environment-scoped in GitHub `dev` / `prod` environments):
 - Variables: `AUTH_DEV_BYPASS`, `NEXT_PUBLIC_AUTH_DEV_BYPASS`, `NEXT_PUBLIC_B2C_TENANT`, `NEXT_PUBLIC_B2C_TENANT_ID` (CIAM tenant GUID), `NEXT_PUBLIC_B2C_SIGNUP_SIGNIN_POLICY`, `NEXT_PUBLIC_B2C_API_SCOPE` (optional), `NEXT_PUBLIC_CONTACT_EMAIL` (optional: the contact address on `/privacy` and `/terms`)
-- Secrets: `AZURE_AD_B2C_CLIENT_ID`, `NEXT_PUBLIC_B2C_CLIENT_ID`, `AZURE_STATIC_WEB_APPS_API_TOKEN`
+- Secrets: `AZURE_AD_B2C_CLIENT_ID`, `NEXT_PUBLIC_B2C_CLIENT_ID`
+- The web deploy needs no deployment-token secret: the job reads the token from the Static Web App named in the Terraform outputs (`az staticwebapp secrets list`).
 - The migration step needs no database secret: `.github/scripts/load-database-url.sh` builds `DATABASE_URL` from the Key Vault secret `pg-password` and the server named in the Terraform outputs.
 
 Infrastructure deploy workflow requirements (environment-scoped in GitHub `dev` / `prod` environments):

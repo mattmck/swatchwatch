@@ -46,6 +46,7 @@ jobs:
       key_vault_name: ${{ steps.tf_outputs.outputs.key_vault_name }}
       postgres_server_name: ${{ steps.tf_outputs.outputs.postgres_server_name }}
       postgres_database_name: ${{ steps.tf_outputs.outputs.postgres_database_name }}
+      static_web_app_name: ${{ steps.tf_outputs.outputs.static_web_app_name }}
       application_insights_connection_string: ${{ steps.tf_outputs.outputs.application_insights_connection_string }}
     env:
       TFSTATE_RESOURCE_GROUP: ${{ vars.TFSTATE_RESOURCE_GROUP }}
@@ -126,9 +127,9 @@ jobs:
             echo "$name=$value" >> "$GITHUB_OUTPUT"
           done
 
-          # Where the migration step finds the database and its password. Names only: the
-          # password stays in Key Vault and is read by the job that runs the migrations.
-          for name in key_vault_name postgres_server_name postgres_database_name; do
+          # Where the deploy jobs find the database, its password and the Static Web App.
+          # Names only: each job reads the credential it needs from Azure itself.
+          for name in key_vault_name postgres_server_name postgres_database_name static_web_app_name; do
             value="$(terraform -chdir=infrastructure output -raw "$name" 2>/dev/null | grep -xE '[A-Za-z0-9._-]+' || true)"
             echo "$name=$value" >> "$GITHUB_OUTPUT"
           done
@@ -238,10 +239,30 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # The deployment token is read from the Static Web App at deploy time, not
+      # kept as a GitHub secret, so resetting it in Azure needs no second change.
+      - name: Load the Static Web App deployment token
+        id: swa_token
+        run: |
+          : "${SWA_NAME:?Terraform output static_web_app_name is missing. Run infrastructure apply first.}"
+          SWA_TOKEN="$(az staticwebapp secrets list \
+            --name "$SWA_NAME" \
+            --resource-group "$SWA_RESOURCE_GROUP" \
+            --query properties.apiKey --output tsv)"
+          if [ -z "$SWA_TOKEN" ]; then
+            echo "::error::Static Web App '$SWA_NAME' returned no deployment token."
+            exit 1
+          fi
+          echo "::add-mask::$SWA_TOKEN"
+          echo "token=$SWA_TOKEN" >> "$GITHUB_OUTPUT"
+        env:
+          SWA_NAME: ${{ needs.resolve-infra-outputs.outputs.static_web_app_name }}
+          SWA_RESOURCE_GROUP: ${{ needs.resolve-infra-outputs.outputs.resource_group_name }}
+
       - name: Deploy to Azure Static Web Apps
         uses: Azure/static-web-apps-deploy@1a947af9992250f3bc2e68ad0754c0b0c11566c9 # v1
         with:
-          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          azure_static_web_apps_api_token: ${{ steps.swa_token.outputs.token }}
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           action: 'upload'
           # Point directly at the pre-built static export; output_location is
