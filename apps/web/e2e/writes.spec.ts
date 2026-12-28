@@ -152,27 +152,24 @@ test.describe("on the list, the polish's page and Color Search", () => {
     await expect(card.getByText("Owned", { exact: true })).toBeVisible();
   });
 
-  /** A polish needs a color to be found in Color Search, so this one is the user's own. */
-  async function openInColorSearch(page: Page, request: APIRequestContext, status: string) {
-    const own = { brand: LISTED.brand, name: "Moss", vendorHex: "#1fa35b", status, quantity: 1 };
+  test("an old row in Color Search: + counts from what there is", async ({ page, request }) => {
+    // A polish needs a color to be found there, so this one is the user's own.
+    const own = { brand: LISTED.brand, name: "Moss", vendorHex: "#1fa35b", status: "owned", quantity: 1 };
     const made = await request.post(`${API}/polishes`, { headers: USER, data: own });
     expect(made.status(), await made.text()).toBe(201);
     shadeId = (await made.json()).id;
     await page.goto("/polishes/search/?color=1fa35b");
     const found = page.getByRole("main").getByRole("link").filter({ hasText: own.name }).locator("..");
     await expect(found).toHaveCount(1);
-    return found;
-  }
-
-  test("an old row in Color Search: + counts from what there is", async ({ page, request }) => {
-    const found = await openInColorSearch(page, request, "owned");
     await elsewhere(request, { quantity: 5 });
     await found.getByRole("button", { name: "Increase quantity" }).click();
     await expect.poll(place).toBe("owned, 6");
   });
 
   test("a + tapped while the Add is failing does not say that someone else changed the polish", async ({ page, request }) => {
-    const found = await openInColorSearch(page, request, "wishlist");
+    // On the list: in Color Search the + waits for the change that is on its way.
+    await elsewhere(request, { status: "wishlist" });
+    const card = await openCard(page);
     let failed = false;
     await page.route(/\/polishes\/\d+$/, async (route) => {
       if (failed || route.request().method() !== "PUT") return route.fallback();
@@ -180,12 +177,12 @@ test.describe("on the list, the polish's page and Color Search", () => {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       return route.fulfill({ status: 500, json: { error: "down" } });
     });
-    await found.getByRole("button", { name: /^Add to collection/ }).click();
-    await found.getByRole("button", { name: "Increase quantity" }).click();
+    await card.getByRole("button", { name: /^Add to collection/ }).click();
+    await card.getByRole("button", { name: /^Increase/ }).click();
     await expect(toastText(page).filter({ hasText: "The change before this one did not go through" })).toBeVisible();
     await expect(toastText(page).filter({ hasText: "somewhere else" })).toHaveCount(0);
-    expect(await place()).toBe("wishlist, 1");
-    await expect(found.getByRole("button", { name: /^Add to collection/ })).toBeVisible();
+    expect(await place()).toBe("wishlist, 0");
+    await expect(card.getByRole("button", { name: /^Add to collection/ })).toBeVisible();
   });
 
   test("♡ off: a yes is about what was asked, and the page asks again when that changed", async ({ page, request }) => {

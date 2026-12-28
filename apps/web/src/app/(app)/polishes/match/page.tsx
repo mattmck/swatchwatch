@@ -530,19 +530,15 @@ function PolishImageMatchContent() {
             trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
             return;
           }
-          // Asked, and kept on the wishlist.
+          // Kept on the wishlist after all: the question before notes and photos go was answered "no".
           if (updated.status === original.status) return;
           trackEvent("collection.status_changed", statusChangeEvent(original.status, updated.status ?? null, source));
-          // The ♡ is off, and the polish is back where the user's own notes on it are.
-          const kept = action.kind === "remove-from-wishlist" ? offWishlistMessage(updated) : null;
-          if (kept) toast(kept.title, { description: kept.description });
           if (action.kind === "set-status" && action.status === "wishlist") {
             toast.success("Added to wishlist", { description: `${original.brand} ${original.name} is on your wishlist.` });
           } else if (action.kind === "set-status" && action.status === "owned") {
             showAddedToast(before, updated);
           } else if (action.kind === "remove-from-wishlist") {
-            // Kept after all: the question before notes and photos go was answered "no".
-            if (updated.status === "wishlist") return;
+            // Back where it was before the ♡, or on no list.
             const { title, description } = offWishlistMessage(updated) ?? {
               title: "Removed from wishlist",
               description: `${original.brand} ${original.name}`,
