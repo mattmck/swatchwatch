@@ -7,8 +7,8 @@
  *   DATABASE_URL=postgresql://…/<database> \
  *   npm run eval:dupe-rates --workspace=swatchwatch-functions -- [--sizes 23,100,700] [--draws 5]
  *
- * Reads the catalog's colors only, never writes, and refuses to run without DATABASE_URL. Run
- * `npm run build:shared` first: it measures the built rule.
+ * Reads the catalog's colors only, never writes, and refuses to run without DATABASE_URL. The npm
+ * script builds the shared package first: it measures the built rule.
  */
 const { requireKnownOptions } = require("./known-options.cjs");
 const { bestBefore, bestNow, loadCatalog, sample, seeded } = require("./dupe-eval-catalog.cjs");

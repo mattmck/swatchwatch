@@ -299,6 +299,47 @@ describe("Polishes API — pagination and quantity controls", () => {
     assert.equal((await fetch(`${BASE}/catalog/gap-squares`)).status, 401);
   });
 
+  it("GET /api/catalog/nearest-colors names the nearest polish of every color, crowded out of a nearHex page or not", async () => {
+    // Four polishes on one color and one on another: a page of four for both colors has only the first.
+    const get = async (path) => {
+      const res = await fetch(`${BASE}${path}`, { headers: AUTH_HEADERS });
+      return { status: res.status, body: await res.json() };
+    };
+    const run = Date.now();
+    const crowd = "#B0129B";
+    const lone = "#0A7A40";
+    const ids = [];
+    for (const [i, vendorHex] of [crowd, crowd, crowd, crowd, "#0B7B42"].entries()) {
+      const { status, body } = await postJson("/polishes", {
+        brand: TEST_BRAND, name: `Nearest ${i} ${run}`, vendorHex, status: "wishlist",
+      });
+      assert.equal(status, 201);
+      createdIds.push(body.id);
+      ids.push(body.id);
+    }
+    const page = await get(`/polishes?nearHex=${crowd.slice(1)},${lone.slice(1)}&category=color&pageSize=4`);
+    assert.ok(!page.body.polishes.some((p) => p.id === ids[4]), "the page is full of the other color");
+
+    const { status, body } = await get(`/catalog/nearest-colors?hex=${crowd.slice(1)},${lone.slice(1)}`);
+    assert.equal(status, 200);
+    const [loneAnswer, crowdAnswer] = body.colors;
+    assert.equal(loneAnswer.hex, lone);
+    assert.ok(crowdAnswer.nearest.distance < 1e-9);
+    assert.ok(loneAnswer.nearest.distance < 0.01, `${loneAnswer.nearest.name} at ${loneAnswer.nearest.distance}`);
+
+    const ours = `brand=${encodeURIComponent(TEST_BRAND)}`;
+    const filtered = await get(`/catalog/nearest-colors?hex=${lone.slice(1)}&${ours}`);
+    const { nearest } = filtered.body.colors[0];
+    assert.equal(nearest.brand, TEST_BRAND);
+    // Both routes measure the same polish alike.
+    const listed = await get(`/polishes?nearHex=${lone.slice(1)}&${ours}&category=color&pageSize=250`);
+    assert.equal(listed.body.polishes.find((p) => p.id === nearest.shadeId).colorDistance, nearest.distance);
+    const none = await get(`/catalog/nearest-colors?hex=${lone.slice(1)}&brand=no-such-brand`);
+    assert.deepEqual(none.body.colors, [{ hex: lone, nearest: null }]);
+    assert.equal((await get("/catalog/nearest-colors?hex=green")).status, 400);
+    assert.equal((await fetch(`${BASE}/catalog/nearest-colors?hex=0A7A40`)).status, 401);
+  });
+
   it("GET /api/polishes paginates when items exceed page size", async () => {
     // Seed enough polishes to guarantee pagination with pageSize=5
     const PAGE_SIZE = 5;
