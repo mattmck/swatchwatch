@@ -183,11 +183,14 @@ and is already a Key Vault reference (see "Storage connection strings" in `infra
 
 Why not earlier, and not on the old app:
 
-- **The old app deploys through the key.** On Linux Consumption `Azure/functions-action` uploads the package to the
-  storage account with the `AzureWebJobsStorage` connection string. With an identity the app has to run from an
-  external package URL instead, which means a new deploy job. Its content-share setting
-  (`WEBSITE_CONTENTAZUREFILECONNECTIONSTRING`) cannot use an identity at all. The app is removed in step 6, so it is
-  not worth converting.
+- **The old app is not worth converting.** `Azure/functions-action` (v1.5.7) can deploy to a Linux Consumption app
+  whose host storage uses an identity: with `AzureWebJobsStorage__accountName` set it uploads the package as the
+  deploy identity and points `WEBSITE_RUN_FROM_PACKAGE` at a plain blob URL, which the app reads with its own
+  identity. That path has never run here. It needs blob roles for both identities and the code change below, on the
+  app that serves users, and the app is removed in step 6.
+- **A Key Vault reference in `AzureWebJobsStorage` is not a stopgap.** The same action passes the setting's raw value
+  to the blob client (`websiteRunFromPackageDeploy.ts`), so with a reference there the first deploy fails. Today's
+  deploys also leave a SAS URL in `WEBSITE_RUN_FROM_PACKAGE`, signed with the account key.
 - **There is no Flex app to test on** while `FUNCTION_APP_FLEX_ENABLED` is off.
 
 What the change needs, all checked on dev's Flex app before it carries traffic:
