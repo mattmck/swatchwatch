@@ -188,7 +188,7 @@ async function handleResponse<T>(response: Response): Promise<T> {
  */
 const ACCOUNT_TIMEOUT_MS = 30_000;
 
-/** `GET` / `POST` / `PATCH /api/account`. Use `getAccountProfile`, or `startAccount` and `saveDisplayName` (`account-api.ts`). */
+/** `GET` / `POST` / `PATCH /api/account`. Use `getAccountProfile`, or `startAccount` and `saveAccount` (`account-api.ts`). */
 export async function accountRequest(init: { method?: "POST" | "PATCH"; body?: string }): Promise<AccountProfile> {
   const signal = AbortSignal.timeout(ACCOUNT_TIMEOUT_MS);
   const headers = await getAuthHeadersWithin(signal);

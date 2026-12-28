@@ -201,19 +201,21 @@ Sources (Microsoft Learn, read 2026-12-24): [Custom URL domains in external tena
 
 Email the site itself sends, through Resend; Entra still sends the sign-in codes. Off everywhere (`EMAIL_ENABLED`; settings in `docs/agents/environment-variables.md` → Functions: site email). The design is `docs/superpowers/specs/2026-12-28-site-email-design.md`.
 
-**Choices in the account API** (`lib/email/preferences.ts`, `functions/account.ts`; the web screens that ask are not built yet, so nothing sends a choice today):
+**Choices in the account API** (`lib/email/preferences.ts`, `functions/account.ts`):
 
 - *Reading:* `emailPreferences` on `GET` / `POST` / `PATCH /api/account` is left out while email is off, null until a choice is made, else `{ welcome, newsletter }`. Not being able to read it (a database without the tables included) never fails the profile: the field is left out.
 - *Saving:* `POST` stores a choice in the transaction that finds or creates the account, always as `first_sign_in`; if that fails, no account is left. `PATCH` stores a name, choices or both. Everything goes through `saveEmailChoice`, also for an account that already existed. While email is off, choices are ignored.
 - *The welcome* is queued only by the first choice an account makes, and only when it says yes to `welcome`, comes from `first_sign_in`, and the account has a stored email, is not suspended and is at most 7 days old by the database clock. **Never queue it because an account is opted in and has no welcome row:** the accounts from before 2026-12-29 are opted in (`owner_set`) and must not be welcomed.
 - *Before there is an account* the client has no profile, so the 401 `no_account` body carries `emailChoiceFor` while email is on: the address the caller's own verified token proves, by the rule that decides whether an address is stored (`isEmailVerifiedClaim`), never one from the database. Without it, do not ask. `NoAccountError` keeps the address in a private field so that it cannot reach a log; read it nowhere but in `authFailureResponse`. `/api/auth/validate` and the image proxy do not send it.
+- *Web, before the app* (`AccountGate`, `checkAccount()` in `lib/account-gate.ts`): one box, ticked at first, sets both choices, and nothing is sent before the button is pressed. Starting an account sends them in the same `POST` as the name, and asks only when the refusal of `GET /api/account` carries `emailChoiceFor`. An existing account is asked when `emailPreferences` is null and it has an address ("Your emails", with its name filled in; "Not now" only after a failed save). Someone already using the app is not interrupted: `swatchwatch:email-choice-due:<account id>` in the browser makes the next visit wait for the check first, and an API that cannot be reached still opens the app.
+- *Web, later:* the switch "Tips and news" on `/account`. The address is shown on these screens and never put in browser storage, a page address or telemetry.
 - The phone app sends no choices: its accounts have no preference row and get no optional email until they are asked on the web.
 
 **The privacy page has not been changed, on purpose:** while nothing is sent, its current text is the true one. It gets its own PR, merged and released just before production is switched on. It must then:
 
 - under "Who handles your data", say: "**Resend** sends our emails. It receives your email address, your name and the text of each email, in the United States, and keeps them for 30 days, also if you delete your account in that time."
 - describe the two groups (important emails, always on; tips and news, optional);
-- replace "We do not send marketing email." with "Tips and news emails are on unless you turn them off, at first sign-in, on the Account page or from any of those emails.", naming only the places that exist by then (the first sign-in choice and the Account page switch are not built yet);
+- replace "We do not send marketing email." with "Tips and news emails are on unless you turn them off, at first sign-in, on the Account page or from any of those emails.";
 - have a new "Last updated" date (`LEGAL_LAST_UPDATED` in `apps/web/src/lib/legal.ts`).
 
 ## Telemetry
