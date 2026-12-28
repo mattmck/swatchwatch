@@ -741,7 +741,8 @@ test("fits a screen of 320 px, with the matches and the filters open", async ({ 
   const scopes = page.getByRole("group", { name: "Match against" });
   const [outer, last] = [(await scopes.boundingBox())!, (await scopes.getByRole("button").last().boundingBox())!];
   expect(last.x + last.width).toBeLessThanOrEqual(outer.x + outer.width);
-  expect(outer.x + outer.width).toBeLessThanOrEqual(320);
+  // Inside the card and its padding, too.
+  expect(outer.x + outer.width).toBeLessThanOrEqual(304 - 16);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 

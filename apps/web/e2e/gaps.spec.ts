@@ -389,6 +389,9 @@ test("fits a screen of 320 px, with the map, a chosen color and the suggestions"
   await mockApi(page);
   await page.goto("/polishes/gaps/?cell=blues-teals:light");
   await expect(page.getByRole("heading", { name: "You could add (370)" })).toBeVisible();
+  // Every card as wide as the page has room for, none wider.
+  const cards = await page.locator("main [data-slot=card]").evaluateAll((all) => all.map((card) => card.getBoundingClientRect().right));
+  expect(cards).toEqual(cards.map(() => 304));
   // Not against `innerWidth`: a phone widens its layout to what does not fit.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

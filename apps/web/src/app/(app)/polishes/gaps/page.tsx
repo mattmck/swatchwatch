@@ -460,7 +460,7 @@ function GapMapView({
           </CardContent>
         </Card>
 
-        <div className="grid min-w-0 gap-4">
+        <div className="grid min-w-0 grid-cols-1 gap-4">
         {selectedCell && (
           <Card ref={detailRef} className="gap-4 py-4 sm:py-6">
               <CardHeader className="px-3 sm:px-6">
