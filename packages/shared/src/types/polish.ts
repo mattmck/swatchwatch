@@ -1,7 +1,7 @@
 import type { CANONICAL_FINISHES } from "../constants/finishes";
 import type { ColorFamily } from "../color/color-family";
 import type { ProductCategory } from "../constants/product-categories";
-import type { ArchiveReason, PolishStatus } from "./inventory";
+import type { ArchiveReason, PolishExpectation, PolishStatus } from "./inventory";
 
 export interface Polish {
   /** Canonical shade identifier (global across all users) */
@@ -16,6 +16,8 @@ export interface Polish {
   color: string;
   /** Hex from vendor/retailer product data (e.g. Shopify variant options) */
   vendorHex?: string;
+  /** `vendorHex` was picked by the user who made the polish: it is not the brand's color, also once it is in the catalog. */
+  vendorHexPicked?: boolean;
   /** Hex detected by AI from the product image */
   detectedHex?: string;
   /** Hex inferred from the product color name via AI or builtin lookup */
@@ -331,7 +333,73 @@ export interface PolishCreateRequest {
   tags?: string[] | null;
 }
 
-export type PolishUpdateRequest = Partial<PolishCreateRequest>;
+export type PolishUpdateRequest = Partial<PolishCreateRequest> & {
+  /**
+   * Write only while the polish is still as the client read it; else nothing is written and the answer is
+   * 409 with the polish as it is (`PolishChangedResponse`). Left out: no condition. A repeat of a save the
+   * API knows by its `saveId` is answered as the first one was, whatever this says.
+   */
+  expected?: PolishExpectation;
+  /**
+   * The change is the Undo of an add, so the polish goes back to a list it was on before. With `wishlist`,
+   * the API then does not remember it as a polish that came from the collection.
+   */
+  undoAdd?: boolean;
+  /**
+   * The user saw this `quantity` in a field for it and saved it. Without it, a move out of the wishlist or the
+   * archive with the very number the row kept counts as no number, because a client that writes from its row
+   * sends that without anyone having looked at it: the polish then has one bottle.
+   */
+  quantityTyped?: boolean;
+};
+
+/** 409 of `PUT` and `DELETE /api/polishes/{id}`: the polish is not as `expected` said, and nothing was written. */
+export interface PolishChangedResponse {
+  error: string;
+  code: "polish_changed";
+  polish: Polish;
+}
+
+/**
+ * What a polish on the list can hold of the user's own. `dates`: bought or expires. `worn`: it is in their mani
+ * log, which keeps it also when the polish is removed; everything else is deleted, the photo for good.
+ */
+export const POLISH_DETAIL_KINDS = ["rating", "notes", "tags", "size", "price", "dates", "tried", "photo", "worn"] as const;
+export type PolishDetailKind = (typeof POLISH_DETAIL_KINDS)[number];
+
+/** The optional JSON body of `DELETE /api/polishes/{id}`. */
+export interface PolishDeleteRequest {
+  /**
+   * Only the ♡ goes. A polish that was somewhere before the wishlist goes back there with everything on it.
+   * One that was on no list is deleted; when it holds something of the user's own, only with `confirmed`
+   * (else 409 `polish_has_details`). 409 `polish_changed` when the polish is not on the wishlist.
+   */
+  offWishlist?: boolean;
+  /** The user was asked: their own details on the polish (notes, rating, photo, …) are deleted with it. */
+  confirmed?: boolean;
+  /** As for `PolishUpdateRequest`. */
+  expected?: PolishExpectation;
+}
+
+/**
+ * 409 of `DELETE /api/polishes/{id}` without `confirmed`: the row carries something of the user's own
+ * (`details`), which would go with it. Nothing was deleted: ask the user, naming it.
+ */
+export interface PolishHasDetailsResponse {
+  error: string;
+  code: "polish_has_details";
+  details: PolishDetailKind[];
+}
+
+export interface PolishDeleteResponse {
+  message: string;
+  id: string;
+  /**
+   * With `offWishlist`: the polish as it is now, where it was before it went on the wishlist (`status` null:
+   * on no list).
+   */
+  polish?: Polish;
+}
 
 /** What `POST /api/polishes` did, so a client never has to guess it from the polish. */
 export interface PolishSaved {

@@ -13,7 +13,8 @@ import { ManiLogForm } from "@/components/mani-log-form";
 import { NoColorNote } from "@/components/no-color-note";
 import { Button } from "@/components/ui/button";
 import { ViewSwitch } from "@/components/view-switch";
-import { getCurrentUserId, getPolishDupes, listAllPolishes, listLookShares, updatePolish } from "@/lib/api";
+import { getCurrentUserId, getPolishDupes, listAllPolishes, listLookShares } from "@/lib/api";
+import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
 import { readStoredSkinTone, writeStoredSkinTone } from "@/lib/looks-skin-tone";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -407,10 +408,15 @@ function LooksPageContent() {
       proceed: async () => {
         busy(true);
         try {
-          await updatePolish(row.id, wishlistInsteadUpdate());
+          await changeFreshPolish(row, () => ({ method: "update", body: wishlistInsteadUpdate() }));
           setWishlisted((current) => new Set(current).add(row.id));
           toast.success("Added to wishlist", { description: `${row.brand} ${row.name} is on your wishlist.` });
-        } catch {
+        } catch (error) {
+          if (error instanceof PolishChangedError) {
+            const { title, description } = changedElsewhereMessage(error.current);
+            toast(title, { description });
+            return;
+          }
           toast.error("Couldn't add to your wishlist", { description: "Check your connection and try again." });
         } finally {
           busy(false);

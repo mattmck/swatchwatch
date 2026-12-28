@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Camera, ImageOff, Lock, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { NailPhoto } from "swatchwatch-shared";
+import type { ColorSource, NailPhoto, knownColors } from "swatchwatch-shared";
 import { ApiError, deleteNailPhoto, getNailPhoto, uploadNailPhoto } from "@/lib/api";
 import { describeNailPhotoError, prepareNailPhotoUpload } from "@/lib/nail-photo";
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
@@ -17,10 +17,17 @@ interface NailPhotoPanelProps {
   inventoryItemId: string;
   /** "Brand Name", used for alt text. */
   polishLabel: string;
-  vendorHex?: string;
-  detectedHex?: string;
-  nameHex?: string;
+  /** The colors known of it, shown beside the photo (`knownColors`). */
+  colors: ReturnType<typeof knownColors>;
 }
+
+const COLOR_TILE_LABELS: Record<ColorSource, string> = {
+  brand: "Brand's color",
+  you: "Color you picked",
+  user: "Picked by a user",
+  photo: "Measured from a photo",
+  name: "Guessed from the name",
+};
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -36,7 +43,7 @@ function SwatchTile({ hex, label }: { hex?: string; label: string }) {
         className="size-24 rounded-xl border shadow-sm sm:size-28"
         style={{ backgroundColor: hex || undefined }}
         role="img"
-        aria-label={hex ? `${label} color ${hex}` : `${label} color unknown`}
+        aria-label={hex ? `${label}: ${hex}` : label}
       >
         {!hex && (
           <div className="flex size-full items-center justify-center rounded-xl bg-muted text-xs text-muted-foreground">
@@ -54,11 +61,11 @@ function SwatchTile({ hex, label }: { hex?: string; label: string }) {
 
 /**
  * The caller's private on-nail photo for one inventory item (#270), shown
- * beside the vendor / AI-detected swatches. Upload (file or camera), replace and
+ * beside the colors known of the polish and where each comes from. Upload (file or camera), replace and
  * delete. The photo is an owner-scoped `v3` image URL rendered with
  * `PrivateImage`, which sends the bearer token; the server strips EXIF/GPS.
  */
-export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detectedHex, nameHex }: NailPhotoPanelProps) {
+export function NailPhotoPanel({ inventoryItemId, polishLabel, colors }: NailPhotoPanelProps) {
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -209,9 +216,10 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
             <div className="size-36 overflow-hidden rounded-xl border shadow-sm sm:size-40">{photoTile}</div>
             <figcaption className="text-[11px] text-muted-foreground">Your nail photo</figcaption>
           </figure>
-          {vendorHex && <SwatchTile hex={vendorHex} label="Brand's color" />}
-          {detectedHex && <SwatchTile hex={detectedHex} label="From a picture" />}
-          {!vendorHex && !detectedHex && <SwatchTile hex={nameHex} label="From the name" />}
+          {colors.map(({ hex, source }) => (
+            <SwatchTile key={source} hex={hex} label={COLOR_TILE_LABELS[source]} />
+          ))}
+          {colors.length === 0 && <SwatchTile label="Color not known yet" />}
         </div>
 
         <PhotoPickerButtons

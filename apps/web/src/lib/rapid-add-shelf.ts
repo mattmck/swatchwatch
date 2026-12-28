@@ -100,6 +100,8 @@ export interface ShelfEntry {
   conflict?: CaptureBrandConflict;
   /** A save that was sent and has not been confirmed; it may have landed. */
   attempt?: ShelfAttempt;
+  /** The server said that the last bottle of this scan cannot be taken back, so Undo is not offered. */
+  undoRefused?: boolean;
   firstScannedAt: number;
   lastScannedAt: number;
   scanCount: number;
@@ -321,9 +323,10 @@ export type ShelfAction =
   /** The save of a scan was taken back; `restored`: what the polish is again, null when it is not the user's any more. */
   | { type: "undone"; captureId: string; restored: { status: string; quantity: number } | null; shadeDeleted: boolean }
   | { type: "acted"; key: string; acted: ShelfActed | undefined; quantity?: number }
+  | { type: "undo_refused"; key: string }
   /** The manual form saved a bottle: the not-found entry of that scan, if any, shows it. */
   | { type: "manual_saved"; save: ManualSave }
-  | { type: "dupe_resolved"; key: string; dupe: ShelfDupe | null }
+  | { type: "dupe_resolved"; key: string; dupe: ShelfDupe | null; similarCount?: number }
   /**
    * Inventory mode (#533): a result of the run. The same bottle that waits already (`waitingTwin`) is
    * not asked about twice. `entry.hold` stays on a bottle being added until `auto_added` clears it, so
@@ -340,7 +343,8 @@ export type ShelfAction =
   | { type: "hold_state"; key: string; state: ShelfHold["state"] }
   /** An answer turned the bottle into another question (or a finished one); it keeps its key and times. */
   | { type: "replaced"; key: string; entry: ShelfEntry }
-  | { type: "attempt"; key: string; attempt: ShelfAttempt }
+  /** Without an `attempt`: it was answered. */
+  | { type: "attempt"; key: string; attempt?: ShelfAttempt }
   /** Another tab changed the stored shelf. */
   | { type: "synced"; entries: ShelfEntry[] }
   | { type: "hydrated"; entries: ShelfEntry[] }
@@ -438,6 +442,8 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
           verdict: entry.verdict === "not_found" ? incoming.verdict : entry.verdict,
           captureId: incoming.captureId ?? entry.captureId,
         };
+        // A save without an answer was of the polish the entry was then.
+        if (incoming.shadeId && incoming.shadeId !== entry.shadeId) delete next.attempt;
         for (const field of ["shadeId", "display", "hex", "finishes", "quantity", "brand", "shadeName"] as const) {
           if (incoming[field] !== undefined) (next as unknown as Record<string, unknown>)[field] = incoming[field];
         }
@@ -451,10 +457,13 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         if (action.acted) next.acted = action.acted;
         else delete next.acted;
         delete next.attempt;
+        delete next.undoRefused;
         if (action.acted && next.hold) next.hold = { ...next.hold, state: "done" };
         if (typeof action.quantity === "number") next.quantity = action.quantity;
         return next;
       });
+    case "undo_refused":
+      return replaceEntry(state, action.key, (entry) => ({ ...entry, undoRefused: true }));
     case "undone": {
       const entry = state.entries.find((e) => e.captureId === action.captureId);
       if (!entry) return state;
@@ -463,6 +472,8 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         const next: ShelfEntry = { ...current };
         delete next.acted;
         delete next.quantity;
+        // The undo closed its name too: the next save needs one of its own.
+        delete next.attempt;
         if (restored?.status === "wishlist") next.verdict = "wishlist";
         if (restored?.status === "owned") Object.assign(next, { verdict: "owned", quantity: restored.quantity });
         if (action.shadeDeleted) {
@@ -569,6 +580,8 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         } else {
           delete next.dupe;
         }
+        if (!action.dupe && action.similarCount) next.similarCount = action.similarCount;
+        else delete next.similarCount;
         return next;
       });
     case "hydrated":
@@ -631,27 +644,36 @@ export const SHELF_VERDICT_LABELS: Record<ShelfVerdict, string> = {
 };
 
 /**
- * The bottle count a shelf action sets, from the polish as it is now. The entry's own count can be
- * days old, and counting from it would lower the count or miss a bottle.
+ * The bottle count a shelf action sets, from the polish as it is now, for an entry without a scan the server
+ * could count by. The entry's own count can be days old, and counting from it would lower the count or miss
+ * a bottle. A wishlist or archived polish holds no bottles, whatever count it kept; one in Destash does.
  */
 export function shelfQuantity(
   current: { status?: string | null; quantity?: number | null },
   action: "add" | "bought_another",
 ): number {
-  const owned = current.status === "owned" ? Math.max(current.quantity ?? 1, 1) : 0;
-  return action === "bought_another" ? owned + 1 : Math.max(owned, 1);
+  const held = current.status === "owned" || current.status === "destash" ? Math.max(current.quantity ?? 1, 1) : 0;
+  return action === "bought_another" ? held + 1 : Math.max(held, 1);
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A scan the server knows, by whose name it can count a save once and take it back. */
+export const isUuid = (captureId: string | null | undefined): captureId is string => UUID_RE.test(captureId ?? "");
 
 /** The quick actions an entry offers now. */
 export type ShelfQuickAction = "add" | "wishlist" | "bought_another" | "manual" | "review" | "undo";
 
 export function shelfQuickActions(
-  entry: Pick<ShelfEntry, "verdict" | "acted" | "shadeId" | "captureId" | "hold" | "auto">,
+  entry: Pick<ShelfEntry, "verdict" | "acted" | "shadeId" | "captureId" | "hold" | "auto" | "undoRefused">,
 ): ShelfQuickAction[] {
   if (entry.hold && entry.hold.state !== "done") return ["review"];
   if (entry.auto === "added" && entry.captureId) return entry.shadeId ? ["undo", "bought_another"] : ["undo"];
   const status = shelfStatus(entry);
   if (UNKNOWN_VERDICTS.has(entry.verdict) && !entry.acted) return ["manual"];
+  // The bottle counted last can be taken back, also after a reload (#1039).
+  if (entry.acted === "bought_another" && entry.shadeId && isUuid(entry.captureId) && !entry.undoRefused) {
+    return ["undo", "bought_another"];
+  }
   if (status === "owned") return entry.shadeId ? ["bought_another"] : [];
   if (!entry.shadeId) return entry.captureId && !entry.acted ? ["add"] : [];
   if (status === "wishlist") return ["add"];

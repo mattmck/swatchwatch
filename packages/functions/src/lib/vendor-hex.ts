@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import type { HexLabelPromoteResponse, VendorHexSource } from "swatchwatch-shared";
+import { VENDOR_HEX_SOURCES, type HexLabelPromoteResponse, type VendorHexSource } from "swatchwatch-shared";
 import { recordAdminAuditEvent } from "./admin-users";
 
 /**
@@ -15,6 +15,8 @@ import { recordAdminAuditEvent } from "./admin-users";
 
 export const VENDOR_HEX_SOURCE_VENDOR: VendorHexSource = "vendor";
 export const VENDOR_HEX_SOURCE_MANUAL_LABEL: VendorHexSource = "manual_label";
+/** Picked by the user who made the polish (#1039); any vendor's color replaces it. */
+export const VENDOR_HEX_SOURCE_USER: VendorHexSource = "user";
 
 export interface ShadeVendorHexState {
   vendorHex: string | null;
@@ -28,7 +30,7 @@ export interface IngestedVendorHexPlan extends ShadeVendorHexState {
 }
 
 function asSource(value: unknown): VendorHexSource | null {
-  return value === "vendor" || value === "manual_label" ? value : null;
+  return VENDOR_HEX_SOURCES.find((source) => source === value) ?? null;
 }
 
 /**
@@ -37,7 +39,8 @@ function asSource(value: unknown): VendorHexSource | null {
  * `overwrite` is the connector's rule for vendor data: true replaces a stored hex with a new
  * non-null one, false only fills an empty one. A `manual_label` hex is never replaced; the
  * incoming vendor hex goes to `vendor_hex_previous` under the same rule, so Undo restores
- * current vendor data.
+ * current vendor data. A `user` hex is a user's pick and no vendor data: it counts as empty, so also a
+ * source that only fills replaces it (#1039).
  */
 export function planIngestedVendorHex(
   current: ShadeVendorHexState | null,
@@ -54,7 +57,8 @@ export function planIngestedVendorHex(
     return { ...state, vendorHexPrevious: previous, vendorHexChanged: false };
   }
 
-  const vendorHex = incoming && (overwrite || state.vendorHex === null) ? incoming : state.vendorHex;
+  const isEmpty = state.vendorHex === null || state.vendorHexSource === VENDOR_HEX_SOURCE_USER;
+  const vendorHex = incoming && (overwrite || isEmpty) ? incoming : state.vendorHex;
   const vendorHexSource = incoming && vendorHex === incoming ? VENDOR_HEX_SOURCE_VENDOR : state.vendorHexSource;
   return {
     vendorHex,
@@ -218,8 +222,31 @@ export async function promoteManualLabel(
 }
 
 /**
+ * Whose the hex was that a promotion replaced: a user's pick, by the audit record of the promotion, unless a
+ * vendor's color has taken its place in `vendor_hex_previous` since; else a vendor's.
+ */
+async function sourceBeforePromotion(
+  client: Pick<PoolClient, "query">,
+  shade: Pick<LockedShadeRow, "shadeId" | "vendorHexPrevious">
+): Promise<VendorHexSource> {
+  const { rows } = await client.query<{ hex: string | null; source: string | null }>(
+    `SELECT changes->'vendorHex'->>'from' AS hex, changes->'vendorHexSource'->>'from' AS source
+     FROM admin_audit_event
+     WHERE action = 'shade.vendor_hex_promote'
+       AND changes->>'shadeId' = $1::text
+       AND changes->'vendorHexSource'->>'from' IS DISTINCT FROM '${VENDOR_HEX_SOURCE_MANUAL_LABEL}'
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [shade.shadeId]
+  );
+  const [before] = rows;
+  const isUsers = before?.source === VENDOR_HEX_SOURCE_USER && before.hex === shade.vendorHexPrevious;
+  return isUsers ? VENDOR_HEX_SOURCE_USER : VENDOR_HEX_SOURCE_VENDOR;
+}
+
+/**
  * Undo a promotion on a shade, inside the caller's transaction: restore `vendor_hex_previous`
- * (`vendor_hex_source` back to `vendor`, or NULL when there was no vendor hex) and clear the
+ * (`vendor_hex_source` back to what it was, or NULL when there was no vendor hex) and clear the
  * provenance. A no-op (changed: false, no audit row) when the shade is not promoted.
  */
 export async function demoteShadeVendorHex(
@@ -233,7 +260,7 @@ export async function demoteShadeVendorHex(
     return { ok: true, body: toResponse(shade, false) };
   }
 
-  const restoredSource = shade.vendorHexPrevious ? VENDOR_HEX_SOURCE_VENDOR : null;
+  const restoredSource = shade.vendorHexPrevious ? await sourceBeforePromotion(client, shade) : null;
   const updated = await client.query<Omit<LockedShadeRow, "status">>(
     `UPDATE shade
      SET vendor_hex = $2,

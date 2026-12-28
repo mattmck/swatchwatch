@@ -301,6 +301,24 @@ test("Undo takes an added polish off the map again and puts it back in the list"
   expect(writes(mock)).toEqual(["PUT /polishes/11", "DELETE /polishes/11"]);
 });
 
+test("the ♡ switched off says where the polish went, and is no add (#1039)", async ({ page }) => {
+  const mock = await mockApi(page);
+  const wished = mock.catalog.find((polish) => polish.status === "wishlist")!;
+  // Owned before it went on the wishlist: the API puts it back with its bottles.
+  await page.route(new RegExp(`/api/polishes/${wished.id}$`), (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    expect(route.request().postDataJSON()).toMatchObject({ offWishlist: true });
+    Object.assign(wished, { status: "owned", quantity: 3 });
+    return route.fulfill({ json: { message: "", id: "1", polish: wished } });
+  });
+  await page.goto("/polishes/gaps/");
+  await square(page, LIGHT_BLUES).click();
+  await page.getByRole("button", { name: `Remove ${wished.brand} ${wished.name} from wishlist` }).click();
+  await expect(page.getByText("Back in your collection, 3 bottles")).toBeVisible();
+  await expect(page.getByText("Added to your collection")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+});
+
 test("Undo on a later visit takes the polish off the new map (#1016)", async ({ page }) => {
   const mock = await mockApi(page);
   await page.route("**/api/polishes?*availability=owned*", (route) => {

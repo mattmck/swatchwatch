@@ -2,9 +2,9 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { CaptureCheckCandidate, CaptureCheckResponse, CreateCardEdits, CreateCardModel } from "swatchwatch-shared";
 import { EMPTY_STICKY_HINTS } from "swatchwatch-shared";
-import type { CheckedVerdict, NearDupeVerdict } from "./capture-verdict";
+import type { CheckedVerdict, NearDupeVerdict, OwnedVerdict } from "./capture-verdict";
 import {
-  bottleAddQuantity,
+  addedText,
   bottleEvidence,
   echoMatchesBatch,
   photoLabel,
@@ -14,6 +14,7 @@ import {
   undoneNotice,
   verdictAfterBottleAdd,
   verdictAfterCreate,
+  verdictForPolish,
   verdictFromPickedCandidate,
   viewForSurface,
 } from "./bottle-rapid-add";
@@ -154,37 +155,66 @@ describe("bottle add verdicts", () => {
   };
   const fresh: CheckedVerdict = { ...owned, relationship: "notOwned", quantity: undefined };
 
-  it("writes one more bottle for an owned shade, else one", () => {
-    assert.equal(bottleAddQuantity(owned), 3);
-    assert.equal(bottleAddQuantity(fresh), 1);
-    assert.equal(bottleAddQuantity({ ...owned, relationship: "wishlisted" }), 1);
-    // The card said 2 and nothing; the collection has moved on since.
-    assert.equal(bottleAddQuantity(owned, { status: "owned", quantity: 4 }), 5);
-    assert.equal(bottleAddQuantity(fresh, { status: "owned", quantity: 2 }), 2);
-    assert.equal(bottleAddQuantity(fresh, { status: "wishlist", quantity: 0 }), 1);
+  it("says what an add did, from what there was and what there is", () => {
+    assert.equal(addedText({ status: "owned" }, { quantity: 3 }), "Already in your collection, you have 3 bottles");
+    assert.equal(addedText({ status: "owned" }, { quantity: 1 }), "Already in your collection");
+    for (const status of ["wishlist", "archived", null] as const) {
+      assert.equal(addedText({ status }, { quantity: 1 }), "Added to your collection");
+    }
+    // From Destash, or a retry that does not know what there was.
+    assert.equal(addedText({ status: "destash" }, { quantity: 2 }), "Added to your collection, you have 2 bottles");
+    assert.equal(addedText(null, { quantity: 3 }), "Added to your collection, you have 3 bottles");
+  });
+
+  it("changes with its polish when the shelf changed that", () => {
+    const now = (status: "owned" | "wishlist" | "archived", quantity: number, id = "7") => ({ id, status, quantity });
+    assert.deepEqual(verdictForPolish(owned, now("owned", 3)), { ...owned, quantity: 3 });
+    assert.deepEqual(verdictForPolish(fresh, now("owned", 1)), { ...owned, quantity: 1 });
+    assert.equal((verdictForPolish({ ...fresh, wishlistedNow: true }, now("wishlist", 0)) as CheckedVerdict).relationship, "wishlisted");
+    const dupe = { kind: "near_dupe", display: "A — B", shadeId: "7", gtin: "" } as unknown as NearDupeVerdict;
+    assert.deepEqual(verdictForPolish(dupe, now("owned", 1)), {
+      kind: "checked", relationship: "owned", quantity: 1, display: "A — B", shadeId: "7", gtin: "",
+    });
+    // The extra bottle can still be taken back, from the count there is now; once it has been, that is the count.
+    const counted = verdictAfterBottleAdd(owned, { inventoryItemId: "55", quantity: 3 }) as OwnedVerdict;
+    assert.deepEqual(verdictForPolish(counted, now("owned", 4)), { ...counted, previousQuantity: 3, quantity: 4 });
+    assert.equal((verdictForPolish(counted, now("owned", 4), { restored: true }) as OwnedVerdict).previousQuantity, 4);
+    // Nothing to say again: another polish, or what the card shows already.
+    for (const [verdict, polish] of [
+      [owned, now("owned", 9, "8")],
+      [owned, now("owned", 2)],
+      [fresh, now("archived", 2)],
+      [dupe, now("archived", 0)],
+    ] as const) {
+      assert.equal(verdictForPolish(verdict, polish), null);
+    }
   });
 
   it("answers an owned add with the counted-another verdict that can be undone", () => {
-    const verdict = verdictAfterBottleAdd(owned, "55");
+    const verdict = verdictAfterBottleAdd(owned, { inventoryItemId: "55", quantity: 3 });
     assert.equal(verdict.kind, "owned");
     if (verdict.kind === "owned") {
       assert.equal(verdict.previousQuantity, 2);
       assert.equal(verdict.quantity, 3);
       assert.equal(verdict.inventoryItemId, "55");
     }
+    // Five by now, though the card said two.
+    const more = verdictAfterBottleAdd(owned, { inventoryItemId: "55", quantity: 6 }) as OwnedVerdict;
+    assert.deepEqual([more.previousQuantity, more.quantity], [5, 6]);
   });
 
   it("answers a new add as added, and a wishlist purchase as matched", () => {
-    const added = verdictAfterBottleAdd(fresh, "55");
+    const added = verdictAfterBottleAdd(fresh, { inventoryItemId: "55", quantity: 1 });
     assert.deepEqual(added, {
       kind: "added",
       display: "Loud Lacquer — Pixie Dust",
       inventoryItemId: "55",
+      quantity: 1,
       shadeId: "7",
       priorOwnership: "none",
     });
     assert.equal(
-      (verdictAfterBottleAdd({ ...owned, relationship: "wishlisted" }, undefined) as { priorOwnership: string })
+      (verdictAfterBottleAdd({ ...owned, relationship: "wishlisted" }, {}) as { priorOwnership: string })
         .priorOwnership,
       "unknown",
     );
@@ -192,8 +222,7 @@ describe("bottle add verdicts", () => {
 
   it("treats a near-dupe add as a new shade", () => {
     const dupe = { kind: "near_dupe", display: "A — B", shadeId: "9", gtin: "" } as unknown as NearDupeVerdict;
-    assert.equal(bottleAddQuantity(dupe), 1);
-    assert.equal(verdictAfterBottleAdd(dupe, undefined).kind, "added");
+    assert.equal(verdictAfterBottleAdd(dupe, {}).kind, "added");
   });
 });
 
@@ -280,7 +309,7 @@ describe("the finish of a polish", () => {
     const verdict = verdictFromPickedCandidate({ captureId: "c1" } as CaptureCheckResponse, match) as CheckedVerdict;
     assert.deepEqual(verdict.finishes, ["holographic"]);
     assert.deepEqual(pickRowView(match, null).finishes, ["holographic"]);
-    const added = verdictAfterBottleAdd(verdict, "70");
+    const added = verdictAfterBottleAdd(verdict, { inventoryItemId: "70", quantity: 1 });
     const saved = savedNotice(added)!;
     const entry = shelfEntryFromVerdict(added, { captureId: "c1", now: 1 });
     for (const look of [saved, entry, undoneNotice(saved, null)]) {

@@ -60,3 +60,29 @@ export const ARCHIVE_REASON_LABELS: Readonly<Record<ArchiveReason, string>> = Ob
 export function isArchiveReason(value: unknown): value is ArchiveReason {
   return typeof value === "string" && (ARCHIVE_REASONS as readonly string[]).includes(value);
 }
+
+/**
+ * How a polish was when the client read it, sent with a change made from that (`expected` of
+ * `PUT` and `DELETE /api/polishes/{id}`). When it is no longer so the API writes nothing and answers 409 (`PolishChangedResponse`).
+ */
+export interface PolishExpectation {
+  /** `null`: on no list. */
+  status: PolishStatus | null;
+  quantity?: number;
+  /** `Polish.updatedAt`. Ignored for a polish on no list. */
+  updatedAt?: string;
+}
+
+/** The `PolishExpectation` of a polish as the API returned it. */
+export function expectationOf(polish: {
+  status?: PolishStatus | null;
+  quantity?: number | null;
+  updatedAt?: string | null;
+}): PolishExpectation {
+  if (!polish.status) return { status: null };
+  return {
+    status: polish.status,
+    ...(typeof polish.quantity === "number" ? { quantity: polish.quantity } : {}),
+    ...(polish.updatedAt ? { updatedAt: polish.updatedAt } : {}),
+  };
+}

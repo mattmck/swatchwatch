@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
 import { isUntriedInventory, resolveDisplayHex } from "swatchwatch-shared";
-import { ApiError, deletePolish, getPolishDupes, listPolishes, recalcPolishHex, updatePolish } from "@/lib/api";
+import { ApiError, getPolishDupes, listPolishes, recalcPolishHex } from "@/lib/api";
 import { type Undertone } from "@/lib/color-utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/table";
 import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
+import { NoColorNote } from "@/components/no-color-note";
 import { PolishSwatch } from "@/components/polish-tip";
 import { LogManiButton } from "@/components/log-mani-button";
 import { useUserFeatures } from "@/lib/use-user-features";
@@ -47,7 +48,8 @@ import {
   statusChangeEvent,
   type CollectionAction,
 } from "@/lib/collection-actions";
-import { onPolishChanged } from "@/lib/polish-changes";
+import { changedElsewhereMessage, changeFreshPolish, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
+import { notifyPolishChanged, onPolishChanged } from "@/lib/polish-changes";
 import {
   buildPolishesListQueryString,
   clampPageAfterLoad,
@@ -493,14 +495,10 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     [statusesKey, sortKey]
   );
 
-  /** The archive toast's reason / Undo answers (D5c): replace the row, keeping its buyUrl. */
-  const applyArchiveToastUpdate = useCallback((updated: Polish) => {
-    setPolishes((prev) => prev.map((p) => (p.id === updated.id ? keepBuyUrl(updated, p) : p)));
-    pendingWritesRef.current += 1;
-    settleWrite("archived", updated.status);
-  }, [settleWrite]);
-
-  // An add in Photo Match or on the Gap Map, undone from its toast while this list is open.
+  /** Marks this page's own changes, which its list shows already (`notifyPolishChanged`). */
+  const sourceRef = useRef({});
+  // An archive's reason or Undo, or an add in Photo Match or on the Gap Map undone from its toast while
+  // this list is open.
   useEffect(
     () =>
       onPolishChanged((changed) => {
@@ -509,37 +507,64 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         // It may not belong in this list any more, by its status or as untried.
         refreshDueRef.current = true;
         settleWrite("owned", changed.status);
-      }),
+      }, sourceRef.current),
     [settleWrite]
   );
 
-  // Optimistic inventory update (stepper, add guard). Rollback only touches the row if no newer
-  // change replaced it (see lib/collection-actions.ts).
+  /**
+   * A change was not written, because the row was out of date or the request failed. The row shows the
+   * polish as it is now, or as it was; false when only a failure is left to tell.
+   */
+  const settleRefused = useCallback(
+    (original: Polish, optimistic: Polish, err: unknown): boolean => {
+      if (err instanceof PolishChangedError) {
+        const now = keepBuyUrl(err.current, original);
+        settleWrite(original.status, now.status);
+        setPolishes((prev) => commitOptimistic(prev, original.id, optimistic, now));
+        notifyPolishChanged(now, sourceRef.current);
+        const { title, description } = changedElsewhereMessage(now);
+        toast(title, { description });
+        return true;
+      }
+      // Gone from the catalog too: read the list again, so it shows as it is now.
+      if (err instanceof ApiError && err.status === 404) refreshDueRef.current = true;
+      settleWrite(original.status, original.status);
+      setPolishes((prev) => rollbackOptimistic(prev, original.id, optimistic, original));
+      return false;
+    },
+    [settleWrite]
+  );
+
+  // Optimistic inventory update (stepper, add guard). `changeOf` is asked again about the polish as it is
+  // now, which may not be what this list shows (#1039). Rollback only touches the row if no newer change
+  // replaced it (see lib/collection-actions.ts).
   const applyInventoryChange = useCallback(
-    (original: Polish, change: Pick<PolishUpdateRequest, "quantity" | "status">) => {
+    (
+      original: Polish,
+      changeOf: (polish: Polish) => Pick<PolishUpdateRequest, "quantity" | "status">,
+      onSaved?: () => void
+    ) => {
       const polishId = original.id;
-      const optimistic = applyInventoryPatch(original, change);
+      const optimistic = applyInventoryPatch(original, changeOf(original));
       setPolishes((prev) => applyOptimistic(prev, polishId, optimistic));
       pendingWritesRef.current += 1;
 
-      updatePolish(polishId, change)
+      changeFreshPolish(original, (now) => ({ method: "update", body: changeOf(now) }))
         .then((updated) => {
           settleWrite(original.status, updated.status);
           setPolishes((prev) => commitOptimistic(prev, polishId, optimistic, keepBuyUrl(updated, original)));
-          if (change.status !== undefined && change.status !== original.status) {
-            trackEvent("collection.status_changed", statusChangeEvent(original.status, change.status, "stepper"));
+          notifyPolishChanged(updated, sourceRef.current);
+          if (updated.status !== original.status) {
+            trackEvent("collection.status_changed", statusChangeEvent(original.status, updated.status ?? null, "stepper"));
           }
-          if (isArchivingChange(original, change)) {
-            showArchivedToast({ polish: updated, onUpdated: applyArchiveToastUpdate });
-          }
+          if (updated.status && isArchivingChange(original, { status: updated.status })) showArchivedToast({ polish: updated });
+          onSaved?.();
         })
-        .catch(() => {
-          settleWrite(original.status, original.status);
-          setPolishes((prev) => rollbackOptimistic(prev, polishId, optimistic, original));
-          toast.error(`Couldn’t update ${original.brand} ${original.name}`);
+        .catch((err: unknown) => {
+          if (!settleRefused(original, optimistic, err)) toast.error(`Couldn’t update ${original.brand} ${original.name}`);
         });
     },
-    [applyArchiveToastUpdate, settleWrite]
+    [settleRefused, settleWrite]
   );
 
   const handleQuantityChange = useCallback(
@@ -558,19 +583,20 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           loadDupes: () => getPolishDupes(original.id),
           proceed: (intent) => {
             if (intent === "wishlist") {
-              applyInventoryChange(original, wishlistInsteadUpdate());
-              toast.success("Added to wishlist", {
-                description: `${original.brand} ${original.name} is on your wishlist.`,
-              });
+              applyInventoryChange(original, wishlistInsteadUpdate, () =>
+                toast.success("Added to wishlist", {
+                  description: `${original.brand} ${original.name} is on your wishlist.`,
+                })
+              );
               return;
             }
-            applyInventoryChange(original, quantityChangeUpdate(original, delta));
+            applyInventoryChange(original, (now) => quantityChangeUpdate(now, delta));
           },
         });
         return;
       }
 
-      applyInventoryChange(original, quantityChangeUpdate(original, delta));
+      applyInventoryChange(original, (now) => quantityChangeUpdate(now, delta));
     },
     [polishes, dupeHints, guardAdd, applyInventoryChange]
   );
@@ -579,8 +605,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const runCollectionAction = useCallback(
     (original: Polish, action: CollectionAction, source: QuickActionSource) => {
       const polishId = original.id;
-      const request = collectionActionRequest(original, action);
-      if (!request) return;
+      if (!collectionActionRequest(original, action)) return;
 
       const optimistic = optimisticPolish(original, action);
       setPolishes((prev) => applyOptimistic(prev, polishId, optimistic));
@@ -594,39 +619,35 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           return next;
         });
 
-      const send: Promise<Polish> =
-        request.method === "delete"
-          ? deletePolish(polishId).then(() => optimistic)
-          : updatePolish(polishId, request.body);
-
-      send
+      // From the polish as it is now, not as this row shows it.
+      changeFreshPolish(original, (now) => collectionActionRequest(now, action))
         .then((updated) => {
           settleWrite(original.status, updated.status);
           setPolishes((prev) => commitOptimistic(prev, polishId, optimistic, keepBuyUrl(updated, original)));
+          notifyPolishChanged(updated, sourceRef.current);
           if (action.kind === "set-tried") {
             trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
-          } else {
-            trackEvent(
-              "collection.status_changed",
-              statusChangeEvent(original.status, optimistic.status ?? null, source)
-            );
-            // Archiving an owned polish from the menu records `used_up`; offer the reason / Undo.
-            if (action.kind === "set-status" && isArchivingChange(original, action)) {
-              showArchivedToast({ polish: updated, onUpdated: applyArchiveToastUpdate });
-            }
+            return;
           }
+          // Asked, and kept on the wishlist.
+          if (updated.status === original.status) return;
+          trackEvent("collection.status_changed", statusChangeEvent(original.status, updated.status ?? null, source));
+          // Archiving an owned polish from the menu records `used_up`; offer the reason / Undo.
+          if (action.kind === "set-status" && isArchivingChange(original, action)) {
+            showArchivedToast({ polish: updated });
+          }
+          // The ♡ is off, and the polish is back where the user's own notes on it are.
+          const kept = action.kind === "remove-from-wishlist" ? offWishlistMessage(updated) : null;
+          if (kept) toast(kept.title, { description: kept.description });
         })
         .catch((err: unknown) => {
-          // Deleted on another device since: read the list again, so it shows as it is now.
-          if (err instanceof ApiError && err.status === 404) refreshDueRef.current = true;
-          settleWrite(original.status, original.status);
-          setPolishes((prev) => rollbackOptimistic(prev, polishId, optimistic, original));
+          if (settleRefused(original, optimistic, err)) return;
           const reason = err instanceof Error && err.message ? `: ${err.message}` : "";
           toast.error(`Couldn’t update ${original.brand} ${original.name}${reason}`);
         })
         .finally(settle);
     },
-    [applyArchiveToastUpdate, settleWrite]
+    [settleRefused, settleWrite]
   );
 
   const handleCollectionAction = useCallback(
@@ -918,6 +939,10 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           {polish.name}
                         </Link>
                         <ProductCategoryPill category={polish.productCategory} className="ml-1.5 align-middle" />
+                        {/* Above the name's link, which covers the card. */}
+                        <div className="relative z-10 w-fit empty:hidden">
+                          <NoColorNote polish={polish} returnTo={returnToHref} />
+                        </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           {!oneStatus && <StatusChip status={polish.status} />}
                           {features.maniLog && polish.isUntried && <UntriedBadge />}
@@ -1124,6 +1149,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                             price={isOwnedPolish(polish) ? null : polish}
                             className="mt-0.5 flex w-fit"
                           />
+                          <NoColorNote polish={polish} returnTo={returnToHref} />
                         </div>
                         {dupeLabel && dupeHint?.best && (
                           <div className="flex shrink-0 flex-wrap gap-1 2xl:ml-auto 2xl:justify-end">

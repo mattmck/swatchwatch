@@ -283,3 +283,18 @@ test("an empty wishlist offers no link to share; with a polish, or a link alread
   await page.reload();
   await expect(share).toHaveText(/^Share/);
 });
+
+for (const width of [375, 1280]) {
+  test(`a polish without a color says so, and one's own leads to adding one, at ${width} px (#1042)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await mockList(page, () => [
+      { ...polish(1), vendorHex: null as never, color: "Teal", ownSubmitted: true } as never,
+      { ...polish(2), vendorHex: null as never } as never,
+      polish(3),
+    ]);
+    await page.goto("/polishes/?status=owned");
+    await expect(page.getByTestId("no-color")).toHaveText(["No color yet. Add one", "No color yet."]);
+    await page.getByRole("link", { name: /^Add one/ }).click();
+    await expect(page).toHaveURL(/\/polishes\/new\/?\?id=1&returnTo=[^#]*#swatch$/);
+  });
+}

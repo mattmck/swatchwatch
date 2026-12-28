@@ -41,7 +41,8 @@ test("a catalog polish can be added from its own page", async ({ page }) => {
 
   await main.getByRole("button", { name: "Add to collection" }).click();
   await expect(main.getByText("Owned", { exact: true })).toBeVisible();
-  expect(updates).toEqual([{ quantity: 1, status: "owned" }]);
+  // With how the polish was when it was read (#1039).
+  expect(updates).toEqual([{ quantity: 1, status: "owned", expected: { status: null } }]);
   await expect(main.getByRole("button", { name: "Add to collection" })).toHaveCount(0);
   await expect(main.getByRole("button", { name: "Remove" })).toBeVisible();
   await expect(main.getByRole("button", { name: "Edit" })).toBeVisible();
@@ -138,4 +139,16 @@ test("a finish read from the photo is shown as a guess", async ({ page }) => {
   await page.reload();
   await expect(finish).toBeVisible();
   await expect(finish).not.toContainText("uessed");
+});
+
+test("a polish without a color shows no dot for one, and one's own leads to adding it (#1042)", async ({ page }) => {
+  await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [], total: 0, page: 1, pageSize: 6 } }));
+  await page.route("**/api/polishes/7", (route) =>
+    route.fulfill({ json: { ...catalogPolish, vendorHex: undefined, color: "Teal", ownSubmitted: true, status: "owned", quantity: 1 } })
+  );
+  await page.goto("/polishes/detail/?id=7");
+  const color = page.locator("dl > div").filter({ hasText: /^Color/ });
+  await expect(color).toContainText("Teal");
+  await expect(color.locator("[style*=background-color]")).toHaveCount(0);
+  await expect(color.getByRole("link", { name: /^Add one/ })).toHaveAttribute("href", /\/polishes\/new\/?\?id=7&returnTo=.*#swatch$/);
 });

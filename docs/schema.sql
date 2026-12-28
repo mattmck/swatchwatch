@@ -343,12 +343,13 @@ CREATE TABLE shade (
   catalog_authority TEXT NOT NULL DEFAULT 'brand_store' CHECK (catalog_authority IN ('brand_store', 'retailer')),
   created_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL, -- creator of a user-API shade; NULL for catalog/ingestion rows (migration 024)
   color_name TEXT,
-  vendor_hex TEXT,                               -- hex published by the vendor (e.g. Shopify variant option), or an admin-promoted manual label
+  vendor_hex TEXT,                               -- hex published by the vendor (e.g. Shopify variant option), an admin-promoted manual label, or a user's own pick
   -- vendor_hex provenance (migration 20261020024540860_shade-vendor-hex-provenance, #321/D12). 'manual_label' =
   -- promoted from a color_training_sample manual label; ingestion never overwrites it (it records the vendor's
-  -- latest value in vendor_hex_previous instead). NULL = unknown / no hex.
+  -- latest value in vendor_hex_previous instead). 'user' = picked by the user who made the polish, not the brand's:
+  -- any vendor color replaces it (migration 20261228030000000_shade-vendor-hex-user-source, #1039). NULL = unknown / no hex.
   vendor_hex_source TEXT CONSTRAINT shade_vendor_hex_source_check
-    CHECK (vendor_hex_source IS NULL OR vendor_hex_source IN ('vendor', 'manual_label')),
+    CHECK (vendor_hex_source IS NULL OR vendor_hex_source IN ('vendor', 'manual_label', 'user')),
   vendor_hex_label_id BIGINT,                    -- promoted label (FK added after color_training_sample, ON DELETE SET NULL keeps the hex)
   vendor_hex_set_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL, -- admin who promoted it
   vendor_hex_set_at TIMESTAMPTZ,                 -- last promotion / ingestion write of vendor_hex
@@ -892,7 +893,9 @@ CREATE TABLE inventory_event (
   user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
   shade_id BIGINT REFERENCES shade(shade_id) ON DELETE CASCADE,
   -- added|updated|sold|decluttered|used|used_up|... `used` = mani log; `used_up` / `decluttered` =
-  -- why an owned polish was archived (decision D5c, written by upsertInventoryItem).
+  -- why an owned polish was archived (decision D5c, written by upsertInventoryItem). `wishlisted` = it went on
+  -- the wishlist from another status. The payload of the last three holds previousStatus and previousQuantity,
+  -- what Undo and "off the wishlist" put back (#1039).
   event_type TEXT NOT NULL,
   event_payload JSONB,
   -- Manicure behind a mani-log `used` event (migration 20261017063740704_manicure-log).

@@ -21,6 +21,7 @@ import {
   type StickyHints,
 } from "swatchwatch-shared";
 import {
+  checkedFromNearDupe,
   verdictFromCheck,
   type AddedVerdict,
   type CaptureEvidenceSummary,
@@ -30,7 +31,6 @@ import {
   type OwnedVerdict,
 } from "./capture-verdict";
 import type { CaptureFrameEntry } from "./rapid-add-flow";
-import { shelfQuantity } from "./rapid-add-shelf";
 
 /** What the scan learned about an unmatched bottle, carried to the manual add form. */
 export function bottleEvidence(check: CaptureCheckResponse, gtin?: string | null): CaptureEvidenceSummary {
@@ -144,21 +144,40 @@ export function verdictFromPickedCandidate(
 }
 
 /**
- * Quantity a bottle-flow Add writes: one more bottle on an owned shade, else one. `current`: the
- * polish read again, when it may have changed since the card came up (#855); an add then never
- * lowers its count.
+ * The card's verdict after its polish was changed from somewhere else on the page (the shelf below it), or
+ * null when that changes nothing the card says: "You have 1 bottle" must not stay up when there are two.
+ * `restored`: the card's own extra bottle was taken back already.
  */
-export function bottleAddQuantity(
-  verdict: CheckedVerdict | NearDupeVerdict,
-  current?: Pick<Polish, "status" | "quantity"> | null,
-): number {
-  if (current) {
-    return shelfQuantity(
-      current,
-      verdict.kind === "checked" && verdict.relationship === "owned" ? "bought_another" : "add",
-    );
+export function verdictForPolish(
+  verdict: CaptureVerdict,
+  polish: Pick<Polish, "id" | "status" | "quantity">,
+  { restored = false }: { restored?: boolean } = {},
+): CaptureVerdict | null {
+  if (verdict.kind !== "owned" && verdict.kind !== "checked" && verdict.kind !== "near_dupe") return null;
+  if (!verdict.shadeId || verdict.shadeId !== polish.id) return null;
+  const quantity = polish.quantity ?? 1;
+  if (verdict.kind === "owned") {
+    const previousQuantity = restored ? quantity : Math.max(quantity - 1, 0);
+    if (polish.status !== "owned" || previousQuantity === verdict.previousQuantity) return null;
+    return { ...verdict, quantity, previousQuantity };
   }
-  return verdict.kind === "checked" && verdict.relationship === "owned" ? (verdict.quantity ?? 0) + 1 : 1;
+  const relationship = polish.status === "owned" ? "owned" : polish.status === "wishlist" ? "wishlisted" : "notOwned";
+  const shown = verdict.kind === "near_dupe" ? { relationship: "notOwned", quantity: undefined } : verdict;
+  if (relationship === shown.relationship && (relationship !== "owned" || quantity === shown.quantity)) return null;
+  const next: CheckedVerdict = { ...(verdict.kind === "near_dupe" ? checkedFromNearDupe(verdict) : verdict), relationship };
+  delete next.quantity;
+  delete next.wishlistedNow;
+  if (relationship === "owned") next.quantity = quantity;
+  return next;
+}
+
+/**
+ * What "Add to collection" did, for the saved line. `before`: the polish as it was just before, null when
+ * that is not known (a retry, whose first try may have been the one that added it).
+ */
+export function addedText(before: Pick<Polish, "status"> | null, now: Pick<Polish, "quantity">): string {
+  const bottles = (now.quantity ?? 1) > 1 ? `, you have ${now.quantity} bottles` : "";
+  return `${before?.status === "owned" ? "Already in" : "Added to"} your collection${bottles}`;
 }
 
 /**
@@ -167,17 +186,19 @@ export function bottleAddQuantity(
  */
 export function verdictAfterBottleAdd(
   verdict: CheckedVerdict | NearDupeVerdict,
-  inventoryItemId: string | undefined,
+  { inventoryItemId, quantity }: Pick<Polish, "inventoryItemId" | "quantity">,
 ): OwnedVerdict | AddedVerdict {
   if (verdict.kind === "checked" && verdict.relationship === "owned" && inventoryItemId) {
-    const previousQuantity = verdict.quantity ?? 0;
+    // Counted by the server from what there was then, which the card may not have known.
+    const counted = quantity ?? (verdict.quantity ?? 0) + 1;
+    const previousQuantity = counted - 1;
     return {
       kind: "owned",
       display: verdict.display,
       inventoryItemId,
       ...(verdict.shadeId ? { shadeId: verdict.shadeId } : {}),
       previousQuantity,
-      quantity: previousQuantity + 1,
+      quantity: counted,
       ...(verdict.hex ? { hex: verdict.hex } : {}),
       ...(verdict.finishes ? { finishes: verdict.finishes } : {}),
     };
@@ -187,6 +208,7 @@ export function verdictAfterBottleAdd(
     display: verdict.display,
     priorOwnership: verdict.kind === "near_dupe" || verdict.relationship === "notOwned" ? "none" : "unknown",
   };
+  if (quantity !== undefined) added.quantity = quantity;
   if (inventoryItemId) added.inventoryItemId = inventoryItemId;
   if (verdict.shadeId) added.shadeId = verdict.shadeId;
   if (verdict.hex) added.hex = verdict.hex;
@@ -263,18 +285,17 @@ export interface SavedNotice {
   failure?: string;
 }
 
+/** What an undo came to; `restored`: the polish as it is now, null when it is no longer the user's. */
+export function undoneText(restored: { status: string; quantity: number } | null): string {
+  if (!restored) return "Undone, not saved";
+  if (restored.status === "wishlist") return "Undone, back on your wishlist";
+  return restored.status === "owned" ? `Undone, you still have ${restored.quantity}` : "Undone, as it was before";
+}
+
 /** The line once a save has been taken back. */
 export function undoneNotice(saved: SavedNotice, restored: { status: string; quantity: number } | null): SavedNotice {
-  const text =
-    restored?.status === "wishlist"
-      ? "Undone, back on your wishlist"
-      : restored?.status === "owned"
-        ? `Undone, you still have ${restored.quantity}`
-        : restored
-          ? "Undone, as it was before"
-          : "Undone, not saved";
   return {
-    text,
+    text: undoneText(restored),
     display: saved.display,
     ...(saved.hex ? { hex: saved.hex } : {}),
     ...(saved.finishes ? { finishes: saved.finishes } : {}),

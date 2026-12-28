@@ -8,6 +8,7 @@ import type {
 } from "swatchwatch-shared";
 import type { EndedCaptureSession } from "./capture-failure";
 import { LOCK_ROW_SQL, ROW_UNTOUCHED_SQL } from "./capture-review-save";
+import { readSavedRow, rebaseSaveUndo } from "./capture-undo";
 import {
   CaptureSessionNotFoundError,
   CaptureSessionStateError,
@@ -208,13 +209,16 @@ export async function undoAutoAdd(
     return answer("removed", undefined, Number(row.shadeId));
   }
   if (row.status === "owned" && row.quantity > 1) {
+    const shadeId = Number(row.shadeId);
+    const held = await readSavedRow(client, userId, shadeId);
     await client.query(MARK_AUTO_ADD_UNDONE_SQL, [captureId, userId]);
     await client.query(
       `UPDATE user_inventory_item SET quantity = quantity - 1, updated_at = now()
        WHERE inventory_item_id = $1::bigint AND user_id = $2`,
       [autoAdd.inventoryItemId, userId]
     );
-    return answer("one_less", row.quantity - 1, Number(row.shadeId));
+    await rebaseSaveUndo(client, { session, userId, shadeId, held });
+    return answer("one_less", row.quantity - 1, shadeId);
   }
   return answer("kept", row.quantity);
 }

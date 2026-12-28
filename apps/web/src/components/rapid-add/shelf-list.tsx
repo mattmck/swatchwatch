@@ -8,6 +8,7 @@ import { PolishTip } from "@/components/polish-tip";
 import { Badge } from "@/components/ui/badge";
 import { manualAddHref } from "@/lib/capture-verdict";
 import { detailHref } from "@/lib/detail-href";
+import { similarText } from "@/lib/dupes";
 import { HOLD_COPY } from "@/lib/inventory-mode";
 import { entryName } from "@/lib/inventory-run";
 import {
@@ -24,6 +25,8 @@ export interface ShelfListProps {
   entries: readonly ShelfEntry[];
   /** Entry the latest scan matched an earlier one (flagged "Scanned already"). */
   repeatKey: string | null;
+  /** What the last action on an entry came to. */
+  note?: { key: string; text: string } | null;
   /** Entry whose action is in flight. */
   pendingKey: string | null;
   /** Entry the verdict card shows right now (its actions live on the card). */
@@ -164,6 +167,11 @@ export function ShelfList(props: ShelfListProps) {
                       {entry.dupe.grade === "high" ? "Close dupe of" : "Like"} your {entry.dupe.name}
                     </p>
                   )}
+                  {similarText(entry.similarCount) && <p className="text-sm text-muted-foreground">{similarText(entry.similarCount)}</p>}
+                  {/* Always there, so that what appears in it is announced. */}
+                  <p role="status" className="text-sm font-medium empty:hidden">
+                    {props.note?.key === entry.key ? props.note.text : null}
+                  </p>
                   {repeatKey === entry.key && entry.scanCount > 1 && (
                     <p role="status" className="text-sm font-medium">
                       Scanned already, {formatShelfAge(entry.firstScannedAt, now)}

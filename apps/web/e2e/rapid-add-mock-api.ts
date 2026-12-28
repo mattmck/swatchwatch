@@ -25,7 +25,7 @@ export const MATCH = {
 };
 
 export interface MockApiOptions {
-  /** The first call of this name is left open for good. */
+  /** The first call of this name (`PUT 7` for one method only) is left open for good. */
   hangs?: string;
   /** Replaces the default answers, by call name (`GET 7` for one method only). */
   answers?: Record<string, unknown>;
@@ -55,7 +55,8 @@ export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) 
     const body = isJson ? request.postDataJSON() : null;
     sent.push({ call, method: request.method(), body });
     if (offline.has(call)) return route.abort("internetdisconnected");
-    if (call === options.hangs && calls.filter((c) => c === call).length === 1) return;
+    const isHanging = (c: (typeof sent)[number]) => options.hangs === c.call || options.hangs === `${c.method} ${c.call}`;
+    if (isHanging(sent.at(-1)!) && sent.filter(isHanging).length === 1) return;
     const refused = options.refuses?.[call];
     if (refused) return route.fulfill({ status: refused.status, headers: CORS, json: { error: refused.error } });
     const bodies: Record<string, unknown> = {
@@ -77,6 +78,8 @@ export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) 
         candidates: [MATCH],
         nextFrame: null,
       },
+      // Not the user's until it is saved.
+      "GET 7": { id: "7", brand: "E2E Smoke", name: "Test Coral", status: null },
       // PUT /api/polishes/7
       "7": { id: "7", brand: "E2E Smoke", name: "Test Coral", status: body?.status ?? "owned", quantity: 1, inventoryItemId: "70" },
       dupes: { target: { shadeId: "7", finishes: [] }, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0, results: {} },
@@ -85,6 +88,44 @@ export async function mockRapidAddApi(page: Page, options: MockApiOptions = {}) 
     return route.fulfill({ status: 200, headers: CORS, json: bodies[`${request.method()} ${call}`] ?? bodies[call] ?? {} });
   });
   return { count: (call: string) => calls.filter((c) => c === call).length, offline, sent };
+}
+
+/**
+ * Polish 7 as the server keeps it, over the answers of `mockRapidAddApi`: a save with a name (`saveId`) counts
+ * once, from what there is then, and a scan's undo takes one bottle back once. `lost`: the request that lands
+ * with its answer lost, saves and undos counted together from 1. Returns the count after each request.
+ */
+export async function mockCountedPolish(
+  page: Page,
+  { status = "owned", quantity, lost }: { status?: string | null; quantity: number; lost?: number },
+) {
+  const counts: number[] = [];
+  const saves = new Set<string>();
+  const undone = new Set<string>();
+  const row = { status, quantity };
+  const polish = () => ({ id: "7", brand: "E2E Smoke", name: "Test Coral", ...row, inventoryItemId: "70" });
+  await page.route(/\/api\/(polishes\/7|capture\/[^/]+\/undo)$/, async (route) => {
+    const request = route.request();
+    const isUndo = request.url().endsWith("/undo");
+    if (request.method() === "OPTIONS") return route.fallback();
+    if (request.method() === "GET") return route.fulfill({ headers: CORS, json: polish() });
+    const body = request.postDataJSON();
+    if (isUndo) {
+      const scan = request.url().split("/").at(-2)!;
+      if (!undone.has(scan)) row.quantity -= 1;
+      undone.add(scan);
+    } else if (!saves.has(body.saveId)) {
+      saves.add(body.saveId);
+      const held = row.status === "owned" ? row.quantity : 0;
+      if (body.status === "owned") Object.assign(row, { status: "owned", quantity: body.addBottle ? held + 1 : Math.max(held, 1) });
+      else if (row.status !== "owned") row.status = body.status;
+    }
+    counts.push(row.quantity);
+    if (counts.length === lost) return route.abort("connectionreset");
+    const undo = { captureId: CAPTURE_ID, shadeId: "7", restored: { ...row }, shadeDeleted: false };
+    return route.fulfill({ headers: CORS, json: isUndo ? undo : polish() });
+  });
+  return counts;
 }
 
 /** Uploads the front-of-bottle drawing the way a user does. */

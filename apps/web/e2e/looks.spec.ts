@@ -346,6 +346,24 @@ for (const { name, phone, use } of SIZES) {
       await expect(page).not.toHaveURL(/swap=/);
     });
 
+    test("What to add cannot move a polish bought in another tab to the wishlist (#1039)", async ({ page }) => {
+      await mockApi(page);
+      const writes: string[] = [];
+      await page.route("**/api/polishes/10/dupes*", (route) =>
+        route.fulfill({ json: { target: { shadeId: "10", finishes: [] }, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0 } })
+      );
+      await page.route("**/api/polishes/10", (route) => {
+        if (route.request().method() !== "GET") writes.push(route.request().method());
+        return route.fulfill({ json: { ...PINK, status: "owned", quantity: 2 } });
+      });
+      await page.goto(URL_BERRY);
+      await card(page).getByRole("button", { name: /^What to add/ }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Wishlist: Pink Pop" }).click();
+      await expect(page.getByText("OPI Pink Pop is already in your collection")).toBeVisible();
+      await expect(page.getByText("Added to wishlist")).toHaveCount(0);
+      expect(writes).toEqual([]);
+    });
+
     test("a saved look opens with its polishes, order and shopping list", async ({ page }) => {
       const api = await mockApi(page);
       await page.goto(URL_BERRY);

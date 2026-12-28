@@ -21,6 +21,7 @@ for (const [device, viewport] of [["phone", { width: 375, height: 812 }], ["desk
       await expect(found).toContainText("Similar to 2 you own. Add it to your collection");
       await expect(page.getByText("New to you — but close")).toHaveCount(0);
       expect(api.inventory.size).toBe(0);
+      await expect(page.locator("[data-shelf-entry]")).toContainText("Similar to 2 you own");
       await found.getByRole("button", { name: "Add to collection" }).click();
       await expect.poll(() => api.inventory.get("1")?.quantity).toBe(1);
     });

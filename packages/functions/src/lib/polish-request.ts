@@ -76,6 +76,12 @@ export function parsePolishBody(body: Record<string, unknown>): PolishCreateRequ
 
   if (body.retry !== undefined && typeof body.retry !== "boolean") throw invalid("retry must be true or false");
 
+  if (body.undoAdd !== undefined && typeof body.undoAdd !== "boolean") throw invalid("undoAdd must be true or false");
+
+  if (body.quantityTyped !== undefined && typeof body.quantityTyped !== "boolean") {
+    throw invalid("quantityTyped must be true or false");
+  }
+
   const { quantity } = body;
   if (
     quantity !== undefined &&
