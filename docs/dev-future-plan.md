@@ -5,7 +5,7 @@ harmonies, account. Everything else was hidden, not deleted (`docs/mvp-launch-pl
 This plan brings each hidden feature to the standard the beta path reached, on a branch line of its
 own. Tracking issue: #963.
 
-**Status: approved by the owner on 2026-12-26. Waves 0 to 3 and the third pass are merged, and `dev` was merged into this line on 2026-12-28 (#1032, section 10). Next: pass 4, a fresh audit of the merged line in the new look.**
+**Status: approved by the owner on 2026-12-26. Waves 0 to 3, three passes and the merge of `dev` are in. Pass 4 (2026-12-28): a third audit found three data-loss blockers, which are fixed here and are still on `dev`; four of its lanes are merged and two are running (section 10).**
 
 ## 1. Rules of this track
 
@@ -242,6 +242,17 @@ the PR what changes for those callers.
 
 **Now**
 
+0. **Open, and yours: do the data-loss fixes go to the beta (`dev`) before the join?** The third
+   audit (2026-12-28) found three blockers on the merged line, and by comparing code, not by
+   running `dev`, the same code is on the release line: (B1) archive a polish with 3 bottles, tap
+   Undo, and 1 comes back; (B3) heart on, then heart off, on an archived polish deletes its notes,
+   rating and tags with no question; (B2) an old row on the polish list or a polish's page can turn
+   an owned polish into a wishlist one or reset its count. B1 and B3 need one device and two taps.
+   All three are fixed on this line (#1047). Color Search's wrong "No match" and hidden nearer
+   polishes (#1044), and the near-dupe warning that stops an add for plainly different colors
+   (#1046), are on `dev` as well. Each fix has a "For the beta" section saying what a port needs:
+   `docs/agents/completed/1039-writes-pass4.md`, `1040-color-search-pass4.md` (deploy the API
+   before the web app), `1041-dupes-add-import-pass4.md`. This track has changed nothing on `dev`.
 1. **Share links are reachable in the beta.** The GitHub variables `SHAREABLE_WISHLIST_ENABLED` and
    `SHAREABLE_LOOKS_ENABLED` read `true` for dev and prod; the launch plan says off. The running
    apps were not checked. Yours to set.
@@ -324,6 +335,15 @@ its PR; say so to change one)
 | 44 | Merge (#1032): Rapid Add has one undo story from three (`dev`'s saved-line undo, the automatic add's undo, the review's take-back): whichever comes first closes the others; none deletes a row with the user's notes, rating, price or photo | As merged |
 | 45 | Merge (#1032): `dev`'s look is the visual language; this line's bottom bar, safe areas, toasts at the bottom right and dialog focus are kept on every page, the beta's included; "star average" in words; `dev`'s footer on shared pages | As merged |
 | 46 | Merge (#1032): the landing page's "Not in the beta yet" list names the Gap Map, which is built on this line | Left; change at the join |
+| 47 | Writes (#1047): a polish that was owned before it was wishlisted goes back to owned with its stored count when the heart goes off, even months later (the toast names the count); a time limit is the alternative | As built |
+| 48 | Writes (#1047): a wishlist or archived polish that becomes owned starts at 1 bottle, whatever count it kept; the edit form shows 1 with a note, and a number typed there is taken as typed | As built |
+| 49 | Writes (#1047): a color a user picked is said to be "picked by you" (to others, "picked by a user"), never "from the brand", and a feed's color replaces it. The migration marks the colors of private polishes and of users' polishes now in the catalog whose color has no recorded source; a few of those an admin may have typed | As built |
+| 50 | Dupes (#1046): an add is stopped only for a close dupe (same color to the eye, same finish); looser matches are a line, "Similar to 3 you own". One constant, `DUPE_STOP_GRADE`. With 700 owned it still stops 39% of catalog shades, because many share a color exactly; not stopping when a finish is unknown would lower that and miss some true dupes | Stop on close only |
+| 51 | Dupes (#1046): inventory mode adds a bottle that is only similar to one owned, without asking, and says "Similar to 2 you own"; only a close dupe holds a bottle. The flag is still off | As built |
+| 52 | Import (#1046): may an import lower a bottle count without asking? The review now names every count it would lower before anything is written | Counting unchanged |
+| 53 | Color Search (#1044): "Buy" respects the brand and finish filters and "Have" ignores them, as before; the list follows a dragged color, and a late answer never clears a newer failure | As built |
+| 54 | Expo (#1045): adding an owned polish by name asks "Add another bottle / View polish / Cancel"; the web adds the bottle without asking. Should they match? Still missing in the app: Trending now, inventory mode, opening and sharing a saved look, "Not for me", catalog suggestions in the add form, a mani calendar, matching one area of a photo | Yours |
+| 55 | The bottom bar: should Rapid Add stay filled on every page? (asked by the third audit) | Stays |
 
 **Blocked on you**
 
@@ -354,6 +374,7 @@ its PR; say so to change one)
 | `20261227104919633_inventory-mode.sql` | #1018 | The `inventoryMode` row in `feature_flag`, **disabled**; five `capture_session` columns (`matched_shade_id`, three for the automatic add and its undo, `review_save`) | Keep the flag off |
 | `20261227111026000_manicure-look.sql` | #1021 | `manicure.look_key` and `look_name` (nullable) | Re-stamp if `dev` has later migrations |
 | `20261227140504028_barcode-corrections.sql` | #1025 | Who retired or moved a shared barcode and when; a table of dismissed promotion candidates; `barcode.*` audit actions. Down deletes retired rows | Re-stamp if `dev` has later migrations |
+| `20261228030000000_shade-vendor-hex-user-source.sql` | #1047 | `shade.vendor_hex_source` may be `user`; a backfill marks user-picked colors (row 49). Down clears the mark | Re-stamp if `dev` has later migrations |
 
 **Order at the join (seen 2026-12-27).** `dev` has four migrations stamped `20261227002300000` to
 `20261227021700000`. They sort after this line's first (`20261226232106956_feature-flags`) and before
@@ -572,3 +593,40 @@ in the admin review queue; round dots in the dashboard's most-worn and cost-per-
 has them too). Known and left: a toast can cover the end of the mani form for its few seconds; the
 Expo add screen sends no `retry`. Local databases that ran this line before the merge stop at an
 out-of-order migration and are rebuilt, not patched.
+
+### Pass 4 (2026-12-28): a third audit of the merged line, then six lanes
+
+The audit (`audit3-dev-future.md` in the shared notes folder, at `66cd8cd3`) found 3 blockers, 9
+important, 26 minor and 12 ideas, each blocker and important finding reproduced in a browser and
+read back from the database. Earlier fixes it re-tested held; the browser suite ran twice at 604
+passed with no flaky test; no page took over a second on the large catalog.
+
+| Lane | PR | What changed | Verified by the coordinator | Found by review, fixed before merge |
+|---|---|---|---|---|
+| A. Writes | #1047 | **The three blockers.** An archive stores the status and count it replaced, and Undo restores them once. Every status or count write from a row reads first (`fresh-row.ts`) and sends an optional `expected` condition; the server refuses with 409 `polish_changed` when the polish changed. A heart turned off puts a polish back where it was (owned or archived) and never deletes a row that holds the user's details without asking (409 `polish_has_details`). Rapid Add's saves are named and counted once on the server; the old `finalize` route follows the one-bottle rule. The source of every color is said in words | Own database, the final head before the fix round: in the browser at 375 px, archived a polish with 3 bottles, a note and a rating, tapped Undo: owned, 3, no event; on the API, archived → wishlist → heart off: archived with note and rating; a stale write refused; a plain delete of a row with details refused; another user's delete 404. The fix round's migration read | **Two Undo taps in inventory mode could delete a polish with several bottles**; **the edit form showed 3 bottles and saved 1**; the Gap Map called a heart-off an add; an undone archive of a wishlist row recorded a false origin; a user's picked color could later read "from the brand". The lane's own second review had found eight more |
+| B. Color Search | #1044 | "No match" is said only from a new route, `GET /api/catalog/nearest-colors`, which finds the nearest polish the user does not own for each color on its own (the old page judged up to 24 colors on one page of 120 rows). The list shows the API's order; the browser ranks only the fully loaded owned collection. Failures say so with Try again; offline says so. Closes #1028 on the web | The final head: the route answered for two colors, 401 signed out, 400 for 129 colors; the page at 375 px showed the closest polish and the ranked list with no overflow. Not the large-catalog numbers | A late older answer hid a newer failure (CodeRabbit); my instruction to abort older requests stopped the list following a drag on a slow connection, and was reversed; a failure hidden with the panel folded; Back lost the picked color (reproduced on the old build). CodeRabbit: 5, all resolved |
+| C. Dupes, add form, import | #1046 | The near-dupe rule (decision rows 50 and 51); the add form says what is true and what the server did; a polish without a color says "No color yet. Add one"; the import review names every count it would lower, by the write's own lookup | The built rule on nine pairs: lavender and dusty rose, pale pink and pale grey, navy and black do not match; the same hex in the same finish stops; creme against glitter is only similar; order never matters. Not the add form or import in a browser | **Inventory mode added "similar" bottles on the first scan but held them after a pick, and the PR said neither**; the import review missed a count lowered through a catalog twin; the finish rule depended on list order; the tests did not pin the new limits |
+| E. Expo parity | #1045 | A mani keeps its look; Undo of a deleted mani; the Looks main-button rule; worn facts and rename; "Looks with this polish"; add-form messages from the server's answer; color search in the API's order (closes #1028); one write path | Nothing on a screen. CI (583 tests), the review | **A one-tap Undo said "undone" while the mani stayed**; **"Remove from wishlist" still deleted a purchase date, size or nail photo unasked**; "I own it" brought back an old count; "Copy list" carried the user's private name for a look |
+| D. Hidden pages in the new look | #1042 | Running when this record was written | — | — |
+| F. Expo follows the new rules | #1051 | Running when this record was written | — | — |
+
+On the release line too (by comparing code with `origin/dev`, never by running it): B1, B2, B3,
+the two Rapid Add count overwrites, the color-source wording, every Color Search defect above
+including the offline one, the near-dupe warning, the color-less save. See item 0 of section 7.
+
+Not verified in pass 4: a real phone or camera, Safari, a screen reader, a real sign-in, anything
+in Azure, every Expo change on a device, inventory mode beyond its specs, AI label reading (the
+replay has no answers for the browser's photos). The coordinator drove one path per blocker; the
+fix rounds were checked by CI and, for lanes A and B, by the agents' own browser runs.
+
+Left open by pass 4: the Expo app does not yet send the write condition, decides a heart-off by
+itself, and still asks about any dupe (lane F); the web copies of several rules the Expo app had
+to rewrite belong in `packages/shared`; the ideas list, with the audit's advice to build "the
+pile" first, started from Rapid Add's shelf.
+
+Process notes: two usage limits stopped agents mid-round (a five-hour and a weekly one); each was
+resumed by a message from its saved state, with uncommitted work intact, and one had left its
+local servers running. One agent ended its own hung test with a name pattern that could have
+matched another session's run; briefs now say "by task id or your own process id, never a name
+pattern". A lane that changes a shared rule (the dupe grade, the write condition) names every
+consumer in its report, and the coordinator carries the list to the next lane.
