@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { finalizeCapture, getCurrentUserId, getPolishDupeHints, getPolish, takeBackCaptureSave, updatePolish } from "@/lib/api";
+import { changeFreshPolish } from "@/lib/fresh-row";
+import { notifyPolishChanged } from "@/lib/polish-changes";
+import { undoCaptureSave } from "@/lib/rapid-add-api";
 import { trackEvent } from "@/lib/telemetry";
 import { readStickyHints, safeLocalStorage } from "@/lib/sticky-hints-store";
 import { safeSessionStorage } from "@/lib/add-guard";
@@ -13,6 +16,7 @@ import {
 } from "@/lib/rapid-add-flow";
 import {
   EMPTY_SHELF,
+  isUuid,
   manualSaveNotice,
   readShelf,
   safeShelfStorage,
@@ -29,6 +33,8 @@ import {
   type ShelfEntry,
   type ShelfTelemetryAction,
 } from "@/lib/rapid-add-shelf";
+import { undoneText } from "@/lib/bottle-rapid-add";
+import { bottlesText } from "@/lib/inventory-status";
 import type { BottleScan } from "@/hooks/rapid-add/use-bottle-scan";
 
 /** The shelf: every result so far, kept for the user across visits, with its quick actions. */
@@ -49,8 +55,8 @@ export function useScanShelf(scan: BottleScan) {
   const [shelfKey, setShelfKey] = useState<string | null>(null);
   const [shelfPendingKey, setShelfPendingKey] = useState<string | null>(null);
   const [shelfError, setShelfError] = useState<string | null>(null);
-  /** Bottle count a shelf action is setting, by entry: a retry sets the same one, never one more. */
-  const shelfTargetRef = useRef(new Map<string, number>());
+  /** What the last action on an entry came to, said in its row. */
+  const [shelfNote, setShelfNote] = useState<{ key: string; text: string } | null>(null);
   const shelfRef = useRef(shelf);
   useEffect(() => {
     shelfRef.current = shelf;
@@ -134,7 +140,7 @@ export function useScanShelf(scan: BottleScan) {
   }, [session.verdict, session.quantityRestored, session.captureId, shelfKey, trackShelf, checkShelfDupe, dupeCheckedRef]);
 
   /**
-   * The save of an entry of an inventory run (#533). It is named, and the name is on the shelf before
+   * The save of an entry whose scan the server knows. It is named, and the name is on the shelf before
    * it is sent: the server writes a named save once, counts from the polish as it is then, and can
    * take it back. False with a message when nothing was saved, or not what was asked.
    */
@@ -173,10 +179,14 @@ export function useScanShelf(scan: BottleScan) {
     if (action === "wishlist" && updated.status === "owned") {
       // The API keeps an owned polish owned, whatever a scan's Wishlist asks (#851).
       dispatchShelf({ type: "acted", key, acted: "added", quantity: updated.quantity });
+      notifyPolishChanged(updated);
       setShelfError("You own this one now, so it stays in your collection.");
       return false;
     }
     dispatchShelf({ type: "acted", key, acted, quantity: status === "owned" ? updated.quantity : undefined });
+    // The same bottle's card can be open above the shelf.
+    notifyPolishChanged(updated);
+    if (action === "bought_another") setShelfNote({ key, text: `You now have ${bottlesText(updated) ?? "1 bottle"}.` });
     return true;
   }
 
@@ -185,41 +195,36 @@ export function useScanShelf(scan: BottleScan) {
     setShelfPendingKey(entry.key);
     if (entry.shadeId) shelfSavedRef.current.add(entry.shadeId);
     setShelfError(null);
+    setShelfNote(null);
     setLateFailure(null);
     // The saved line's Undo is for the save before this one.
     setNotice((current) => (current?.captureId && current.captureId === entry.captureId ? { ...current, captureId: undefined } : current));
     trackShelf(action, entry);
     const captureId = entry.captureId ?? undefined;
     try {
-      if (entry.run !== undefined && captureId) {
+      if (isUuid(captureId) && (entry.shadeId || entry.run !== undefined)) {
         if (!(await saveNamed({ ...entry, captureId }, action))) return false;
       } else if (entry.shadeId) {
-        // The entry can be days old: act on the polish as it is now.
-        const current = await withTimeout(getPolish(entry.shadeId), QUICK_REQUEST_TIMEOUT_MS);
-        if (action === "wishlist") {
-          if (current.status === "owned") {
-            setShelfError("You own this one now, so it stays in your collection.");
-            return false;
-          }
-          await withTimeout(updatePolish(entry.shadeId, { status: "wishlist", captureId }), QUICK_REQUEST_TIMEOUT_MS);
-          dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
-        } else {
-          const tried = shelfTargetRef.current.get(entry.key);
-          const quantity =
-            tried === undefined ? shelfQuantity(current, action) : Math.max(tried, shelfQuantity(current, "add"));
-          shelfTargetRef.current.set(entry.key, quantity);
-          const updated = await withTimeout(
-            updatePolish(entry.shadeId, { status: "owned", quantity, captureId }),
-            QUICK_REQUEST_TIMEOUT_MS,
-          );
-          shelfTargetRef.current.delete(entry.key);
-          dispatchShelf({
-            type: "acted",
-            key: entry.key,
-            acted: action === "add" ? "added" : "bought_another",
-            quantity: updated.quantity ?? quantity,
-          });
+        // No scan to count by. The entry can be days old: act on the polish as it is now.
+        const shown = await withTimeout(getPolish(entry.shadeId), QUICK_REQUEST_TIMEOUT_MS);
+        if (action === "wishlist" && shown.status === "owned") {
+          setShelfError("You own this one now, so it stays in your collection.");
+          return false;
         }
+        const updated = await withTimeout(
+          changeFreshPolish(shown, (now) => ({
+            method: "update",
+            body: action === "wishlist" ? { status: "wishlist" } : { status: "owned", quantity: shelfQuantity(now, action) },
+          })),
+          QUICK_REQUEST_TIMEOUT_MS,
+        );
+        dispatchShelf({
+          type: "acted",
+          key: entry.key,
+          acted: action === "add" ? "added" : action === "wishlist" ? "wishlisted" : "bought_another",
+          quantity: action === "wishlist" ? undefined : updated.quantity,
+        });
+        notifyPolishChanged(updated);
       } else if (action === "add" && captureId) {
         // A barcode SKU without a shade: only its capture session can add it.
         const res = await withTimeout(finalizeCapture(captureId), MATCH_REQUEST_TIMEOUT_MS);
@@ -241,6 +246,39 @@ export function useScanShelf(scan: BottleScan) {
     }
   }
 
+  /**
+   * Take back the bottle "I bought another" counted, also after a reload: the server knows it by its scan.
+   * It takes one bottle off what there is now, once, so a repeat after a lost answer changes nothing more.
+   */
+  async function handleShelfUndo(entry: ShelfEntry): Promise<void> {
+    if (!entry.captureId) return;
+    setShelfPendingKey(entry.key);
+    setShelfError(null);
+    setShelfNote(null);
+    trackShelf("undo", entry);
+    try {
+      const { captureId } = entry;
+      const undone = await withTimeout(undoCaptureSave(captureId, { takeOneBottle: true, pendingSaveId: entry.attempt?.id }), QUICK_REQUEST_TIMEOUT_MS);
+      const { restored, shadeDeleted } = undone;
+      dispatchShelf({ type: "undone", captureId, restored, shadeDeleted });
+      setShelfNote({ key: entry.key, text: undoneText(restored) });
+      if (entry.shadeId && !shadeDeleted) {
+        void getPolish(entry.shadeId).then(notifyPolishChanged, () => undefined);
+      }
+      void loadSnapshot();
+    } catch (error) {
+      if ((error as { status?: unknown }).status === 409 && error instanceof Error) {
+        // Changed since, or not a save the server can take back: trying again cannot work.
+        dispatchShelf({ type: "undo_refused", key: entry.key });
+        setShelfError(error.message);
+      } else {
+        setShelfError(actionFailureMessage("undo", error));
+      }
+    } finally {
+      setShelfPendingKey(null);
+    }
+  }
+
   /** `run`: the inventory run in progress, whose bottles can still be undone. */
   function handleClearShelf(run: string | null = null) {
     trackShelf("clear");
@@ -256,8 +294,10 @@ export function useScanShelf(scan: BottleScan) {
     shelfPendingKey,
     shelfError,
     setShelfError,
+    shelfNote,
     trackShelf,
     handleShelfAction,
+    handleShelfUndo,
     handleClearShelf,
   };
 }

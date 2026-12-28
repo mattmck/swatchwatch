@@ -41,7 +41,8 @@ test("a catalog polish can be added from its own page", async ({ page }) => {
 
   await main.getByRole("button", { name: "Add to collection" }).click();
   await expect(main.getByText("Owned", { exact: true })).toBeVisible();
-  expect(updates).toEqual([{ quantity: 1, status: "owned" }]);
+  // With how the polish was when it was read (#1039).
+  expect(updates).toEqual([{ quantity: 1, status: "owned", expected: { status: null } }]);
   await expect(main.getByRole("button", { name: "Add to collection" })).toHaveCount(0);
   await expect(main.getByRole("button", { name: "Remove" })).toBeVisible();
   await expect(main.getByRole("button", { name: "Edit" })).toBeVisible();

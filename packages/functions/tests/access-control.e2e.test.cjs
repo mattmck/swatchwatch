@@ -174,7 +174,7 @@ async function deleteTestPolishes(headers) {
   if (!res || res.status !== 200 || !Array.isArray(res.body?.polishes)) return;
   for (const p of res.body.polishes) {
     if (p.brand === TEST_BRAND) {
-      await api(`/polishes/${p.id}`, { method: "DELETE", headers }).catch(() => {});
+      await api(`/polishes/${p.id}`, { method: "DELETE", headers, body: { confirmed: true } }).catch(() => {});
     }
   }
 }
@@ -201,9 +201,9 @@ test("access control e2e: users cannot access or modify each other's data", asyn
     }
     await db.end().catch(() => {});
     if (shadeId) {
-      await api(`/polishes/${shadeId}`, { method: "DELETE", headers: OWNER }).catch(() => {});
+      await api(`/polishes/${shadeId}`, { method: "DELETE", headers: OWNER, body: { confirmed: true } }).catch(() => {});
       // The attacker's PUT may have created an inventory row of its own for the shade.
-      await api(`/polishes/${shadeId}`, { method: "DELETE", headers: ATTACKER }).catch(() => {});
+      await api(`/polishes/${shadeId}`, { method: "DELETE", headers: ATTACKER, body: { confirmed: true } }).catch(() => {});
     }
     await deleteTestPolishes(OWNER);
     await deleteTestPolishes(ATTACKER);
@@ -472,7 +472,7 @@ test("access control e2e: users cannot access or modify each other's data", asyn
   // DELETE runs before PUT: PUT upserts a row into the *attacker's own* inventory, after which an
   // attacker DELETE would legitimately remove that row.
   await t.test("attacker DELETE is rejected and the owner's row survives", async () => {
-    const res = await api(`/polishes/${shadeId}`, { method: "DELETE", headers: ATTACKER });
+    const res = await api(`/polishes/${shadeId}`, { method: "DELETE", headers: ATTACKER, body: { confirmed: true } });
     assertRejected(res, "attacker DELETE");
     assertOwnerRowUnchanged(await ownerView(), "after attacker DELETE");
   });

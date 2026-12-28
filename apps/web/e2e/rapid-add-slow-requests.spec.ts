@@ -56,10 +56,11 @@ test("the check never answers: Find match checks the same scan again", async ({ 
 });
 
 test("the add never answers: the match stays up and Try again adds it", async ({ page }, info) => {
-  const api = await mockApi(page, "7");
+  const api = await mockApi(page, "PUT 7");
+  const saves = () => api.sent.filter((call) => call.call === "7" && call.method === "PUT");
   await uploadFront(page);
   await page.getByRole("button", { name: "Add to collection" }).click();
-  await expect.poll(() => api.count("7")).toBe(1);
+  await expect.poll(() => saves().length).toBe(1);
 
   await page.clock.fastForward(QUICK_REQUEST_TIMEOUT_MS);
   await expect(alert(page)).toContainText("Couldn't add it to your collection: it took too long. Try again.");
@@ -69,7 +70,10 @@ test("the add never answers: the match stays up and Try again adds it", async ({
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("You don't own this yet")).toBeHidden();
   await expect(alert(page)).toHaveCount(0);
-  expect(api.count("7")).toBe(2);
+  // The same save again, by its name: the server counts it once (#1039).
+  expect(saves()).toHaveLength(2);
+  expect(saves()[1].body).toEqual(saves()[0].body);
+  expect(saves()[0].body?.saveId).toBeTruthy();
 });
 
 test("the create never answers: Try again sends it again and shows the polish the server saved", async ({ page }, info) => {

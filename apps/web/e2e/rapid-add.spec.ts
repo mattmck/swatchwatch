@@ -31,7 +31,7 @@ async function removeFromCollection(request: APIRequestContext, shadeId: string)
   const current = await request.get(`${API}/polishes/${shadeId}`, { headers: USER });
   expect(current.status(), await current.text()).toBe(200);
   if (!(await current.json()).inventoryItemId) return;
-  const removed = await request.delete(`${API}/polishes/${shadeId}`, { headers: USER });
+  const removed = await request.delete(`${API}/polishes/${shadeId}`, { headers: USER, data: { confirmed: true } });
   expect(removed.status(), await removed.text()).toBe(200);
 }
 

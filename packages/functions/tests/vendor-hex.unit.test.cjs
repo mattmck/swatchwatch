@@ -126,6 +126,16 @@ describe("planIngestedVendorHex", () => {
     assert.equal(planIngestedVendorHex(promoted, null, true).vendorHexPrevious, "#111111");
   });
 
+  it("takes a user's pick for empty: any vendor's color replaces it (#1039)", () => {
+    const picked = { vendorHex: "#2A9D8F", vendorHexSource: "user", vendorHexPrevious: null };
+    for (const overwrite of [true, false]) {
+      assert.deepEqual(planIngestedVendorHex(picked, "#222222", overwrite), {
+        vendorHex: "#222222", vendorHexSource: "vendor", vendorHexPrevious: null, vendorHexChanged: true,
+      });
+    }
+    assert.deepEqual(planIngestedVendorHex(picked, null, true), { ...picked, vendorHexChanged: false });
+  });
+
   it("keeps an unknown source when the ingest brings no vendor hex", () => {
     const unknown = { vendorHex: "#333333", vendorHexSource: null, vendorHexPrevious: null };
     assert.equal(planIngestedVendorHex(unknown, null, true).vendorHexSource, null);
@@ -203,6 +213,10 @@ function fakeDb({ label, shade }) {
           : { ...state.shade, vendorHex: params[1], vendorHexSource: params[2], vendorHexLabelId: null, vendorHexPrevious: null };
         return { rows: [state.shade] };
       }
+      if (sql.includes("FROM admin_audit_event")) {
+        const from = state.audits.filter(({ changes }) => changes.vendorHexSource.from !== "manual_label").at(-1)?.changes;
+        return { rows: from ? [{ hex: from.vendorHex.from, source: from.vendorHexSource.from }] : [] };
+      }
       if (sql.includes("INSERT INTO admin_audit_event")) {
         state.audits.push({ actor: params[0], target: params[1], action: params[2], changes: JSON.parse(params[3]) });
         return { rows: [] };
@@ -215,6 +229,18 @@ function fakeDb({ label, shade }) {
 
 const baseShade = { shadeId: "5", status: "active", vendorHex: "#111111", vendorHexSource: "vendor", vendorHexLabelId: null, vendorHexPrevious: null };
 const approved = { labelId: "9", shadeId: "5", hex: "#ABCDEF", trainingStatus: "approved" };
+
+describe("promoting over a user's pick (#1039)", () => {
+  it("gives it back as theirs, and a vendor's color that came meanwhile as the vendor's", async () => {
+    for (const [previous, source] of [["#111111", "user"], ["#222222", "vendor"]]) {
+      const db = fakeDb({ label: approved, shade: { ...baseShade, vendorHexSource: "user" } });
+      await promoteManualLabel(db.client, 9, 3);
+      db.shade.vendorHexPrevious = previous;
+      const undo = await demoteShadeVendorHex(db.client, 5, 3);
+      assert.deepEqual([undo.body.vendorHex, undo.body.vendorHexSource], [previous, source]);
+    }
+  });
+});
 
 describe("promoteManualLabel", () => {
   it("promotes, keeps the previous vendor hex and writes one audit row", async () => {

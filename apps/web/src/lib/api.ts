@@ -74,6 +74,8 @@ import type {
   PolishCreateRequest,
   PolishCreateResponse,
   PolishUpdateRequest,
+  PolishDeleteRequest,
+  PolishDeleteResponse,
   PolishListResponse,
   PolishFilters,
   GapSquaresResponse,
@@ -502,12 +504,18 @@ export async function updatePolish(id: string | number, data: PolishUpdateReques
   return handleResponse<Polish>(response);
 }
 
-export async function deletePolish(id: string | number): Promise<{ message: string; id: number }> {
+/**
+ * Takes a polish off the user's list. `offWishlist`: only the ♡ goes; a polish with something of the user's
+ * own on it is back where it was, and the answer's `polish` says where. Else a row with the user's own
+ * details is deleted only when they were asked (`confirmed`), and only while it is as `expected`.
+ */
+export async function deletePolish(id: string | number, request: PolishDeleteRequest = {}): Promise<PolishDeleteResponse> {
   const response = await fetch(`${API_BASE_URL}/polishes/${id}`, {
     method: "DELETE",
-    headers: await getAuthHeaders(),
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify(request),
   });
-  return handleResponse<{ message: string; id: number }>(response);
+  return handleResponse<PolishDeleteResponse>(response);
 }
 
 /** The mani form cannot be closed while it saves, so no request of it may wait for ever. */

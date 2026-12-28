@@ -1,5 +1,6 @@
 import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
 import { isUntriedInventory } from "swatchwatch-shared";
+import { heldBottles } from "./inventory-status";
 
 /**
  * Row-level collection actions for the `/polishes` table (issue #262): status quick actions
@@ -12,15 +13,19 @@ import { isUntriedInventory } from "swatchwatch-shared";
 export type CollectionAction =
   /** Move the row to a status (creates the inventory row for a catalog-only polish). */
   | { kind: "set-status"; status: PolishStatus }
-  /** Take a wishlist polish off the wishlist: deletes the inventory row (back to catalog-only). */
+  /** Take a wishlist polish off the wishlist: back to where it was before, or on no list. */
   | { kind: "remove-from-wishlist" }
   /** Record the date the polish was first tried (`YYYY-MM-DD`), or `null` to mark it untried. */
   | { kind: "set-tried"; date: string | null };
 
-/** How an action reaches the API: a `PUT /api/polishes/{id}` body, or a `DELETE`. */
+/**
+ * How an action reaches the API: a `PUT /api/polishes/{id}` body, or a `DELETE`. A delete takes the user's
+ * own details only when they were asked (`confirmed`); of a wishlist polish it only switches the ♡ off, and
+ * the polish goes back to where it was (`lib/fresh-row.ts`).
+ */
 export type CollectionActionRequest =
   | { method: "update"; body: PolishUpdateRequest }
-  | { method: "delete" };
+  | { method: "delete"; confirmed?: boolean };
 
 /** Fields an action can change on a row. */
 export type InventoryPatch = Partial<Pick<Polish, "status" | "quantity" | "triedAt">>;
@@ -46,16 +51,17 @@ export function isValidTriedDate(value: string, today: string = localIsoDate()):
 /**
  * The fields a status change writes.
  *
- * - `owned` / `destash` (bottles you physically have) keep the bottle count, with at least one.
- * - `wishlist` / `archived` leave `quantity` alone: it is ignored while the polish is not owned,
- *   and "own it again" restores it (at least one).
+ * - `owned` / `destash` (bottles you physically have) keep the bottle count between them, with at least one.
+ *   A wishlist or archived polish holds no bottles, whatever count it kept: owning it again is one (#1039).
+ *   Only the Undo of an archive brings the earlier count back.
+ * - `wishlist` / `archived` leave `quantity` alone: it is ignored while the polish is not owned.
  */
 export function statusChangePatch(
-  polish: Pick<Polish, "quantity">,
+  polish: Pick<Polish, "status" | "quantity">,
   status: PolishStatus
 ): { status: PolishStatus; quantity?: number } {
   if (status === "owned" || status === "destash") {
-    return { status, quantity: Math.max(1, polish.quantity ?? 0) };
+    return { status, quantity: heldBottles(polish) || 1 };
   }
   return { status };
 }

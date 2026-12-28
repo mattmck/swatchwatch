@@ -316,6 +316,17 @@ async function fakeQuery(via, sql, params = []) {
     return { rows: user ? [user] : [], rowCount: user ? 1 : 0 };
   }
 
+  // What deleting a row would lose (`planRemoval`, #1039).
+  if (/AS details/.test(text)) {
+    const rows = visibleInventory(boundUserId(text, params), Number(params[1])).map((item) => ({
+      inventoryItemId: item.inventoryItemId,
+      status: item.status ?? "owned",
+      details: [item.notes !== null && "notes", item.rating !== null && "rating"].filter(Boolean),
+      archived: false,
+    }));
+    return { rows, rowCount: rows.length };
+  }
+
   // Nail photos (#270). Ownership is decided only by the `ui.user_id = $n` predicate, so a
   // handler that forgot it would see (and could mutate) the owner's photo here.
   if (/inventory_nail_photo/i.test(text) || (/image_asset/i.test(text) && (kind === "DELETE" || /copyright_status/i.test(text)))) {
@@ -756,9 +767,10 @@ for (const [id, exports] of Object.entries(mockModules)) {
 function fakeRequest({ method = "GET", url = "http://localhost:7071/api/test", headers = {}, params = {}, body } = {}) {
   const headerMap = new Map();
   for (const [k, v] of Object.entries(headers)) headerMap.set(k.toLowerCase(), v);
-  // Like a real client: a JSON body comes with its Content-Length (nail-photo uploads require one).
-  if (body !== undefined && !headerMap.has("content-length")) {
-    headerMap.set("content-length", String(Buffer.byteLength(JSON.stringify(body))));
+  // Like a real client: a JSON body comes with its type and its Content-Length (nail-photo uploads require one).
+  if (body !== undefined) {
+    if (!headerMap.has("content-type")) headerMap.set("content-type", "application/json");
+    if (!headerMap.has("content-length")) headerMap.set("content-length", String(Buffer.byteLength(JSON.stringify(body))));
   }
   return {
     method,
@@ -1349,7 +1361,18 @@ describe("access control — polishes inventory is scoped to the caller", () => 
     assert.ok([403, 404].includes(res.status), `expected 403/404, got ${res.status}`);
     assertScopedToCaller(ATTACKER);
     const deletes = handlerCalls().filter((c) => statementKind(c.sql) === "DELETE");
-    assert.equal(deletes.length, 1, "only the caller-scoped DELETE may be attempted");
+    assert.equal(deletes.length, 0, "the caller has no such row");
+    assertOwnerInventoryUnchanged();
+    // Nor does saying that the user was asked reach another user's row.
+    const confirmed = await invoke("polishes-mutate", {
+      method: "DELETE",
+      userId: ATTACKER,
+      url: detailUrl,
+      params: { id: String(OWNED_SHADE_ID) },
+      body: { confirmed: true },
+    });
+    assert.equal(confirmed.status, 404);
+    assertScopedToCaller(ATTACKER);
     assertOwnerInventoryUnchanged();
   });
 
@@ -1363,12 +1386,12 @@ describe("access control — polishes inventory is scoped to the caller", () => 
       rating: null,
       tags: null,
     });
-    const res = await invoke("polishes-mutate", {
-      method: "DELETE",
-      userId: OWNER,
-      url: detailUrl,
-      params: { id: String(OWNED_SHADE_ID) },
-    });
+    const remove = (body) =>
+      invoke("polishes-mutate", { method: "DELETE", userId: OWNER, url: detailUrl, params: { id: String(OWNED_SHADE_ID) }, body });
+    const unasked = await remove();
+    assert.deepEqual([unasked.status, unasked.jsonBody.code], [409, "polish_has_details"]);
+    assertOwnerInventoryUnchanged();
+    const res = await remove({ confirmed: true });
     assert.equal(res.status, 200);
     assert.equal(state.inventory.has(`${OWNER}:${OWNED_SHADE_ID}`), false);
     assert.equal(state.inventory.has(`${ATTACKER}:${OWNED_SHADE_ID}`), true);
@@ -2356,14 +2379,15 @@ describe("access control — private nail photos are scoped to the inventory own
 
   it("deleting the polish (inventory row) also deletes its nail photo, for the owner only", async () => {
     const detailUrl = `http://localhost:7071/api/polishes/${OWNED_SHADE_ID}`;
+    const body = { confirmed: true };
     const params = { id: String(OWNED_SHADE_ID) };
 
-    const denied = await invoke("polishes-mutate", { method: "DELETE", userId: ATTACKER, url: detailUrl, params });
+    const denied = await invoke("polishes-mutate", { method: "DELETE", userId: ATTACKER, url: detailUrl, params, body });
     assert.ok([403, 404].includes(denied.status));
     assertOwnerPhotoUnchanged();
     assert.deepEqual(sideEffects.blobDeletes, []);
 
-    const res = await invoke("polishes-mutate", { method: "DELETE", userId: OWNER, url: detailUrl, params });
+    const res = await invoke("polishes-mutate", { method: "DELETE", userId: OWNER, url: detailUrl, params, body });
     assert.equal(res.status, 200);
     assert.equal(state.nailPhotos.has(OWNER_INVENTORY_ITEM_ID), false);
     assert.equal(state.nailAssets.has(OWNER_NAIL_PHOTO_IMAGE_ID), false);

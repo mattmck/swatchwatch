@@ -12,7 +12,7 @@ import { canSpeak } from "@/lib/speak";
 import { cn } from "@/lib/utils";
 
 /** Turns inventory mode on (#533). It is off until someone does, and is remembered for them on this device. */
-export function InventoryModeSwitch({ inventory, onSwitched }: { inventory: InventoryRun; onSwitched: () => void }) {
+export function InventoryModeSwitch({ inventory }: { inventory: InventoryRun }) {
   return (
     // The whole row is the label, so a thumb does not have to find the switch itself.
     <label
@@ -28,10 +28,7 @@ export function InventoryModeSwitch({ inventory, onSwitched }: { inventory: Inve
       <Switch
         id="inventory-mode"
         checked={inventory.on}
-        onCheckedChange={(on) => {
-          inventory.switchMode(on);
-          onSwitched();
-        }}
+        onCheckedChange={(on) => inventory.switchMode(on)}
         aria-label="Inventory mode"
         aria-describedby="inventory-mode-hint"
         // The page makes every button 44 px tall by touch; here the row is the target.
@@ -112,8 +109,9 @@ export function InventoryRunBar({ inventory, onReview, onUndo }: {
           </Button>
         ) : (
           started && (
+            // Not "Finish": that is what a polish has, a few lines down (#1039).
             <Button type="button" variant="outline" size="sm" data-run-next onClick={onReview}>
-              Finish
+              End run
             </Button>
           )
         )}
@@ -134,7 +132,7 @@ export function InventoryRunBar({ inventory, onReview, onUndo }: {
       ) : room === "full" ? (
         <p role="alert" className="rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
           The shelf is full: it holds {SHELF_MAX_ENTRIES} bottles. Nothing was lost. To scan more, tap{" "}
-          {waiting.length > 0 ? "Review" : "Finish"}, then Done at the end.
+          {waiting.length > 0 ? "Review" : "End run"}, then Done at the end.
         </p>
       ) : (
         on && <RunNoticeLine notice={notice} undoing={inventory.undoingKey !== null} onUndo={onUndo} />

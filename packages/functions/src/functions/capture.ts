@@ -48,6 +48,7 @@ import {
   isValidUuid,
   lockCaptureSession,
   recordCaptureOutcome,
+  type LockedCaptureSession,
 } from "../lib/capture-session";
 import { captureFrameLimitResponse, reserveCaptureFrameFailOpen } from "../lib/capture-rate-limit";
 import { capturePhotoKey, findRepeatedFrame, PhotosBeingRead, withPhotoKey } from "../lib/capture-frame-repeat";
@@ -90,6 +91,8 @@ import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
 import { evaluateFeatures, loadFeatureRows } from "../lib/user-features";
 import { rememberConfidentMatch } from "../lib/capture-auto-add";
+import { readLearnedBarcode, readSavedRow, recordSaveUndo } from "../lib/capture-undo";
+import { POLISH_MAX_QUANTITY } from "../lib/polish-request";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { extractTextFromImage, OcrLine, OcrResult } from "../lib/ocr";
@@ -1171,6 +1174,17 @@ async function resolveByBarcode(
   };
 }
 
+/** The shade a match is about; null for a SKU without one. */
+async function shadeOfEntity(client: PoolClient, entityType: "shade" | "sku", entityId: number): Promise<number | null> {
+  if (entityType === "shade") return entityId;
+  const { rows } = await client.query<{ shadeId: number | string | null }>(
+    `SELECT shade_id AS "shadeId" FROM sku WHERE sku_id = $1`,
+    [entityId]
+  );
+  const shadeId = Number(rows[0]?.shadeId ?? NaN);
+  return Number.isSafeInteger(shadeId) ? shadeId : null;
+}
+
 /**
  * Teach the caller's next scan (#21): when a session that scanned a valid GTIN ends up matched
  * by something other than that barcode (label photo, picked candidate, typed name), remember the
@@ -1189,16 +1203,8 @@ async function rememberScannedBarcode(
   if (barcodeVia || !evidence.gtin) return;
   const normalized = normalizeGtin(evidence.gtin, evidence.gtinFormat);
   if (!normalized) return;
-  let shadeId: number | null = entityType === "shade" ? entityId : null;
-  if (entityType === "sku") {
-    const sku = await client.query<{ shadeId: number | string | null }>(
-      `SELECT shade_id AS "shadeId" FROM sku WHERE sku_id = $1`,
-      [entityId]
-    );
-    const found = sku.rows[0]?.shadeId;
-    shadeId = found === undefined || found === null ? null : Number(found);
-  }
-  if (shadeId === null || !Number.isSafeInteger(shadeId)) return;
+  const shadeId = await shadeOfEntity(client, entityType, entityId);
+  if (shadeId === null) return;
   await rememberUserShadeBarcode(client, { userId, shadeId, gtin: normalized, captureSessionId: sessionId });
 }
 
@@ -1599,20 +1605,50 @@ class CaptureShadeNotFoundError extends Error {
   }
 }
 
+/**
+ * The count of the caller's row once a scanned bottle is in the hand: one more, or exactly one on a
+ * wishlist or archived row, which holds no bottles whatever count it kept (the rule of `upsertInventoryItem`).
+ */
+const BOTTLE_IN_HAND_SQL = `CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 1
+           ELSE LEAST(user_inventory_item.quantity + 1, ${POLISH_MAX_QUANTITY}) END`;
+
+/**
+ * Save the polish a scan matched: the bottle, the barcode it teaches, and what `undoCaptureSave` needs to
+ * take the bottle back ("I didn't buy another"). No note is written: notes are the user's own. Runs under the session's lock.
+ */
+async function saveScanMatch(
+  client: PoolClient,
+  session: LockedCaptureSession,
+  userId: number,
+  match: {
+    entityType: "shade" | "sku";
+    entityId: number;
+    evidence: CaptureEvidence | null;
+    barcodeVia?: BarcodeMatchVia;
+  }
+): Promise<{ inventoryItemId: number; status: PolishStatus }> {
+  const { entityType, entityId, evidence, barcodeVia } = match;
+  const shadeId = await shadeOfEntity(client, entityType, entityId);
+  const before = shadeId === null ? null : await readSavedRow(client, userId, shadeId);
+  const saved = await addToInventoryFromMatch(client, userId, entityType, entityId);
+  const gtin = barcodeVia || !evidence?.gtin ? null : normalizeGtin(evidence.gtin, evidence.gtinFormat);
+  const barcode = gtin && shadeId !== null ? await readLearnedBarcode(client, userId, gtin.gtin) : null;
+  if (evidence) await rememberScannedBarcode(client, userId, session.id, evidence, entityType, entityId, barcodeVia);
+  // Not for a row that is about the SKU alone: the undo knows a row by its shade.
+  if (shadeId !== null && saved.shadeId === shadeId) {
+    await recordSaveUndo(client, { session, userId, shadeId, before, barcode });
+  }
+  return saved;
+}
+
 async function addToInventoryFromMatch(
   client: PoolClient,
   userId: number,
   entityType: "shade" | "sku",
   entityId: number
-): Promise<{ inventoryItemId: number; status: PolishStatus }> {
+): Promise<{ inventoryItemId: number; status: PolishStatus; shadeId: number | null }> {
   if (entityType === "sku") {
-    const skuResult = await client.query<{ shadeId: number | null }>(
-      `SELECT shade_id AS "shadeId"
-       FROM sku
-       WHERE sku_id = $1`,
-      [entityId]
-    );
-    const shadeId = skuResult.rows[0]?.shadeId ?? null;
+    const shadeId = await shadeOfEntity(client, entityType, entityId);
 
     // A user has at most one row per shade, so the caller's row for the SKU's shade is the one
     // to bump, with or without a sku_id. A row already carrying this SKU wins over a shade row.
@@ -1629,37 +1665,38 @@ async function addToInventoryFromMatch(
     );
 
     if (existing.rows.length > 0) {
-      const bumped = await client.query<{ status: PolishStatus }>(
+      const bumped = await client.query<{ status: PolishStatus; shadeId: number | string | null }>(
         `UPDATE user_inventory_item
-         SET quantity = quantity + 1,
+         SET quantity = ${BOTTLE_IN_HAND_SQL},
              sku_id = COALESCE(sku_id, $3),
              -- Capturing a bottle means the caller has it: a wishlist/archived row becomes owned.
              status = CASE WHEN status IN ('wishlist', 'archived') THEN 'owned' ELSE status END,
              updated_at = now()
          WHERE inventory_item_id = $1 AND user_id = $2
-         RETURNING status`,
+         RETURNING status, shade_id AS "shadeId"`,
         [existing.rows[0].id, userId, entityId]
       );
-      return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status };
+      const row = bumped.rows[0];
+      return { inventoryItemId: existing.rows[0].id, status: row?.status, shadeId: row?.shadeId ? Number(row.shadeId) : null };
     }
 
     // ON CONFLICT covers a concurrent finalize that inserted the same shade first. The predicate
     // makes the partial idx_user_inventory_unique_shade an arbiter too; without it the race
     // fails on that index instead of bumping.
     const inserted = await client.query<{ id: number; status: PolishStatus }>(
-      `INSERT INTO user_inventory_item (user_id, sku_id, shade_id, quantity, status, notes)
-       VALUES ($1, $2, $3, 1, 'owned', $4)
+      `INSERT INTO user_inventory_item (user_id, sku_id, shade_id, quantity, status)
+       VALUES ($1, $2, $3, 1, 'owned')
        ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
-         SET quantity = user_inventory_item.quantity + 1,
+         SET quantity = ${BOTTLE_IN_HAND_SQL},
              sku_id = COALESCE(user_inventory_item.sku_id, EXCLUDED.sku_id),
              status = CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 'owned'
                            ELSE user_inventory_item.status END,
              updated_at = now()
        RETURNING inventory_item_id AS id, status`,
-      [userId, entityId, shadeId, "Added via Rapid Add capture"]
+      [userId, entityId, shadeId]
     );
 
-    return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status };
+    return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status, shadeId };
   }
 
   // A shade offered earlier can have changed since, so refuse shades the caller cannot see (any
@@ -1696,28 +1733,28 @@ async function addToInventoryFromMatch(
   if (existing.rows.length > 0) {
     const bumped = await client.query<{ status: PolishStatus }>(
       `UPDATE user_inventory_item
-       SET quantity = quantity + 1,
+       SET quantity = ${BOTTLE_IN_HAND_SQL},
            status = CASE WHEN status IN ('wishlist', 'archived') THEN 'owned' ELSE status END,
            updated_at = now()
        WHERE inventory_item_id = $1 AND user_id = $2
        RETURNING status`,
       [existing.rows[0].id, userId]
     );
-    return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status };
+    return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status, shadeId: entityId };
   }
 
   const inserted = await client.query<{ id: number; status: PolishStatus }>(
-    `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status, notes)
-     VALUES ($1, $2, 1, 'owned', $3)
+    `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status)
+     VALUES ($1, $2, 1, 'owned')
      ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
-       SET quantity = user_inventory_item.quantity + 1,
+       SET quantity = ${BOTTLE_IN_HAND_SQL},
            status = CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 'owned'
                          ELSE user_inventory_item.status END,
            updated_at = now()
      RETURNING inventory_item_id AS id, status`,
-    [userId, entityId, "Added via Rapid Add capture"]
+    [userId, entityId]
   );
-  return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status };
+  return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status, shadeId: entityId };
 }
 
 /**
@@ -1729,7 +1766,7 @@ async function addToInventoryFromMatch(
 async function writeScanResult(
   session: { captureId: string; readStatus: CaptureStatus },
   userId: number,
-  write: (client: PoolClient) => Promise<void>
+  write: (client: PoolClient, session: LockedCaptureSession) => Promise<void>
 ): Promise<{ written: true } | { written: false; status: CaptureStatus }> {
   return transaction(async (client) => {
     const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
@@ -1738,7 +1775,7 @@ async function writeScanResult(
     if (locked.status !== session.readStatus && locked.status !== "processing") {
       return { written: false, status: locked.status };
     }
-    await write(client);
+    await write(client, locked);
     return { written: true };
   });
 }
@@ -2434,22 +2471,8 @@ async function finalizeCapture(
 
     if (outcome.status === "matched") {
       let ended: EndedCaptureSession | null = null;
-      const result = await writeScanResult(scan, userId, async (client) => {
-        const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
-          client,
-          userId,
-          outcome.entityType,
-          outcome.entityId
-        );
-        await rememberScannedBarcode(
-          client,
-          userId,
-          session.id,
-          outcome.evidence,
-          outcome.entityType,
-          outcome.entityId,
-          outcome.barcodeVia
-        );
+      const result = await writeScanResult(scan, userId, async (client, locked) => {
+        const { inventoryItemId, status: savedStatus } = await saveScanMatch(client, locked, userId, outcome);
 
         await client.query(
           `UPDATE capture_question
@@ -3143,15 +3166,11 @@ async function answerCaptureQuestion(
 
       if (selectedShadeId) {
         updatedStatus = "matched";
-        const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
-          client,
-          userId,
-          "shade",
-          selectedShadeId
-        );
-        if (answerEvidence) {
-          await rememberScannedBarcode(client, userId, session.id, answerEvidence, "shade", selectedShadeId, undefined);
-        }
+        const { inventoryItemId, status: savedStatus } = await saveScanMatch(client, locked, userId, {
+          entityType: "shade",
+          entityId: selectedShadeId,
+          evidence: answerEvidence,
+        });
 
         await client.query(
           `UPDATE capture_session
@@ -3234,22 +3253,8 @@ async function answerCaptureQuestion(
 
         if (outcome.status === "matched") {
           let endedByAnswer: EndedCaptureSession | null = null;
-          const result = await writeScanResult(scan, userId, async (client) => {
-            const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
-              client,
-              userId,
-              outcome.entityType,
-              outcome.entityId
-            );
-            await rememberScannedBarcode(
-              client,
-              userId,
-              refreshedSession.id,
-              outcome.evidence,
-              outcome.entityType,
-              outcome.entityId,
-              outcome.barcodeVia
-            );
+          const result = await writeScanResult(scan, userId, async (client, locked) => {
+            const { inventoryItemId, status: savedStatus } = await saveScanMatch(client, locked, userId, outcome);
             await client.query(
               `UPDATE capture_question SET status = 'expired' WHERE capture_session_id = $1 AND status = 'open'`,
               [refreshedSession.id]

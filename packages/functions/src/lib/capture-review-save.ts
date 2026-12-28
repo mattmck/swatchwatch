@@ -138,6 +138,16 @@ export async function closeReviewSave(
   if (last) await storeReviewSaves(client, input.captureId, input.userId, null, [...closed, last.id]);
 }
 
+/** A save that may still be on its way writes nothing when it arrives. One that landed is the caller's to take back. */
+export async function refuseReviewSave(
+  client: Pick<PoolClient, "query">,
+  input: { userId: number; captureId: string },
+  saveId: string
+): Promise<void> {
+  const { last, closed } = await readReviewSaves(client, input.captureId, input.userId);
+  if (last?.id !== saveId) await storeReviewSaves(client, input.captureId, input.userId, last, [...closed, saveId]);
+}
+
 /** $1 inventory_item_id, $2 user_id. A nail photo being saved locks the row too. */
 export const LOCK_ROW_SQL = `SELECT shade_id::text AS "shadeId", status, quantity
 FROM user_inventory_item

@@ -16,24 +16,8 @@ import {
   runPrivateMatchBatch,
 } from "../lib/private-matches";
 import { readJsonObject, RequestBodyError } from "../lib/request-body";
+import { retryDeadlocks } from "../lib/deadlocks";
 import { trackEvent } from "../lib/telemetry";
-
-const DEADLOCK_ATTEMPTS = 3;
-
-/**
- * Logging a mani locks the inventory row and then the shade; a move locks them the other way round, as
- * the admin merge does. Postgres ends one of the two (40P01) with nothing changed, so the move starts
- * again and takes the new mani along.
- */
-export async function retryDeadlocks<T>(run: () => Promise<T>): Promise<T> {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      return await run();
-    } catch (error) {
-      if ((error as { code?: string } | null)?.code !== "40P01" || attempt === DEADLOCK_ATTEMPTS) throw error;
-    }
-  }
-}
 
 /**
  * GET  /api/polishes/{id}/catalog-match: the catalog's polish to offer for a private one of the

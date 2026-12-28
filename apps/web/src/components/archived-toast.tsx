@@ -3,46 +3,64 @@
 import { useState } from "react";
 import { ARCHIVE_REASONS, ARCHIVE_REASON_LABELS, type ArchiveReason, type Polish } from "swatchwatch-shared";
 import { toast } from "sonner";
-import { updatePolish } from "@/lib/api";
-import { archiveReasonUpdate, undoArchiveUpdate } from "@/lib/inventory-status";
+import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
+import { archiveReasonUpdate, bottlesText, undoArchiveUpdate } from "@/lib/inventory-status";
+import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
+import { notifyPolishChanged } from "@/lib/polish-changes";
 import { cn } from "@/lib/utils";
 
 /** How long the archive toast stays up: long enough to pick a reason. */
 const ARCHIVED_TOAST_MS = 10_000;
 
 interface ArchivedToastOptions {
-  polish: Pick<Polish, "id" | "brand" | "name">;
-  /** Called with the polish the API returned after a reason change or an undo. */
+  /** The polish as it was archived. */
+  polish: Polish;
+  /**
+   * Called with the polish the API returned after a reason change or an undo. `onPolishChanged` tells the
+   * page on screen as well, which may be another one by then.
+   */
   onUpdated?: (polish: Polish) => void;
 }
 
 /**
  * "Archived — Used up · Gave away · Undo" (decision D5c). Shown after an owned polish is
- * archived by running out (− on the last bottle, or saving 0 bottles in the edit form). The
- * API already recorded `used_up`; picking Gave away corrects the reason, Undo restores
- * `owned` with one bottle and removes the reason.
+ * archived by running out (− on the last bottle, or saving 0 bottles in the edit form) or from the
+ * menu. The API already recorded `used_up`; picking Gave away corrects the reason. Undo puts back what
+ * the API recorded with it: the status and every bottle there were (#1039).
  */
 export function showArchivedToast({ polish, onUpdated }: ArchivedToastOptions) {
-  const id = toast.success("Archived", {
-    description: <ArchiveReasonPicker polish={polish} onUpdated={onUpdated} />,
+  const label = `${polish.brand} ${polish.name}`;
+  const told = (now: Polish) => {
+    onUpdated?.(now);
+    notifyPolishChanged(now);
+  };
+  function undo() {
+    changeFreshPolish(polish, (now) => ({ method: "update", body: undoArchiveUpdate(now) }))
+      .then((restored) => {
+        told(restored);
+        toast(restored.status === "destash" ? `${label} is marked Destash again` : `${label} is back in your collection`, {
+          description: bottlesText(restored),
+        });
+      })
+      .catch((err: unknown) => {
+        if (err instanceof PolishChangedError) {
+          told(err.current);
+          const { title, description } = changedElsewhereMessage(err.current);
+          toast(title, { description });
+          return;
+        }
+        toast.error(`${label} is still archived`, {
+          duration: ARCHIVED_TOAST_MS,
+          description: isApiUnreachable(err) ? loadErrorMessage(err, "") : "Undo didn’t work. Try again in a moment.",
+          action: { label: "Try again", onClick: undo },
+        });
+      });
+  }
+  return toast.success("Archived", {
+    description: <ArchiveReasonPicker polish={polish} onUpdated={told} />,
     duration: ARCHIVED_TOAST_MS,
-    action: {
-      label: "Undo",
-      onClick: () => {
-        updatePolish(polish.id, undoArchiveUpdate())
-          .then((restored) => {
-            onUpdated?.(restored);
-            toast(`${polish.brand} ${polish.name} is back in your collection`);
-          })
-          .catch((err: unknown) => {
-            toast.error("Undo failed", {
-              description: err instanceof Error ? err.message : "Could not restore the polish.",
-            });
-          });
-      },
-    },
+    action: { label: "Undo", onClick: undo },
   });
-  return id;
 }
 
 function ArchiveReasonPicker({ polish, onUpdated }: ArchivedToastOptions) {
@@ -55,9 +73,15 @@ function ArchiveReasonPicker({ polish, onUpdated }: ArchivedToastOptions) {
     setReason(next);
     setPending(true);
     try {
-      onUpdated?.(await updatePolish(polish.id, archiveReasonUpdate(next)));
+      onUpdated?.(await changeFreshPolish(polish, () => ({ method: "update", body: archiveReasonUpdate(next) })));
     } catch (err: unknown) {
       setReason(previous);
+      if (err instanceof PolishChangedError) {
+        onUpdated?.(err.current);
+        const { title, description } = changedElsewhereMessage(err.current);
+        toast(title, { description });
+        return;
+      }
       toast.error("Couldn't save the reason", {
         description: err instanceof Error ? err.message : "Please try again.",
       });
