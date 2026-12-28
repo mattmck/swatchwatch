@@ -16,7 +16,7 @@ Wall time is the whole workflow, from its start to its last job. Runner time is 
 
 The gain is smaller than on `dev-future` (23 to 26 minutes down to 7 to 9), because `dev`'s suite is: 191 browser tests that take 4 to 5 minutes, against 667 that take over 20. The same tests run as before: 191 browser tests, and 160 API tests of which 1 is skipped.
 
-**What the split does not fix:** slow downloads. Two runs before it took 10 min 41 s ([52376004622](https://github.com/mattmck/swatchwatch/actions/runs/52376004622)) and 12 min 45 s ([52377121845](https://github.com/mattmck/swatchwatch/actions/runs/52377121845)), because installing Chromium took 135 and 320 s instead of 20. Three runners meet that three times as often; caching the downloads is #1095. The Core Tools download failed on 3 of about 190 runners that day, so its install is now tried three times.
+**What the split does not fix:** slow downloads. Two runs before it took 10 min 41 s ([52376004622](https://github.com/mattmck/swatchwatch/actions/runs/52376004622)) and 12 min 45 s ([52377121845](https://github.com/mattmck/swatchwatch/actions/runs/52377121845)), because installing Chromium took 135 and 320 s instead of 20. Three runners meet that three times as often: in one of the first runs after it, Ubuntu's package mirror held one runner for almost 7 minutes and the check took about 11 ([52386918098, attempt 2](https://github.com/mattmck/swatchwatch/actions/runs/52386918098/attempts/2)). Caching the downloads is #1095. The Core Tools download failed on 3 of about 190 runners that day, so its install is now tried three times.
 
 ## How it is cut
 
