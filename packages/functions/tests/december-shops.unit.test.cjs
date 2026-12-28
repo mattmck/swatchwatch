@@ -63,6 +63,31 @@ const SHOPS = {
       "Lurid Lacquer Digital Gift Card": null,
     },
   },
+  JenAndBerriesShopify: {
+    brand: "Jen & Berries",
+    fixture: "jen-and-berries-products.json",
+    migration: "20261228211200000_add-jen-and-berries-source.sql",
+    products: {
+      "reconciliation 2.0": "reconciliation 2.0 | color",
+      "best of the rest": "best of the rest | topper",
+      "side by side with a friend": "side by side with a friend | color",
+      "snazberries": "snazberries | color",
+      "cloud control": "cloud control | color",
+      "head strong": "head strong | color",
+      "darmok and jalad on the ocean": "darmok and jalad on the ocean | color",
+      "overhaul": "overhaul | treatment",
+      "flat track matte top coat": "flat track matte top coat | top_coat",
+      "the precious cuticle & nail oil": "the precious cuticle & nail oil | treatment",
+      "q's winter wonderland - full": null,
+      "gilmore girls collection": null,
+      "snazzymag vortex puck": null,
+      "prototypes": null,
+      "schitty polish box aug '26": null,
+      "mystery overpour": null,
+      "j&b bottle keychains": null,
+      "jen & trekkies tank": null,
+    },
+  },
 };
 
 function rowOf(sql, source) {
