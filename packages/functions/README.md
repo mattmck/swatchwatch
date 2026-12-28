@@ -1702,7 +1702,7 @@ A single statement on this pool is cancelled after 4 minutes (`STATEMENT_TIMEOUT
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `AZURE_STORAGE_CONNECTION` | — | Storage account for catalog images, private user media and connector snapshots (locally Azurite). When unset, ingestion stores the original source image URLs so swatches still appear, and the orphan media sweep is skipped. |
+| `AZURE_STORAGE_CONNECTION` | — | Storage account for catalog images, private user media and connector snapshots (locally Azurite; Key Vault reference in Azure). When unset, ingestion stores the original source image URLs so swatches still appear, and the orphan media sweep is skipped. |
 | `SOURCE_IMAGE_CONTAINER` | `source-images` | Container for ingested catalog images and their thumbnail variants. The only container public `v2` image ids may read. |
 | `USER_MEDIA_CONTAINER` | `nail-photos` | Container for private user media (nail and mani photos). The only container owner-scoped `v3` image ids may read (#227). Terraform sets it from `azurerm_storage_container.nail_photos`. |
 | `BLOB_STORAGE_MAX_CONNECTIONS` | `16` | Sockets per storage origin in the dedicated keep-alive undici Agent every Blob Storage REST call uses (`src/lib/storage-http.ts`), clamped 1–128. Extra requests queue in the Agent instead of opening new sockets, so parallel ingestion jobs cannot exhaust the Consumption plan's outbound SNAT ports to the storage IP (connect timeouts). Vendor image downloads use the default dispatcher. Terraform-managed in Azure (`blob_storage_max_connections` from the `BLOB_STORAGE_MAX_CONNECTIONS` GitHub environment variable). |

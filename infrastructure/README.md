@@ -125,6 +125,13 @@ The Postgres firewall has one rule, `AllowAzureServices`. A GitHub-hosted runner
 - **It does not answer, on dev:** the script adds a firewall rule `gha-migrate-<run id>-<attempt>` for the runner's public address, waits until the server answers, and the step after the migrations (`db-firewall.sh close`, `if: always()`) deletes the rule. If that delete fails the job fails and names the rule to remove by hand.
 - **It does not answer, on prod:** the firewall is not touched, because the `CanNotDelete` lock on the server would keep the rule for good. The step fails within about 15 seconds and says to re-run the failed job, which gets another runner.
 
+### Storage connection strings
+
+The storage account key reaches the Function Apps in two ways, and only one of them is a Key Vault reference:
+
+- **`AZURE_STORAGE_CONNECTION`** (the app's own setting: catalog images, private user media, connector payloads) is a Key Vault reference to the secret `storage-connection-string`, which Terraform writes from the account's primary connection string. After the key is regenerated, the next apply writes a new secret version and the apps pick it up without a change to their settings (the reference has no version).
+- **Host storage** stays as the platform sets it: `AzureWebJobsStorage` and `WEBSITE_CONTENTAZUREFILECONNECTIONSTRING` on the Consumption app (from `storage_account_access_key`), and the Flex app's deployment storage (`storage_access_key`). The host reads these before it can resolve references; with a Key Vault reference in the content-share setting Azure skips its validation and an app whose reference does not resolve answers HTTP 500 on every request. Moving these off the account key means managed identity, not Key Vault, and belongs with the move to the Flex app (#885).
+
 ### Azure OpenAI region and replacement guard
 
 An Azure OpenAI account's `location` is immutable, so a plan with a different region **destroys the account** (soft-delete, with every model deployment) and creates a new one. On 2026-10-19 a manual `deploy-infra.yml` dispatch for prod did exactly that: the `openai_location` input defaulted to `eastus` (dev's region) while prod's account lives in `centralus`, so Terraform soft-deleted `swatchwatch-prod-openai-*` and its `hex-detector` / `hex-detector-batch` deployments (recovered with `az cognitiveservices account recover`). Three rules now prevent a repeat:
@@ -157,6 +164,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | Resource Group | `azurerm_resource_group.main` | Container for all resources |
 | Key Vault | `azurerm_key_vault.main` | Secure secrets storage (PG password, API keys) |
 | Key Vault Secret | `azurerm_key_vault_secret.image_proxy_signing_key` (from `random_password.image_proxy_signing_key`) | 64-char HMAC key exposed to Functions as `IMAGE_PROXY_SIGNING_KEY` (Key Vault reference) to sign `/api/images/{id}` capability URLs. Replace the `random_password` to rotate; previously issued image URLs stop working. |
+| Key Vault Secret | `azurerm_key_vault_secret.storage_connection_string` | Connection string of the app's storage account, exposed to Functions as `AZURE_STORAGE_CONNECTION` (Key Vault reference). See "Storage connection strings" below |
 | PostgreSQL Flexible Server | `azurerm_postgresql_flexible_server.main` | PostgreSQL 16 with pg_trgm + pgvector; point-in-time restore for `pg_backup_retention_days` (default 35) |
 | PostgreSQL Database | `azurerm_postgresql_flexible_server_database.main` | `swatchwatch` database |
 | Storage Account | `azurerm_storage_account.main` | Blob storage for images and the Terraform state; blob versioning, change feed, and blob + container soft delete (`blob_soft_delete_retention_days`) |
