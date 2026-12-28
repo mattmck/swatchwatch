@@ -10,7 +10,7 @@
  */
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
-const { nearestDistance } = require("swatchwatch-shared");
+const { classifyHexToGapCell, gapCellKey, nearestDistance, undertone } = require("swatchwatch-shared");
 const { mergeShadeInto } = require("../dist/lib/shade-review");
 const { EXTRA_COLOR_JOIN_SQL, buildNearHexDistanceSql } = require("../dist/lib/near-hex");
 const { pgConfig } = require("./helpers/catalog-barcode.cjs");
@@ -239,6 +239,12 @@ scenario("search finds a polish by either color, once, and says which", async ()
   const families = async (family) => mine(await search(PINK, `&family=${family}&pageSize=250`)).map(({ id }) => id);
   assert.ok((await families("purple")).includes(thermal));
   assert.ok(!(await families("pink")).includes(thermal));
+  // So do the tone filter and the Gap Map's squares: a thermal is on one square, its first color's.
+  const holds = async (filter) => mine(await search(PINK, `&${filter}&pageSize=250`)).some(({ id }) => id === thermal);
+  for (const [name, of] of [["tone", undertone], ["gap", (hex) => encodeURIComponent(gapCellKey(classifyHexToGapCell(hex)))]]) {
+    assert.notEqual(of(PLUM), of(PINK), `${name} tells the two colors apart`);
+    assert.deepEqual([await holds(`${name}=${of(PLUM)}`), await holds(`${name}=${of(PINK)}`)], [true, false], name);
+  }
 
   // Per color, on its own: the color that matched, with its state.
   const nearest = await api(`/catalog/nearest-colors?brand=${encodeURIComponent(BRAND)}&hex=${PINK.slice(1)},${PLUM.slice(1)}`, { as: "owner" });

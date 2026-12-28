@@ -58,6 +58,7 @@ export interface PolishDupesTarget {
   displayHex: string | null;
   displayHexSource: DisplayHexSource;
   finishes: string[];
+  extraColors?: ExtraColor[] | null;
 }
 
 /** Response of `GET /api/polishes/{id}/dupes`. */

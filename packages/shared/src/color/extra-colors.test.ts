@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { recommendLooks } from "../looks/recommend";
+import type { Polish } from "../types/polish";
+import { findDupes, prepareDupeCandidates, prepareDupeShade } from "./dupes";
 import { colorDistance } from "./oklab";
+import { suggestPairings } from "./pair-it";
 import {
   areTwoColors,
   describeTwoColors,
@@ -71,6 +75,30 @@ describe("words", () => {
   it("do not call two different colors the same", () => {
     const both = twoColors({ vendorHex: "#1E3A8A", extraColors: [{ hex: "#1B2A5C", role: "warm" }] })!;
     assert.equal(describeTwoColors(both), "Dark blue when cold, another dark blue when warm");
+  });
+});
+
+describe("what counts, files or groups polishes goes by the first color", () => {
+  const polish = (id: string, vendorHex: string, extraColors: ExtraColor[] | null = null) =>
+    ({ id, shadeId: id, userId: "1", brand: "B", name: id, color: "", vendorHex, extraColors, finishes: ["creme"], status: "owned", createdAt: "", updatedAt: "" }) as Polish;
+  const collection = (extra: ExtraColor[] | null) => [polish("1", PLUM, extra), polish("2", "#C4113C"), polish("3", "#1F4D2E"), polish("4", "#E8D5C4")];
+
+  it("dupes: the second color is passed on to be drawn, never compared", () => {
+    const target = prepareDupeShade(polish("9", PINK))!;
+    assert.deepEqual(findDupes(target, prepareDupeCandidates([polish("1", PLUM, [warmPink])])).dupes, []);
+    const [dupe] = findDupes(prepareDupeShade(polish("9", PLUM))!, prepareDupeCandidates([polish("1", PLUM, [warmPink])])).dupes;
+    assert.deepEqual([dupe.displayHex, dupe.extraColors], [PLUM, [warmPink]]);
+  });
+
+  it("Looks and Pair it choose the same polishes with and without a second color", () => {
+    const names = (extra: ExtraColor[] | null) =>
+      recommendLooks({
+        polishes: collection(extra), vibe: { occasion: "work", mood: "soft", finish: null, ownedOnly: true }, seed: 7,
+      }).looks.map((look) => look.steps.map((step) => [step.hex, step.polish?.id]));
+    assert.ok(names(null).length > 0);
+    assert.deepEqual(names([warmPink]), names(null));
+    const pairs = (extra: ExtraColor[] | null) => suggestPairings(polish("9", "#A8DCC8"), collection(extra)).map((pair) => pair.polish.id);
+    assert.deepEqual(pairs([warmPink]), pairs(null));
   });
 });
 
