@@ -1,6 +1,6 @@
-import { describeHexColor, twoColors, type HexLabelImage, type Polish, type ThermalState } from "swatchwatch-shared";
+import { describeHexColor, describeTwoColors, twoColors, type HexLabelImage, type Polish, type ThermalState } from "swatchwatch-shared";
 import { ColorPins, type ColorPin } from "@/components/hex-sampler";
-import { PolishSwatch } from "@/components/polish-tip";
+import { PolishTip } from "@/components/polish-tip";
 import { cn } from "@/lib/utils";
 import type { ThermalDraft } from "@/lib/thermal-label";
 
@@ -56,19 +56,26 @@ export function MarkedPicture({ image, draft, alt }: { image: HexLabelImage; dra
   );
 }
 
-/** The polish as users see it, from the largest swatch of the app to the smallest. */
+/** The polish as users see it, from the largest swatch of the app to the smallest, also while `multiColor` is off. */
 export function AsUsersSeeIt({
   polish,
 }: {
   polish: Pick<Polish, "finishes" | "extraColors"> & { displayHex: string };
 }) {
-  const shown = { vendorHex: polish.displayHex, finishes: polish.finishes, extraColors: polish.extraColors };
+  const colors = twoColors({ vendorHex: polish.displayHex, extraColors: polish.extraColors });
   return (
     <div className="flex items-end gap-3" data-testid="as-users-see-it">
       {(["xl", "lg", "md", "sm", "xs"] as const).map((size, index) => (
-        <PolishSwatch key={size} polish={shown} size={size} decorative={index > 0} />
+        <PolishTip
+          key={size}
+          hex={polish.displayHex}
+          finishes={polish.finishes}
+          colors={colors}
+          size={size}
+          label={index === 0 && colors ? describeTwoColors(colors) : undefined}
+        />
       ))}
-      {twoColors(shown) ? null : <span className="text-sm text-muted-foreground">One color</span>}
+      {colors ? null : <span className="text-sm text-muted-foreground">One color</span>}
     </div>
   );
 }

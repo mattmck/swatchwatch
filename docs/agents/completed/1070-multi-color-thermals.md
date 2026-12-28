@@ -1,7 +1,5 @@
 - ✅ Thermals in two colors (#1070, 2026-12-28; migrations 20261228220000000_multi-color-feature, 20261228221000000_shade-extra-color; feature `multiColor`, **off**)
 
-**Still to come in this change:** the web pages (two halves, both names, "Matches when warm"), after #1054.
-
 A thermal polish has one color when cold and another when warm. The app stored one. Now an admin picks the second by hand, a search by color finds the polish by either, and every page draws both as two flat halves. The rules are in `docs/agents/color.md` (Two colors), labeling in `hexes-and-images.md`, the drawing in `design.md`; the design is `docs/designs/multi-color-shades.md`, option B, first slice.
 
 **With the feature on** a thermal has a thermometer beside its name ("Thermal: changes color with temperature"), from its finish alone. A labeled one is two halves in every list, on the polish page, in looks, on the Gap Map, in the mani log, the wear panels, the dupe lists and Rapid Add's card; its name in words is "Dark purple when cold, pale pink when warm"; Color Search says "Matches when warm" on a row found by the second color. With it off the pages are as before.
@@ -19,7 +17,7 @@ Labeling is by hand, on purpose: about 64 polishes. On a phone or a computer:
 3. **Look.** Both points stay on the picture. The two colors, their names, and the swatch as users will see it are beside it (under it on a phone). For glitter, raise "Area to average" to 41 or 61 pixels, or the point may be one flake. Wrong way round? "Swap cold and warm". To correct one, choose it and tap again, or type its code. With the bottle at hand, "Pick from the screen" and the code boxes take any color.
 4. **"Main color"** is the one the Gap Map and the color families go by. The page proposes the one nearer to the color the polish has today, so nothing moves on people's Gap Maps. Leave it unless the other one is plainly how the polish is known.
 5. **Save both colors.** Users see them at once (if the feature is on), up to 90 seconds later on a page they had open. "Undo" in the message takes the whole change back.
-6. **No picture shows both colors?** Say so with that button. The polish moves to "No picture of both"; "Put back" returns it.
+6. **No picture shows both colors?** Say so with that button. The polish moves to "No picture"; "Put back" returns it.
 7. **Correct later:** "Labeled", search by brand or name, "Change" or "Remove". Each has one Undo and is one line in the audit log.
 8. **Check a batch:** "Check 12 one by one" shows each label not yet checked with its picture and points: "Looks right" (kept with your name and the date), "Fix", or "Later". Any later change makes it unchecked again.
 

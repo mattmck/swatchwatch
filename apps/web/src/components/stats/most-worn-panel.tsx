@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { isEstimatedDisplayHex, type CollectionStatsResponse } from "swatchwatch-shared";
+import { useTwoColors } from "@/lib/use-two-colors";
 import { PolishTip } from "@/components/polish-tip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ const SHOWN_AT_FIRST = 3;
 
 /** Top 10 polishes by wear count, with their tips and last-worn dates. Shown once there is a mani. */
 export function MostWornPanel({ stats }: { stats: CollectionStatsResponse | null }) {
+  const colorsOf = useTwoColors();
   const entries = stats?.mostWorn ?? [];
   const [all, setAll] = useState(false);
   const list = useRef<HTMLOListElement>(null);
@@ -27,7 +29,7 @@ export function MostWornPanel({ stats }: { stats: CollectionStatsResponse | null
                 <span aria-hidden className="w-4 shrink-0 text-right text-sm text-muted-foreground">
                   {index + 1}
                 </span>
-                <PolishTip hex={statsDisplayHex(entry)} estimated={isEstimatedDisplayHex(entry)} />
+                <PolishTip hex={statsDisplayHex(entry)} estimated={isEstimatedDisplayHex(entry)} colors={colorsOf({ vendorHex: statsDisplayHex(entry), extraColors: entry.extraColors })} />
                 <span className="min-w-0 flex-1">
                   <span className="block break-words font-semibold leading-snug">{entry.name}</span>
                   <span className="block break-words text-sm text-muted-foreground">

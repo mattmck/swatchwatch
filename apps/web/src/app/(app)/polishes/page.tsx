@@ -27,6 +27,7 @@ import {
 import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
 import { NoColorNote } from "@/components/no-color-note";
+import { ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch } from "@/components/polish-tip";
 import { LogManiButton } from "@/components/log-mani-button";
 import { useUserFeatures } from "@/lib/use-user-features";
@@ -939,6 +940,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                         >
                           {polish.name}
                         </Link>
+                        <ThermalMark polish={polish} />
                         <ProductCategoryPill category={polish.productCategory} className="ml-1.5 align-middle" />
                         {/* Above the name's link, which covers the card. */}
                         <div className="relative z-10 w-fit empty:hidden">
@@ -1142,6 +1144,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           >
                             {polish.name}
                           </Link>
+                          <ThermalMark polish={polish} />
                           <ProductCategoryPill category={polish.productCategory} className="ml-1.5 align-middle" />
                           <BuyFromBrandLink
                             url={polish.buyUrl}

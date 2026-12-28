@@ -71,6 +71,7 @@ import {
   colorWords,
   colorsToCheck,
   nearestTarget,
+  nearestTargetOf,
   snapToPolishes,
   type ColorAvailability,
   type ColorAvailabilityInfo,
@@ -740,10 +741,11 @@ function ColorSearchPageContent() {
   const sortedPolishes = useMemo(() => {
     if (!rankable) return [];
     const measure = (p: ColorPolish) => {
-      const nearest = nearestTarget(p.colorHex, rankedBy);
+      const nearest = nearestTargetOf(p, rankedBy);
       return {
         ...p,
         distance: nearest.distance,
+        colorDistanceRole: nearest.role,
         estimated: isEstimatedDisplayHex(p),
         matchedHarmonyHex: nearest.hex,
         matchedHarmonyIndex: nearest.index,

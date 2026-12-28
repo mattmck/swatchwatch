@@ -122,7 +122,7 @@ for (const [device, viewport] of [["375 px", { width: 375, height: 812 }], ["des
     test("both colors are picked on the picture, shown as users see them, saved, and undone at once", async ({ page }) => {
       const calls = await openThermals(page, [shade("1", "Broken Promises", { owners: 2, pictures: 2 }), shade("2", "Never Found It", { pictures: 0 })]);
       await expect(page.getByRole("button", { name: "To label (1)" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "No picture of both (1)" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "No picture (1)" })).toBeVisible();
       await expect(page.getByText("Owned by 2")).toBeVisible();
       await page.getByRole("button", { name: "Label Mooncat Broken Promises" }).click();
 
@@ -212,7 +212,7 @@ test("a thermal without a picture of both states leaves the list, and can be put
   await page.getByRole("button", { name: "Label Mooncat Broken Promises" }).click();
   await page.getByRole("button", { name: "No picture shows both colors" }).click();
   await expect(page.getByText("No thermal is waiting for its second color.")).toBeVisible();
-  await page.getByRole("button", { name: "No picture of both (2)" }).click();
+  await page.getByRole("button", { name: "No picture (2)" }).click();
   await expect(page.getByText("no pictures")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Label / })).toHaveCount(0);
   await page.getByRole("button", { name: "Put Mooncat Broken Promises back in the list" }).click();

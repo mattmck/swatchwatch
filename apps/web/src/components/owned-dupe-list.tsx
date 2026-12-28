@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { PolishDupe, PolishDupesResponse } from "swatchwatch-shared";
+import { useTwoColors } from "@/lib/use-two-colors";
 import { PolishTip } from "@/components/polish-tip";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { FINISH_COMPATIBILITY_LABELS, dupeHref } from "@/lib/dupes";
@@ -19,6 +20,7 @@ interface OwnedDupeListProps {
 
 /** Polishes the user owns that are a dupe of `target` or similar to it, each with both colors side by side. */
 export function OwnedDupeList({ target, dupes, label, returnTo, onOpen }: OwnedDupeListProps) {
+  const colorsOf = useTwoColors();
   const { finishTypes } = useReferenceData();
   return (
     <ul className="space-y-2" aria-label={label}>
@@ -32,8 +34,8 @@ export function OwnedDupeList({ target, dupes, label, returnTo, onOpen }: OwnedD
               className="flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
             >
               <span className="flex shrink-0 items-center" aria-hidden>
-                <PolishTip hex={target.displayHex} finishes={target.finishes} size="lg" />
-                <PolishTip hex={dupe.displayHex} finishes={dupe.finishes} size="lg" className="ml-1" />
+                <PolishTip hex={target.displayHex} finishes={target.finishes} size="lg" colors={colorsOf({ vendorHex: target.displayHex, extraColors: target.extraColors })} />
+                <PolishTip hex={dupe.displayHex} finishes={dupe.finishes} size="lg" className="ml-1" colors={colorsOf({ vendorHex: dupe.displayHex, extraColors: dupe.extraColors })} />
               </span>
               {/* Never cut short: the name is how the user knows which bottle it is. */}
               <span className="min-w-0 flex-1 break-words">

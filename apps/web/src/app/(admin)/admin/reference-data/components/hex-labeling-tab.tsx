@@ -17,6 +17,7 @@ import { advancePastShade, applyQueueItemChange } from "@/lib/shade-classificati
 import { ToggleChip } from "@/components/toggle-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ViewSwitch } from "@/components/view-switch";
 import { ThermalLabeling } from "./thermals/thermal-labeling";
 
 const PAGE_SIZE = 20;
@@ -55,18 +56,19 @@ function filtersKey(filters: FilterState): string {
  * "Thermals" beside it picks the two colors of a thermal polish (#1070).
  */
 export function HexLabelingTab() {
-  const [thermals, setThermals] = useState(false);
+  const [view, setView] = useState<"all" | "thermals">("all");
   return (
     <div className="space-y-4">
-      <div role="group" aria-label="What to label" className="flex flex-wrap gap-2">
-        <ToggleChip pressed={!thermals} onPressedChange={() => setThermals(false)}>
-          All shades
-        </ToggleChip>
-        <ToggleChip pressed={thermals} onPressedChange={() => setThermals(true)}>
-          Thermals, two colors
-        </ToggleChip>
-      </div>
-      {thermals ? <ThermalLabeling /> : <ShadeQueue />}
+      <ViewSwitch
+        label="What to label"
+        options={[
+          { value: "all", label: "All shades" },
+          { value: "thermals", label: "Thermals, two colors" },
+        ]}
+        value={view}
+        onChange={setView}
+      />
+      {view === "thermals" ? <ThermalLabeling /> : <ShadeQueue />}
     </div>
   );
 }

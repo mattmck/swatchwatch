@@ -9,10 +9,13 @@ import {
   COLOR_SOURCE_TEXT,
   canBeInLook,
   displayColorSource,
+  describeTwoColors,
   isEstimatedDisplayHex,
+  isThermal,
   isUntriedInventory,
   knownColors,
   resolveDisplayHex,
+  THERMAL_WORDS,
   resolvePolishFinishes,
   resolveShownFinishes,
 } from "swatchwatch-shared";
@@ -50,6 +53,8 @@ import {
 } from "@/components/ui/card";
 import { ColorDot } from "@/components/color-dot";
 import { NoColorNote } from "@/components/no-color-note";
+import { useTwoColors } from "@/lib/use-two-colors";
+import { MatchesWhen, ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch, PolishTip, SwatchWords } from "@/components/polish-tip";
 import { inkOn, paintFor, paintStyle } from "@/lib/polish-paint";
 import { StatusChip } from "@/components/status-chip";
@@ -109,6 +114,7 @@ export default function PolishDetailClient({
   const router = useRouter();
   const { finishTypes } = useReferenceData();
   const features = useUserFeatures();
+  const colorsOf = useTwoColors();
   // Back link: the page the user came from (#348); same-origin relative paths only.
   const listHref = safeReturnTo(returnTo);
   const [polish, setPolish] = useState<Polish | null>(null);
@@ -239,6 +245,7 @@ export default function PolishDetailClient({
   // A topper has no single color (#349, D-D): no hex-driven hero, color profile or related shades.
   const isTopper = showsTopperSwatch(polish?.productCategory);
   const displayHex = polish && !isTopper ? resolveDisplayHex(polish) : undefined;
+  const colors = polish && displayHex ? colorsOf(polish) : null;
   const dupeCallout = dupeCalloutText(dupes);
   const dupesUnchecked = polish ? dupesUncheckedText(dupes, polish.productCategory) : null;
 
@@ -412,7 +419,8 @@ export default function PolishDetailClient({
 
   const isWide = useMediaQuery("(min-width: 1024px)");
   const colorSource = polish && displayColorSource(polish);
-  const paint = isTopper ? "glitter" : paintFor(polish ? resolvePolishFinishes(polish) : []);
+  // Beside a thermal's second color only the gloss: a rainbow there would look like a third.
+  const paint = isTopper ? "glitter" : colors ? "creme" : paintFor(polish ? resolvePolishFinishes(polish) : []);
 
   const backToList = (
     <Button variant="outline" asChild>
@@ -504,7 +512,13 @@ export default function PolishDetailClient({
                 >
                   <span className="flex shrink-0 items-center" aria-hidden>
                     <PolishSwatch polish={polish} decorative />
-                    <PolishTip hex={dupe.displayHex} finishes={dupe.finishes} topper={isTopper} className="ml-1" />
+                    <PolishTip
+                      hex={dupe.displayHex}
+                      finishes={dupe.finishes}
+                      topper={isTopper}
+                      colors={colorsOf({ vendorHex: dupe.displayHex, extraColors: dupe.extraColors })}
+                      className="ml-1"
+                    />
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{dupe.name}</p>
@@ -696,9 +710,10 @@ export default function PolishDetailClient({
                 >
                   <PolishSwatch polish={related} decorative />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">
-                      {related.name}
+                    <p className="flex items-center font-medium">
+                      <span className="truncate">{related.name}</span>
                       <SwatchWords polish={related} />
+                      <ThermalMark polish={related} />
                     </p>
                     <p className="truncate text-sm text-muted-foreground">
                       {related.brand}
@@ -706,6 +721,7 @@ export default function PolishDetailClient({
                         ? ` · ${resolvePolishFinishes(related).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
                         : ""}
                     </p>
+                    <MatchesWhen polish={related} />
                   </div>
                   {/* No match % against a guess, on either side. */}
                   {isEstimatedDisplayHex(related) ? (
@@ -762,6 +778,15 @@ export default function PolishDetailClient({
             style={displayHex ? paintStyle(displayHex, paint) : undefined}
           />
         )}
+        {/* A thermal's other color, flat, in a corner of its own: the words stay on the first one. */}
+        {colors && (
+          <span
+            aria-hidden="true"
+            data-testid="polish-other-color"
+            className="absolute inset-x-0 top-0 h-20 [clip-path:polygon(45%_0,100%_0,100%_100%)] sm:left-auto sm:h-full sm:w-2/5 sm:[clip-path:polygon(100%_0,100%_100%,0_100%)]"
+            style={{ backgroundColor: colors.extra.hex }}
+          />
+        )}
         <div className="relative sm:max-w-[60%]" data-testid="polish-words">
           <h1 className="text-balance break-words text-3xl font-bold leading-[1.05] font-stretch-expanded sm:text-5xl">
             {polish.name}
@@ -782,6 +807,11 @@ export default function PolishDetailClient({
             )}
             {polish.vendorHex && <AdminVendorHexSourceHint shadeId={polish.id} />}
           </div>
+          {features.multiColor && isThermal(polish) && (
+            <p className="mt-2 text-sm">
+              {colors ? `${THERMAL_WORDS}. ${describeTwoColors(colors)}.` : THERMAL_WORDS}
+            </p>
+          )}
         </div>
       </div>
 

@@ -1,6 +1,23 @@
 # Multi-color shades: design for a decision
 
-Status: **for the owner to decide; nothing built** (2026-12-27, issue #1026, `dev-future`).
+Status: **option B's first slice is built** (#1070, 2026-12-28), behind the feature `multiColor`, which starts off. The owner
+decided: thermals first, two flat colors with nothing in between, and labels every second color by hand. What was
+built and how to use it: `docs/agents/completed/1070-multi-color-thermals.md`; the rules: `docs/agents/color.md`, Two
+colors. Still open: everything under "Leave out of the first slice".
+
+**What the code showed differently** (this text was written before #1040 to #1047 merged):
+
+- `GET /api/catalog/nearest-colors` (#1044) is a second search route. It goes by either color too, and answers with
+  the color that matched.
+- The dupe rule is no longer plain OKLAB (#1046). It compares first colors, as planned; the second one is passed on
+  to be drawn.
+- `vendor_hex_source` has a third value, `user` (#1047). Undo gives a user's pick back as theirs, with or without a
+  second color.
+- The local catalog has 64 active color thermals (65 with another category), as counted here.
+- "A save from the labeler writes one hex" was not enough: the plain labeler knows nothing of the second color and
+  must keep it, so a request that leaves it out keeps it.
+- A merge can take the copy's color only when the survivor's own color is not that state already.
+- The finish is painted on swatches since the new look. Over two halves it hides them, so it is left out there.
 
 This takes the earlier plan, `docs/superpowers/specs/2026-10-24-multi-color-shades-design.md` ("the
 October plan"), answers its four open questions, checks it against the code on `dev-future` at

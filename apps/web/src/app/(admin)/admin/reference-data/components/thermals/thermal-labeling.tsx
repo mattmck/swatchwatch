@@ -11,11 +11,11 @@ import {
   type ThermalLabelListResponse,
   type ThermalLabelState,
 } from "swatchwatch-shared";
-import { PolishSwatch } from "@/components/polish-tip";
+import { PolishTip } from "@/components/polish-tip";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
-import { ToggleChip } from "@/components/toggle-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ViewSwitch } from "@/components/view-switch";
 import { getHexLabelShade, getThermalLabels, setThermalNoPicture } from "@/lib/api";
 import { removeThermal, type ThermalUndo } from "@/lib/thermal-label";
 import { THERMAL_API, ThermalEditor } from "./thermal-editor";
@@ -72,6 +72,8 @@ export function ThermalLabeling() {
   function announce(title: string, undo: ThermalUndo) {
     refresh();
     toast.success(title, {
+      // One at a time: Undo is for the last change, and a pile of them covers a phone.
+      id: "thermal-change",
       duration: 15_000,
       action: {
         label: "Undo",
@@ -154,25 +156,20 @@ export function ThermalLabeling() {
 
   const list = answer?.key === key ? answer.list : null;
   const unchecked = counts ? counts.labeled - counts.checked : 0;
-  const chips: [ThermalLabelState, string, number | undefined][] = [
-    ["todo", "To label", counts?.todo],
-    ["labeled", "Labeled", counts?.labeled],
-    ["no-picture", "No picture of both", counts?.noPicture],
-  ];
+  const views = (
+    [
+      ["todo", "To label", counts?.todo],
+      ["labeled", "Labeled", counts?.labeled],
+      ["no-picture", "No picture", counts?.noPicture],
+    ] as const
+  ).map(([value, label, count]) => ({ value, label: count === undefined ? label : `${label} (${count})` }));
   return (
     <div className="space-y-4" data-testid="thermal-labeling">
       <p className="text-sm text-muted-foreground">
         A thermal polish has one color when cold and another when warm. Pick both on its picture. Users then see the two halves,
         and Color Search finds the polish by either color.
       </p>
-      <div role="group" aria-label="Thermals" className="flex flex-wrap gap-2">
-        {chips.map(([value, label, count]) => (
-          <ToggleChip key={value} pressed={state === value} onPressedChange={() => setState(value)}>
-            {label}
-            {count === undefined ? null : ` (${count})`}
-          </ToggleChip>
-        ))}
-      </div>
+      <ViewSwitch label="Thermals" options={views} value={state} onChange={setState} />
       <div className="flex flex-wrap items-center gap-2">
         <Input
           type="search"
@@ -235,8 +232,7 @@ function ThermalRow({
   onPutBack: () => void;
 }) {
   const name = `${thermal.brand} ${thermal.name}`;
-  const polish = { vendorHex: thermal.displayHex ?? undefined, finishes: ["thermal"], extraColors: thermal.extraColor && [thermal.extraColor] };
-  const colors = twoColors(polish);
+  const colors = twoColors({ vendorHex: thermal.displayHex, extraColors: thermal.extraColor && [thermal.extraColor] });
   return (
     <li className="flex flex-wrap items-center gap-3 p-3">
       {thermal.imageUrl ? (
@@ -246,7 +242,7 @@ function ThermalRow({
           <ImageOff aria-hidden className="size-5" />
         </span>
       )}
-      <PolishSwatch polish={polish} size="lg" decorative />
+      <PolishTip hex={thermal.displayHex} colors={colors} size="lg" />
       <div className="min-w-0 flex-1 basis-40 text-sm">
         <p className="text-muted-foreground">{thermal.brand}</p>
         <p className="font-medium">{thermal.name}</p>

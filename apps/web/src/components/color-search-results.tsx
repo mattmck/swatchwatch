@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MatchesWhen, ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Link from "next/link";
 import type { Polish } from "swatchwatch-shared";
@@ -181,15 +182,17 @@ export function ColorSearchResults({
                 />
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">
-                  {polish.name}
+                <p className="flex items-center font-medium">
+                  <span className="truncate">{polish.name}</span>
                   <SwatchWords polish={polish} />
+                  <ThermalMark polish={polish} />
                 </p>
                 <p className="truncate text-sm text-muted-foreground">
                   {owned && <span className="font-medium text-emerald-700 dark:text-emerald-300">Owned · </span>}
                   {polish.brand}
                   {polish.collection ? ` · ${polish.collection}` : ""}
                 </p>
+                <MatchesWhen polish={polish} />
               </div>
               {polish.swatchImageUrl && (
                 <SwatchThumbnail

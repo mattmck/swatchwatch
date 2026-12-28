@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import { ThermalMark } from "@/components/thermal-mark";
 import { PolishTip, PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Link from "next/link";
 import {
@@ -97,8 +98,11 @@ export function FindShadeLink({ step, returnTo }: { step: Pick<LookStep, "role" 
 export function PolishLink({ polish, returnTo }: { polish: Polish; returnTo: string }) {
   return (
     <Link href={detailHref(polish.id, returnTo)} className="group flex min-w-0 flex-col justify-center pointer-coarse:min-h-11">
-      <span className="truncate font-semibold underline decoration-foreground/30 underline-offset-4 group-hover:decoration-foreground">
-        {polish.name}
+      <span className="flex items-center">
+        <span className="truncate font-semibold underline decoration-foreground/30 underline-offset-4 group-hover:decoration-foreground">
+          {polish.name}
+        </span>
+        <ThermalMark polish={polish} />
       </span>
       <span className="truncate text-sm text-muted-foreground">{polish.brand}</span>
       <EstimatedColorNote polish={polish} />
