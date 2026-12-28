@@ -193,7 +193,7 @@ jobs:
   # (AZURE_STORAGE_CONNECTION, #326), dev-bypass auth, the bottle flow on, and every AI call answered
   # from the committed eval/ai-replay fixtures (placeholder Azure settings on the never-resolving
   # ai-replay.invalid, so nothing leaves the runner). E2E_REQUIRE_HOST makes the suites fail instead of
-  # skipping when the host or one of its settings is missing.
+  # skipping when the host or one of its settings is missing. They run once, on the first runner.
   #
   # Then the browser suite, split over four runners (#1056). Its tests write to the database, so every
   # runner has its own Postgres, Azurite and host, and builds the site itself: that takes less time than
@@ -266,22 +266,35 @@ jobs:
       - name: Migrate the database (schema + dev seed)
         run: npm run migrate --workspace=packages/functions
 
-      # Started with docker run (not a service container) because it needs command-line flags.
-      - name: Start Azurite
-        run: >
-          docker run -d --name azurite -p 10000:10000 -p 10001:10001 -p 10002:10002
-          mcr.microsoft.com/azure-storage/azurite
-          azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck --loose
-
       # The Function App runs Node 22, so the host does here too (setup-deps installs Node 24
       # for the build; the compiled output is the same).
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
 
-      - name: Install Azure Functions Core Tools
+      # Three downloads that do not need each other, at the same time: one after the other they took 35 to
+      # 60 s of every runner. `wait <pid>` fails the step when that one failed.
+      - name: Start Azurite, install Core Tools and Chromium
         run: |
-          npm i -g azure-functions-core-tools@4 --unsafe-perm true
+          # Azurite needs command-line flags, so it is started here, not as a service container.
+          docker run -d --name azurite -p 10000:10000 -p 10001:10001 -p 10002:10002 \
+            mcr.microsoft.com/azure-storage/azurite \
+            azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck --loose \
+            > "$RUNNER_TEMP/azurite.log" 2>&1 &
+          azurite=$!
+          npm i -g azure-functions-core-tools@4 --unsafe-perm true > "$RUNNER_TEMP/core-tools.log" 2>&1 &
+          core_tools=$!
+          (cd apps/web && npx playwright install --with-deps --no-shell chromium) > "$RUNNER_TEMP/chromium.log" 2>&1 &
+          chromium=$!
+
+          failed=0
+          wait "$azurite" || { echo "::error::Azurite did not start"; failed=1; }
+          wait "$core_tools" || { echo "::error::Azure Functions Core Tools did not install"; failed=1; }
+          wait "$chromium" || { echo "::error::Chromium did not install"; failed=1; }
+          for log in azurite core-tools chromium; do
+            echo "::group::$log"; cat "$RUNNER_TEMP/$log.log"; echo "::endgroup::"
+          done
+          [ "$failed" = 0 ]
           func --version
 
       - name: Start the Functions host
@@ -335,10 +348,6 @@ jobs:
       # a barcode on a fake camera; each gets a matched verdict, Add, and the polish in the collection),
       # the mani log with its photo (#990), and the other pages. Playwright builds and serves the static
       # export with the dev-bypass sign-in (apps/web/playwright.config.ts).
-      - name: Install Chromium
-        working-directory: apps/web
-        run: npx playwright install --with-deps --no-shell chromium
-
       - name: Browser tests
         env:
           SHARD: ${{ matrix.shard }}
