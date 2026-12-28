@@ -36,15 +36,30 @@ function classify(status: number): "unclear" | "over_limit" | "misconfigured" | 
   return "unclear";
 }
 
+/**
+ * Resend also answers 400 and 422 when our key or sender is malformed, under the same error names as
+ * a bad recipient; only the message tells them apart. Gives a fixed code, so the message goes no
+ * further. A message that names the `to` field is about the recipient, whatever else it says.
+ */
+function ourFault(message: unknown): "invalid_api_key" | "invalid_from" | null {
+  if (typeof message !== "string") return null;
+  if (/\bAPI key\b/i.test(message)) return "invalid_api_key";
+  if (/[`'"]to[`'"]|\bto field\b/i.test(message)) return null;
+  return /[`'"]from[`'"]|\bfrom field\b|\b(the|invalid) from address\b/i.test(message) ? "invalid_from" : null;
+}
+
 export async function sendWithResend(
   message: OutgoingEmail,
   deps: { apiKey: string; fetch: typeof fetch }
 ): Promise<SendResult> {
+  // `fetch` throws on a key that cannot go in a header, which would look like a network error.
+  if (!/^[\x21-\x7e]+$/.test(deps.apiKey)) return { outcome: "misconfigured", code: "invalid_api_key" };
+
   const { idempotencyKey, ...email } = message;
   const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
 
   let status: number;
-  let body = null as { id?: unknown; name?: unknown } | null;
+  let body = null as { id?: unknown; name?: unknown; message?: unknown } | null;
   try {
     const response = await deps.fetch(SEND_URL, {
       method: "POST",
@@ -76,5 +91,7 @@ export async function sendWithResend(
   const code = typeof name === "string" && /^\w{1,64}$/.test(name) ? name : `http_${status}`;
   // The key was used before with another body (the name changed, say): that attempt was accepted.
   if (status === 409 && code === "invalid_idempotent_request") return { outcome: "sent", providerId: null };
-  return { outcome: classify(status), code };
+  const outcome = classify(status);
+  const fault = outcome === "refused" ? ourFault(body?.message) : null;
+  return fault ? { outcome: "misconfigured", code: fault } : { outcome, code };
 }

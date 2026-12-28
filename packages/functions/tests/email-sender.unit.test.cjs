@@ -6,6 +6,7 @@ const telemetry = require("../dist/lib/telemetry");
 const events = [];
 mock.method(telemetry, "trackEvent", (name, properties) => events.push({ name, properties }));
 
+const { sendWithResend } = require("../dist/lib/email/resend");
 const { runEmailSender } = require("../dist/lib/email/sender");
 const { emailSenderTimer } = require("../dist/functions/email-sender");
 
@@ -39,8 +40,9 @@ const account = (overrides = {}) => ({
 /**
  * Stands in for the four statements the sender runs. The real SQL is covered by site-email.e2e.
  * `accounts` maps a row id to its account; a missing entry means the row is no longer pending.
+ * `changed` says from which update on ("start" or "record") the row is no longer pending.
  */
-function fakeDb(rows, accounts, { failRecord } = {}) {
+function fakeDb(rows, accounts, { failRecord, changed } = {}) {
   const records = {};
   const started = [];
   const query = async (text, params) => {
@@ -52,10 +54,12 @@ function fakeDb(rows, accounts, { failRecord } = {}) {
     }
     assert.match(text, /WHERE email_message_id = \$1 AND status = 'pending'/);
     if (/COALESCE\(first_unclear_at/.test(text)) {
+      if (changed === "start") return { rows: [], rowCount: 0 };
       started.push(id);
       return { rows: [], rowCount: 1 };
     }
     if (failRecord) throw failRecord;
+    if (changed) return { rows: [], rowCount: 0 };
     const [, status, firstUnclearAt, nextAttemptAt, providerId, errorCode, finishedAt] = params;
     records[id] = { status, firstUnclearAt, nextAttemptAt, providerId, errorCode, finishedAt };
     return { rows: [], rowCount: 1 };
@@ -64,20 +68,23 @@ function fakeDb(rows, accounts, { failRecord } = {}) {
 }
 
 /** One run over `rows`, each with the same account unless `accounts` is given. */
-async function run({ rows = [row()], accounts, result = { outcome: "sent", providerId: "re_1" }, failRecord, kinds } = {}) {
-  const db = fakeDb(rows, accounts ?? Object.fromEntries(rows.map(({ id }) => [id, account()])), { failRecord });
+async function run({ rows = [row()], accounts, result = { outcome: "sent", providerId: "re_1" }, failRecord, changed, kinds } = {}) {
+  const db = fakeDb(rows, accounts ?? Object.fromEntries(rows.map(({ id }) => [id, account()])), { failRecord, changed });
   const messages = [];
+  const unmarked = [];
   const report = await runEmailSender({
     query: db.query,
     send: async (message) => {
       messages.push(message);
-      if (result instanceof Error) throw result;
-      return result;
+      const id = message.idempotencyKey.split("/").at(-1);
+      if (!db.started.includes(id)) unmarked.push(id);
+      return typeof result === "function" ? result(message) : result;
     },
     now: () => NOW,
     config: CONFIG,
     kinds,
   });
+  assert.deepEqual(unmarked, [], "every row is marked as under way before its call");
   for (const problem of report.problems) {
     assert.doesNotMatch(problem, /@/);
     assert.ok(!problem.includes(TOKEN));
@@ -143,6 +150,28 @@ describe("runEmailSender", () => {
     assert.deepEqual(counts(report), { sent: 0, cancelled: 0, failed: 0, waiting: 0 });
   });
 
+  it("does not send a row that changed after the account check", async () => {
+    const { messages, records, report } = await run({ changed: "start" });
+    assert.equal(messages.length, 0);
+    assert.deepEqual(records, {});
+    assert.deepEqual(report, { sent: 0, cancelled: 0, failed: 0, waiting: 0, problems: [] });
+    assert.deepEqual(events, []);
+  });
+
+  it("does not count or report an outcome for a row that is no longer pending", async () => {
+    const nothing = { sent: 0, cancelled: 0, failed: 0, waiting: 0, problems: [] };
+    const cancelled = await run({ accounts: { 7: account({ suspended: true }) }, changed: "record" });
+    assert.deepEqual(cancelled.report, nothing);
+    const failed = await run({ result: { outcome: "refused", code: "http_422" }, changed: "record" });
+    assert.deepEqual(failed.report, nothing);
+    assert.deepEqual(events, []);
+  });
+
+  it("still counts an email that went out for a row that changed during the send", async () => {
+    const { report } = await run({ changed: "record" });
+    assert.deepEqual(report, { sent: 1, cancelled: 0, failed: 0, waiting: 0, problems: [] });
+  });
+
   describe("groups", () => {
     const seen = [];
     const kind = (group) => ({
@@ -203,7 +232,7 @@ describe("runEmailSender", () => {
         [ago(260 * MINUTE), 180],
       ];
       for (const [firstUnclearAt, minutes] of steps) {
-        const { records, report, started } = await run({ rows: [row({ firstUnclearAt })], result });
+        const { records, report } = await run({ rows: [row({ firstUnclearAt })], result });
         assert.deepEqual(records["7"], {
           status: "pending",
           firstUnclearAt: firstUnclearAt ?? NOW,
@@ -212,7 +241,6 @@ describe("runEmailSender", () => {
           errorCode: "timeout",
           finishedAt: null,
         });
-        assert.deepEqual(started, ["7"], "marked as under way before the call");
         assert.deepEqual(counts(report), { sent: 0, cancelled: 0, failed: 0, waiting: 1 });
         assert.deepEqual(report.problems, []);
       }
@@ -232,14 +260,23 @@ describe("runEmailSender", () => {
     });
   });
 
-  it("over the limit waits 60 minutes and does not count as unclear", async () => {
-    const { records, report } = await run({ result: { outcome: "over_limit", code: "daily_quota_exceeded" } });
-    assert.equal(records["7"].status, "pending");
-    assert.deepEqual(records["7"].nextAttemptAt, inMinutes(60));
-    assert.equal(records["7"].firstUnclearAt, null);
-    assert.equal(report.waiting, 1);
-    assert.deepEqual(report.problems, []);
-  });
+  const limits = { daily_quota_exceeded: 60, monthly_quota_exceeded: 60, http_429: 60, rate_limit_exceeded: 5 };
+  for (const [code, minutes] of Object.entries(limits)) {
+    it(`${code} stops the batch without a problem; the row waits ${minutes} minutes`, async () => {
+      const { messages, records, report } = await run({
+        rows: [row(), row({ id: "8" })],
+        result: { outcome: "over_limit", code },
+      });
+      assert.equal(messages.length, 1);
+      assert.equal(records["7"].status, "pending");
+      assert.equal(records["7"].errorCode, code);
+      assert.deepEqual(records["7"].nextAttemptAt, inMinutes(minutes));
+      assert.equal(records["7"].firstUnclearAt, null, "nothing was sent, so the 20 hours do not start");
+      assert.equal(records["8"], undefined);
+      assert.deepEqual(report, { sent: 0, cancelled: 0, failed: 0, waiting: 2, problems: [] });
+      assert.deepEqual(events, []);
+    });
+  }
 
   it("over the limit keeps an earlier unclear time", async () => {
     const firstUnclearAt = ago(HOUR);
@@ -282,6 +319,22 @@ describe("runEmailSender", () => {
     assert.equal(report.problems.length, 1);
     assert.match(report.problems[0], /missing_api_key/);
     assert.deepEqual(events, []);
+  });
+
+  it("a mistyped key, as Resend answers it, leaves the row pending and stops the run", async () => {
+    const fetch = async () =>
+      new Response(JSON.stringify({ name: "validation_error", message: "API key is invalid" }), { status: 400 });
+    const { messages, records, report } = await run({
+      rows: [row(), row({ id: "8" })],
+      result: (message) => sendWithResend(message, { apiKey: "test-key", fetch }),
+    });
+    assert.equal(messages.length, 1);
+    assert.equal(records["7"].status, "pending");
+    assert.equal(records["7"].errorCode, "invalid_api_key");
+    assert.equal(records["8"], undefined);
+    assert.equal(report.failed, 0);
+    assert.equal(report.waiting, 2);
+    assert.deepEqual(report.problems, ["Resend refused our key or sender (invalid_api_key)"]);
   });
 
   it("a refused key stops the run even when recording it fails", async () => {

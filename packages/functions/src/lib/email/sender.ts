@@ -14,7 +14,10 @@ const HOUR_MS = 60 * MINUTE_MS;
 const UNCLEAR_LIMIT_MS = 20 * HOUR_MS;
 /** A late welcome is worse than none. */
 const EXPIRY_MS = 72 * HOUR_MS;
-const OVER_LIMIT_WAIT_MS = HOUR_MS;
+/** For a used-up daily or monthly quota, and a limit we do not know. */
+const QUOTA_WAIT_MS = HOUR_MS;
+/** For too many requests at once. */
+const RATE_LIMIT_WAIT_MS = 5 * MINUTE_MS;
 
 export interface EmailConfig {
   from: string;
@@ -114,7 +117,7 @@ export async function runEmailSender(deps: {
   const kinds: Record<string, EmailKind> = deps.kinds ?? EMAIL_KINDS;
   const { rows } = await deps.query<ClaimedRow>(CLAIM_SQL);
   const report: EmailSenderReport = { sent: 0, cancelled: 0, failed: 0, waiting: rows.length, problems: [] };
-  /** Our key or sender was refused, so the rest of the run would be too. */
+  /** Resend refused our key or sender, or a limit was reached, so the other rows would fare the same. */
   let stopped = false;
 
   async function finish(row: ClaimedRow, status: "sent" | "cancelled" | "failed", code?: string, providerId?: string | null) {
@@ -204,9 +207,12 @@ export async function runEmailSender(deps: {
         await keepWaiting(row, result.code, first, new Date(now().getTime() + wait));
         return;
       }
-      case "over_limit":
-        await keepWaiting(row, result.code, row.firstUnclearAt, new Date(now().getTime() + OVER_LIMIT_WAIT_MS));
+      case "over_limit": {
+        stopped = true;
+        const wait = result.code === "rate_limit_exceeded" ? RATE_LIMIT_WAIT_MS : QUOTA_WAIT_MS;
+        await keepWaiting(row, result.code, row.firstUnclearAt, new Date(now().getTime() + wait));
         return;
+      }
       case "misconfigured":
         // Before the write, so that a failing write neither hides it nor lets the run go on.
         stopped = true;

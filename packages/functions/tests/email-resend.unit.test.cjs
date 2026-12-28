@@ -68,6 +68,36 @@ describe("sendWithResend", () => {
     assert.deepEqual(await send(answer(422, { name: message })), { outcome: "refused", code: "http_422" });
   });
 
+  describe("a 400 or 422 that is our own fault is misconfigured, under a fixed code", () => {
+    const FORMAT = "The email address needs to follow the `email@example.com` or `Name <email@example.com>` format.";
+    const messages = [
+      ["API key is invalid", { outcome: "misconfigured", code: "invalid_api_key" }],
+      [`Invalid \`from\` field. ${FORMAT}`, { outcome: "misconfigured", code: "invalid_from" }],
+      ["The from address is not valid.", { outcome: "misconfigured", code: "invalid_from" }],
+      [`Invalid \`to\` field. ${FORMAT}`, { outcome: "refused", code: "validation_error" }],
+      ["Invalid `to` field. Remove the spaces from the address.", { outcome: "refused", code: "validation_error" }],
+      ["Invalid `to` field. It must differ from the `from` field.", { outcome: "refused", code: "validation_error" }],
+      [{ odd: "from" }, { outcome: "refused", code: "validation_error" }],
+    ];
+    for (const status of [400, 422]) {
+      for (const [message, expected] of messages) {
+        it(`${status} ${JSON.stringify(message)}`, async () => {
+          assert.deepEqual(await send(answer(status, { name: "validation_error", message })), expected);
+        });
+      }
+    }
+
+    it("a key that cannot be put in a header is a wrong key, not a network error", async () => {
+      const fetch = () => assert.fail("nothing to send with");
+      for (const apiKey of ["test\u2013key", "test\nkey", "test key"]) {
+        assert.deepEqual(await sendWithResend(MESSAGE, { apiKey, fetch }), {
+          outcome: "misconfigured",
+          code: "invalid_api_key",
+        });
+      }
+    });
+  });
+
   it("a network error is unclear", async () => {
     const result = await send(async () => {
       throw new TypeError("fetch failed for ann@example.test");
