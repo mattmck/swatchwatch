@@ -107,9 +107,10 @@ test("the owner's yes covers only accounts from before 2026-12-29", (t) =>
 /** The statements `mergeUsers` runs on the two email tables, then the source account's delete. */
 async function mergeEmail(client, sourceUserId, targetUserId) {
   const sql = require("../dist/lib/admin-users");
-  await client.query(sql.CANCEL_SOURCE_PENDING_EMAIL_SQL, [sourceUserId]);
+  await client.query(sql.DELETE_UNSENT_TARGET_EMAIL_SQL, [targetUserId, sourceUserId]);
   await client.query(sql.MOVE_SENT_EMAIL_SQL, [targetUserId, sourceUserId]);
   await client.query(sql.MOVE_EMAIL_PREFERENCE_SQL, [targetUserId, sourceUserId]);
+  await client.query(`DELETE FROM app_user WHERE user_id = $1`, [sourceUserId]);
 }
 
 const addMessage = (client, userId, kind, status) =>
@@ -156,14 +157,14 @@ test("merge: a target without a preference takes the source's, unsubscribe token
     assert.deepEqual(await preferenceOf(client, target), moved);
   }));
 
-test("merge: pending source email is cancelled, a sent welcome moves and the target is never welcomed again", (t) =>
+test("merge: a sent welcome moves and the target is never welcomed again; unsent source email goes", (t) =>
   rolledBack(t, async (client) => {
     const source = await createUser(client);
     const target = await createUser(client);
     await addMessage(client, source, "welcome", "sent");
     await addMessage(client, source, "news", "pending");
     await mergeEmail(client, source, target);
-    assert.deepEqual(await messagesOf(client, source), ["news:cancelled"]);
+    assert.deepEqual(await messagesOf(client, source), []);
     assert.deepEqual(await messagesOf(client, target), ["welcome:sent"]);
     await assert.rejects(addMessage(client, target, "welcome", "pending"), { code: "23505" });
   }));
@@ -181,13 +182,46 @@ test("merge: a pending, cancelled or failed source welcome never blocks the targ
   }
 });
 
-test("merge: a source welcome stays behind when the target already has one", (t) =>
+test("merge: a sent source welcome replaces a target welcome that was not sent", async (t) => {
+  for (const status of ["pending", "cancelled", "failed"]) {
+    await rolledBack(t, async (client) => {
+      const source = await createUser(client);
+      const target = await createUser(client);
+      await addMessage(client, source, "welcome", "sent");
+      await addMessage(client, target, "welcome", status);
+      await mergeEmail(client, source, target);
+      assert.deepEqual(await messagesOf(client, target), ["welcome:sent"], status);
+    });
+  }
+});
+
+/** The id of the account's one email row. */
+const messageId = async (client, userId) => {
+  const { rows } = await client.query(`SELECT email_message_id AS id FROM email_message WHERE user_id = $1`, [userId]);
+  assert.equal(rows.length, 1);
+  return rows[0].id;
+};
+
+test("merge: with both welcomes sent the target keeps its own", (t) =>
   rolledBack(t, async (client) => {
     const source = await createUser(client);
     const target = await createUser(client);
     await addMessage(client, source, "welcome", "sent");
-    await addMessage(client, target, "welcome", "failed");
+    await addMessage(client, target, "welcome", "sent");
+    const own = await messageId(client, target);
     await mergeEmail(client, source, target);
-    assert.deepEqual(await messagesOf(client, target), ["welcome:failed"]);
-    assert.deepEqual(await messagesOf(client, source), ["welcome:sent"]);
+    assert.equal(await messageId(client, target), own);
+  }));
+
+test("merge: with both welcomes pending only the target's is left", (t) =>
+  rolledBack(t, async (client) => {
+    const source = await createUser(client);
+    const target = await createUser(client);
+    await addMessage(client, source, "welcome", "pending");
+    await addMessage(client, target, "welcome", "pending");
+    const own = await messageId(client, target);
+    await mergeEmail(client, source, target);
+    assert.equal(await messageId(client, target), own);
+    assert.deepEqual(await messagesOf(client, target), ["welcome:pending"]);
+    assert.deepEqual(await messagesOf(client, source), []);
   }));
