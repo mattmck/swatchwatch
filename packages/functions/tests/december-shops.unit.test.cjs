@@ -88,6 +88,27 @@ const SHOPS = {
       "jen & trekkies tank": null,
     },
   },
+  JessicaWooCommerce: {
+    brand: "Jessica",
+    fixture: "jessica-products.json",
+    migration: "20261228211300000_add-jessica-source.sql",
+    products: {
+      "Hollywood Custom Colour Nail Polish": "Hollywood | color",
+      "Too Hot To Handle Phēnom Nail Polish": "Too Hot To Handle | color",
+      "Decadent Phēnom nail polish": "Decadent | color",
+      "Let&#8217;s Dew This Custom Colour Nail Polish": "Let’s Dew This | color",
+      "Phēnom Base Coat": "Phēnom Base Coat | base_coat",
+      "No Shine Matte Finish Top Coat": "No Shine Matte Finish Top Coat | top_coat",
+      "Phenomen Cuticle Oil": "Phenomen Cuticle Oil | treatment",
+      "Berry Christmas Custom Colour Nail Polish Gift Set": null,
+      "Quick Dry Nail Polish Drops": null,
+      "Speed Dry Spray Nail Polish Dryer": null,
+      "Nail Polish Remover": null,
+      "Enlighten Hand Brightening Crème": null,
+      "Hand &amp; Body Bath": null,
+      "Pink Cosmetic Bag": null,
+    },
+  },
 };
 
 function rowOf(sql, source) {
