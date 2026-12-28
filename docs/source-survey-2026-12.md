@@ -11,12 +11,30 @@ addresses were tried; for small makers the address was guessed from the name, so
 own. *Refused*: the shop blocks us or its terms forbid automated reading; left alone. *Permission*: readable in practice, but its
 terms ask for written consent first.
 
+## Read against the shop's terms, by the owner's decision (#1073)
+
+On 2026-12-28 the owner decided, after reading this survey, to read seven brands although their terms forbid automated reading or
+ask for written consent, to store their pictures, and to carry the risk. **No store has given an OK.** The rules that stay:
+robots.txt is obeyed, a bot check, login or password page ends the run, and pages are read about one per second.
+
+The rows are registered disabled and pending, so each environment runs them only once the owner turns them on there.
+
+| Brand | Source | What its terms say | How it is read |
+|---|---|---|---|
+| Revlon | `RevlonSitemap` (#1073) | [Terms of use](https://www.revlon.com/en/us/pages/terms-of-use), section 5: no robot, spider, page-scrape or equivalent manual process | Two product pages; their structured data lists every shade |
+| Zoya | `ZoyaSitemap` (#1074) | [Legal statement](https://zoya.artofbeauty.com/content/category/Legal_Statement.html): shopping only, anything else needs written permission | One page per item, about 920 pages |
+| Nails.INC | `NailsIncShopify` (#1075) | [Terms and conditions](https://nailsinc.com/pages/terms-conditions): no copying or republishing without written permission | Shopify product list, UK listings only |
+| Sally Hansen | `SallyHansenSitemap` (#1076) | [Terms of use](https://www.sallyhansen.com/en-us/terms-of-use): no extraction, text or data mining | One page per line, with barcode and the shop's own color |
+| Essie | `EssieSitemap` (#1077) | [Terms of use](https://www.essie.com/terms-of-use), prohibited conduct (u): no harvesting, scraping, crawling or spidering | One page per shade |
+| Morgan Taylor | `MorganTaylorSitemap` (#1078) | [Terms](https://gelish.com/terms): no data mining, robots or data gathering | The lacquer line's color pages on gelish.com; Gelish gel is left out |
+| Sinful Colors | `SinfulColorsSitemap` (#1079) | [Terms of use](https://www.sinfulcolors.com/terms-of-use), "Prohibited Activities": as Revlon | One page per shade |
+
 ## Revlon
 
 revlon.com left Shopify (`/products.json` answers 404) for Adobe AEM. robots.txt allows the site, and nail colour is two product
 pages. Section 5 of its [terms of use](https://www.revlon.com/en/us/pages/terms-of-use) forbids any robot, spider, page-scrape or
-"equivalent manual process", so the survey stopped there: the shade data was not located and no connector was built.
-`RevlonShopify` is now known-blocked (`metadata.blocked: "terms"`). It needs Revlon's written OK or a product feed.
+"equivalent manual process", so the survey stopped there and `RevlonShopify` became known-blocked. After the owner's decision above,
+`RevlonSitemap` reads the two pages instead.
 
 ## Sources we have that cannot be read
 
