@@ -114,3 +114,32 @@ describe("Sally Hansen", () => {
     }
   });
 });
+
+describe("Zoya", () => {
+  const url = "https://zoya.artofbeauty.com/content/item/Zoya-Nail-Polish-Bevin-ZP587-Green-Mint-Cream-Sage.html";
+
+  it("reads a nail color with its item number, price, picture and finish", () => {
+    const [shade, ...rest] = parse("ZoyaSitemap", url, page("zoya.html"));
+    assert.equal(rest.length, 0);
+    const { externalId, normalized } = recordOf("Zoya", url, shade);
+    assert.equal(externalId, "ZP587");
+    assert.equal(normalized.name, "Bevin");
+    assert.equal(normalized.vendorCode, "ZP587");
+    assert.equal(normalized.price, "14.00");
+    assert.equal(normalized.primaryImageUrl, "https://media.artofbeauty.com/Zoya_Nail_polish__Bevin_452.jpg");
+    assert.deepEqual(shade.descriptors, ["Cream", "Green"]);
+    assert.match(normalized.descriptionText, /sage green/);
+  });
+
+  it("leaves out petite bottles, sets and anything without a color family", () => {
+    const html = page("zoya.html");
+    for (const other of [
+      html.replaceAll("ZP587", "ZP587R"),
+      html.replace("itemName = `Bevin`", "itemName = `Bevin Petite`"),
+      html.replace("itemName = `Bevin`", "itemName = `Sonnet Quad A`"),
+      html.replace('id="ciFam"', 'id="other"'),
+    ]) {
+      assert.deepEqual(parse("ZoyaSitemap", url, other), []);
+    }
+  });
+});
