@@ -150,7 +150,12 @@ describe("changeFreshPolish", () => {
     const keeps = { ...api, deletePolish: async () => ({ message: "", id: "70", polish: kept }) };
     const now = await changeFreshPolish(wished, unwish, { api: keeps });
     assert.equal(now, kept);
-    assert.equal(offWishlistMessage(now)?.description, "OPI Big Apple Red is archived again, with everything on it.");
+    assert.deepEqual(offWishlistMessage(now), {
+      title: "Back in your archive",
+      description: "OPI Big Apple Red is off your wishlist, with everything on it.",
+    });
+    assert.equal(offWishlistMessage(polish({ status: "owned", quantity: 3 }))?.title, "Back in your collection, 3 bottles");
+    assert.equal(offWishlistMessage(polish({ status: "destash", quantity: 1 }))?.title, "Back in Destash, 1 bottle");
     assert.equal(offWishlistMessage(polish({ status: null })), null);
   });
 

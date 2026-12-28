@@ -253,6 +253,33 @@ dbTest("inventory mode's undo, then the shelf's: both bottles of the scan go (#1
   assert.equal(await row(shadeId), null);
 });
 
+dbTest("inventory mode's undo, then the shelf's, leave the bottles counted elsewhere (#1039)", async () => {
+  const { transaction } = require("../dist/lib/db");
+  const { autoAddScan, undoAutoAdd } = require("../dist/lib/capture-auto-add");
+  const addedByRun = async () => {
+    const shadeId = await catalogShade();
+    const captureId = await startScan();
+    await db.query(`UPDATE capture_session SET matched_shade_id = $2 WHERE capture_uuid = $1`, [captureId, shadeId]);
+    await transaction((client) => autoAddScan(client, { userId: users.owner, captureId, shadeId, available: true }));
+    await put(shadeId, { status: "owned", addBottle: true, captureId, saveId: randomUUID() });
+    return { shadeId, undoBoth: async () => {
+      await transaction((client) => undoAutoAdd(client, { userId: users.owner, captureId }));
+      return notBought(captureId);
+    } };
+  };
+  // Five set on the list: 5, less the automatic one, less the other.
+  const set = await addedByRun();
+  await put(set.shadeId, { quantity: 5 });
+  assert.deepEqual((await set.undoBoth()).body.restored, { status: "owned", quantity: 3 });
+  assert.deepEqual(await row(set.shadeId), { status: "owned", quantity: 3 });
+  // Another scan's bottle.
+  const scanned = await addedByRun();
+  await bought(scanned.shadeId);
+  assert.equal((await row(scanned.shadeId)).quantity, 3);
+  await scanned.undoBoth();
+  assert.deepEqual(await row(scanned.shadeId), { status: "owned", quantity: 1 });
+});
+
 dbTest("I didn't buy another keeps what the barcode means (#1039)", async () => {
   const learned = async (shadeId) =>
     (await db.query(`SELECT 1 FROM user_shade_barcode WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId])).rows.length;

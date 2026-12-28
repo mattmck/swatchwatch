@@ -344,6 +344,12 @@ dbTest("out of the wishlist or the archive a polish has one bottle, unless a new
       }
     }
   }
+  // The edit form shows the number it saves, so there three is three.
+  const typed = await catalogShade();
+  await put(typed, { status: "archived", quantity: 3 });
+  await put(typed, { status: "owned", quantity: 3, quantityTyped: true });
+  assert.equal(await place(typed), "owned, 3");
+  assert.equal((await put(typed, { quantity: 3, quantityTyped: "yes" })).status, 400);
   // Archived with three, Rebuy, "I own it".
   const shadeId = await catalogShade();
   await put(shadeId, { status: "owned", quantity: 3 });
@@ -356,6 +362,17 @@ dbTest("out of the wishlist or the archive a polish has one bottle, unless a new
   await put(shadeId, { status: "destash", quantity: 4 });
   await put(shadeId, { status: "owned" });
   assert.equal(await place(shadeId), "owned, 4");
+});
+
+dbTest("the Undo of an archive from the wishlist is not where the polish came from", async () => {
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "wishlist" });
+  await put(shadeId, { status: "archived", archiveReason: "decluttered" });
+  await put(shadeId, { status: "owned", quantity: 1, undoArchive: true });
+  assert.equal(await place(shadeId), "wishlist, 0");
+  assert.deepEqual(await events(shadeId), []);
+  assert.equal((await remove(shadeId, { offWishlist: true })).body.polish.status, null);
+  assert.equal(await row(shadeId), null, "it was never the user's");
 });
 
 dbTest("the Undo of an add from the wishlist is not where the polish came from", async () => {
@@ -382,6 +399,51 @@ dbTest("archived with no bottles and nothing written, then wishlisted elsewhere:
     assert.equal(await place(shadeId), "archived, 0");
     assert.deepEqual(await events(shadeId), ["used_up"]);
   }
+});
+
+dbTest("a color a user picked is never called the brand's, and gives way to a vendor's (#1039)", async () => {
+  const { approveShade } = require("../dist/lib/shade-review");
+  const { promoteManualLabel, demoteShadeVendorHex, planIngestedVendorHex, ingestedVendorHexSetSql, ingestedVendorHexParams, SHADE_VENDOR_HEX_COLUMNS } =
+    require("../dist/lib/vendor-hex");
+  const { transaction } = require("../dist/lib/db");
+  const [ANY, MINE, BRANDS] = ["#112233", "#2A9D8F", "#C2185B"];
+  const made = await call("polishes-create", { body: { brand: BRAND, name: `Picked ${RUN_ID}`, color: "teal", vendorHex: ANY } });
+  assert.equal(made.status, 201);
+  const id = Number(made.body.id);
+  shades.push(id);
+  const source = async () => (await db.query(`SELECT vendor_hex AS hex, vendor_hex_source AS source FROM shade WHERE shade_id = $1`, [id])).rows[0];
+  assert.deepEqual(await source(), { hex: ANY, source: "user" });
+  assert.equal((await put(id, { vendorHex: MINE })).body.vendorHexPicked, true);
+  // Approved as it is: everybody is told whose color it is.
+  await transaction((client) => approveShade(client, id, { note: null }, users.other));
+  assert.deepEqual(await source(), { hex: MINE, source: "user" });
+  for (const user of ["owner", "other"]) {
+    const seen = await read(id, user);
+    assert.deepEqual([seen.vendorHexPicked, seen.ownSubmitted], [true, false]);
+  }
+  // Promoting a label and undoing it gives the pick back as what it was.
+  const label = await db.query(
+    `INSERT INTO color_training_sample (shade_id, source_type, hex, training_status) VALUES ($1, 'manual', '#ABCDEF', 'approved') RETURNING training_sample_id AS id`,
+    [id]
+  );
+  await transaction((client) => promoteManualLabel(client, label.rows[0].id, users.other));
+  assert.deepEqual(await source(), { hex: "#ABCDEF", source: "manual_label" });
+  assert.equal((await read(id)).vendorHexPicked, false);
+  await transaction((client) => demoteShadeVendorHex(client, id, users.other));
+  assert.deepEqual(await source(), { hex: MINE, source: "user" });
+  await db.query(`DELETE FROM color_training_sample WHERE training_sample_id = $1`, [label.rows[0].id]);
+  await db.query(`DELETE FROM admin_audit_event WHERE actor_user_id = $1`, [users.other]);
+  // A shop that only fills what is empty.
+  const { rows } = await db.query(`SELECT ${SHADE_VENDOR_HEX_COLUMNS} FROM shade WHERE shade_id = $1`, [id]);
+  const plan = planIngestedVendorHex(rows[0], BRANDS, false);
+  await db.query(`UPDATE shade SET ${ingestedVendorHexSetSql("$2", 3)} WHERE shade_id = $1`, [id, plan.vendorHex, ...ingestedVendorHexParams(plan)]);
+  assert.deepEqual(await source(), { hex: BRANDS, source: "vendor" });
+
+  // What an admin types on approval is the brand's.
+  const other = await call("polishes-create", { body: { brand: BRAND, name: `Picked too ${RUN_ID}`, color: "teal", vendorHex: ANY } });
+  shades.push(Number(other.body.id));
+  await transaction((client) => approveShade(client, Number(other.body.id), { vendorHex: BRANDS, note: null }, users.other));
+  assert.equal((await read(other.body.id)).vendorHexPicked, false);
 });
 
 dbTest("a delete takes the user's details only when it says that they were asked", async () => {

@@ -24,6 +24,7 @@ interface NailPhotoPanelProps {
 const COLOR_TILE_LABELS: Record<ColorSource, string> = {
   brand: "Brand's color",
   you: "Color you picked",
+  user: "Picked by a user",
   photo: "Measured from a photo",
   name: "Guessed from the name",
 };

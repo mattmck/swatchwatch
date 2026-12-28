@@ -144,16 +144,20 @@ export async function readSavedRow(client: UndoClient, userId: number, shadeId: 
 }
 
 /**
- * One bottle of the polish was taken off by inventory mode's undo of this very scan, and a later save of the
- * scan counted another ("I bought another"). That one is all there is now: taking it back too leaves what
- * there was before the automatic add. Runs after the row is written, under the session's lock.
+ * Inventory mode's undo of this very scan took one bottle off the polish, and a later save of the scan had
+ * counted another ("I bought another"). When nothing else had touched the polish (`held`: the row as it was
+ * before that bottle came off), the other one is all there is now: taking it back too leaves what there was
+ * before the automatic add. When something had, there are bottles on it that are not this scan's: the record
+ * stays as it is, no longer matches the row, and only `takeOneBottle` still works. Runs after the row is
+ * written, under the session's lock.
  */
 export async function rebaseSaveUndo(
   client: UndoClient,
-  input: { session: LockedCaptureSession; userId: number; shadeId: number }
+  input: { session: LockedCaptureSession; userId: number; shadeId: number; held: SavedRow | null }
 ): Promise<void> {
   const record = readSaveUndo(input.session.metadata);
   if (!record || record.undoneAt || record.shadeId !== String(input.shadeId) || !record.before) return;
+  if (!input.held || !sameRow(input.held, record.after)) return;
   const after = await readSavedRow(client, input.userId, input.shadeId);
   if (!after) return;
   const left = Number(record.before.quantity) - 1;

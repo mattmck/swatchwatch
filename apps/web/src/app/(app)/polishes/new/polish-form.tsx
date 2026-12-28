@@ -16,7 +16,7 @@ import type {
 } from "swatchwatch-shared";
 import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
-import { changedPolishFields } from "@/lib/polish-form-changes";
+import { changedPolishFields, startsWithOneBottle, withStatus } from "@/lib/polish-form-changes";
 import { ChevronDown, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ToggleChip } from "@/components/toggle-chip";
@@ -331,6 +331,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
       // The count of a polish the user has is never sent from here, where it can be old: another bottle is
       // added to what the API has. A count is only replaced by editing the polish.
       quantity: quantityTyped && !alreadyOwned ? quantity : undefined,
+      quantityTyped: isEditing ? true : undefined,
       addBottle: options.anotherBottle ? true : undefined,
       status,
       purchasePrice: price ?? emptyValue,
@@ -701,7 +702,9 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                 hint={
                   isEditing && quantity === 0 && form.status === "owned"
                     ? "Saving with 0 bottles archives this polish."
-                    : undefined
+                    : startsWithOneBottle(originalStatus, form.status)
+                      ? "This polish held no bottles. Starting at 1; change it if you have more."
+                      : undefined
                 }
               >
                 {(control) => (
@@ -775,7 +778,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                 </label>
                 <Select
                   value={form.status}
-                  onValueChange={(value) => update("status", value)}
+                  onValueChange={(value) => setForm((prev) => withStatus(loadedFormRef.current, prev, value as PolishStatus))}
                 >
                   <SelectTrigger id="status" className="w-full">
                     <SelectValue placeholder="Status" />

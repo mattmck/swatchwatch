@@ -11,6 +11,10 @@ describe("color source", () => {
     assert.equal(displayColorSource({ vendorHex: PICKED, ownSubmitted: true }), "you");
     assert.equal(displayColorSource({ vendorHex: PICKED }), "brand");
     assert.equal(COLOR_SOURCE_TEXT.you, "picked by you");
+    // In the catalog since: for everybody, its maker included.
+    assert.equal(displayColorSource({ vendorHex: PICKED, vendorHexPicked: true }), "user");
+    assert.equal(displayColorSource({ vendorHex: PICKED, vendorHexPicked: true, ownSubmitted: true }), "you");
+    assert.equal(COLOR_SOURCE_TEXT.user, "picked by a user");
   });
 
   it("says when a color was measured, guessed or is not known", () => {

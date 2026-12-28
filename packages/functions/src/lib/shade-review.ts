@@ -4,6 +4,7 @@ import { canonicalizeFinish, type FinishCatalog } from "./finishes";
 import { INGESTED_BRAND_ID_SQL } from "./ingestion-repo";
 import { moveEveryonesLooksToShade } from "./look-shades";
 import { recomputeWearStats } from "./manicure";
+import { VENDOR_HEX_SOURCE_VENDOR } from "./vendor-hex";
 
 /**
  * Admin review of `user_submitted` shades (#45): approve, merge into an active shade, reject.
@@ -809,7 +810,16 @@ export async function approveShade(
   if (edits.finishes !== undefined) set("finishes", edits.finishes, "::text[]");
   if (edits.collection !== undefined) set("collection", edits.collection);
   if (edits.colorName !== undefined) set("color_name", edits.colorName);
-  if (edits.vendorHex !== undefined) set("vendor_hex", edits.vendorHex);
+  if (edits.vendorHex !== undefined) {
+    set("vendor_hex", edits.vendorHex);
+    // The admin's word for the brand's color. Without one the submitter's pick stays marked as theirs, and a
+    // vendor's color replaces it (`planIngestedVendorHex`).
+    const typed = `$${params.length}::text`;
+    sets.push(
+      `vendor_hex_source = CASE WHEN ${typed} IS NULL THEN NULL
+         WHEN vendor_hex IS DISTINCT FROM ${typed} THEN '${VENDOR_HEX_SOURCE_VENDOR}' ELSE vendor_hex_source END`
+    );
+  }
   if (edits.nameHex !== undefined) set("name_hex", edits.nameHex);
 
   const updated = await client.query<{ reviewedAt: string | Date }>(

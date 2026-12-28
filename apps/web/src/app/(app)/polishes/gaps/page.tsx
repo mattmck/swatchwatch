@@ -37,7 +37,7 @@ import {
 } from "@/lib/collection-actions";
 import { DEFAULT_RETURN_TO } from "@/lib/detail-href";
 import { readDeviceAccount } from "@/lib/device-account";
-import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
+import { changedElsewhereMessage, changeFreshPolish, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
 import { readNotForMe, writeNotForMe } from "@/lib/gap-families";
 import { isOwnedPolish } from "@/lib/inventory-status";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
@@ -312,11 +312,17 @@ function GapMapView({
           toast.success(action.date !== null ? "Marked as tried" : "Marked as untried", { description: label });
           return;
         }
+        if (action.kind === "remove-from-wishlist") {
+          // Asked, and kept on the wishlist.
+          if (saved.status === "wishlist") return;
+          trackEvent("collection.status_changed", statusChangeEvent(polish.status, saved.status ?? null, source));
+          const { title, description } = offWishlistMessage(saved) ?? { title: "Removed from wishlist", description: label };
+          toast.success(title, { description });
+          return;
+        }
         trackEvent("collection.status_changed", statusChangeEvent(polish.status, expected.status ?? null, source));
         if (saved.status === "owned") showAddedToast(before, saved);
-        else if (action.kind === "remove-from-wishlist" && saved.status === "wishlist") return;
         else if (saved.status === "wishlist") toast.success("Added to wishlist", { description: `${label} is on your wishlist.` });
-        else if (action.kind === "remove-from-wishlist") toast.success("Removed from wishlist", { description: label });
       } catch (err: unknown) {
         if (err instanceof PolishChangedError) {
           applyRow({ ...polish, ...err.current });

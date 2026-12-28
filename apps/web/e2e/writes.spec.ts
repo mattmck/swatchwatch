@@ -151,7 +151,7 @@ test.describe("on the list and the polish's page", () => {
     await card.getByRole("button", { name: /^Remove .* from wishlist/ }).click();
     await expect.poll(place).toBe("archived, 2");
     expect(await row()).toMatchObject({ ...own, events: ["used_up"] });
-    await expect(toastText(page).filter({ hasText: "archived" })).toBeVisible();
+    await expect(toastText(page).filter({ hasText: "Back in your archive" })).toBeVisible();
     await expect(card.getByText("Archived", { exact: true })).toBeVisible();
   });
 
@@ -169,6 +169,45 @@ test.describe("on the list and the polish's page", () => {
     await heart.click();
     await question.getByRole("button", { name: "Remove" }).click();
     await expect.poll(place).toBe(null);
+  });
+
+  test("the edit form starts an archived polish at one bottle and says so, and a typed three is three", async ({ page, request }) => {
+    await elsewhere(request, { status: "owned", quantity: 3 });
+    await elsewhere(request, { status: "archived" });
+    const quantity = page.getByLabel("Quantity");
+    const note = page.getByText("This polish held no bottles. Starting at 1; change it if you have more.");
+    const choose = async (status: string) => {
+      await page.getByRole("combobox", { name: "Status" }).click();
+      await page.getByRole("option", { name: status, exact: true }).click();
+    };
+    await page.goto(`/polishes/new/?id=${shadeId}`);
+    await expect(quantity).toHaveValue("3");
+    await expect(note).toHaveCount(0);
+    await choose("Owned");
+    await expect(quantity).toHaveValue("1");
+    await expect(note).toBeVisible();
+    await choose("Archived");
+    await expect(quantity).toHaveValue("3");
+    await choose("Owned");
+    await quantity.fill("3");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect.poll(place).toBe("owned, 3");
+
+    // Left at what the box says, it is one.
+    await elsewhere(request, { status: "archived" });
+    await page.goto(`/polishes/new/?id=${shadeId}`);
+    await choose("Owned");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect.poll(place).toBe("owned, 1");
+  });
+
+  test("♡ off after a polish left the collection says how many bottles are back", async ({ page, request }) => {
+    await elsewhere(request, { status: "owned", quantity: 3 });
+    await elsewhere(request, { status: "wishlist" });
+    const card = await openCard(page);
+    await card.getByRole("button", { name: /^Remove .* from wishlist/ }).click();
+    await expect(toastText(page)).toContainText("Back in your collection, 3 bottles");
+    expect(await place()).toBe("owned, 3");
   });
 
   test("archived with three bottles, Rebuy, then Add is one bottle", async ({ page, request }) => {

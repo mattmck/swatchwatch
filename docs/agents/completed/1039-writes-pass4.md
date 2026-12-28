@@ -25,7 +25,8 @@ The rules are in `docs/agents/inventory-and-wear.md` ("Writes that lose nothing"
 
 - **Off the wishlist means back where it was,** and that is recorded: a move to the wishlist writes an `inventory_event` `wishlisted` with the status and count from before. No migration. A row from before this has its archive event, which says that it was archived; one with neither and with something on it asks first.
 - **The server restores, the client only asks.** So an old page's Undo is right as well.
-- **Out of the wishlist or the archive is one bottle,** on the web and on the server, also for "I own it" and Rebuy, and for a client that sends the count the row kept. Only an Undo brings the earlier count back.
+- **Out of the wishlist or the archive is one bottle,** on the web and on the server, also for "I own it" and Rebuy, and for a client that sends the count the row kept. Only an Undo brings the earlier count back. The edit form shows 1 with a note, and a number typed there is saved as typed (`quantityTyped`).
+- **A user's color stays theirs in the catalog.** `vendor_hex_source = 'user'` (migration `20261228030000000_shade-vendor-hex-user-source`): every viewer reads "picked by a user", and a brand's or shop's color replaces it. The other way, an admin confirming each one, would have left it standing in front of the brand's own.
 - **A changed count is no conflict for + and −.** The change is made again from the new count, up to three times.
 - **`finalize` writes no note any more.** "Added via Rapid Add capture" stood in the user's own notes, and would now have kept the row from being removed.
 - **Rapid Add counts on the server.** Every Add and Wishlist of the card and the shelf has a name (`saveId`), as inventory mode's saves had, and the name is on the shelf entry before the save is sent.
@@ -38,9 +39,9 @@ Left for later, in files of other lanes: `mani-changes.ts` on `createChangeSigna
 
 ## What still writes without the condition
 
-- **The edit form** (`polishes/new`): it sends only what the user changed, but a count or status typed over an old one still replaces it. It should send `expected: { status, quantity }` of the polish it loaded whenever it sends either.
+- **The edit form** (`polishes/new`): it sends what the user changed, and with another status also the count it shows. Either still replaces what another device wrote since the form was opened. It should send `expected: { status, quantity }` of the polish it loaded whenever it sends either.
 - **A CSV import** sets the count its row names, on purpose.
-- **The Expo app** reads first (`polish-write.ts`) and sends no `expected` yet. Its `DELETE` sends `offWishlist` and `confirmed`, the fields the API reads. It decides by itself when to ask; with `confirmed` alone the API removes the row, so after a question about a ♡ it should send both.
+- **The Expo app** reads first (`polish-write.ts`) and sends no `expected` yet. Its `DELETE` sends `offWishlist` and `confirmed`, the fields the API reads. It still decides by itself what was held and when to ask, sends `status: "archived"` for the first, and `confirmed` alone after a question, which deletes the row. The follow-up is in `docs/agents/inventory-and-wear.md`.
 
 ## For the beta
 

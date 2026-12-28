@@ -16,6 +16,8 @@ export interface Polish {
   color: string;
   /** Hex from vendor/retailer product data (e.g. Shopify variant options) */
   vendorHex?: string;
+  /** `vendorHex` was picked by the user who made the polish: it is not the brand's color, also once it is in the catalog. */
+  vendorHexPicked?: boolean;
   /** Hex detected by AI from the product image */
   detectedHex?: string;
   /** Hex inferred from the product color name via AI or builtin lookup */
@@ -343,6 +345,12 @@ export type PolishUpdateRequest = Partial<PolishCreateRequest> & {
    * the API then does not remember it as a polish that came from the collection.
    */
   undoAdd?: boolean;
+  /**
+   * The user saw this `quantity` in a field for it and saved it. Without it, a move out of the wishlist or the
+   * archive with the very number the row kept counts as no number, because a client that writes from its row
+   * sends that without anyone having looked at it: the polish then has one bottle.
+   */
+  quantityTyped?: boolean;
 };
 
 /** 409 of `PUT` and `DELETE /api/polishes/{id}`: the polish is not as `expected` said, and nothing was written. */

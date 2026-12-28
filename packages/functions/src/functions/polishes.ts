@@ -78,6 +78,7 @@ import {
 import { readLearnedBarcode, readSavedRow, recordSaveUndo } from "../lib/capture-undo";
 import { invalidateAllCollectionStats, invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { recomputeWearStats } from "../lib/manicure";
+import { VENDOR_HEX_SOURCE_USER } from "../lib/vendor-hex";
 import { normalizeGtin, rememberUserShadeBarcode, type NormalizedGtin } from "../lib/barcodes";
 import {
   extractImagePalette,
@@ -350,6 +351,8 @@ async function applyShadeColorUpdate(
     `UPDATE shade SET
        color_name   = COALESCE($2, color_name),
        vendor_hex   = COALESCE($3, vendor_hex),
+       -- The user's own pick: a vendor's color replaces it once the shade is in the catalog.
+       vendor_hex_source = CASE WHEN $3 IS NOT NULL THEN '${VENDOR_HEX_SOURCE_USER}' ELSE vendor_hex_source END,
        detected_hex = COALESCE($4, detected_hex),
        name_hex     = COALESCE($5, name_hex),
        -- When this request changes detected_hex, record it as client-supplied and clear the
@@ -411,6 +414,7 @@ const POLISH_COLUMNS = `
     COALESCE(s.shade_name_canonical, '')         AS name,
     COALESCE(s.color_name, '')                   AS color,
     s.vendor_hex                                 AS "vendorHex",
+    COALESCE(s.vendor_hex IS NOT NULL AND s.vendor_hex_source = 'user', false) AS "vendorHexPicked",
     s.detected_hex                               AS "detectedHex",
     s.name_hex                                   AS "nameHex",
     -- detected_hex provenance (migration 20261017024958000_shade-detected-hex-provenance). NUMERIC columns are cast so node-postgres
@@ -575,11 +579,12 @@ export async function findOrCreateShade(
   // promotes it to 'active'.
   const newShade = await client.query<{ shade_id: number }>(
     `INSERT INTO shade (brand_id, shade_name_canonical, finish, collection, status, created_by_user_id, color_name, vendor_hex, detected_hex, name_hex, finishes,
-                        detected_hex_method, detected_hex_at)
+                        detected_hex_method, detected_hex_at, vendor_hex_source)
      VALUES ($1, $2, $3, $4, 'user_submitted', $5, $6, $7, $8, $9, $10::text[],
              -- A request-supplied detected hex is recorded as client-supplied (constant, not user input).
              CASE WHEN $8::text IS NOT NULL THEN '${DETECTED_HEX_METHOD_CLIENT_SUPPLIED}' END,
-             CASE WHEN $8::text IS NOT NULL THEN now() END)
+             CASE WHEN $8::text IS NOT NULL THEN now() END,
+             CASE WHEN $7::text IS NOT NULL THEN '${VENDOR_HEX_SOURCE_USER}' END)
      RETURNING shade_id`,
     [
       brandId, shadeName, normalizeFinish(finish), collection || null, userId,
@@ -689,12 +694,13 @@ async function applyArchiveEventPlan(
  * back, whatever `status` and `quantity` say; they count only when the archive is older than its event
  * can be corrected. A polish that is not archived any more is left alone (a repeat of the undo). A move to
  * the wishlist records where the polish was in the same way (`recordWishlisted`), unless it is the Undo of
- * an add (`undoAdd`). For all of these the row is read under a lock first.
+ * an add (`undoAdd`) or of an archive. For all of these the row is read under a lock first.
  *
  * A wishlist or archived row holds no bottles, whatever count it kept, so one that moves into `owned` or
- * `destash` without a number ends at exactly one. `keptIsNoCount` (every update but the Undo of an archive):
+ * `destash` without a number ends at exactly one. `keptIsNoCount` (an update, but not the Undo of an archive):
  * the number the row kept, sent back with that move, is no number either: a client that writes from its row
- * sends it without anyone having typed it. The edit form sends a count only when it was changed.
+ * sends it without anyone having typed it. The edit form shows the number it saves and says so
+ * (`quantityTyped`), so there any number counts.
  * Returns the inventory item id.
  */
 export async function upsertInventoryItem(
@@ -800,7 +806,7 @@ export async function upsertInventoryItem(
     const plan = planArchiveEvent(previousStatus, newStatus, fields);
     await applyArchiveEventPlan(client, row.inventoryItemId, previousStatus, previous?.quantity ?? null, plan);
   }
-  if (row?.status === "wishlist" && previous && previous.status !== "wishlist" && !body.undoAdd) {
+  if (row?.status === "wishlist" && previous && previous.status !== "wishlist" && !body.undoAdd && !fields.undoArchive) {
     await recordWishlisted(client, row.inventoryItemId, previous);
   }
   return row;
@@ -1789,7 +1795,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields, {
         // Only for a named save: sending any other update again would count again.
         addBottle: review !== null && body.addBottle,
-        keptIsNoCount: true,
+        keptIsNoCount: body.quantityTyped !== true,
       });
       if (!saved?.inventoryItemId) {
         throw new Error("Inventory upsert failed");

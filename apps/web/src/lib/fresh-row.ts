@@ -6,6 +6,7 @@ import {
   type PolishHasDetailsResponse,
   type PolishStatus,
 } from "swatchwatch-shared";
+import { heldBottles } from "./inventory-status";
 import { askBeforeRemoval, type RemovalQuestion } from "./removal-question";
 import { ApiError, deletePolish, getNailPhoto, getPolish, updatePolish } from "./api";
 import { optimisticPolish, type CollectionActionRequest } from "./collection-actions";
@@ -220,20 +221,24 @@ export function changedElsewhereMessage(current: Pick<Polish, "brand" | "name" |
   };
 }
 
-const OFF_WISHLIST: Record<Exclude<PolishStatus, "wishlist">, string> = {
-  owned: "is back in your collection",
-  destash: "is marked Destash again",
-  archived: "is archived again",
+const BACK_IN: Record<Exclude<PolishStatus, "wishlist">, string> = {
+  owned: "Back in your collection",
+  destash: "Back in Destash",
+  archived: "Back in your archive",
 };
 
 /**
  * What became of a polish whose ♡ was switched off. Null when it is on no list now, which is what was asked
  * and what the row shows, and when it stays on the wishlist. Else it is back where it was before the ♡.
  */
-export function offWishlistMessage(now: Pick<Polish, "brand" | "name" | "status">): { title: string; description: string } | null {
+export function offWishlistMessage(
+  now: Pick<Polish, "brand" | "name" | "status" | "quantity">
+): { title: string; description: string } | null {
   if (!now.status || now.status === "wishlist") return null;
+  // The count, because it can be from months ago: a collection says how many bottles it got back.
+  const held = heldBottles(now);
   return {
-    title: "Off your wishlist",
-    description: `${now.brand} ${now.name} ${OFF_WISHLIST[now.status]}, with everything on it.`,
+    title: held > 0 ? `${BACK_IN[now.status]}, ${held} ${held === 1 ? "bottle" : "bottles"}` : BACK_IN[now.status],
+    description: `${now.brand} ${now.name} is off your wishlist, with everything on it.`,
   };
 }
