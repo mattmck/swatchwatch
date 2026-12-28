@@ -28,6 +28,7 @@ import { SOURCE_GROUPS, SOURCE_GROUP_LABELS, type SourceGroup } from "@/lib/sour
 import { cn } from "@/lib/utils";
 import { AddBrandDialog, BrandsTable } from "./brands-table";
 import { BrandPanel } from "./brand-panel";
+import { BulkPanel } from "./bulk-panel";
 import { SitePanel } from "./site-panel";
 import { SitesTable } from "./sites-table";
 
@@ -80,6 +81,8 @@ export function SourcesTab() {
   const [sourcesError, setSourcesError] = useState<string | null>(null);
   const [brandsError, setBrandsError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  // Ticked rows of the Sites view, for the bulk actions. Not in the URL: it is work in hand.
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
 
   const fetchSources = useCallback(() => {
     listAdminSources()
@@ -170,6 +173,8 @@ export function SourcesTab() {
   const loaded = isSites ? sources !== null : brands !== null;
   const openSite = sources?.find((s) => s.dataSourceId === state.open) ?? null;
   const openBrand = brands?.find((b) => b.brandId === state.open) ?? null;
+  // A ticked row that a filter hides stays ticked and listed in the panel, so nothing is acted on unseen.
+  const selectedSites = (sources ?? []).filter((s) => selected.has(s.dataSourceId));
 
   return (
     <div className="space-y-4">
@@ -246,12 +251,15 @@ export function SourcesTab() {
         <div className="flex flex-col items-start gap-4 lg:flex-row">
           <div className="w-full min-w-0 flex-1 overflow-x-auto">
             {isSites ? (
-              <SitesTable sites={visibleSites} sort={state.sort as SiteSortKey} dir={state.dir} openId={state.open} onSort={sort} onOpen={(open) => update({ open })} />
+              <SitesTable sites={visibleSites} sort={state.sort as SiteSortKey} dir={state.dir} openId={state.open} onSort={sort} onOpen={(open) => update({ open })} selected={selected} onSelect={setSelected} />
             ) : (
               <BrandsTable brands={visibleBrands} sort={state.sort as BrandSortKey} dir={state.dir} openId={state.open} onSort={sort} onOpen={(open) => update({ open })} />
             )}
           </div>
-          {isSites && openSite && (
+          {isSites && selectedSites.length > 0 && (
+            <BulkPanel selected={selectedSites} onClear={() => setSelected(new Set())} onChange={replaceSource} onRefresh={fetchSources} />
+          )}
+          {isSites && selectedSites.length === 0 && openSite && (
             <SitePanel key={openSite.dataSourceId} source={openSite} onClose={() => update({ open: null })} onChange={replaceSource} />
           )}
           {!isSites && openBrand && (
