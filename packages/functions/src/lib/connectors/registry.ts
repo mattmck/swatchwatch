@@ -40,10 +40,12 @@ export const CONNECTOR_SOURCES_PENDING_APPROVAL: ReadonlySet<string> = new Set([
   // OPI brand store via sitemap + JSON-LD: no terms page at /terms-of-use on 2026-11-08; the
   // owner locates and reads the site terms and asks for the OK (brand sources plan, Task 15).
   "OpiSitemap",
-  // WooCommerce Store API stores (brand sources plan, Task 16). KBShimmer (Cloudflare challenge) is
-  // known-blocked: `metadata.blocked` makes the run endpoints answer 409 `source_blocked` and the
-  // worker refuse a queued job (lib/ingestion-run-guard.ts), even if the row is enabled; it is
-  // registered so the admin console lists it. ILNP was known-blocked too (robots.txt disallows the
+  // WooCommerce Store API stores (brand sources plan, Task 16). A known-blocked source
+  // (`metadata.blocked`) makes the run endpoints answer 409 `source_blocked` and the worker refuse
+  // a queued job (lib/ingestion-run-guard.ts), even if the row is enabled. KBShimmer (Cloudflare
+  // challenge) was registered that way; migration 20261228200000000 lifted the mark on the owner's
+  // instruction, though the store still answered the challenge (403) that day, so a run fails
+  // until it lets the reader through. ILNP was known-blocked too (robots.txt disallows the
   // Store API) until 2026-11-25: the store temporarily allowed us, so migration 20261125120000000
   // lifted the block and set `metadata.robotsOverride`; it stays pending until the owner records the
   // OK in the admin Sources tab. Picture Polish left this set on 2026-11-10 (enabled by the owner's
