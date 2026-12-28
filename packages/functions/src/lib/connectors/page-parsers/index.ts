@@ -3,6 +3,7 @@ import { parseSallyHansenPage } from "./sally-hansen.js";
 import { parseZoyaPage } from "./zoya.js";
 import { parseEssiePage } from "./essie.js";
 import { parseGelishPage } from "./gelish.js";
+import { parseSinfulColorsPage } from "./sinful-colors.js";
 import type { PageParser } from "./types.js";
 
 export type { PageParser, PageShade } from "./types.js";
@@ -17,6 +18,7 @@ const PAGE_PARSERS: Readonly<Record<string, PageParser>> = {
   ZoyaSitemap: parseZoyaPage,
   EssieSitemap: parseEssiePage,
   MorganTaylorSitemap: parseGelishPage,
+  SinfulColorsSitemap: parseSinfulColorsPage,
 };
 
 export function pageParserFor(source: string): PageParser | null {
