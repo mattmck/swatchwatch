@@ -65,6 +65,7 @@ export type SupportedConnectorSource =
   | "MooncatShopify"
   | "NailHootShopify"
   | "NailberryShopify"
+  | "NailsIncShopify"
   | "NightOwlLacquerShopify"
   | "NoodlesNailPolishShopify"
   | "OliveAndJuneShopify"
@@ -167,6 +168,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   MooncatShopify: "Shopify",
   NailHootShopify: "Shopify",
   NailberryShopify: "Shopify",
+  NailsIncShopify: "Shopify",
   NightOwlLacquerShopify: "Shopify",
   NoodlesNailPolishShopify: "Shopify",
   OliveAndJuneShopify: "Shopify",
@@ -270,6 +272,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "MooncatShopify",
   "NailHootShopify",
   "NailberryShopify",
+  "NailsIncShopify",
   "NightOwlLacquerShopify",
   "NoodlesNailPolishShopify",
   "OliveAndJuneShopify",
