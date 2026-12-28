@@ -9,7 +9,7 @@
     "web": "expo start --web",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test \"src/**/*.test.ts\"",
+    "test": "tsx --test \"src/**/*.test.ts\" \"tests/*.test.tsx\"",
     "eas-build-pre-install": "! env | grep '^EXPO_PUBLIC_.*REPLACE_WITH_'",
     "eas-build-post-install": "npm run build:shared --prefix ../.."
   },
@@ -48,6 +48,7 @@
     "@types/react": "~19.3.0",
     "eslint": "^9",
     "eslint-config-expo": "~58.0.4",
+    "happy-dom": "^21.0.4",
     "tsx": "^4.23.16",
     "typescript": "~6.0.3"
   },

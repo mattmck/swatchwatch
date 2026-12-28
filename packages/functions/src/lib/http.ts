@@ -1,5 +1,6 @@
 import { HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { internalServerError } from "./errors";
+import { refreshRuntimeSettings } from "./runtime-settings";
 
 type HttpHandler = (request: HttpRequest, context: InvocationContext) => Promise<HttpResponseInit>;
 
@@ -81,7 +82,8 @@ function applyCorsHeaders(headers: Headers, allowedOrigin: string) {
 /**
  * The API's only CORS layer: the Function App has no App Service platform CORS (it would answer
  * preflights itself and drop these headers), so every browser-called route must list "OPTIONS"
- * in `methods` and wrap its handler here (tests/http-routes.unit.test.cjs checks both).
+ * in `methods` and wrap its handler here (tests/http-routes.unit.test.cjs checks both). Because
+ * every route passes through it, it is also where a request picks up the runtime setting overrides.
  */
 export function withCors(handler: HttpHandler): HttpHandler {
   return async (request, context) => {
@@ -96,6 +98,10 @@ export function withCors(handler: HttpHandler): HttpHandler {
       applyCorsHeaders(headers, allowedOrigin);
       return { status: 204, headers };
     }
+
+    // Admin-set overrides of runtime settings (lib/runtime-settings.ts) apply from here on; a
+    // check against a timestamp except once every half minute. Never throws.
+    await refreshRuntimeSettings();
 
     let response: HttpResponseInit;
     try {

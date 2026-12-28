@@ -45,7 +45,7 @@ export function parseEmailChoice(body: Record<string, unknown>): EmailChoice | n
 /**
  * For the `emailPreferences` field of the profile: the choices, null when none was made, undefined
  * (field left out) while email is off. Never throws: a profile that cannot say what was chosen is
- * still a profile, also on a database that has not run migration 20261228220000000.
+ * still a profile, also on a database that has not run migration 20261228230000000.
  */
 export async function readEmailPreferences(
   context: InvocationContext,

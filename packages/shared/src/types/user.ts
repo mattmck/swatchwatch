@@ -101,7 +101,8 @@ export interface AdminUserIdentity {
  * Actions recorded in `admin_audit_event` (issue #45). The `shade.*` actions (#321, vendor hex
  * promotion; the MakeupAPI dedupe; the brand-store shade correction) have no target user; the shade id is in `changes`. The
  * `data_source.*` and `brand.*` actions (admin Sources tab) also have no target user; the
- * source or brand id is in `changes`.
+ * source or brand id is in `changes`. The `setting.*` actions (admin Settings tab) carry the setting
+ * name and its value before and after in `changes`.
  */
 export const ADMIN_AUDIT_ACTIONS = [
   "user.update",
@@ -119,6 +120,8 @@ export const ADMIN_AUDIT_ACTIONS = [
   "data_source.images",
   "brand.create",
   "brand.profile_update",
+  "setting.override",
+  "setting.reset",
 ] as const;
 
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];

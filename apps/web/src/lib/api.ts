@@ -32,6 +32,7 @@ import type {
   AdminUserMergeRequest,
   AdminUserMergeResponse,
   AdminSourceListResponse,
+  RuntimeSettingsResponse,
   AdminSourceDetailResponse,
   AdminSourcePermissionRequest,
   AdminSourceEnabledRequest,
@@ -57,6 +58,8 @@ import type {
   ShadeSourceProductsResponse,
   Polish,
   PolishCreateRequest,
+  PolishDeleteRequest,
+  PolishDeleteResponse,
   PolishUpdateRequest,
   PolishListResponse,
   PolishFilters,
@@ -413,12 +416,18 @@ export async function updatePolish(id: string | number, data: PolishUpdateReques
   return handleResponse<Polish>(response);
 }
 
-export async function deletePolish(id: string | number): Promise<{ message: string; id: number }> {
+/**
+ * Takes a polish off the user's list. `offWishlist`: only the ♡ goes; a polish that was somewhere before is
+ * back there, and the answer's `polish` says where. Else a row with the user's own details is deleted only
+ * when they were asked (`confirmed`), and only while it is as `expected`.
+ */
+export async function deletePolish(id: string | number, request: PolishDeleteRequest = {}): Promise<PolishDeleteResponse> {
   const response = await fetch(`${API_BASE_URL}/polishes/${id}`, {
     method: "DELETE",
-    headers: await getAuthHeaders(),
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify(request),
   });
-  return handleResponse<{ message: string; id: number }>(response);
+  return handleResponse<PolishDeleteResponse>(response);
 }
 
 /** List the caller's manicures (`GET /api/manicures`), newest first. */
@@ -1242,6 +1251,33 @@ export async function setAdminSourceEnabled(
     body: JSON.stringify(data),
   });
   return handleResponse<AdminSourceDetailResponse>(response);
+}
+
+/** Admin Settings tab: every runtime setting with its deployed value and override (`GET /api/settings-admin`). */
+export async function listRuntimeSettings(): Promise<RuntimeSettingsResponse> {
+  const response = await fetch(`${API_BASE_URL}/settings-admin`, {
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<RuntimeSettingsResponse>(response);
+}
+
+/** Override a runtime setting without a deploy (`PUT /api/settings-admin/{key}`); audited server-side. */
+export async function saveRuntimeSetting(key: string, value: string): Promise<RuntimeSettingsResponse> {
+  const response = await fetch(`${API_BASE_URL}/settings-admin/${encodeURIComponent(key)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders({ admin: true }) },
+    body: JSON.stringify({ value }),
+  });
+  return handleResponse<RuntimeSettingsResponse>(response);
+}
+
+/** Remove an override, so the deployed value applies again (`DELETE /api/settings-admin/{key}`). */
+export async function resetRuntimeSetting(key: string): Promise<RuntimeSettingsResponse> {
+  const response = await fetch(`${API_BASE_URL}/settings-admin/${encodeURIComponent(key)}`, {
+    method: "DELETE",
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<RuntimeSettingsResponse>(response);
 }
 
 /** Admin Sources tab: brands with shade counts, stores and ingest profile (`GET /api/brands-admin`). */

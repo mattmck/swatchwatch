@@ -20,6 +20,7 @@ import { HexLabelingTab } from "./reference-data/components/hex-labeling-tab";
 import { JobsTab } from "./reference-data/components/jobs-tab";
 import { ProductCategoryPanel } from "./reference-data/components/product-category-panel";
 import { ReviewQueueTab } from "./reference-data/components/review-queue-tab";
+import { SettingsTab } from "./reference-data/components/settings-tab";
 import { SourcesTab } from "./reference-data/components/sources/sources-tab";
 
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
@@ -131,6 +132,10 @@ function AdminTabs() {
 
       <TabsPrimitive.Content value="configuration" className="outline-none">
         <ConfigTab />
+      </TabsPrimitive.Content>
+
+      <TabsPrimitive.Content value="settings" className="outline-none">
+        <SettingsTab />
       </TabsPrimitive.Content>
 
       <TabsPrimitive.Content value="job-runs" className="outline-none">

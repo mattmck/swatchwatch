@@ -1,6 +1,6 @@
 -- Up Migration
 
--- 20261228220000000_site-email.sql
+-- 20261228230000000_site-email.sql
 -- Optional site email (#1081): what each account said yes or no to, and the emails to send.
 -- Both tables are the user's own data: they go with the account (ON DELETE CASCADE).
 --
