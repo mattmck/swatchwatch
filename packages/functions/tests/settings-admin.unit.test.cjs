@@ -45,7 +45,7 @@ const SETTING_KEYS = [
   "HEX_DETECTION_CONCURRENCY",
 ];
 const envBefore = {};
-for (const key of [...SETTING_KEYS, "PGHOST", "AUTH_DEV_BYPASS", "WEBSITE_INSTANCE_ID", "WEBSITE_HOSTNAME"]) {
+for (const key of [...SETTING_KEYS, "AUTH_DEV_BYPASS", "WEBSITE_INSTANCE_ID", "WEBSITE_HOSTNAME"]) {
   envBefore[key] = process.env[key];
   delete process.env[key];
 }
@@ -78,15 +78,13 @@ const warn = console.warn;
 
 beforeEach(() => {
   process.env.AUTH_DEV_BYPASS = "true";
-  process.env.PGHOST = "localhost";
   queryMock = async () => ({ rows: [] });
   transactionMock = async (cb) => cb({ query: async () => ({ rows: [] }) });
   applyRuntimeOverrides(new Map());
-  resetRuntimeSettingsRefreshForTests();
+  resetRuntimeSettingsRefreshForTests({ enabled: true });
 });
 afterEach(() => {
   console.warn = warn;
-  delete process.env.PGHOST;
 });
 
 const overrideRows = (values) => ({
@@ -200,13 +198,35 @@ describe("refreshRuntimeSettings", () => {
     assert.equal(isFeatureEnabled("shareableLooks"), true);
   });
 
-  it("asks nothing when no database is configured", async () => {
-    delete process.env.PGHOST;
+  it("asks nothing until the app's entry point has turned loading on", async () => {
+    resetRuntimeSettingsRefreshForTests({ enabled: false });
     queryMock = async () => {
       throw new Error("must not be called");
     };
     await refreshRuntimeSettings();
     await refreshRuntimeSettings({ force: true });
+  });
+
+  it("is turned on by src/index.ts and nowhere else", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const src = path.join(__dirname, "../src");
+    const callers = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\benableRuntimeSettings\(\)/.test(fs.readFileSync(full, "utf8"))) callers.push(path.relative(src, full));
+      }
+    };
+    walk(src);
+    assert.deepEqual(callers.sort(), ["index.ts", "lib/runtime-settings.ts"]);
+  });
+
+  it("skips a row that is not an override", async () => {
+    queryMock = async () => ({ rows: [{ id: "5", brand: "ILNP" }, { setting_key: "ingestion", setting_value: {} }, { setting_key: "runtime:SHAREABLE_LOOKS_ENABLED", setting_value: "true" }] });
+    await refreshRuntimeSettings();
+    assert.equal(isFeatureEnabled("shareableLooks"), true);
   });
 });
 

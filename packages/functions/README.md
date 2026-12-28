@@ -590,7 +590,7 @@ The admin Settings tab changes a listed app setting (a feature flag or a numeric
 
 - **The list** is `RUNTIME_SETTINGS`: each entry is an environment variable the code reads when it uses it. Settings read at startup, per-app settings, secrets, endpoints and auth settings are not in it and cannot be read or written through these routes.
 - **Storage:** one `app_settings` row per override, keyed `runtime:<ENV_NAME>`, with `updated_by` and `updated_at`.
-- **Applying:** `refreshRuntimeSettings()` loads the overrides at most every 30 seconds and writes them over `process.env` (`applyRuntimeOverrides`); a setting without an override goes back to the value the process started with. `withCors` calls it before every request and `registerTimer` / `registerStorageQueue` before every timer run and queue message. It never throws: a failed load keeps what is applied.
+- **Applying:** `refreshRuntimeSettings()` loads the overrides at most every 30 seconds and writes them over `process.env` (`applyRuntimeOverrides`); a setting without an override goes back to the value the process started with. `withCors` calls it before every request and `registerTimer` / `registerStorageQueue` before every timer run and queue message. It never throws: a failed load keeps what is applied. It does nothing until `src/index.ts` has called `enableRuntimeSettings()`, so tests that load a single handler are not affected.
 - **Tests:** `tests/settings-admin.unit.test.cjs`.
 
 Full rules and how to add a setting: `docs/agents/environment-variables.md` → Runtime overrides.
@@ -1724,7 +1724,7 @@ A single statement on this pool is cancelled after 4 minutes (`STATEMENT_TIMEOUT
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `AZURE_STORAGE_CONNECTION` | — | Storage account for catalog images, private user media and connector snapshots (locally Azurite). When unset, ingestion stores the original source image URLs so swatches still appear, and the orphan media sweep is skipped. |
+| `AZURE_STORAGE_CONNECTION` | — | Storage account for catalog images, private user media and connector snapshots (locally Azurite; Key Vault reference in Azure). When unset, ingestion stores the original source image URLs so swatches still appear, and the orphan media sweep is skipped. |
 | `SOURCE_IMAGE_CONTAINER` | `source-images` | Container for ingested catalog images and their thumbnail variants. The only container public `v2` image ids may read. |
 | `USER_MEDIA_CONTAINER` | `nail-photos` | Container for private user media (nail and mani photos). The only container owner-scoped `v3` image ids may read (#227). Terraform sets it from `azurerm_storage_container.nail_photos`. |
 | `BLOB_STORAGE_MAX_CONNECTIONS` | `16` | Sockets per storage origin in the dedicated keep-alive undici Agent every Blob Storage REST call uses (`src/lib/storage-http.ts`), clamped 1–128. Extra requests queue in the Agent instead of opening new sockets, so parallel ingestion jobs cannot exhaust the Consumption plan's outbound SNAT ports to the storage IP (connect timeouts). Vendor image downloads use the default dispatcher. Terraform-managed in Azure (`blob_storage_max_connections` from the `BLOB_STORAGE_MAX_CONNECTIONS` GitHub environment variable). |

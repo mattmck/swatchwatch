@@ -17,8 +17,11 @@
  * - It is not a secret, an endpoint, a deployment name or an auth setting.
  * - `min` / `max` match what the reading code accepts, so a saved value is never clamped silently.
  *
- * Failing safe: a load that fails keeps the overrides already applied and is reported; with no
- * database configured (`PGHOST` unset, as in unit tests) nothing is loaded.
+ * Failing safe: a load that fails keeps the overrides already applied and is reported.
+ *
+ * Loading is off until `enableRuntimeSettings()` is called, which only the app's entry point
+ * (`src/index.ts`) does. A test that loads one handler with a mocked database therefore never sees
+ * the overrides query among the statements it checks, whatever its environment holds.
  */
 import type { PoolClient } from "pg";
 import type { RuntimeSetting, RuntimeSettingGroup, RuntimeSettingType } from "swatchwatch-shared";
@@ -209,8 +212,14 @@ export function applyRuntimeOverrides(overrides: ReadonlyMap<string, unknown>, e
   }
 }
 
+let enabled = false;
 let nextRefreshAt = 0;
 let loading: Promise<void> | null = null;
+
+/** Turns loading on. Called once by `src/index.ts`, so only the running app reads overrides. */
+export function enableRuntimeSettings(): void {
+  enabled = true;
+}
 
 async function loadOverrides(): Promise<void> {
   try {
@@ -219,7 +228,10 @@ async function loadOverrides(): Promise<void> {
       [`${RUNTIME_SETTING_KEY_PREFIX}%`]
     );
     const overrides = new Map<string, unknown>();
-    for (const row of result.rows) overrides.set(row.setting_key.slice(RUNTIME_SETTING_KEY_PREFIX.length), row.setting_value);
+    for (const row of result.rows) {
+      if (typeof row.setting_key !== "string" || !row.setting_key.startsWith(RUNTIME_SETTING_KEY_PREFIX)) continue;
+      overrides.set(row.setting_key.slice(RUNTIME_SETTING_KEY_PREFIX.length), row.setting_value);
+    }
     applyRuntimeOverrides(overrides);
     nextRefreshAt = Date.now() + RUNTIME_SETTINGS_REFRESH_MS;
   } catch (error) {
@@ -241,10 +253,11 @@ function startLoad(): Promise<void> {
 /**
  * Makes sure this instance's overrides are at most `RUNTIME_SETTINGS_REFRESH_MS` old. Called
  * before every request (`withCors`), timer run and queue message (`background-functions.ts`).
- * Never throws. `force` reloads now and waits for it (after an admin saved a change).
+ * Never throws. `force` reloads now and waits for it (after an admin saved a change). Does nothing
+ * until `enableRuntimeSettings()` has been called.
  */
 export async function refreshRuntimeSettings(options: { force?: boolean } = {}): Promise<void> {
-  if (!process.env.PGHOST?.trim()) return;
+  if (!enabled) return;
   if (options.force) {
     // A load that began before the change may not have seen it: let it end, then load again.
     if (loading) await loading;
@@ -260,8 +273,9 @@ export async function refreshRuntimeSettings(options: { force?: boolean } = {}):
   clearTimeout(timer);
 }
 
-/** Test hook: forget when the overrides were last loaded. */
-export function resetRuntimeSettingsRefreshForTests(): void {
+/** Test hook: forget when the overrides were last loaded, and turn loading on or off. */
+export function resetRuntimeSettingsRefreshForTests(options: { enabled: boolean }): void {
+  enabled = options.enabled;
   nextRefreshAt = 0;
   loading = null;
 }

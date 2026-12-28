@@ -3,8 +3,12 @@
 // with the host's request (operation_Id).
 import './lib/telemetry';
 import { printConsoleObjectsOnOneLine } from './lib/console-log';
+import { enableRuntimeSettings } from './lib/runtime-settings';
 
 printConsoleObjectsOnOneLine();
+// Only the running app reads the admin's setting overrides (lib/runtime-settings.ts); a test that
+// loads a single handler does not come through here.
+enableRuntimeSettings();
 
 export * from './functions/auth';
 export * from './functions/admin-users';

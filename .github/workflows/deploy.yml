@@ -43,6 +43,10 @@ jobs:
       function_app_flex_name: ${{ steps.tf_outputs.outputs.function_app_flex_name }}
       function_app_flex_hostname: ${{ steps.tf_outputs.outputs.function_app_flex_hostname }}
       resource_group_name: ${{ steps.tf_outputs.outputs.resource_group_name }}
+      key_vault_name: ${{ steps.tf_outputs.outputs.key_vault_name }}
+      postgres_server_name: ${{ steps.tf_outputs.outputs.postgres_server_name }}
+      postgres_database_name: ${{ steps.tf_outputs.outputs.postgres_database_name }}
+      static_web_app_name: ${{ steps.tf_outputs.outputs.static_web_app_name }}
       application_insights_connection_string: ${{ steps.tf_outputs.outputs.application_insights_connection_string }}
     env:
       TFSTATE_RESOURCE_GROUP: ${{ vars.TFSTATE_RESOURCE_GROUP }}
@@ -120,6 +124,13 @@ jobs:
           # `grep` drops the notice Terraform prints for an output the state does not have yet.
           for name in function_app_flex_name function_app_flex_hostname; do
             value="$(terraform -chdir=infrastructure output -raw "$name" 2>/dev/null | grep -xE '[A-Za-z0-9.-]+' || true)"
+            echo "$name=$value" >> "$GITHUB_OUTPUT"
+          done
+
+          # Where the deploy jobs find the database, its password and the Static Web App.
+          # Names only: each job reads the credential it needs from Azure itself.
+          for name in key_vault_name postgres_server_name postgres_database_name static_web_app_name; do
+            value="$(terraform -chdir=infrastructure output -raw "$name" 2>/dev/null | grep -xE '[A-Za-z0-9._-]+' || true)"
             echo "$name=$value" >> "$GITHUB_OUTPUT"
           done
 
@@ -228,10 +239,30 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # The deployment token is read from the Static Web App at deploy time, not
+      # kept as a GitHub secret, so resetting it in Azure needs no second change.
+      - name: Load the Static Web App deployment token
+        id: swa_token
+        run: |
+          : "${SWA_NAME:?Terraform output static_web_app_name is missing. Run infrastructure apply first.}"
+          SWA_TOKEN="$(az staticwebapp secrets list \
+            --name "$SWA_NAME" \
+            --resource-group "$SWA_RESOURCE_GROUP" \
+            --query properties.apiKey --output tsv)"
+          if [ -z "$SWA_TOKEN" ]; then
+            echo "::error::Static Web App '$SWA_NAME' returned no deployment token."
+            exit 1
+          fi
+          echo "::add-mask::$SWA_TOKEN"
+          echo "token=$SWA_TOKEN" >> "$GITHUB_OUTPUT"
+        env:
+          SWA_NAME: ${{ needs.resolve-infra-outputs.outputs.static_web_app_name }}
+          SWA_RESOURCE_GROUP: ${{ needs.resolve-infra-outputs.outputs.resource_group_name }}
+
       - name: Deploy to Azure Static Web Apps
         uses: Azure/static-web-apps-deploy@1a947af9992250f3bc2e68ad0754c0b0c11566c9 # v1
         with:
-          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          azure_static_web_apps_api_token: ${{ steps.swa_token.outputs.token }}
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           action: 'upload'
           # Point directly at the pre-built static export; output_location is
@@ -347,30 +378,32 @@ jobs:
       # A runner outside Azure is dropped by the server's firewall (#599). On dev
       # this adds a rule for the runner's address until the close step below; on
       # prod it only fails fast, because the server's delete lock would keep the rule.
+      # The Postgres password is read from Key Vault (`pg-password`), not from a
+      # GitHub secret, so a rotation is one change. Sets DATABASE_URL for the
+      # steps below.
+      - name: Load the database connection from Key Vault
+        run: bash .github/scripts/load-database-url.sh
+        env:
+          DB_KEY_VAULT_NAME: ${{ needs.resolve-infra-outputs.outputs.key_vault_name }}
+          DB_RESOURCE_GROUP: ${{ needs.resolve-infra-outputs.outputs.resource_group_name }}
+          DB_SERVER_NAME: ${{ needs.resolve-infra-outputs.outputs.postgres_server_name }}
+          DB_NAME: ${{ needs.resolve-infra-outputs.outputs.postgres_database_name }}
+
       - name: Reach the database from this runner
         id: db_firewall
         run: bash .github/scripts/db-firewall.sh open
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DB_FIREWALL_MAY_OPEN: ${{ inputs.environment == 'dev' }}
           DB_FIREWALL_RULE_NAME: gha-migrate-${{ github.run_id }}-${{ github.run_attempt }}
           DB_RESOURCE_GROUP: ${{ needs.resolve-infra-outputs.outputs.resource_group_name }}
 
       - name: Run database migrations
-        run: |
-          if [ -n "$DATABASE_URL" ]; then
-            npm run migrate
-          else
-            echo "⚠ DATABASE_URL not set — skipping migrations"
-          fi
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: npm run migrate
 
       - name: Remove this runner's database firewall rule
         if: always() && steps.db_firewall.outputs.rule != ''
         run: bash .github/scripts/db-firewall.sh close
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DB_FIREWALL_RULE_NAME: ${{ steps.db_firewall.outputs.rule }}
           DB_RESOURCE_GROUP: ${{ needs.resolve-infra-outputs.outputs.resource_group_name }}
 
