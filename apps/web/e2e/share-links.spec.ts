@@ -549,7 +549,8 @@ for (const { name, phone, use } of [
       const question = page.getByRole("dialog");
       const keepIt = async () => {
         await question.getByRole("button", { name: "Cancel" }).click();
-        // A dialog takes its history step back as it closes (#1042); a reload in that moment is called off.
+        // A reload from outside the page a few milliseconds after the click can meet the dialog's step on its
+        // way out of the history, which no page can prevent; one of the app's own is in `back-closes.spec.ts`.
         await expect(question).toHaveCount(0);
       };
       const remove = page.getByRole("button", { name: /^Remove Berry Gradient/ });

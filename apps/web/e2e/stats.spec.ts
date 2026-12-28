@@ -447,6 +447,22 @@ for (const [size, use] of Object.entries({
       if (!isPhone) expect(boxes[0]!.y).toBe(boxes[1]!.y);
     });
 
+    test("Show all in Most worn hands the focus to the fourth row, also one without a page of its own (#1042)", async ({ page }) => {
+      const mostWorn = ["Red", "Blue", "Green", "No Page", "Plum"].map((name, i) => ({
+        inventoryItemId: String(i + 1), shadeId: name === "No Page" ? null : String(shades[name]), brand: BRAND, name,
+        vendorHex: "#C4113C", detectedHex: null, nameHex: null, status: "owned" as const, wearCount: 9 - i, lastWornAt: "2026-12-20",
+      }));
+      await answerStats(page, statsWith([], { mostWorn }));
+      await openDashboard(page);
+      const rows = panel(page, "Most worn").getByRole("listitem");
+      await expect(rows).toHaveCount(3);
+      await panel(page, "Most worn").getByRole("button", { name: /^Show all/ }).press("Enter");
+      await expect(rows).toHaveCount(5);
+      await expect(rows.nth(3)).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(rows.nth(4).getByRole("link")).toBeFocused();
+    });
+
     test("with the stats off, nothing of them is there", async ({ page }) => {
       await flags(page, { stats: false });
       await openDashboard(page);

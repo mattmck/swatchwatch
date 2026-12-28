@@ -177,7 +177,7 @@ test("a search that cannot be loaded keeps its words, and Try again asks again",
   down = true;
   const search = page.getByRole("textbox", { name: "Search polishes" });
   await search.fill("shade");
-  await expect(page.getByRole("alert").filter({ hasText: "Something went wrong" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Something went wrong" })).toContainText("Your polishes could not be loaded. Try again.");
   await expect(search).toHaveValue("shade");
   await expect(page.getByTestId("polish-card")).toBeHidden();
   down = false;

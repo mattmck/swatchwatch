@@ -7,7 +7,7 @@ import { Menu } from "lucide-react";
 import { NavIcon } from "@/components/nav-icon";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
-import { PHONE_BAR_PLACES, RAPID_ADD_HREF, activeNavHref, splitPhoneNav, type AppNavItem } from "@/lib/app-nav";
+import { RAPID_ADD_HREF, activeNavHref, pendingPhoneNav, splitPhoneNav, type AppNavItem } from "@/lib/app-nav";
 import { cn } from "@/lib/utils";
 
 /**
@@ -15,9 +15,6 @@ import { cn } from "@/lib/utils";
  * same places in the header. Rapid Add always has them in the header.
  */
 export const PHONE_NAV_PLACE: "bottom" | "header" = "bottom";
-
-/** Dashboard, Polishes and Rapid Add are in the bar whatever is switched on. */
-const PLACES_FOR_EVERYBODY = 3;
 
 const isRapidAdd = (pathname: string) => pathname.startsWith(RAPID_ADD_HREF);
 
@@ -34,17 +31,20 @@ const activeClass = (active: boolean) =>
 /**
  * The phone's navigation: up to five places (`splitPhoneNav`), the current one marked, and a "More"
  * sheet with the rest when they do not all fit. `More` is marked while a page behind it is open.
- * While the features are not known yet (`pending`, a first visit), the places that depend on them stay
- * empty, so that no place turns into another one under a finger.
+ * While the features are not known yet (`pending`, a first visit), the place that depends on them stays
+ * empty, so that it does not turn into another one under a finger; the others are there (`pendingPhoneNav`).
  */
-export function PhoneNav({ items, pending = false }: { items: readonly AppNavItem[]; pending?: boolean }) {
+export function PhoneNav({ items, pending: unknown = false }: { items: readonly AppNavItem[]; pending?: boolean }) {
   const pathname = usePathname();
-  const { bar, more } = pending ? { bar: items.slice(0, PLACES_FOR_EVERYBODY), more: [] } : splitPhoneNav(items);
-  const activeHref = activeNavHref([...bar, ...more], pathname);
-  const activeBehindMore = more.find((item) => item.href === activeHref);
   /** The page the sheet was opened on: going anywhere else, also with Back, closes it. */
   const [openedOn, setOpenedOn] = useState<string | null>(null);
   if (openedOn !== null && openedOn !== pathname) setOpenedOn(null);
+  // An answer that comes while the sheet is open waits until it closes: the sheet might have to go.
+  const [pending, setPending] = useState(unknown);
+  if (pending !== unknown && openedOn === null) setPending(unknown);
+  const { bar, more } = pending ? pendingPhoneNav(items) : splitPhoneNav(items);
+  const activeHref = activeNavHref([...bar, ...more], pathname);
+  const activeBehindMore = more.find((item) => item.href === activeHref);
   const keyboardOpen = useKeyboardOpen();
   const onRapidAdd = isRapidAdd(pathname);
   const atBottom = phoneNavPlace(pathname) === "bottom";
@@ -54,12 +54,11 @@ export function PhoneNav({ items, pending = false }: { items: readonly AppNavIte
       {bar.map((item) => (
         <PhoneNavLink key={item.id} item={item} active={item.href === activeHref} />
       ))}
-      {pending &&
-        Array.from({ length: PHONE_BAR_PLACES - bar.length }, (_, place) => (
-          <span key={place} aria-hidden className={cn(PLACE_CLASS, "pointer-events-none")}>
-            <span className="h-8 w-10 animate-pulse rounded-lg bg-muted" />
-          </span>
-        ))}
+      {pending && (
+        <span aria-hidden className={cn(PLACE_CLASS, "pointer-events-none")}>
+          <span className="h-8 w-10 animate-pulse rounded-lg bg-muted" />
+        </span>
+      )}
       {more.length > 0 && (
         <button
           type="button"

@@ -26,6 +26,8 @@ interface Browser {
   onAddressChange: (listener: (before: string) => void) => void;
   /** Calls `listener` after somebody else added an entry: a link was followed. */
   onNewEntry: (listener: () => void) => void;
+  /** Calls `listener` when a reload or a full page load has begun. */
+  onLeaving: (listener: () => void) => void;
   /** Runs `task` a moment later: React closes and opens again in one go (Strict Mode, a changed key). */
   defer: (task: () => void) => void;
   /** Runs `task` when what a Back closed has surely closed, also what closes by a change of the address. */
@@ -42,14 +44,21 @@ export function createBackSteps(browser: () => Browser) {
   let leaving = false;
   /** A link was just followed, which may close what it is in before the router gets to the new page. */
   let following = false;
+  /** The browser is loading another page, or this one again. */
+  let unloading = false;
   let listening = false;
   let queue: (() => void)[] = [];
 
   function listen() {
     if (listening) return;
     listening = true;
-    const { onBack, onAddressChange, onNewEntry } = browser();
+    const { onBack, onAddressChange, onNewEntry, onLeaving } = browser();
     onBack(arrived);
+    onLeaving(() => {
+      unloading = true;
+      // It may have been a download, which leaves the page where it is.
+      browser().later(() => (unloading = false));
+    });
     onNewEntry(() => {
       if (step === null) return;
       // Also a link to this page with another query: the step lies behind the new entry, to be passed over.
@@ -139,6 +148,11 @@ export function createBackSteps(browser: () => Browser) {
     }
     // Going back now would call the new page off; the step stays, behind it.
     if (step === null || following) return;
+    if (unloading) {
+      // Going back now would call the load off. After a reload `pageShown` takes the step away.
+      flush();
+      return;
+    }
     const { history, page } = browser();
     if (step !== page()) {
       // A link in it led to another page: the step is behind that one now, and so is what waited for it.
@@ -205,6 +219,7 @@ export const backSteps = createBackSteps(() => ({
       if (!(args[0] as Record<string, unknown> | null)?.[MARK]) listener();
     };
   },
+  onLeaving: (listener) => window.addEventListener("beforeunload", listener),
   defer: (task) => void setTimeout(task, 0),
   later: (task) => void setTimeout(task, 500),
 }));

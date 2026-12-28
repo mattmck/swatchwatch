@@ -73,7 +73,8 @@ export function describeNailPhotoError(status: number | undefined, fallback?: st
     case 503:
       return "Photo storage is unavailable right now. Please try again later.";
     default:
-      return fallback || "Something went wrong. Please try again.";
+      // What a server says about a failure of its own helps nobody.
+      return (status !== undefined && status >= 500 ? "" : fallback) || "Something went wrong. Please try again.";
   }
 }
 

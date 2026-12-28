@@ -64,7 +64,7 @@ import {
 } from "@/lib/polish-list-url";
 import { trackEvent } from "@/lib/telemetry";
 import { currentCacheContext, ownedListCacheQuery, readOwnedList, writeOwnedList } from "@/lib/api-cache";
-import { claimOfflineShown, isApiUnreachable, savedCopyAgeBucket, unreachableMessage } from "@/lib/offline";
+import { claimOfflineShown, isApiUnreachable, loadErrorMessage, savedCopyAgeBucket, unreachableMessage } from "@/lib/offline";
 import { trackCollectionOfflineShown } from "@/lib/metrics-events";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
@@ -358,7 +358,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           if (ctx && cacheQuery) writeOwnedList(ctx, cacheQuery, response);
         }
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : "Failed to load polishes";
+        const message = loadErrorMessage(err, "Your polishes could not be loaded. Try again.");
         if (!cancelled) {
           const saved = isApiUnreachable(err) ? readSaved() : null;
           if (saved) {
@@ -642,8 +642,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         })
         .catch((err: unknown) => {
           if (settleRefused(original, optimistic, err)) return;
-          const reason = err instanceof Error && err.message ? `: ${err.message}` : "";
-          toast.error(`Couldn’t update ${original.brand} ${original.name}${reason}`);
+          toast.error(`Couldn’t update ${original.brand} ${original.name}`, {
+            description: loadErrorMessage(err, "Try again in a moment."),
+          });
         })
         .finally(settle);
     },

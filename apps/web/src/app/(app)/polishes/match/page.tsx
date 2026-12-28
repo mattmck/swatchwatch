@@ -3,12 +3,13 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import type {
-  ColorMatchGroup,
-  MatchScope,
-  Polish,
-  PolishImageMatchResponse,
-  PolishMatch,
+import {
+  COLOR_FAMILY_LABELS,
+  type ColorMatchGroup,
+  type MatchScope,
+  type Polish,
+  type PolishImageMatchResponse,
+  type PolishMatch,
 } from "swatchwatch-shared";
 import { ImageUp, Palette, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
@@ -896,11 +897,31 @@ function MatchFilters({
   onView: (view: MatchView) => void;
   onClear?: () => void;
 }) {
-  const filterCount = (state.finish === "all" ? 0 : 1) + state.families.length;
-  const [open, setOpen] = useState(false);
+  // What narrows the matches down or lists them another way, each with how to take it off.
+  const active = [
+    ...(state.finish === "all"
+      ? []
+      : [
+          {
+            key: "finish",
+            label: finishOptions.find((option) => option.value === state.finish)?.label ?? state.finish,
+            remove: () => onFinish("all"),
+          },
+        ]),
+    ...state.families.map((family) => ({
+      key: family,
+      label: COLOR_FAMILY_LABELS[family],
+      remove: () => onFamilies(state.families.filter((other) => other !== family)),
+    })),
+    ...(state.view === "list" ? [{ key: "view", label: "All matches", remove: () => onView("colors") }] : []),
+  ];
+  const filterCount = active.length;
+  // A link that brings filters shows them where they are set.
+  const [open, setOpen] = useState(filterCount > 0);
+  const filtersRow = useRef<HTMLDivElement>(null);
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+      <div ref={filtersRow} className="flex flex-wrap items-center gap-2">
         <ViewSwitch
           label="Match against"
           options={MATCH_SCOPE_OPTIONS}
@@ -926,6 +947,29 @@ function MatchFilters({
           </Button>
         )}
       </div>
+      {!open && active.length > 0 && (
+        <ul role="list" aria-label="Filters that are on" className="flex flex-wrap gap-1.5">
+          {active.map(({ key, label, remove }) => (
+            <li key={key}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="rounded-full font-medium"
+                aria-label={`Remove ${label}`}
+                onClick={() => {
+                  remove();
+                  // The chip goes away with its filter.
+                  filtersRow.current?.querySelector<HTMLElement>("[aria-controls='match-filters']")?.focus();
+                }}
+              >
+                {label}
+                <X aria-hidden="true" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div id="match-filters" hidden={!open} className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Select value={state.finish} onValueChange={onFinish}>

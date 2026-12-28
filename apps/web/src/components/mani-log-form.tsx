@@ -518,7 +518,7 @@ function ManiLogFormBody({
       <DialogHeader>
         <DialogTitle>{editing ? "Edit mani" : "Log a mani"}</DialogTitle>
         <DialogDescription>
-          Pick the polishes you wore. Logging updates each polish&apos;s wear count and last-worn date.
+          Pick the polishes you wore. Logging marks them as tried and keeps count of how often and when you wore them.
         </DialogDescription>
       </DialogHeader>
 

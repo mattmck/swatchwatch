@@ -45,7 +45,7 @@ export function MostWornPanel({ stats }: { stats: CollectionStatsResponse | null
               </>
             );
             return (
-              <li key={entry.inventoryItemId}>
+              <li key={entry.inventoryItemId} tabIndex={-1} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {entry.shadeId ? (
                   <Link
                     href={detailHref(entry.shadeId)}
@@ -69,8 +69,11 @@ export function MostWornPanel({ stats }: { stats: CollectionStatsResponse | null
           className="mt-3"
           onClick={() => {
             setAll(true);
-            // The button goes away: the first new row takes the focus.
-            requestAnimationFrame(() => list.current?.children[SHOWN_AT_FIRST]?.querySelector("a")?.focus());
+            // The button goes away: the first new row takes the focus, by its link when it has one.
+            requestAnimationFrame(() => {
+              const row = list.current?.children[SHOWN_AT_FIRST] as HTMLElement | undefined;
+              (row?.querySelector("a") ?? row)?.focus();
+            });
           }}
         >
           Show all {entries.length}

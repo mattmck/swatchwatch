@@ -11,6 +11,7 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
   let listener = () => {};
   let addressChanged: (before: string) => void = () => {};
   let entryAdded = () => {};
+  let loading = () => {};
   const deferred: (() => void)[] = [];
   const later: (() => void)[] = [];
   const steps = createBackSteps(() => ({
@@ -34,6 +35,7 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
     onBack: (next) => (listener = next),
     onAddressChange: (next) => (addressChanged = next),
     onNewEntry: (next) => (entryAdded = next),
+    onLeaving: (next) => (loading = next),
     defer: (task) => void deferred.push(task),
     later: (task) => void later.push(task),
   }));
@@ -58,6 +60,8 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
       entries[at] = { path: `${before.split("?")[0]}?${query}`, state: null };
       addressChanged(before);
     },
+    /** A reload begins, or a page load. */
+    startLoading: () => loading(),
     /** Half a second passes. */
     wait() {
       for (const task of later.splice(0)) task();
@@ -102,6 +106,21 @@ describe("backSteps", () => {
     browser.goBack();
     browser.goBack();
     assert.deepEqual([asked, browser.path(), browser.depth()], [2, "/manis", 3]);
+  });
+
+  it("does not go back while the browser loads a page, which would call that off (#1042)", () => {
+    const browser = fakeBrowser();
+    const closed = browser.steps.open(() => assert.fail("nobody pressed Back"));
+    browser.startLoading();
+    closed();
+    browser.settle();
+    assert.equal(browser.depth(), 3, "the step stays for the reloaded page to take away");
+
+    // It was a download: the page is still here, and what opens next takes the same step.
+    browser.wait();
+    browser.steps.open(() => true)();
+    browser.settle();
+    assert.deepEqual([browser.path(), browser.depth()], ["/manis", 2]);
   });
 
   it("closing it another way takes the step out, and only then changes the address", () => {

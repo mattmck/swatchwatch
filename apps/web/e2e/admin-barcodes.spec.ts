@@ -179,6 +179,27 @@ test("shares and dismisses a code people agree on, only after asking, and opens 
   await expect(page.getByRole("searchbox", { name: "Find a code" })).toHaveValue(GTIN);
 });
 
+test("while a decision is saved, Back twice leaves its dialog open (#1042)", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await openTab(page, {
+    intercept: async (action) => {
+      if (action === "promote") await held;
+      return false;
+    },
+  });
+  await page.getByRole("button", { name: "Share 4006381333931 for Mooncat The Reaper" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Share" }).click();
+  for (let press = 0; press < 2; press += 1) {
+    await page.evaluate(() => window.history.back());
+    await page.waitForTimeout(150);
+  }
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page).toHaveURL(/tab=barcodes/);
+  answer();
+  await expect(page.getByText("4006381333931 now answers Mooncat The Reaper for everyone.")).toBeVisible();
+});
+
 test("deciding the last row of the last page opens the page before it", async ({ page }) => {
   const rows = Array.from({ length: 26 }, (_, index) => ({ ...CANDIDATE, gtin: `40063813${String(index).padStart(5, "0")}` }));
   // The same for the disagreements: their second page empties at the same moment.

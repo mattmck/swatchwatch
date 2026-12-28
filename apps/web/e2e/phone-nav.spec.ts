@@ -262,9 +262,17 @@ test("no place turns into another one while the features are not known yet (#104
   await page.goto("/dashboard/");
   const links = nav(page).getByRole("link");
   await expect(links).toHaveText(["Dashboard", "Polishes", "Rapid Add"]);
-  await expect(moreButton(page)).toHaveCount(0);
+  // What needs no feature can be reached meanwhile (#1042).
+  await moreButton(page).tap();
+  const sheet = page.getByRole("dialog", { name: "More" });
+  await expect(sheet.getByRole("link")).toContainText(["Color Search", "Account"]);
   const before = await links.evaluateAll((all) => all.map((link) => Math.round(link.getBoundingClientRect().x)));
   answer();
+  // The sheet stays as it is under the finger; the answer shows once it is closed.
+  await page.waitForTimeout(300);
+  await expect(sheet.getByRole("link", { name: "Photo Match" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
   await expect(links).toHaveText(["Dashboard", "Polishes", "Rapid Add", "Looks"]);
   const after = await links.evaluateAll((all) => all.map((link) => Math.round(link.getBoundingClientRect().x)));
   for (const [index, x] of before.entries()) expect(Math.abs(after[index] - x)).toBeLessThanOrEqual(6);

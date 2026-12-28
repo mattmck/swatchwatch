@@ -80,6 +80,29 @@ for (const { name, open, layer } of LAYERS) {
   });
 }
 
+test("a reload or another page asked for in the moment a dialog closes is not called off", async ({ page }) => {
+  await openDialog(page);
+  let loaded = page.waitForEvent("load");
+  await dialog(page).getByRole("button", { name: "Close" }).last().evaluate((button) => {
+    (button as HTMLElement).click();
+    window.location.reload();
+  });
+  await loaded;
+  await expect(page.getByTestId("polish-card")).toHaveCount(1);
+  await expect(dialog(page)).toHaveCount(0);
+
+  await openDialog(page);
+  loaded = page.waitForEvent("load");
+  await dialog(page).getByRole("button", { name: "Close" }).last().evaluate((button) => {
+    (button as HTMLElement).click();
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full page load is the point
+    window.location.assign("/dashboard/");
+  });
+  await loaded;
+  await page.waitForTimeout(700);
+  await expect(page).toHaveURL(/\/dashboard\/$/);
+});
+
 test("a place chosen in the More sheet opens, also this page with another list, and one Back returns", async ({ page }) => {
   await more(page).tap();
   await sheet(page).getByRole("link", { name: "Color Search" }).tap();

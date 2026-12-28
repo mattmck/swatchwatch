@@ -45,8 +45,15 @@ export function DecisionDialog({
     onClose("done");
   }
 
+  /** False while it saves: it stays then. */
+  function close(): boolean {
+    if (saving) return false;
+    onClose(error ? "failed" : "cancelled");
+    return true;
+  }
+
   return (
-    <Dialog open onOpenChange={(open) => !open && !saving && onClose(error ? "failed" : "cancelled")}>
+    <Dialog open onOpenChange={(open) => !open && close()} onBack={close}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="pr-8 leading-tight">{title}</DialogTitle>
@@ -59,7 +66,7 @@ export function DecisionDialog({
           </p>
         )}
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={saving} onClick={() => onClose(error ? "failed" : "cancelled")}>
+          <Button type="button" variant="outline" disabled={saving} onClick={close}>
             Cancel
           </Button>
           <Button type="button" variant={destructive ? "destructive" : "default"} disabled={!ready || saving} onClick={() => void confirm()}>

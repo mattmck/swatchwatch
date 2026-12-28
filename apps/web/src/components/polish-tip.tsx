@@ -38,7 +38,7 @@ interface PolishTipProps extends TipLook {
   estimated?: boolean;
   /** What a screen reader says for it; without one it is decorative. */
   label?: string;
-  /** Painted on the color and under the shine, as a CSS background (`nail-art.ts`). */
+  /** Painted on the color and under the shine, as a CSS background (`lib/look-hand.ts`). */
   art?: CSSProperties;
 }
 

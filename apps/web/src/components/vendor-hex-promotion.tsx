@@ -116,7 +116,14 @@ export function VendorHexPromotion({
       </div>
 
       {promotable ? (
-        <Dialog open={confirmOpen} onOpenChange={(open) => !busy && setConfirmOpen(open)}>
+        <Dialog
+          open={confirmOpen}
+          onOpenChange={(open) => !busy && setConfirmOpen(open)}
+          onBack={() => {
+            if (!busy) setConfirmOpen(false);
+            return !busy;
+          }}
+        >
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Promote to vendor hex?</DialogTitle>

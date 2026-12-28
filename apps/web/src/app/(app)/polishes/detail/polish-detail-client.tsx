@@ -18,6 +18,7 @@ import {
 } from "swatchwatch-shared";
 import { ChevronLeft, Heart, WandSparkles } from "lucide-react";
 import { ApiError, getPolish, getPolishDupes, listPolishes } from "@/lib/api";
+import { backSteps } from "@/lib/back-step";
 import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { bottlesText, canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
@@ -188,7 +189,7 @@ export default function PolishDetailClient({
           setError(
             isApiUnreachable(err)
               ? unreachableMessage("polish")
-              : err instanceof Error ? err.message : "Failed to load polish"
+              : loadErrorMessage(err, "The polish could not be loaded. Try again.")
           );
         }
       } finally {
@@ -364,7 +365,7 @@ export default function PolishDetailClient({
       toast.success("Polish removed", {
         description: `${polish.brand} ${polish.name} is no longer on your list.`,
       });
-      router.push(listHref);
+      backSteps.whenClosed(() => router.push(listHref));
     } catch (err: unknown) {
       toast.error("Couldn’t remove the polish", {
         description: loadErrorMessage(err, "Try again."),

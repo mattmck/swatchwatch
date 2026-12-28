@@ -21,6 +21,7 @@ import {
 import { notifyManisChanged, onManisChanged } from "@/lib/mani-changes";
 import {
   MANICURE_ROLE_LABELS,
+  addDays,
   allPages,
   applyWearStats,
   buildCalendarMonth,
@@ -459,8 +460,9 @@ function ManisPageContent() {
         <ErrorState title="Your mani log didn't load" message={logFailed} onRetry={refreshLog} />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start xl:grid-cols-[26rem_minmax(0,1fr)]">
-          <Card className="py-4 lg:sticky lg:top-6">
-            <CardContent className="space-y-3 px-1 sm:px-4">
+          {/* Below 360 px it takes the whole width of the screen: seven days of 44 px need 314. */}
+          <Card className="py-4 max-[359px]:-mx-4 max-[359px]:rounded-none max-[359px]:border-x-0 lg:sticky lg:top-6">
+            <CardContent className="space-y-3 px-1 max-[359px]:px-0.5 sm:px-4">
               <ManiCalendar
                 month={month}
                 currentMonth={monthOf(todayIso)}
@@ -663,7 +665,7 @@ function ManisPageContent() {
       <EmptyState
         icon={CalendarHeart}
         title="No manis yet"
-        description="Log what you're wearing to start tracking wear counts and untried polishes."
+        description="Logging a mani marks its polishes as tried and keeps count of how often and when you wore them."
         actionLabel="Log a mani"
         onAction={() => logOn()}
       />
@@ -691,12 +693,17 @@ function ManicureRow({
   onPhotoExpired: () => void;
 }) {
   const date = formatDateInWords(manicure.wornOn);
+  // "Today" and "Yesterday" do not say which day that is.
+  const isRecent = manicure.wornOn >= addDays(todayIso, -1);
   return (
     <li className="flex gap-3 py-3 pl-4 pr-2 sm:gap-4 sm:pl-5 sm:pr-3">
       {manicure.photoUrl && <ManiPhoto src={manicure.photoUrl} wornOn={manicure.wornOn} onExpired={onPhotoExpired} />}
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
-          <p className="font-semibold">{formatWornOn(manicure.wornOn, todayIso)}</p>
+          <div className="min-w-0">
+            <p className="font-semibold">{formatWornOn(manicure.wornOn, todayIso)}</p>
+            {isRecent && <p className="text-sm text-muted-foreground">{date}</p>}
+          </div>
           <div className="flex text-muted-foreground">
             <Button size="icon-sm" variant="ghost" onClick={onEdit} aria-label={`Edit the mani from ${date}`}>
               <Pencil />

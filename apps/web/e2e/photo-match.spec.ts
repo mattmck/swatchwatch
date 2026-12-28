@@ -564,6 +564,32 @@ for (const device of [
       await choose(page);
       await expect(page.getByText(/^Top 2 of 2 catalog polishes/)).toBeVisible();
     });
+
+    test("the filters that are on show beside the closed button, and a link with some opens them (#1042)", async ({ page }) => {
+      await mockApi(page);
+      await page.goto("/polishes/match/?family=pink,red&view=list");
+      await choose(page);
+      const button = page.getByRole("button", { name: /^Filters/ });
+      const families = page.getByRole("group", { name: "Filter by color family" });
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await expect(button).toHaveText("Filters(3)");
+      await expect(families).toBeVisible();
+      const on = page.getByRole("list", { name: "Filters that are on" });
+      await expect(on).toHaveCount(0);
+
+      await button.click();
+      await expect(families).toBeHidden();
+      await expect(on.getByRole("button")).toHaveText(["Red", "Pink", "All matches"]);
+      for (const chip of await on.getByRole("button").all()) {
+        if (use.hasTouch) expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      await on.getByRole("button", { name: "Remove Red" }).click();
+      await expect(on.getByRole("button")).toHaveText(["Pink", "All matches"]);
+      await expect(button).toBeFocused();
+      await expect(page).toHaveURL(/family=pink(&|$)/);
+      await on.getByRole("button", { name: "Remove All matches" }).click();
+      await expect(button).toHaveText("Filters(1)");
+    });
   });
 }
 

@@ -392,6 +392,9 @@ test("fits a screen of 320 px, with the map, a chosen color and the suggestions"
   // Every card as wide as the page has room for, none wider.
   const cards = await page.locator("main [data-slot=card]").evaluateAll((all) => all.map((card) => card.getBoundingClientRect().right));
   expect(cards).toEqual(cards.map(() => 304));
+  const squares = await page.getByRole("group", { name: /^Your colors/ }).getByRole("button").evaluateAll((all) =>
+    all.map((square) => square.getBoundingClientRect()).map(({ width, height }) => Math.min(width, height)));
+  expect(Math.min(...squares)).toBeGreaterThanOrEqual(44);
   // Not against `innerWidth`: a phone widens its layout to what does not fit.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

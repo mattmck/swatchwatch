@@ -16,6 +16,7 @@ import type {
 } from "swatchwatch-shared";
 import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
+import { backSteps } from "@/lib/back-step";
 import { changedPolishFields, startsWithOneBottle, withStatus } from "@/lib/polish-form-changes";
 import { ChevronDown, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -413,9 +414,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
         const updated = await updatePolish(editId, payload);
         // `archived=1` makes the detail page show the archive toast (reason / Undo).
         const archived = originalStatus && isArchivingChange({ status: originalStatus }, payload) ? "&archived=1" : "";
-        router.push(
-          `${detailHref(updated.id, listHref)}${archived}`
-        );
+        // The add guard's dialog may still be closing, which would call the new page off.
+        backSteps.whenClosed(() => router.push(`${detailHref(updated.id, listHref)}${archived}`));
       } else {
         const { brand, name } = picked ?? shadeText();
         const created = await createPolish({
@@ -437,7 +437,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
             quantity: created.quantity,
             alreadyHeld: savedOf(created).alreadyHeld,
           });
-          router.replace(listHref);
+          backSteps.whenClosed(() => router.replace(listHref));
         } else {
           setSaved({ polish: created, asked: payload.status, addedBottle: payload.addBottle === true && !retry });
         }

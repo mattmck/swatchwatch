@@ -58,7 +58,8 @@ function SquareColor({ cell, state }: { cell: Pick<CollectionGapCell, "hueFamily
 
 /**
  * The map: a row per hue family, a column per lightness band. Five columns, so all of it fits a
- * phone without scrolling sideways. The labels are for the eye: every square says its own name.
+ * phone without scrolling sideways. Below 360 px a row's name stands above its squares, not beside them,
+ * so they keep 44 px. The labels are for the eye: every square says its own name.
  */
 export function SquareGrid({
   map,
@@ -74,9 +75,9 @@ export function SquareGrid({
     <div
       role="group"
       aria-label="Your colors, by color family and from dark to light"
-      className="grid grid-cols-[4.25rem_repeat(5,minmax(2.75rem,1fr))] gap-1 max-[359px]:grid-cols-[3.75rem_repeat(5,minmax(0,1fr))] sm:grid-cols-[8.5rem_repeat(5,minmax(2.75rem,1fr))] sm:gap-1.5"
+      className="grid grid-cols-[4.25rem_repeat(5,minmax(2.75rem,1fr))] gap-1 max-[359px]:grid-cols-5 sm:grid-cols-[8.5rem_repeat(5,minmax(2.75rem,1fr))] sm:gap-1.5"
     >
-      <span aria-hidden />
+      <span aria-hidden className="max-[359px]:hidden" />
       {LIGHTNESS_BAND_ORDER.map((band) => (
         <span
           key={band}
@@ -88,7 +89,7 @@ export function SquareGrid({
       ))}
       {HUE_FAMILY_ORDER.map((hueFamily) => (
         <Fragment key={hueFamily}>
-          <span aria-hidden className="self-center pr-1 text-xs font-medium leading-tight sm:text-sm">
+          <span aria-hidden className="self-center pr-1 text-xs font-medium leading-tight max-[359px]:col-span-full max-[359px]:pt-1 sm:text-sm">
             {/* A zero-width space: "Oranges/Corals" breaks after the slash, not in a word. */}
             {GAP_HUE_META[hueFamily].label.replace("/", "/\u200B")}
           </span>
