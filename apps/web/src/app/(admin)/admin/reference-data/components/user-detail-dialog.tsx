@@ -83,6 +83,8 @@ const ACTION_LABELS: Record<AdminAuditEvent["action"], string> = {
   "data_source.images": "Changed a source's image permission",
   "brand.create": "Added a brand",
   "brand.profile_update": "Updated a brand profile",
+  "setting.override": "Changed a setting",
+  "setting.reset": "Reset a setting to its deployed value",
 };
 
 function formatValue(value: unknown): string {

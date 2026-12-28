@@ -13,6 +13,10 @@ const MIGRATION = fs.readFileSync(
   "utf8",
 );
 const UP = MIGRATION.split("-- Down Migration")[0];
+// The newest migration that rewrites the audit CHECK (the admin Settings tab's two actions).
+const AUDIT_UP = fs
+  .readFileSync(path.join(__dirname, "../migrations/20261228220000000_runtime-setting-overrides.sql"), "utf8")
+  .split("-- Down Migration")[0];
 const SCHEMA = fs.readFileSync(path.join(__dirname, "../../../docs/schema.sql"), "utf8");
 
 /** Quoted strings inside `CHECK (<column> IN (...))` of the named constraint or column. */
@@ -30,9 +34,11 @@ function quotedList(sql, anchorRegex) {
 describe("sources admin migration", () => {
   it("audit CHECK in the migration, schema.sql and ADMIN_AUDIT_ACTIONS list the same actions", () => {
     const expected = [...ADMIN_AUDIT_ACTIONS].sort();
-    assert.equal(expected.length, 15);
+    assert.equal(expected.length, 17);
     const anchor = /admin_audit_event_action_check\s+CHECK/;
-    assert.deepEqual(quotedList(UP, anchor).sort(), expected);
+    assert.deepEqual(quotedList(AUDIT_UP, anchor).sort(), expected);
+    const settingActions = ["setting.override", "setting.reset"];
+    assert.deepEqual(quotedList(UP, anchor).sort(), expected.filter((action) => !settingActions.includes(action)));
     assert.deepEqual(quotedList(SCHEMA, anchor).sort(), expected);
   });
 
