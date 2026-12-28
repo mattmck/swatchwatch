@@ -1,0 +1,88 @@
+# Joining `dev-future` into `dev`: the plan (draft, 2026-12-28)
+
+Status: **a draft for the owner to okay.** Nothing here has been done. Owner decisions it is built
+on (2026-12-28): prod stays the invited beta with every new feature off; `dev` may show every new
+feature; the join happens after a good release to prod; the owner then looks at the features one
+by one. Tracking issue: #963. The record of what is on the line: `docs/dev-future-plan.md`.
+
+## What "the flag seed" is, and why it matters here
+
+Each new feature (Looks, Trending now, Photo Match, Gap Map, Mani Log, stats, adding by hand,
+inventory mode) is a row in the `feature_flag` table, switched at `/admin?tab=features` for
+everyone, admins only or named people. The **seed** is the migration that creates those rows
+(`20261226232106956_feature-flags.sql`, with `…trending-looks-feature.sql` and
+`…inventory-mode.sql`). It creates every row **on**, except inventory mode. A database that runs
+those migrations therefore shows the features to everyone the moment the web app that knows about
+them is deployed. A committed migration cannot be edited, so "off in prod" needs a step of its own.
+
+## The order
+
+| Step | Who | What | Done when |
+|---|---|---|---|
+| 1 | Owner | A good release of `dev` to prod, as today | The beta runs the release |
+| 2 | This track | Merge `origin/dev` into `dev-future` once more (a merge, not a rebase) | CI green on `dev-future`; nothing on `dev` is missing from it |
+| 3 | This track | **A new migration, stamped after every migration on both lines, that turns every `feature_flag` row off** (`UPDATE feature_flag SET enabled = false`, audience unchanged). It runs in dev and in prod. Its Down restores nothing by itself (the admin page does) | A fresh database built from the whole chain ends with every feature off |
+| 4 | This track | **Migration order.** `20261226232106956_feature-flags.sql` sorts before four migrations `dev` already ran, and the deploy's `npm run migrate` refuses that. Re-stamp that one file in the join PR as a new file name that sorts after `dev`'s newest (tried as `20261227030000000` on a scratch copy: the normal command passes and the schema is identical). Check again on the day, because new `dev` migrations can put more files out of order | The chain runs with the normal command on a copy of a database at `dev`'s head |
+| 5 | This track | The join PR: `dev-future` into `dev`, **a merge commit, not a squash**, opened by the owner or with the owner's word (this track does not open PRs against `dev` by itself) | CI green; the owner has read the PR's list of what becomes reachable |
+| 6 | Owner | Merge it. The deploy to the dev environment runs the migrations: every feature is off there too | The dev site looks like the beta |
+| 7 | Owner | In **dev**, turn the features on at `/admin?tab=features` (all at once, or one by one as each is looked at). Inventory mode stays off until its bin test | The dev site shows what was switched on |
+| 8 | Owner | Look at each feature in dev, one by one (the list below), and decide: beta, later, or not at all | A line per feature in `docs/dev-future-plan.md`, section 7 |
+| 9 | Owner | Release `dev` to prod when ready. Prod's rows are off after step 3, so **nothing new shows in prod** until a row is switched on there | The beta is unchanged except for the fixes below |
+| 10 | Owner | Switch a feature on in prod when it has passed step 8, for admins first if wanted | — |
+
+Why a migration and not the admin page for "off": the admin page would have to be used in prod in
+the minutes between the migration and the first visitor. A migration cannot be forgotten.
+
+## What changes for the beta at step 9 even with every feature off
+
+These are not behind a flag. The owner should know them before releasing:
+
+- **The phone bottom bar** replaces the row of links in the header on every page (Dashboard,
+  Polishes, Rapid Add, Color Search; "More" appears only when there are more places than fit).
+  One constant, `PHONE_NAV_PLACE = "header"` in `apps/web/src/components/phone-nav.tsx`, puts the
+  links back in the header.
+- **`viewport-fit=cover`** on every page, so the bar clears the iPhone home indicator. Tested only
+  with made-up sizes in a desktop browser: it needs a real iPhone, upright and sideways.
+- **Fixes to pages the beta has**: no write of a polish loses bottles, ownership or details
+  (#1047); Color Search's "No match" and nearest polishes (#1044; deploy the API before the web
+  app); the near-dupe warning stops an add only for a close dupe (#1046); adding an owned polish
+  again never lowers its count; toasts, dialog focus, page titles; one flags request per page.
+- **The add form** suggests catalog polishes as you type (`manualAdd` is a flag; with it off, the
+  page is closed and "Add manually" leaves the menus).
+- **The API of an off feature still answers** a signed-in person for their own data. A flag hides
+  pages and links; it is not an access rule.
+- **Share links:** off in the beta by the owner's decision. The GitHub variables
+  `SHAREABLE_WISHLIST_ENABLED` and `SHAREABLE_LOOKS_ENABLED` must not read `true` in the `prod`
+  environment (they did on 2026-12-26; the owner sets them). `dev`'s header-based share routes
+  are removed after the join (owner decision).
+- **Sharing learned barcodes** is off (`BARCODE_PROMOTION_MIN_USERS` unset or 0).
+- **The landing page** keeps its line that the Gap Map is not in the beta yet (owner decision).
+- **New migrations** the beta's database will run: the ledger in `docs/dev-future-plan.md`,
+  section 8. All are additive except the barcode corrections' Down.
+
+## The features to look at in dev, in a suggested order
+
+| # | Feature | Flag | Where | Needs before the beta |
+|---|---|---|---|---|
+| 1 | Adding by hand, with catalog suggestions | `manualAdd` | `/polishes/new` | Nothing known |
+| 2 | Stats on the dashboard | `stats` (with `maniLog` for the wear panels) | `/dashboard` | Nothing known |
+| 3 | Mani Log | `maniLog` | `/manis` | A real phone for the photo and Back |
+| 4 | Gap Map | `gapMap` | `/polishes/gaps` | Nothing known |
+| 5 | Looks | `looks` | `/polishes/looks` | The season's palettes reviewed (`editorial.ts`) |
+| 6 | Trending now | `trendingLooks` | Looks, second tab | The nightly catalog refresh, for computed sets |
+| 7 | Photo Match | `photoMatch` | `/polishes/match` | A real phone camera |
+| 8 | Inventory mode | `inventoryMode` (off) | Rapid Add | A real bin on a real phone; the photo-per-hour limit |
+
+Each has a `docs/agents/completed/` entry saying what was verified and what was not.
+
+## Not part of the join
+
+The Expo app (it reads the same flags; a build shows what the flags allow); voice (the route
+answers 501); the four designs in `docs/designs/`; any brand source or permission.
+
+## Open for the owner
+
+1. Okay this order, or change it.
+2. Whether the data-loss fixes (#1047) go to `dev` before the join (`docs/dev-future-plan.md`,
+   section 7, item 0).
+3. Whether the bottom bar goes to the beta with the join, or the header row stays for now.
