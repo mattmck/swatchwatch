@@ -56,7 +56,7 @@ const NOT_A_SHADE_WITHOUT_TEXT_REGEX =
 /** Tagged with a coat or priced like a bottle, but nothing to wear on nails. */
 const NEVER_A_POLISH_REGEX = /\b(?:hand\s+cream|sugar\s+scrub|acetone\s+additive|refills?|overpours|coloring\s+book)\b/i;
 
-function plainTitle(product: StoreFilterProduct): string {
+export function plainTitle(product: StoreFilterProduct): string {
   return typeof product.title === "string" ? product.title.replace(/\s+/g, " ").trim() : "";
 }
 

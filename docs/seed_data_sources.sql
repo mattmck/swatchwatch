@@ -683,6 +683,15 @@ VALUES
     '{"displayName":"Pacifica","currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Pacifica Shopify store (US, USD). Verified 2026-11-08: /products.json returns 200 with Shopify products (250 on page 1; mostly cosmetics: Skin Care 60, Perfume 46, Makeup 33, Haircare 32; polish is a small share). robots.txt does not disallow products.json. Terms: own clause (no \"software robots, spiders, crawlers, or similar data gathering\") — registered disabled, pending the owner''s email (spec §7); enable per README ''Enabling a pending store''.", "verification": {"checkedAt": "2026-11-08", "productsJson": true, "firstPageProducts": 250, "robotsTxt": "products-json-not-disallowed", "termsScrapingClause": true}}'::jsonb
   ),
   (
+    'PiColorsShopify',
+    'api',
+    'https://picolors.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    'https://picolors.com/policies/terms-of-service',
+    false,
+    '{"displayName": "PI Colors", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "PI Colors Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 330 products; 307 are single polishes, coats or nail treatments (connectors/store-filters/pi-colors.ts). robots.txt does not disallow products.json. The terms page only refers to the shipping, return and privacy policies: no automated-access clause. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 330, "accepted": 307, "termsScrapingClause": false}}'::jsonb
+  ),
+  (
     'RevlonShopify',
     'api',
     'https://revlon.com',
