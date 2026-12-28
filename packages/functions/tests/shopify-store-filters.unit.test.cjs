@@ -401,6 +401,7 @@ describe("store-filters — shopifyStoreProductVerdict", () => {
     assert.deepEqual(Object.keys(SHOPIFY_STORE_PRODUCT_FILTERS).sort(), [
       "AlchemyLacquersShopify",
       "BarryMShopify",
+      "BcbLacquersShopify",
       "BeyondPolishShopify",
       "ChinaGlazeShopify",
       "CirqueColorsShopify",
