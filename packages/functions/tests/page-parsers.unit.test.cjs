@@ -176,3 +176,17 @@ describe("Morgan Taylor", () => {
     assert.match(normalized.primaryImageUrl, /^https:\/\/cdn\.gelish\.com\/.*3110827.*-840px@2x\.webp$/, "a sized copy; the plain address is a 404");
   });
 });
+
+describe("Sinful Colors", () => {
+  const url = "https://www.sinfulcolors.com/product/tokyo-pearl";
+
+  it("reads the name out of its capitals, the barcode and the pictures", () => {
+    const [shade] = parse("SinfulColorsSitemap", url, page("sinful-colors.html"));
+    const { externalId, normalized } = recordOf("Sinful Colors", url, shade);
+    assert.equal(externalId, "094600000126");
+    assert.equal(normalized.name, "Tokyo Pearl");
+    assert.equal(normalized.price, null);
+    assert.equal(normalized.imageUrls.length, 2);
+    assert.match(normalized.primaryImageUrl, /^https:\/\/www\.sinfulcolors\.com\/product\/media_/);
+  });
+});

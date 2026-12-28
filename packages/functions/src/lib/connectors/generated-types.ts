@@ -96,6 +96,7 @@ export type SupportedConnectorSource =
   | "RoylaleeShopify"
   | "SallyHansenSitemap"
   | "SassysaucePolishShopify"
+  | "SinfulColorsSitemap"
   | "StarrilyShopify"
   | "StaticNailsShopify"
   | "StellaChromaShopify"
@@ -202,6 +203,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   RoylaleeShopify: "Shopify",
   SallyHansenSitemap: "SitemapJsonLd",
   SassysaucePolishShopify: "Shopify",
+  SinfulColorsSitemap: "SitemapJsonLd",
   StarrilyShopify: "Shopify",
   StaticNailsShopify: "Shopify",
   StellaChromaShopify: "Shopify",
@@ -309,6 +311,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "RoylaleeShopify",
   "SallyHansenSitemap",
   "SassysaucePolishShopify",
+  "SinfulColorsSitemap",
   "StarrilyShopify",
   "StaticNailsShopify",
   "StellaChromaShopify",
