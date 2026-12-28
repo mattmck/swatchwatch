@@ -97,7 +97,10 @@ export interface AccountCreateRequest {
   emailWordingVersion?: string;
 }
 
-/** Body of `PATCH /api/account`: a name, choices about email, or both. */
+/**
+ * Body of `PATCH /api/account`: a name, choices about email, or both. While site email is off a no
+ * still turns a stored yes off, a yes is ignored, and the answer leaves `emailPreferences` out.
+ */
 export interface AccountProfileUpdateRequest {
   displayName?: string;
   emailPreferences?: EmailPreferences;

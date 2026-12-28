@@ -7,7 +7,8 @@
  * back an empty one. Repeating it returns the account that is already there.
  *
  * The profile is the stored display name and email, and the choices about optional email while site
- * email is on (#1081). `POST` and `PATCH` can store those choices; while it is off they are ignored.
+ * email is on (#1081). `POST` and `PATCH` can store those choices. While it is off `POST` ignores them
+ * and `PATCH` only turns stored ones off.
  * The address itself is what the sign-in proved (`findOrLinkUser`), so a client cannot set it.
  *
  * Deletion deletes everything that belongs to the signed-in user and nothing else: the database rows in one
@@ -51,7 +52,14 @@ import { authFailureResponse, createAccount, withAuth } from "../lib/auth";
 import { deleteBlobFromStorageUrl, userMediaContainer, withoutStorageResponseBody } from "../lib/blob-storage";
 import { cacheDeleteByPrefix } from "../lib/cache";
 import { query, transaction } from "../lib/db";
-import { parseEmailChoice, readEmailPreferences, saveEmailChoice, type EmailChoice } from "../lib/email/preferences";
+import {
+  hasNo,
+  parseEmailChoice,
+  readEmailPreferences,
+  saveEmailChoice,
+  turnOffEmailChoices,
+  type EmailChoice,
+} from "../lib/email/preferences";
 import { internalServerError } from "../lib/errors";
 import { isFeatureEnabled } from "../lib/feature-flags";
 import { withCors } from "../lib/http";
@@ -258,9 +266,16 @@ function invalidEmailPreferences(): HttpResponseInit {
   };
 }
 
-/** The choice to store; null when none was sent or email is off. */
-function emailChoiceIn(body: Record<string, unknown> | null): EmailChoice | null | "invalid" {
-  return body && isFeatureEnabled("email") ? parseEmailChoice(body) : null;
+/**
+ * What a `PATCH` does about email; null for nothing. While email is off only a no counts, as the
+ * page it came from was opened before, and anything unusable is ignored.
+ */
+function emailChangeIn(
+  body: Record<string, unknown> | null
+): { choice: EmailChoice; save: typeof saveEmailChoice | typeof turnOffEmailChoices } | null | "invalid" {
+  const choice = body && parseEmailChoice(body);
+  if (isFeatureEnabled("email")) return choice && choice !== "invalid" ? { choice, save: saveEmailChoice } : choice;
+  return choice && choice !== "invalid" && hasNo(choice) ? { choice, save: turnOffEmailChoices } : null;
 }
 
 /** Not behind `withAuth`, which refuses a sign-in without an account. */
@@ -268,7 +283,8 @@ async function startAccount(request: HttpRequest, context: InvocationContext): P
   const body = await readJsonObject(request, MAX_ACCOUNT_BODY_BYTES).catch(() => null);
   const displayName = normalizeDisplayName(body?.displayName);
   if (!displayName) return invalidName();
-  const emailChoice = emailChoiceIn(body && { ...body, emailChoiceSource: "first_sign_in" });
+  const emailChoice =
+    body && isFeatureEnabled("email") ? parseEmailChoice({ ...body, emailChoiceSource: "first_sign_in" }) : null;
   if (emailChoice === "invalid") return invalidEmailPreferences();
   let userId: number;
   try {
@@ -288,8 +304,8 @@ async function updateProfile(
   const displayName = normalizeDisplayName(body?.displayName);
   // The name may be left out only when choices were sent, stored or not.
   if (!displayName && (body?.displayName !== undefined || body?.emailPreferences === undefined)) return invalidName();
-  const emailChoice = emailChoiceIn(body);
-  if (emailChoice === "invalid") return invalidEmailPreferences();
+  const emailChange = emailChangeIn(body);
+  if (emailChange === "invalid") return invalidEmailPreferences();
 
   // Either way the row is locked against a deletion until the choice is stored.
   const sql = displayName
@@ -297,10 +313,10 @@ async function updateProfile(
     : `SELECT ${PROFILE_COLUMNS} FROM app_user WHERE user_id = $1 FOR KEY SHARE`;
   const params = displayName ? [userId, displayName] : [userId];
   try {
-    const { rows } = emailChoice
+    const { rows } = emailChange
       ? await transaction(async (client) => {
           const found = await client.query<ProfileRow>(sql, params);
-          if (found.rows.length > 0) await saveEmailChoice(client, userId, emailChoice);
+          if (found.rows.length > 0) await emailChange.save(client, userId, emailChange.choice);
           return found;
         })
       : await query<ProfileRow>(sql, params);

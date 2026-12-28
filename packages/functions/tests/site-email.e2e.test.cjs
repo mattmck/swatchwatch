@@ -76,8 +76,9 @@ test("one welcome per account", (t) =>
     await assert.rejects(insert(), { code: "23505" });
   }));
 
+// On tables of its own: the backfill writes a row for every account, those of other suites included.
 test("the owner's yes covers only accounts from before 2026-12-29", (t) =>
-  rolledBack(t, async (client) => {
+  ownTables(t, async (client) => {
     const directory = path.join(__dirname, "../migrations");
     const file = fs.readdirSync(directory).find((name) => name.endsWith("_site-email.sql"));
     assert.ok(file, "the site-email migration exists");
@@ -298,6 +299,9 @@ async function ownTables(t, body) {
   }
 }
 
+/** The send-once key of a stored row. */
+const keyOf = async (pool, id) => `test/welcome/${id}/${(await messageRow(pool, id)).created_at.getTime()}`;
+
 /** An account that said yes, with a welcome waiting. Returns the email row's id. */
 async function queueWelcome(pool, name) {
   const { rows } = await pool.query(
@@ -337,7 +341,7 @@ test("sender: two runs at once send each row once", (t) =>
       return { outcome: "sent", providerId: "re_1" };
     };
     const runs = await Promise.all([runEmailSender(senderDeps(query, send)), runEmailSender(senderDeps(query, send))]);
-    assert.deepEqual(keys.sort(), ids.map((id) => `test/welcome/${id}`).sort());
+    assert.deepEqual(keys.sort(), (await Promise.all(ids.map((id) => keyOf(pool, id)))).sort());
     assert.equal(runs[0].sent + runs[1].sent, 5);
 
     // A run that starts while another is still talking to Resend finds nothing to do.
@@ -379,7 +383,8 @@ test("sender: when recording a send fails, the next run uses the same key and st
     await pool.query(`UPDATE email_message SET next_attempt_at = now()`);
     const second = await runEmailSender(senderDeps((text, params) => pool.query(text, params), send));
     assert.equal(second.sent, 1);
-    assert.deepEqual(keys, [`test/welcome/${id}`, `test/welcome/${id}`]);
+    const key = await keyOf(pool, id);
+    assert.deepEqual(keys, [key, key]);
     assert.equal((await messageRow(pool, id)).status, "sent");
   }));
 
@@ -510,6 +515,42 @@ test("choice: a later yes changes the record and never queues a welcome", (t) =>
     assert.deepEqual(await rowOf(other), otherBefore);
   }));
 
+test("choice: with email off a no reaches a stored choice only, and nothing is turned on or queued", (t) =>
+  rolledBack(t, async (client) => {
+    const { turnOffEmailChoices } = require("../dist/lib/email/preferences");
+    const rowOf = async (userId) =>
+      (await client.query(`SELECT * FROM user_email_preference WHERE user_id = $1`, [userId])).rows[0];
+    const other = await newAccount(client);
+    await addPreference(client, other, true);
+    const otherBefore = await rowOf(other);
+    const userId = await newAccount(client);
+    await turnOffEmailChoices(client, userId, choice(false));
+    assert.equal(await rowOf(userId), undefined, "no choice is made up");
+
+    await client.query(
+      `INSERT INTO user_email_preference
+         (user_id, welcome_opt_in, newsletter_opt_in, source, wording_version, decided_at, updated_at)
+       VALUES ($1, true, false, 'first_sign_in', 'v1', '2026-12-01', '2026-12-01')`,
+      [userId]
+    );
+    const before = await rowOf(userId);
+    await turnOffEmailChoices(client, userId, {
+      ...choice(true, "account_page", "v2"),
+      preferences: { welcome: false, newsletter: true },
+    });
+    const after = await rowOf(userId);
+    assert.ok(after.updated_at > before.updated_at);
+    assert.deepEqual(after, {
+      ...before,
+      welcome_opt_in: false,
+      source: "account_page",
+      wording_version: "v2",
+      updated_at: after.updated_at,
+    });
+    assert.deepEqual(await messagesOf(client, userId), []);
+    assert.deepEqual(await rowOf(other), otherBefore);
+  }));
+
 test("choice: an account the owner opted in gets no welcome", (t) =>
   rolledBack(t, async (client) => {
     const { saveEmailChoice } = require("../dist/lib/email/preferences");
@@ -546,9 +587,10 @@ test("choice: two at once leave one record and one welcome", (t) =>
 
 test("choice: without the tables nothing is saved and the transaction still works", (t) =>
   rolledBack(t, async (client) => {
-    const { saveEmailChoice } = require("../dist/lib/email/preferences");
-    const userId = await newAccount(client);
-    await client.query("DROP TABLE email_message, user_email_preference");
-    assert.deepEqual(await saveEmailChoice(client, userId, choice(true)), { welcomeQueued: false });
+    const { saveEmailChoice, turnOffEmailChoices } = require("../dist/lib/email/preferences");
+    // Out of sight rather than dropped: dropping the shared tables would lock out the other suites.
+    await client.query("SET LOCAL search_path = pg_catalog");
+    assert.deepEqual(await saveEmailChoice(client, 1, choice(true)), { welcomeQueued: false });
+    await turnOffEmailChoices(client, 1, choice(false));
     assert.equal((await client.query("SELECT 1 AS one")).rows[0].one, 1);
   }));

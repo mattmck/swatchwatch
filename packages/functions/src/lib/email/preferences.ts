@@ -1,6 +1,7 @@
 /**
  * What an account said about optional email (#1081): reading the choice, checking one a client sent,
- * and saving it. Saving the first choice is also the only thing that ever queues a welcome.
+ * and saving it. Saving the first choice is also the only thing that ever queues a welcome. While
+ * email is off only a no is stored, over a choice that is already there (`turnOffEmailChoices`).
  */
 import type { InvocationContext } from "@azure/functions";
 import type { PoolClient } from "pg";
@@ -68,6 +69,39 @@ export async function readEmailPreferences(
   }
 }
 
+/** Asked first, because a missing table would abort the caller's transaction. Without it, email is off. */
+async function hasPreferenceTable(client: Pick<PoolClient, "query">): Promise<boolean> {
+  const { rows } = await client.query<{ ready: boolean }>(
+    `SELECT to_regclass('user_email_preference') IS NOT NULL AS ready`
+  );
+  return rows[0].ready;
+}
+
+/** True when the choice says no to at least one kind. */
+export function hasNo({ preferences }: EmailChoice): boolean {
+  return !preferences.welcome || !preferences.newsletter;
+}
+
+/**
+ * For a choice made on a page that was open when email was switched off: applies each no to the stored
+ * choice, so nothing is sent against it once email is on again. Never turns a kind on, makes a row or
+ * queues anything.
+ */
+export async function turnOffEmailChoices(
+  client: Pick<PoolClient, "query">,
+  userId: number,
+  { preferences, source, wordingVersion }: EmailChoice
+): Promise<void> {
+  if (!(await hasPreferenceTable(client))) return;
+  await client.query(
+    `UPDATE user_email_preference
+     SET welcome_opt_in = welcome_opt_in AND $2, newsletter_opt_in = newsletter_opt_in AND $3,
+         source = $4, wording_version = $5, updated_at = now()
+     WHERE user_id = $1`,
+    [userId, preferences.welcome, preferences.newsletter, source, wordingVersion]
+  );
+}
+
 /**
  * Stores the choice of an account that exists, in the caller's transaction. A welcome is queued only
  * with the first choice an account makes, never because it is opted in and has no welcome yet: the
@@ -78,11 +112,7 @@ export async function saveEmailChoice(
   userId: number,
   { preferences, source, wordingVersion }: EmailChoice
 ): Promise<{ welcomeQueued: boolean }> {
-  // Asked first, because a missing table would abort the transaction. Without it, email is off.
-  const table = await client.query<{ ready: boolean }>(
-    `SELECT to_regclass('user_email_preference') IS NOT NULL AS ready`
-  );
-  if (!table.rows[0].ready) return { welcomeQueued: false };
+  if (!(await hasPreferenceTable(client))) return { welcomeQueued: false };
 
   const values = [userId, preferences.welcome, preferences.newsletter, source, wordingVersion];
   // Waits for a simultaneous first choice to commit, and then returns no row.

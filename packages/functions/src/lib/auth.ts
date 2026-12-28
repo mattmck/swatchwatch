@@ -97,7 +97,8 @@ export interface AccountStart {
  * Create the account of a sign-in that has none, because the person asked for it. The only place
  * an `app_user` row is created. Safe to repeat and to run in parallel: a sign-in that already has
  * an account gets that one, with its stored name unchanged and the email choice saved (#1081).
- * Account and choice are one transaction. Dev bypass only looks its user up.
+ * Account and choice are one transaction. Dev bypass creates nothing: it looks its user up and saves
+ * the choice.
  */
 export async function createAccount(
   request: HttpRequest,

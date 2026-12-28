@@ -57,6 +57,7 @@ require("../dist/functions/auth");
 const db = require("../dist/lib/db");
 
 const preferences = require("../dist/lib/email/preferences");
+const { runEmailSender } = require("../dist/lib/email/sender");
 const telemetry = require("../dist/lib/telemetry");
 
 /** Everything the code logged or sent as telemetry in the current test. */
@@ -269,6 +270,7 @@ async function emailRowsOf(userId) {
   return { choices: choices.rows, messages: messages.rows };
 }
 const WELCOME = { kind: "welcome", status: "pending" };
+const accountsCounted = () => written.filter((entry) => entry.includes("'account.created'")).length;
 
 dbTest("the refusal names the caller's own proven address, only while email is on", async () => {
   const ada = person("ask");
@@ -295,6 +297,7 @@ dbTest("starting with a yes stores it and queues one welcome; the source is neve
     choices: [{ ...YES, source: "first_sign_in", wording: "v1" }],
     messages: [WELCOME],
   });
+  assert.equal(accountsCounted(), 1);
   assert.deepEqual((await call(await ada.token(), "GET")).body.emailPreferences, YES);
 
   // Asking again changes the choice, not the account, and queues nothing more.
@@ -303,6 +306,7 @@ dbTest("starting with a yes stores it and queues one welcome; the source is neve
   assert.deepEqual(again.body.emailPreferences, NO);
   await startWith(await ada.token(), YES);
   assert.deepEqual((await emailRowsOf(userId)).messages, [WELCOME]);
+  assert.equal(accountsCounted(), 1, "an account is counted once, however often it is started");
 });
 
 dbTest("a start by a second sign-in with the same proven address saves the choice on that account", async () => {
@@ -422,4 +426,45 @@ dbTest("PATCH stores a choice on the caller's account only", async () => {
   assert.deepEqual(response.body.emailPreferences, YES);
   assert.deepEqual((await emailRowsOf(a)).messages, [WELCOME]);
   assert.deepEqual(await emailRowsOf(b), { choices: [], messages: [] });
+});
+
+dbTest("a no from the Account page while email is off cancels the welcome that was waiting", async () => {
+  process.env.EMAIL_ENABLED = "true";
+  const ada = person("off-page");
+  const { userId } = (await startWith(await ada.token(), YES)).body;
+  assert.deepEqual((await emailRowsOf(userId)).messages, [WELCOME]);
+
+  delete process.env.EMAIL_ENABLED;
+  const response = await call(await ada.token(), "PATCH", {
+    emailPreferences: NO,
+    emailChoiceSource: "account_page",
+    emailWordingVersion: "v2",
+  });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal("emailPreferences" in response.body, false);
+
+  process.env.EMAIL_ENABLED = "true";
+  assert.deepEqual((await call(await ada.token(), "GET")).body.emailPreferences, NO);
+  let sends = 0;
+  const report = await runEmailSender({
+    // The claim, the one statement without parameters, takes any due row: here only this account's.
+    query: (text, params) => {
+      if (params) return db.query(text, params);
+      const claim = text.replace("WHERE status = 'pending'", `WHERE user_id = ${userId} AND status = 'pending'`);
+      assert.notEqual(claim, text);
+      return db.query(claim);
+    },
+    send: async () => {
+      sends += 1;
+      return { outcome: "sent", providerId: null };
+    },
+    now: () => new Date(),
+    config: { from: "", webUrl: "", apiUrl: "", environment: "test", subjectPrefix: "" },
+  });
+  assert.deepEqual(report, { sent: 0, cancelled: 1, failed: 0, waiting: 0, problems: [] });
+  assert.equal(sends, 0);
+  assert.deepEqual(await emailRowsOf(userId), {
+    choices: [{ ...NO, source: "account_page", wording: "v2" }],
+    messages: [{ kind: "welcome", status: "cancelled" }],
+  });
 });

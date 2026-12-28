@@ -76,7 +76,7 @@ async function run({ rows = [row()], accounts, result = { outcome: "sent", provi
     query: db.query,
     send: async (message) => {
       messages.push(message);
-      const id = message.idempotencyKey.split("/").at(-1);
+      const id = message.idempotencyKey.split("/")[2];
       if (!db.started.includes(id)) unmarked.push(id);
       return typeof result === "function" ? result(message) : result;
     },
@@ -105,7 +105,7 @@ describe("runEmailSender", () => {
     const [message] = messages;
     assert.equal(message.to, "ann@example.test");
     assert.equal(message.from, CONFIG.from);
-    assert.equal(message.idempotencyKey, "dev/welcome/7");
+    assert.equal(message.idempotencyKey, `dev/welcome/7/${ago(MINUTE).getTime()}`);
     assert.equal(message.subject, "[dev] Welcome to SwatchWatch");
     assert.match(message.text, /Hi Ann,/);
     assert.ok(message.text.includes("https://web.test/unsubscribe/?token=to%2Fken%2B1"));
@@ -119,6 +119,15 @@ describe("runEmailSender", () => {
     assert.deepEqual(counts(report), { sent: 1, cancelled: 0, failed: 0, waiting: 0 });
     assert.deepEqual(report.problems, []);
     assert.deepEqual(events, [{ name: "email.sent", properties: { kind: "welcome", code: undefined } }]);
+  });
+
+  it("never reuses a key for another row with the same id, as after a restore", async () => {
+    const keys = [];
+    for (const createdAt of [ago(HOUR), ago(HOUR), ago(HOUR - 1)]) {
+      keys.push((await run({ rows: [row({ createdAt })] })).messages[0].idempotencyKey);
+    }
+    assert.equal(keys[0], keys[1], "a retry of one row keeps its key");
+    assert.notEqual(keys[0], keys[2]);
   });
 
   const cancelled = {
@@ -190,7 +199,7 @@ describe("runEmailSender", () => {
         const { messages } = await run({ rows: [row({ kind: "notice" })], accounts: { 7: who }, kinds });
         assert.equal(messages.length, 1);
         assert.deepEqual(messages[0].headers, {});
-        assert.equal(messages[0].idempotencyKey, "dev/notice/7");
+        assert.equal(messages[0].idempotencyKey, `dev/notice/7/${ago(MINUTE).getTime()}`);
       }
       assert.deepEqual(seen.map((context) => context.unsubscribeUrl), [null, null]);
     });

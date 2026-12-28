@@ -11,7 +11,7 @@ const MESSAGE = {
   html: "<p>Hello</p>",
   text: "Hello",
   headers: { "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
-  idempotencyKey: "local/welcome/7",
+  idempotencyKey: "local/welcome/7/1798000000000",
 };
 
 const send = (fetch) => sendWithResend(MESSAGE, { apiKey: "test-key", fetch });
@@ -32,7 +32,7 @@ describe("sendWithResend", () => {
     const headers = new Headers(init.headers);
     assert.equal(headers.get("authorization"), "Bearer test-key");
     assert.equal(headers.get("content-type"), "application/json");
-    assert.equal(headers.get("idempotency-key"), "local/welcome/7");
+    assert.equal(headers.get("idempotency-key"), "local/welcome/7/1798000000000");
     assert.ok(headers.get("user-agent"), "Resend refuses a request without one");
     const { idempotencyKey: _key, ...body } = MESSAGE;
     assert.deepEqual(JSON.parse(init.body), body);

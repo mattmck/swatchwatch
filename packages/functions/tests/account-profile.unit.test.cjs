@@ -35,7 +35,12 @@ async function fakeQuery(text, params = []) {
     return { rows: [{ user_id: String(params[0]) }] };
   }
   if (/UPDATE user_email_preference/.test(text)) {
-    const [, welcome, newsletter, source, wording] = params;
+    if (choiceWriteError) throw choiceWriteError;
+    const stored = choices.get(params[0]);
+    if (!stored) return { rows: [] };
+    let [, welcome, newsletter, source, wording] = params;
+    if (/welcome_opt_in AND \$2/.test(text)) welcome &&= stored.welcome;
+    if (/newsletter_opt_in AND \$3/.test(text)) newsletter &&= stored.newsletter;
     choices.set(params[0], { welcome, newsletter, source, wording });
     return { rows: [] };
   }
@@ -244,13 +249,64 @@ describe("PATCH /api/account, email choices", () => {
     assert.equal(choices.size, 0);
   });
 
-  it("ignores choices while email is off, and saves the name", async () => {
-    delete process.env.EMAIL_ENABLED;
-    const res = await choose({ welcome: "bad" }, { displayName: "Ada" });
-    assert.deepEqual(res.jsonBody, { userId: 7, email: "ada@example.com", displayName: "Ada" });
-    // Only choices: nothing is stored, and nobody is told that their name is wrong.
-    assert.equal((await choose(YES)).status, 200);
-    assert.equal(choices.size, 0);
+  describe("while email is off", () => {
+    const stored = (preferences) => ({ ...preferences, source: "first_sign_in", wording: "v1" });
+    beforeEach(() => {
+      delete process.env.EMAIL_ENABLED;
+    });
+
+    it("stores a no over a stored yes, and leaves the choices out of the answer", async () => {
+      choices.set(7, stored(YES));
+      choices.set(8, stored(YES));
+      const res = await choose(NO, { emailWordingVersion: "v2", userId: 8 });
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.jsonBody, { userId: 7, email: "ada@example.com", displayName: null });
+      assert.deepEqual(choices.get(7), { ...NO, source: "account_page", wording: "v2" });
+      assert.deepEqual(choices.get(8), stored(YES));
+    });
+
+    it("applies each no by itself and never turns one on", async () => {
+      choices.set(7, stored({ welcome: true, newsletter: false }));
+      await choose({ welcome: false, newsletter: true });
+      assert.deepEqual(choices.get(7), { ...NO, source: "account_page", wording: null });
+
+      choices.set(7, stored(NO));
+      assert.equal((await choose(YES)).status, 200);
+      assert.deepEqual(choices.get(7), stored(NO));
+    });
+
+    it("creates no row, whatever was sent", async () => {
+      for (const sent of [YES, NO]) assert.equal((await choose(sent)).status, 200);
+      assert.equal(choices.size, 0);
+      assert.equal(statements.some((s) => /INSERT/.test(s.text)), false);
+    });
+
+    it("saves the name and the no in one transaction", async () => {
+      choices.set(7, stored(YES));
+      assert.equal((await choose(NO, { displayName: "Ada" })).jsonBody.displayName, "Ada");
+      assert.deepEqual(transactions, ["BEGIN", "COMMIT"]);
+      choiceWriteError = new Error("disk full");
+      assert.equal((await choose(NO, { displayName: "Bea" })).status, 500);
+      assert.equal(users.get(7).display_name, "Ada");
+    });
+
+    it("ignores unusable choices and saves the name, with the statements of a name alone", async () => {
+      choices.set(7, stored(YES));
+      const res = await choose({ welcome: "bad" }, { displayName: "Ada" });
+      assert.deepEqual(res.jsonBody, { userId: 7, email: "ada@example.com", displayName: "Ada" });
+      const withBadChoices = statements;
+      statements = [];
+      await call("PATCH", { body: { displayName: "Ada" } });
+      assert.deepEqual(statements, withBadChoices);
+      assert.deepEqual(transactions, []);
+      assert.deepEqual(choices.get(7), stored(YES));
+    });
+
+    it("saves the name on a database without the tables", async () => {
+      choiceReadError = Object.assign(new Error("no"), { code: "42P01" });
+      assert.equal((await choose(NO, { displayName: "Ada" })).jsonBody.displayName, "Ada");
+      assert.equal(statements.some((s) => /(INSERT INTO|UPDATE) user_email_preference/.test(s.text)), false);
+    });
   });
 
   it("treats a database without the tables as email off", async () => {

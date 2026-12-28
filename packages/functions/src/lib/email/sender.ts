@@ -191,7 +191,8 @@ export async function runEmailSender(deps: {
       to,
       ...content,
       headers,
-      idempotencyKey: `${config.environment}/${row.kind}/${row.id}`,
+      // With the row's own time: after a restore, ids that Resend has already seen are given out again.
+      idempotencyKey: `${config.environment}/${row.kind}/${row.id}/${row.createdAt.getTime()}`,
     });
 
     switch (result.outcome) {

@@ -90,4 +90,36 @@ test.describe("the Emails card (#1081)", () => {
     await expect(tipsSwitch(page)).not.toBeChecked();
     await expect(alerts(page)).toHaveCount(0);
   });
+
+  test("after email was switched off, turning on is not saved and says so, turning off is", async ({ page }) => {
+    const emailOff = { emailPreferences: undefined };
+    const api = await mockAccount(page, account({ emailPreferences: BOTH_OFF }));
+    await page.goto("/account/");
+    await expect(tipsSwitch(page)).not.toBeChecked();
+    api.answerWith = emailOff;
+    await tipsSwitch(page).click();
+    await expect(alerts(page)).toHaveText("We couldn't save your choice. Your connection may be down. Wait a moment, then try again.");
+    await expect(tipsSwitch(page)).not.toBeChecked();
+
+    api.answerWith = {};
+    api.stored = account({ emailPreferences: BOTH_ON });
+    await page.reload();
+    await expect(tipsSwitch(page)).toBeChecked();
+    api.answerWith = emailOff;
+    await tipsSwitch(page).click();
+    await expect.poll(() => api.writes.length).toBe(2);
+    await expect(tipsSwitch(page)).toBeEnabled();
+    await expect(tipsSwitch(page)).not.toBeChecked();
+    await expect(alerts(page)).toHaveCount(0);
+  });
+
+  test("an answer with another choice than the one made is not saved", async ({ page }) => {
+    const api = await mockAccount(page, account({ emailPreferences: BOTH_OFF }));
+    await page.goto("/account/");
+    await expect(tipsSwitch(page)).not.toBeChecked();
+    api.answerWith = { emailPreferences: BOTH_OFF };
+    await tipsSwitch(page).click();
+    await expect(alerts(page)).toHaveText(/We couldn't save your choice/);
+    await expect(tipsSwitch(page)).not.toBeChecked();
+  });
 });

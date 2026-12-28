@@ -7,6 +7,15 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { saveAccount } from "@/lib/account-api";
 
+/**
+ * Did the API store it? With email switched off since the page loaded, the answer leaves the choices
+ * out: a no was still applied, a yes was not.
+ */
+function wasStored(asked: EmailPreferences, answered: EmailPreferences | null | undefined): boolean {
+  if (answered === undefined) return !asked.welcome && !asked.newsletter;
+  return answered?.welcome === asked.welcome && answered.newsletter === asked.newsletter;
+}
+
 /** "Emails" on `/account` (#1081): one switch for both optional kinds, on only when both are. */
 export function EmailPreferencesCard({
   address,
@@ -29,13 +38,14 @@ export function EmailPreferencesCard({
     setSaving(true);
     setFailed(false);
     try {
-      onSaved(
-        await saveAccount({
-          emailPreferences: bothChoices(next),
-          emailChoiceSource: "account_page",
-          emailWordingVersion: EMAIL_WORDING_VERSION,
-        }),
-      );
+      const asked = bothChoices(next);
+      const saved = await saveAccount({
+        emailPreferences: asked,
+        emailChoiceSource: "account_page",
+        emailWordingVersion: EMAIL_WORDING_VERSION,
+      });
+      if (!wasStored(asked, saved.emailPreferences)) throw new Error("The choice was not stored");
+      onSaved(saved);
     } catch {
       setOn(!next);
       setFailed(true);
