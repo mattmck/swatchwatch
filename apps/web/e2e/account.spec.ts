@@ -49,9 +49,12 @@ for (const where of ["on the page", "before a delete"] as const) {
     }
     const place = inDialog ? page.getByTestId("delete-account-dialog") : page.locator("main");
     await expect(place).toContainText("Photos, single manis and saved looks are not in it.");
-    const button = place.getByRole("button", { name: "Export for a spreadsheet (CSV)" });
+    const button = place.getByRole("button", { name: "Spreadsheet (CSV)" });
     // Asked until the dialog has grown to its size.
     await expect.poll(async () => (await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await page.setViewportSize({ width: 320, height: 568 });
+    const inside = await button.evaluate((el) => el.getBoundingClientRect().right <= el.parentElement!.getBoundingClientRect().right);
+    expect(inside, "within its card on the smallest phone").toBe(true);
     await button.click();
     await expect(alerts(page)).toHaveText("Your polishes could not be exported. Try again.");
     fails = false;

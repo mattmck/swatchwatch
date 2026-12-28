@@ -463,6 +463,11 @@ for (const [device, viewport] of [["375 px", phone], ["desktop", desktop]] as co
       expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth), "not cut short").toBe(true);
       await expect(dialog.getByRole("link", { name: /Lullaby/ }), "only what is close is listed").toHaveCount(0);
       expect(saves).toHaveLength(0);
+      const save = page.getByRole("button", { name: "Save Polish" });
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(save, "back to where it was asked from").toBeFocused();
+      expect(saves).toHaveLength(0);
+      await save.click();
       await dialog.getByRole("button", { name: "Add anyway" }).click();
       await expect.poll(() => saves.length).toBe(1);
     });

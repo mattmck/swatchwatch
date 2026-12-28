@@ -202,6 +202,7 @@ test("private shades the catalog has now, end to end (#1008, #536)", async (t) =
 
       // A bottle added while the review was open: the result says what was replaced, not what was read then.
       await db.query(`UPDATE user_inventory_item SET quantity = 4 WHERE user_id = $1 AND shade_id = $2`, [owner, shade]);
+      assert.deepEqual(heldIn((await api(`/polish-imports/${mine.id}`, { user: owner })).json), { status: "owned", quantity: 4 }, "read again");
       const done = await api(`/polish-imports/${mine.id}/commit`, { method: "POST", user: owner, body: { decisions: [] } });
       assert.equal(done.json.session.rows[0].outcome, "updated");
       assert.deepEqual(heldIn(done.json.session), { status: "owned", quantity: 4 });

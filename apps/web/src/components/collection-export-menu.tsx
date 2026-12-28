@@ -72,7 +72,7 @@ export function CollectionExportButtons({ className }: { className?: string }) {
             ) : (
               <Download className="size-4" aria-hidden="true" />
             )}
-            {format === "csv" ? "Export for a spreadsheet (CSV)" : "Export as JSON"}
+            {format === "csv" ? "Spreadsheet (CSV)" : "JSON file"}
           </Button>
         ))}
       </div>

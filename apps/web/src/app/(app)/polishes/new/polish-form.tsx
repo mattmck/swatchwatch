@@ -142,6 +142,9 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     tags: "",
   });
   const [submitting, setSubmitting] = useState(false);
+  // The dupe check before a save. The button is not disabled for it: it would lose the focus, and the
+  // dialog the check may open could not give it back.
+  const [checkingDupes, setCheckingDupes] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<ManualAddErrors>({});
   /** The catalog polish chosen from the suggestions: the save adds that one. */
@@ -313,6 +316,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
 
   async function handleSubmit(e?: React.FormEvent, options: { anotherBottle?: boolean } = {}) {
     e?.preventDefault();
+    if (checkingDupes) return;
     const anotherBottle = options.anotherBottle || (alreadyOwned && !finishesScan);
     setSubmitError(null);
     // An owned pick has no Quantity box, so nothing typed into it earlier counts.
@@ -322,7 +326,6 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     const price = parsePrice(form.purchasePrice);
     const currency = form.purchaseCurrency.trim().toUpperCase();
     const hex = form.colorHex.trim() ? normalizeHexColor(form.colorHex) : null;
-    setSubmitting(true);
     // Editing sends null for emptied fields (price, currency, rating, notes, size, tags) so the API clears them; creating omits them.
     const emptyValue = isEditing ? null : undefined;
     const tags = parseTags(form.tags);
@@ -376,6 +379,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     if (intent && (!isEditing || originalStatus !== status)) {
       const finishes = [...form.finishes];
       let similar: PolishDupesResponse | null = null;
+      setCheckingDupes(true);
       await guardAdd({
         guardKey: existingId ? shadeGuardKey(existingId) : newShadeGuardKey(form.brand, form.name),
         shadeLabel: `${shadeName.brand} ${shadeName.name}`.trim(),
@@ -397,8 +401,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
         },
         proceed: (finalIntent) =>
           savePolish(finalIntent === "wishlist" ? { ...payload, status: "wishlist" } : payload, similar),
-        onCancel: () => setSubmitting(false),
       });
+      setCheckingDupes(false);
       return;
     }
     await savePolish(payload);
@@ -874,7 +878,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                 disabled={submitting}
                 aria-describedby={alreadyOwned ? "picked-note" : undefined}
               >
-                {submitting
+                {submitting || checkingDupes
                   ? "Saving…"
                   : isEditing
                     ? "Save Changes"

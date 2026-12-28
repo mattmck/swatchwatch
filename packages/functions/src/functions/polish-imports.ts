@@ -372,6 +372,17 @@ async function loadVisibleShades(
   return out;
 }
 
+/** The row with its candidates as the caller has them now: a review can be days old. */
+function withCurrentHeld(row: PolishImportRow, visible: ReadonlyMap<string, CatalogHit>): PolishImportRow {
+  return {
+    ...row,
+    candidates: row.candidates.map((candidate) => {
+      const now = visible.get(candidate.shadeId);
+      return now ? { ...candidate, inCollection: now.inCollection, held: now.held } : candidate;
+    }),
+  };
+}
+
 /**
  * Apply review decisions to stored rows. A chosen shade that is not one of the row's
  * candidates (picked from catalog search) must be visible to the caller; it is appended to
@@ -505,7 +516,13 @@ async function getImport(request: HttpRequest, context: InvocationContext, userI
       [id, userId]
     );
     if (result.rows.length === 0) return { status: 404, jsonBody: { error: "Import not found" } };
-    return { status: 200, jsonBody: toSession(result.rows[0]) };
+    const session = toSession(result.rows[0]);
+    if (session.status === "review") {
+      const shadeIds = [...new Set(session.rows.flatMap((row) => row.candidates.map((candidate) => candidate.shadeId)))];
+      const visible = await loadVisibleShades({ query } as Pick<PoolClient, "query">, userId, shadeIds);
+      session.rows = session.rows.map((row) => withCurrentHeld(row, visible));
+    }
+    return { status: 200, jsonBody: session };
   } catch (error) {
     return internalServerError(context, error, "Failed to load import", "polish-imports.get");
   }
@@ -600,18 +617,8 @@ async function commitRows(
 
   const out: PolishImportRow[] = [];
   for (const reviewed of rows) {
-    // What the user has at this moment, not when the file was matched: the result says what was replaced.
-    const current = reviewed.action === "match" && reviewed.shadeId ? visible.get(reviewed.shadeId) : undefined;
-    const row: PolishImportRow = current
-      ? {
-          ...reviewed,
-          candidates: reviewed.candidates.map((candidate) =>
-            candidate.shadeId === current.shadeId
-              ? { ...candidate, inCollection: current.inCollection, held: current.held }
-              : candidate
-          ),
-        }
-      : reviewed;
+    // As it is at this moment: the result says which count was replaced.
+    const row = withCurrentHeld(reviewed, visible);
     if (row.matchState === "invalid") {
       out.push(finish(row, "skipped", row.errors.join("; ") || "Invalid row"));
       continue;
