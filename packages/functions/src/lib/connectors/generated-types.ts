@@ -32,6 +32,7 @@ export type SupportedConnectorSource =
   | "DrunkFairyPolishShopify"
   | "EllaMilaShopify"
   | "EmilyDeMollyShopify"
+  | "EssieSitemap"
   | "EtherealLacquerShopify"
   | "FunLacquerShopify"
   | "GS1Lookup"
@@ -63,6 +64,7 @@ export type SupportedConnectorSource =
   | "ModelonesShopify"
   | "MoonShineManiShopify"
   | "MooncatShopify"
+  | "MorganTaylorSitemap"
   | "NailHootShopify"
   | "NailberryShopify"
   | "NailsIncShopify"
@@ -94,6 +96,7 @@ export type SupportedConnectorSource =
   | "RoylaleeShopify"
   | "SallyHansenSitemap"
   | "SassysaucePolishShopify"
+  | "SinfulColorsSitemap"
   | "StarrilyShopify"
   | "StaticNailsShopify"
   | "StellaChromaShopify"
@@ -136,6 +139,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   DrunkFairyPolishShopify: "Shopify",
   EllaMilaShopify: "Shopify",
   EmilyDeMollyShopify: "Shopify",
+  EssieSitemap: "SitemapJsonLd",
   EtherealLacquerShopify: "Shopify",
   FunLacquerShopify: "Shopify",
   GS1Lookup: "GS1",
@@ -167,6 +171,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   ModelonesShopify: "Shopify",
   MoonShineManiShopify: "Shopify",
   MooncatShopify: "Shopify",
+  MorganTaylorSitemap: "SitemapJsonLd",
   NailHootShopify: "Shopify",
   NailberryShopify: "Shopify",
   NailsIncShopify: "Shopify",
@@ -198,6 +203,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   RoylaleeShopify: "Shopify",
   SallyHansenSitemap: "SitemapJsonLd",
   SassysaucePolishShopify: "Shopify",
+  SinfulColorsSitemap: "SitemapJsonLd",
   StarrilyShopify: "Shopify",
   StaticNailsShopify: "Shopify",
   StellaChromaShopify: "Shopify",
@@ -241,6 +247,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "DrunkFairyPolishShopify",
   "EllaMilaShopify",
   "EmilyDeMollyShopify",
+  "EssieSitemap",
   "EtherealLacquerShopify",
   "FunLacquerShopify",
   "GS1Lookup",
@@ -272,6 +279,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "ModelonesShopify",
   "MoonShineManiShopify",
   "MooncatShopify",
+  "MorganTaylorSitemap",
   "NailHootShopify",
   "NailberryShopify",
   "NailsIncShopify",
@@ -303,6 +311,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "RoylaleeShopify",
   "SallyHansenSitemap",
   "SassysaucePolishShopify",
+  "SinfulColorsSitemap",
   "StarrilyShopify",
   "StaticNailsShopify",
   "StellaChromaShopify",

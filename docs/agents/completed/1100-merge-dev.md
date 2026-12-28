@@ -1,6 +1,6 @@
 # `dev` merged into `dev-future`, the second time
 
-- ✅ Merge of `origin/dev` up to `91d1ae17` into `dev-future` (#1100, PR #1103, 2026-12-28). 26 commits, in several merges because `dev` kept moving: the port of the data-loss fixes (#1086), the admin Settings tab (#1093, #1096), accounts only on request (#1087), new catalog sources and blocked marks, sortable job runs and bulk source actions, deploy credentials read from Azure, the browser suite split across runners (#1098). 42 files conflicted, and 6 more with #1098. The thermals in two colors (#1083) went into `dev-future` meanwhile and are merged in as well (2 files). The first merge: `1030-merge-dev.md`.
+- ✅ Merge of `origin/dev` up to `581902ef` into `dev-future` (#1100, PR #1103, 2026-12-28). 29 commits, in several merges because `dev` kept moving: the port of the data-loss fixes (#1086), the admin Settings tab (#1093, #1096), accounts only on request (#1087), new catalog sources and blocked marks, sortable job runs and bulk source actions, deploy credentials read from Azure, the browser suite split across runners (#1098). 42 files conflicted, and 6 more with #1098. The thermals in two colors (#1083) went into `dev-future` meanwhile and are merged in as well (2 files). The first merge: `1030-merge-dev.md`.
 
 ## What both lines had changed, and the one rule now
 
@@ -44,7 +44,7 @@ The retry failed the first time it was needed here: the second try installed Cor
 
 | Database | What happens |
 |---|---|
-| Empty | The chain of 119 runs up, down 15 and up again; the schema is the same after it |
+| Empty | The chain of 122 runs up, down 15 and up again; the schema is the same after it |
 | `dev-future`'s chain from before #1083, no admin changes recorded | `npm run migrate` runs the new ones in order |
 | `dev-future`'s chain **with #1083** | **Stops before it changes anything:** "Not run migration 20261228200000000_unblock-kbshimmer-woocommerce is preceding already run migration 20261228230000000_multi-color-feature". Make a new database, which is the simple way, or add `--no-check-order`: that completes with the same schema, but every later plain run stops the same way |
 | Either of them **with `feature_flag.update` or `barcode.*` rows** | **Stops** at `20261228220000000_runtime-setting-overrides`: "check constraint … is violated by some row". No later migration can help. Make a new database, or use the lines below |

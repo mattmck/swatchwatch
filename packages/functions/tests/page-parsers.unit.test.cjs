@@ -143,3 +143,50 @@ describe("Zoya", () => {
     }
   });
 });
+
+describe("Essie", () => {
+  const url = "https://www.essie.com/nail-polish/enamel/pinks/eternal-optimist";
+
+  it("reads the product, its barcode, and the line from the address", () => {
+    const [shade] = parse("EssieSitemap", url, page("essie.html"));
+    const { externalId, gtin, normalized } = recordOf("Essie", url, shade);
+    assert.equal(externalId, "095008000343");
+    assert.equal(gtin, "0095008000343");
+    assert.equal(normalized.name, "Eternal Optimist");
+    assert.equal(normalized.productLine, "Enamel");
+    assert.doesNotMatch(normalized.primaryImageUrl, /[?&]h(?:ash)?=/, "the full-size picture");
+  });
+
+  it("gives nothing for a list page", () => {
+    assert.deepEqual(parse("EssieSitemap", "https://www.essie.com/nail-polish/enamel/pinks", page("essie.html")), []);
+  });
+});
+
+describe("Morgan Taylor", () => {
+  const url = "https://gelish.com/colors/morgan-taylor";
+
+  it("reads the lacquers and leaves out gel and other products", () => {
+    const shades = parse("MorganTaylorSitemap", url, page("morgan-taylor.html"));
+    assert.deepEqual(shades.map((shade) => [shade.id, shade.name]), [["3110969", "A-lister"], ["3110827", "Sea Foam"]]);
+    const { normalized } = recordOf("Morgan Taylor", url, shades[1]);
+    assert.equal(normalized.vendorCode, "3110827");
+    assert.equal(normalized.price, "4.95");
+    assert.equal(normalized.available, true);
+    assert.match(normalized.productUrl, /^https:\/\/gelish\.com\/products\/morgan-taylor-sea-foam-.*\/3110827$/);
+    assert.match(normalized.primaryImageUrl, /^https:\/\/cdn\.gelish\.com\/.*3110827.*-840px@2x\.webp$/, "a sized copy; the plain address is a 404");
+  });
+});
+
+describe("Sinful Colors", () => {
+  const url = "https://www.sinfulcolors.com/product/tokyo-pearl";
+
+  it("reads the name out of its capitals, the barcode and the pictures", () => {
+    const [shade] = parse("SinfulColorsSitemap", url, page("sinful-colors.html"));
+    const { externalId, normalized } = recordOf("Sinful Colors", url, shade);
+    assert.equal(externalId, "094600000126");
+    assert.equal(normalized.name, "Tokyo Pearl");
+    assert.equal(normalized.price, null);
+    assert.equal(normalized.imageUrls.length, 2);
+    assert.match(normalized.primaryImageUrl, /^https:\/\/www\.sinfulcolors\.com\/product\/media_/);
+  });
+});
