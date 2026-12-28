@@ -15,7 +15,7 @@ import { buildBrandOptions, matchesBrandFilter } from "@/lib/polish-filters";
 import { isArchivingChange, isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
 import { showArchivedToast } from "@/components/archived-toast";
 import { applyInventoryPatch } from "@/lib/collection-actions";
-import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
 import {
   colorDistance,
   hexToHsl,
@@ -914,7 +914,7 @@ function ColorSearchPageContent() {
         .catch((err: unknown) => {
           if (err instanceof PolishChangedError) {
             upsertPolish(err.current);
-            const { title, description } = changedElsewhereMessage(err.current);
+            const { title, description } = notWrittenMessage(err);
             toast(title, { description });
             return;
           }

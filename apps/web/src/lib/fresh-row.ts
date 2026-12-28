@@ -29,6 +29,21 @@ export class PolishChangedError extends Error {
   }
 }
 
+/**
+ * An earlier change of the polish failed, and the row was drawn as if it had worked: a + tapped right after
+ * an Add that then failed. Nothing was written, and nobody else changed the polish.
+ */
+export class EarlierChangeFailedError extends PolishChangedError {
+  constructor(current: Polish) {
+    super(current);
+    this.message = "The change before this one did not go through.";
+    this.name = "EarlierChangeFailedError";
+  }
+}
+
+/** The status each polish really had when a change of it failed. Rows drawn ahead of that change may show another. */
+const failedFrom = new Map<string, PolishStatus | null>();
+
 /** The last change of each polish that is still on its way. */
 const lastChange = new Map<string, Promise<unknown>>();
 
@@ -65,18 +80,37 @@ const MAX_TRIES = 3;
  *
  * A ♡ switched off on a polish with something of the user's own, which was on no list before, asks first
  * (`ask`); "no" leaves it on the wishlist and gives it back as it is.
+ *
+ * `untouchedSince` is for a removal the user said yes to: the polish as it was when they were asked. When
+ * anything about it was changed since (a note, a bottle, its nail photo) it stops, because the yes was not about that.
  */
 export function changeFreshPolish(
   shown: Polish,
   request: (current: Polish) => CollectionActionRequest | null,
-  { api = API, ask = askBeforeRemoval }: { api?: typeof API; ask?: RemovalQuestion } = {}
+  { untouchedSince, api = API, ask = askBeforeRemoval }: { untouchedSince?: Polish; api?: typeof API; ask?: RemovalQuestion } = {}
 ): Promise<Polish> {
-  return inTurn(shown.id, () => readAndChange(shown, request, api, ask));
+  const { id } = shown;
+  return inTurn(id, async () => {
+    try {
+      const now = await readAndChange(shown, request, untouchedSince, api, ask);
+      failedFrom.delete(id);
+      return now;
+    } catch (error) {
+      if (!(error instanceof PolishChangedError)) {
+        // The first one counts: what is tapped after it was drawn on top of it.
+        if (!failedFrom.has(id)) failedFrom.set(id, shown.status ?? null);
+      } else if (!(error instanceof EarlierChangeFailedError)) {
+        failedFrom.delete(id);
+      }
+      throw error;
+    }
+  });
 }
 
 async function readAndChange(
   shown: Polish,
   request: (current: Polish) => CollectionActionRequest | null,
+  untouchedSince: Polish | undefined,
   api: typeof API,
   ask: RemovalQuestion
 ): Promise<Polish> {
@@ -90,7 +124,14 @@ async function readAndChange(
       unsettled.delete(shown.id);
       return current;
     }
-    if ((current.status ?? null) !== (shown.status ?? null)) throw new PolishChangedError(current);
+    const status = current.status ?? null;
+    if (status !== (shown.status ?? null)) {
+      const isAsBeforeFailure = failedFrom.has(shown.id) && failedFrom.get(shown.id) === status;
+      throw isAsBeforeFailure ? new EarlierChangeFailedError(current) : new PolishChangedError(current);
+    }
+    if (untouchedSince && !(isUnchanged(untouchedSince, current) && isSameShown(untouchedSince, current))) {
+      throw new PolishChangedError(current);
+    }
     const change = request(current);
     if (!change) return current;
     try {
@@ -206,6 +247,18 @@ export function changedElsewhereMessage(current: Pick<Polish, "brand" | "name" |
     title: `${current.brand} ${current.name} ${statusNow(current.status)}`,
     description: "It was changed somewhere else, so nothing was changed here.",
   };
+}
+
+/** What to tell the user when `changeFreshPolish` wrote nothing. */
+export function notWrittenMessage(error: PolishChangedError): { title: string; description: string } {
+  if (!(error instanceof EarlierChangeFailedError)) return changedElsewhereMessage(error.current);
+  const label = `${error.current.brand} ${error.current.name}`;
+  return error.current.status
+    ? {
+        title: `${label} wasn’t changed`,
+        description: "The change before this one did not go through, so this one was not made. Try that one again.",
+      }
+    : { title: `${label} wasn’t added`, description: "The add did not go through, so there is nothing to change yet. Try adding it again." };
 }
 
 const BACK_IN: Record<Exclude<PolishStatus, "wishlist">, string> = {

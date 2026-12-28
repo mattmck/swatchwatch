@@ -47,6 +47,7 @@ before(async () => {
     };
   };
   require("../dist/functions/polishes");
+  require("../dist/functions/nail-photos");
   ({ closePool } = require("../dist/lib/db"));
   Module._load = originalLoad;
   for (const name of ["owner", "other"]) {
@@ -267,6 +268,81 @@ dbTest("off the wishlist, a polish is where it was before, with everything on it
   }
 });
 
+/** The caller's photo through the real route; only the blob storage is a stand-in. */
+async function photo(method, shadeId, user = "owner") {
+  const sharp = require("sharp");
+  const blobs = require("../dist/lib/blob-storage");
+  const real = { ...blobs };
+  const connection = process.env.AZURE_STORAGE_CONNECTION;
+  blobs.uploadBytesToBlob = async ({ containerName, blobName }) => `https://blob.invalid/${containerName}/${blobName}`;
+  blobs.deleteBlobFromStorageUrl = async () => true;
+  process.env.AZURE_STORAGE_CONNECTION = "stand-in";
+  try {
+    const { rows } = await db.query(`SELECT inventory_item_id AS id FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId]);
+    const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#c81e5a" } }).jpeg().toBuffer();
+    const bytes = Buffer.from(JSON.stringify({ image: `data:image/jpeg;base64,${jpeg.toString("base64")}` }));
+    const response = await routes["inventory-nail-photo"].handler(
+      {
+        method,
+        url: "http://localhost:7071/api/x",
+        headers: new Headers({ authorization: `Bearer dev:${users[user]}`, "content-type": "application/json", "content-length": String(bytes.length) }),
+        params: { inventoryItemId: String(rows[0].id) },
+        body: new Blob([bytes]).stream(),
+      },
+      { log: () => {}, warn: () => {}, error: () => {} }
+    );
+    return response.status;
+  } finally {
+    blobs.uploadBytesToBlob = real.uploadBytesToBlob;
+    blobs.deleteBlobFromStorageUrl = real.deleteBlobFromStorageUrl;
+    if (connection === undefined) delete process.env.AZURE_STORAGE_CONNECTION;
+    else process.env.AZURE_STORAGE_CONNECTION = connection;
+  }
+}
+const photoOf = async (shadeId) =>
+  (
+    await db.query(
+      `SELECT p.image_id::text AS id FROM inventory_nail_photo p JOIN user_inventory_item ui USING (inventory_item_id)
+       JOIN image_asset ia ON ia.image_id = p.image_id WHERE ui.user_id = $1 AND ui.shade_id = $2`,
+      [users.owner, shadeId]
+    )
+  ).rows[0]?.id;
+
+dbTest("a yes to deleting a photo is no yes to the one that replaced it, was added or removed since", async () => {
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "wishlist", notes: "x" });
+  const confirm = async (expected) => {
+    const answer = await remove(shadeId, { offWishlist: true, confirmed: true, expected });
+    return [answer.status, answer.body.code];
+  };
+  for (const [what, method, status] of [
+    ["added", "PUT", 201],
+    ["replaced", "PUT", 200],
+    ["removed", "DELETE", 204],
+  ]) {
+    const asked = asRead(await read(shadeId));
+    assert.equal((await remove(shadeId, { offWishlist: true, expected: asked })).body.code, "polish_has_details");
+    const before = await photoOf(shadeId);
+    assert.equal(await photo(method, shadeId, "other"), 404);
+    assert.deepEqual(asRead(await read(shadeId)), asked, "another user's try changes nothing");
+    assert.equal(await photo(method, shadeId), status);
+    const after = await photoOf(shadeId);
+    assert.notEqual(after, before);
+    assert.deepEqual(await confirm(asked), [409, "polish_changed"], what);
+    assert.equal(await photoOf(shadeId), after, "the photo is as the other request left it");
+    assert.equal(await place(shadeId), "wishlist, 0");
+  }
+  // A row written at the very moment the photo's transaction began, or after it: the photo still makes it later.
+  await db.query(`UPDATE user_inventory_item SET updated_at = now() + interval '1 minute' WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId]);
+  const ahead = asRead(await read(shadeId));
+  await photo("PUT", shadeId);
+  assert.equal(Date.parse(asRead(await read(shadeId)).updatedAt) - Date.parse(ahead.updatedAt), 1);
+  assert.deepEqual(await confirm(ahead), [409, "polish_changed"]);
+  // Asked again, about what is there now.
+  assert.deepEqual(await confirm(asRead(await read(shadeId))), [200, undefined]);
+  assert.equal(await row(shadeId), null);
+});
+
 dbTest("off the wishlist, a polish that was nowhere before goes only after a question that names what is on it", async () => {
   for (const [own, details] of [
     [OWN, ["rating", "notes", "tags", "size"]],
@@ -384,4 +460,46 @@ dbTest("a delete without a body takes no wishlist polish that was somewhere befo
     assert.equal((await remove(shadeId, { offWishlist: true })).status, 200);
     assert.equal(await place(shadeId), `${status}, ${quantity}`);
   }
+});
+
+dbTest("an emptied text is no detail: nothing is asked about, and the polish goes", async () => {
+  // How the Expo app clears a note.
+  for (const emptied of [{ notes: "" }, { notes: " \n\t " }, { size: "" }, { purchaseCurrency: "USD" }]) {
+    for (const body of [undefined, { offWishlist: true }]) {
+      const shadeId = await catalogShade();
+      await put(shadeId, { status: "wishlist", notes: "for spring", size: "15 ml" });
+      await put(shadeId, { notes: null, size: null });
+      await put(shadeId, emptied);
+      const off = await remove(shadeId, body);
+      assert.equal(off.status, 200, `${JSON.stringify(emptied)} ${JSON.stringify(off.body)}`);
+      assert.equal(await row(shadeId), null);
+    }
+  }
+  for (const tags of [[], [""], ["  "]]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status: "wishlist" });
+    await db.query(`UPDATE user_inventory_item SET tags = $3 WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId, tags]);
+    assert.equal((await remove(shadeId, { offWishlist: true })).status, 200, JSON.stringify(tags));
+  }
+  // One text among empty ones still counts.
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "wishlist", notes: "", tags: ["", "fave"] });
+  assert.deepEqual((await remove(shadeId, { offWishlist: true })).body.details, ["tags"]);
+});
+
+dbTest("the refusal of a plain delete is true, and says what to do", async () => {
+  const OWN_DETAILS = "This polish has your own notes, rating or other details on it, so it was not removed.";
+  const noted = await catalogShade();
+  await put(noted, { status: "wishlist", notes: "for spring" });
+  assert.equal((await remove(noted)).body.error, OWN_DETAILS);
+  const bare = await catalogShade();
+  await put(bare, { status: "owned", quantity: 1 });
+  await put(bare, { status: "wishlist" });
+  const refused = await remove(bare);
+  assert.deepEqual([refused.status, refused.body.details], [409, []]);
+  assert.match(refused.body.error, /^This polish was in your collection, Destash or archive before it went on the wishlist, so it was not deleted\./);
+  assert.match(refused.body.error, /take it off the wishlist to put it back where it was\.$/);
+  // With something on it as well, that is the reason.
+  await put(bare, { rating: 4 });
+  assert.equal((await remove(bare)).body.error, OWN_DETAILS);
 });

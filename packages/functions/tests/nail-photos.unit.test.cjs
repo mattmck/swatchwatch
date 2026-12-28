@@ -106,6 +106,12 @@ async function fakeQuery(sql, params = []) {
     return { rows: item && item.userId === Number(params[1]) ? [{}] : [] };
   }
 
+  if (/^\s*UPDATE user_inventory_item SET updated_at = GREATEST\(.*\)\s+WHERE inventory_item_id = \$1 AND user_id = \$2/.test(text)) {
+    const item = db.items.get(Number(params[0]));
+    if (item && item.userId === Number(params[1])) item.touched = (item.touched ?? 0) + 1;
+    return { rows: [] };
+  }
+
   // DELETE /api/polishes/{id}: row lock, nail-photo detach, item delete.
   if (/^\s*SELECT\s+inventory_item_id\s+FROM\s+user_inventory_item/i.test(text)) {
     const [shadeId, userId] = params.map(Number);
@@ -470,6 +476,18 @@ describe("functions/nail-photos — PUT", () => {
     assert.equal(db.photos.get(ITEM_ID).createdAt.toISOString(), "2026-10-17T01:00:00.000Z");
   });
 
+  it("changes the polish's own timestamp, for a new photo and a replaced one, and not when the save fails", async () => {
+    const image = await taggedJpegDataUrl();
+    await call("PUT", { body: { image } });
+    assert.equal(db.items.get(ITEM_ID).touched, 1);
+    await call("PUT", { body: { image } });
+    assert.equal(db.items.get(ITEM_ID).touched, 2);
+    failNextLinkInsert = true;
+    assert.equal((await call("PUT", { body: { image } })).status, 500);
+    assert.equal(db.items.get(ITEM_ID).touched, 2);
+    assert.equal(db.items.get(OTHER_ITEM_ID).touched, undefined);
+  });
+
   it("404s for someone else's item without uploading or decoding anything", async () => {
     const res = await call("PUT", { itemId: OTHER_ITEM_ID, body: { image: await taggedJpegDataUrl() } });
     assert.equal(res.status, 404);
@@ -560,8 +578,11 @@ describe("functions/nail-photos — DELETE", () => {
     assert.equal(db.assets.size, 0);
     assert.deepEqual(storage.deletes, [url]);
 
+    assert.equal(db.items.get(ITEM_ID).touched, 2, "the upload and the delete changed the polish");
+
     const again = await call("DELETE");
     assert.equal(again.status, 204);
+    assert.equal(db.items.get(ITEM_ID).touched, 2, "no photo was there: nothing changed");
     assert.deepEqual(storage.deletes, [url]);
     assert.deepEqual((await call("GET")).jsonBody, { photo: null });
   });

@@ -12,7 +12,7 @@ import { resolveFinishLabel } from "@/lib/finish-options";
 import { canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
 import { useConfirm } from "@/components/confirm-dialog";
 import { showArchivedToast } from "@/components/archived-toast";
-import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
 import {
   DUPE_GRADE_META,
   FINISH_COMPATIBILITY_LABELS,
@@ -284,17 +284,28 @@ export default function PolishDetailClient({
 
   /**
    * Change this polish as it is now, which may not be what the page shows (#1071). Null when it had been
-   * changed somewhere else: nothing was written, the page shows it as it is and says so.
+   * changed somewhere else: nothing was written, the page shows it as it is and says so. `asked`: the polish
+   * as it was when the user was asked to remove it.
    */
-  async function change(shown: Polish, request: (now: Polish) => CollectionActionRequest): Promise<Polish | null> {
+  async function change(
+    shown: Polish,
+    request: (now: Polish) => CollectionActionRequest,
+    asked?: Polish
+  ): Promise<Polish | null> {
     try {
-      const updated = await changeFreshPolish(shown, request);
+      const updated = await changeFreshPolish(shown, request, { untouchedSince: asked });
       setPolish((current) => ({ ...current, ...updated }));
       return updated;
     } catch (err: unknown) {
       if (!(err instanceof PolishChangedError)) throw err;
       setPolish((current) => ({ ...current, ...err.current }));
-      const { title, description } = changedElsewhereMessage(err.current);
+      const { title, description } =
+        asked && err.current.status === shown.status
+          ? {
+              title: `${shown.brand} ${shown.name} was not removed`,
+              description: "It was changed somewhere else while you were asked, so nothing was deleted.",
+            }
+          : notWrittenMessage(err);
       toast(title, { description });
       return null;
     }
@@ -318,6 +329,9 @@ export default function PolishDetailClient({
 
   async function handleDelete() {
     if (!polish) return;
+    // Read while the question is open: a yes is about the polish, and its nail photo, as they are then.
+    const asked = getPolish(polish.id);
+    asked.catch(() => {}); // A failure is told after the answer.
     const confirmed = await confirm({
       title: `Remove ${polish.brand} ${polish.name}?`,
       description: "Your notes and rating for it go too.",
@@ -327,7 +341,7 @@ export default function PolishDetailClient({
     if (!confirmed) return;
     try {
       setDeleting(true);
-      if (!(await change(polish, () => ({ method: "delete", confirmed: true })))) {
+      if (!(await change(polish, () => ({ method: "delete", confirmed: true }), await asked))) {
         setDeleting(false);
         return;
       }

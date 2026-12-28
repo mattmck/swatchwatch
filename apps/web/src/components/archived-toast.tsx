@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ARCHIVE_REASONS, ARCHIVE_REASON_LABELS, type ArchiveReason, type Polish } from "swatchwatch-shared";
 import { toast } from "sonner";
-import { changedElsewhereMessage, changeFreshPolish, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
 import { archiveReasonUpdate, bottlesText, undoArchiveUpdate } from "@/lib/inventory-status";
 import { cn } from "@/lib/utils";
 
@@ -20,7 +20,7 @@ interface ArchivedToastOptions {
 /** The polish was changed somewhere else, so nothing was written: say so and show it as it is. */
 function tellChanged(err: PolishChangedError, onUpdated: ArchivedToastOptions["onUpdated"]) {
   onUpdated?.(err.current);
-  const { title, description } = changedElsewhereMessage(err.current);
+  const { title, description } = notWrittenMessage(err);
   toast(title, { description });
 }
 

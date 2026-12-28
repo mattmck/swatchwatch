@@ -13,7 +13,7 @@ import type {
 import { ImageUp, X } from "lucide-react";
 import { toast } from "sonner";
 import { getPolishDupes, matchPolishesToImage } from "@/lib/api";
-import { changedElsewhereMessage, changeFreshPolish, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notWrittenMessage, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
 import { downscaleImageFile, type DownscaledImage } from "@/lib/image-downscale";
 import { cropDownscaledImage } from "@/lib/image-crop";
 import type { ImageRegion } from "@/lib/image-region";
@@ -388,7 +388,7 @@ function PolishImageMatchContent() {
           if (err instanceof PolishChangedError) {
             const now = keepRowExtras(err.current, original);
             applyResponse((prev) => replacePolishInResponse(prev, id, now, optimistic));
-            const { title, description } = changedElsewhereMessage(now);
+            const { title, description } = notWrittenMessage(err);
             toast(title, { description });
             return;
           }

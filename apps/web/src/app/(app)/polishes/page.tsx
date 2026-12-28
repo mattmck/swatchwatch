@@ -47,7 +47,7 @@ import {
   statusChangeEvent,
   type CollectionAction,
 } from "@/lib/collection-actions";
-import { changedElsewhereMessage, changeFreshPolish, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notWrittenMessage, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
 import {
   buildPolishesListQueryString,
   clampPageAfterLoad,
@@ -503,7 +503,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         const now = keepBuyUrl(err.current, original);
         settleWrite(original.status, now.status);
         setPolishes((prev) => commitOptimistic(prev, original.id, optimistic, now));
-        const { title, description } = changedElsewhereMessage(now);
+        const { title, description } = notWrittenMessage(err);
         toast(title, { description });
         return true;
       }
