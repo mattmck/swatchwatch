@@ -109,6 +109,32 @@ const SHOPS = {
       "Pink Cosmetic Bag": null,
     },
   },
+  BcbLacquersShopify: {
+    brand: "BCB Lacquers",
+    fixture: "bcb-lacquers-products.json",
+    migration: "20261228211400000_add-bcb-lacquers-source.sql",
+    products: {
+      "Hero Of Time": "Hero Of Time | color",
+      "Blooming Orchid": "Blooming Orchid | color",
+      "Mini Golf": "Mini Golf | color",
+      "Midnight Snowglobe- *MAGNETIC*: December Swatcher Showcase": "Midnight Snowglobe | color",
+      "Easy Freezy - Situationship *SINGLE* - December": "Easy Freezy | color",
+      "Sex On A Throne - *REFLECTIVE GLITTER* - THROWBACK": "Sex On A Throne | color",
+      "Temptation - *TOPPER* - GLOW IN THE DARK": "Temptation | topper",
+      "Day 7 - *SOLAR*: Spirits Come Out To Play": "Spirits Come Out To Play | color",
+      "Day 1- In The Company Of Monsters": "In The Company Of Monsters | color",
+      "Smut of the Month - March: A Happy Ending": "A Happy Ending | color",
+      "Ooooh! Shiny Rock - SHIMMAHS FB Group Custom": "Ooooh! Shiny Rock | color",
+      "Reverse Cowgirl – *Topper*": "Reverse Cowgirl | topper",
+      "Diamond Skin - Glossy Top Coat": "Diamond Skin - Glossy Top Coat | top_coat",
+      "Base Runner - Base Coat": "Base Runner - Base Coat | base_coat",
+      "Tinsel Topper Quad - *TOPPERS*": null,
+      "Situationship Duo - April: Elphaba & Glinda (Wicked)": null,
+      "Wanna See My Rock Collection?": null,
+      "PPU Mystery Grab Bag": null,
+      "4oz Whipped Sugar Scrub": null,
+    },
+  },
 };
 
 function rowOf(sql, source) {

@@ -719,6 +719,15 @@ VALUES
     '{"displayName": "Jessica", "brand": "Jessica", "currency": "GBP", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Jessica WooCommerce store (GBP). Verified 2026-12-28: The WooCommerce Store API returns 200 with 311 products; 253 are single polishes, coats or nail treatments (connectors/store-filters/jessica.ts). No terms page was found on the site (only a privacy policy). robots.txt does not disallow /wp-json/. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "storeApi": true, "robotsTxt": "store-api-not-disallowed", "products": 311, "accepted": 253, "termsScrapingClause": null}}'::jsonb
   ),
   (
+    'BcbLacquersShopify',
+    'api',
+    'https://bcblacquers.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    NULL,
+    false,
+    '{"displayName": "BCB Lacquers", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "BCB Lacquers Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 209 products; 170 are single polishes, coats or nail treatments (connectors/store-filters/bcb-lacquers.ts). robots.txt does not disallow products.json. The terms page (/policies/terms-of-service) answers 404, so no terms were found to read. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 209, "accepted": 170, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
     'RevlonShopify',
     'api',
     'https://revlon.com',
