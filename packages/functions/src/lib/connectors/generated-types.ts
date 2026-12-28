@@ -51,6 +51,7 @@ export type SupportedConnectorSource =
   | "LightsLacquerShopify"
   | "LondontownShopify"
   | "LoudBabbsShopify"
+  | "LuridLacquerShopify"
   | "MakeupAPI"
   | "ManucuristShopify"
   | "MavalaShopify"
@@ -71,6 +72,7 @@ export type SupportedConnectorSource =
   | "PaintItPrettyPolishShopify"
   | "PaintedPolishBigCartel"
   | "PenelopeLuzShopify"
+  | "PiColorsShopify"
   | "PicturePolishWooCommerce"
   | "PiggyPaintShopify"
   | "PoetryCowgirlBigCartel"
@@ -144,6 +146,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   LightsLacquerShopify: "Shopify",
   LondontownShopify: "Shopify",
   LoudBabbsShopify: "Shopify",
+  LuridLacquerShopify: "Shopify",
   MakeupAPI: "MakeupAPI",
   ManucuristShopify: "Shopify",
   MavalaShopify: "Shopify",
@@ -164,6 +167,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   PaintItPrettyPolishShopify: "Shopify",
   PaintedPolishBigCartel: "BigCartel",
   PenelopeLuzShopify: "Shopify",
+  PiColorsShopify: "Shopify",
   PicturePolishWooCommerce: "WooCommerce",
   PiggyPaintShopify: "Shopify",
   PoetryCowgirlBigCartel: "BigCartel",
@@ -238,6 +242,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "LightsLacquerShopify",
   "LondontownShopify",
   "LoudBabbsShopify",
+  "LuridLacquerShopify",
   "MakeupAPI",
   "ManucuristShopify",
   "MavalaShopify",
@@ -258,6 +263,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "PaintItPrettyPolishShopify",
   "PaintedPolishBigCartel",
   "PenelopeLuzShopify",
+  "PiColorsShopify",
   "PicturePolishWooCommerce",
   "PiggyPaintShopify",
   "PoetryCowgirlBigCartel",

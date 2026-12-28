@@ -861,6 +861,8 @@ export const SHOPIFY_SOURCE_BASE_URLS: Record<string, string> = {
   ModelonesShopify: "https://modelones.com",
   DreamlandLacquerShopify: "https://dreamlandlacquer.com",
   EtherealLacquerShopify: "https://ethereallacquer.com",
+  PiColorsShopify: "https://picolors.com",
+  LuridLacquerShopify: "https://luridlacquer.com",
   HoloTacoShopify: "https://www.holotaco.com",
 };
 
@@ -910,6 +912,9 @@ export const SHOPIFY_SOURCES_PENDING_APPROVAL: ReadonlySet<string> = new Set([
   "ModelonesShopify",
   "DreamlandLacquerShopify",
   "EtherealLacquerShopify",
+  // Readable shops from the December 2026 survey: no clause found is not an OK (docs/source-survey-2026-12.md).
+  "PiColorsShopify",
+  "LuridLacquerShopify",
 ]);
 
 /** Retailer sources (listings attach to brand shades as extra buy links; never override brand-store data). */
