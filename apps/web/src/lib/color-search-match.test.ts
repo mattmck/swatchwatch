@@ -11,6 +11,7 @@ import {
   colorsToCheck,
   matchPercent,
   nearestTarget,
+  nearestTargetOf,
   snapToPolishes,
   type ColorMatchSources,
 } from "./color-search-match";
@@ -37,6 +38,24 @@ describe("matchPercent", () => {
     assert.equal(matchPercent(0), 100);
     assert.equal(matchPercent(1e-16), 100);
     assert.equal(matchPercent(0.9), 0);
+  });
+});
+
+describe("a thermal is searched by both of its colors (#1070)", () => {
+  const PLUM = "#4B1F47";
+  const PINK = "#F4C2C2";
+  const THERMAL = { id: "7", brand: "Mooncat", name: "Broken Promises", colorHex: PLUM, extraColors: [{ hex: PINK, role: "warm" as const }] };
+
+  it("is as near as its nearer color, and says which state that is", () => {
+    assert.deepEqual(nearestTargetOf(THERMAL, [VIOLET, PINK]), { hex: PINK, index: 1, distance: 0, role: "warm" });
+    assert.deepEqual(nearestTargetOf(THERMAL, [PLUM]), { hex: PLUM, index: 0, distance: 0, role: null });
+    assert.equal(nearestTargetOf({ colorHex: PLUM }, [PINK]).role, null);
+  });
+
+  it("counts as Have for either color, and a color moved to it is the one that matched", () => {
+    const { status, match } = colorAvailability({ hex: "#F5C4C3" }, sources({ owned: [RED, THERMAL] }));
+    assert.deepEqual([status, match?.shadeId, match?.hex, match?.role], ["have", "7", PINK, "warm"]);
+    assert.deepEqual(snapToPolishes(["#F5C4C3"], null, "collection", sources({ owned: [THERMAL] })), [{ hex: PINK }]);
   });
 });
 
