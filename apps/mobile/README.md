@@ -42,6 +42,8 @@ npm run dev:mobile            # builds shared types, then `expo start`
 
 Native iOS builds need full Xcode (`xcode-select -s /Applications/Xcode.app/Contents/Developer`) and CocoaPods (`brew install cocoapods`). The Xcode 27 SDK requires the UIKit scene lifecycle (without it the app is killed at launch with "UIScene life cycle is required"); Expo SDK 58 includes it in the project template, so no config plugin is needed.
 
+iOS builds use Expo's precompiled module binaries (the generated `Podfile` sets `EXPO_USE_PRECOMPILED_MODULES=1`). Each binary is compiled against the `expo-modules-core` that was current when that module version was published, so keep the Expo packages in step with `expo` (`npx expo install --check` from `apps/mobile`; `react-native-web` is deliberately newer than Expo's pick). If `expo` falls behind, `expo-modules-core` is older than the modules expect and the app dies at launch with dyld `Symbol missing … ExpoModulesCore` (seen with `expo` 58.0.19 / core 58.0.26 against `expo-camera` 58.0.15). Building everything from source (`EXPO_USE_PRECOMPILED_MODULES=0`) is no way out: the Xcode 27.2 Swift compiler crashes on `ExpoModulesCore`. For a Release build, `pod install` with `EXPO_PRECOMPILED_FLAVOR=release` (and `LANG=en_US.UTF-8`, or CocoaPods fails on a Unicode error).
+
 Then press `i` (iOS simulator), `a` (Android emulator) or `w` (web preview), or scan the QR
 code with a development build. Useful variants, run from `apps/mobile`:
 
