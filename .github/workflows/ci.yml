@@ -240,7 +240,11 @@ jobs:
             azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck --loose \
             > "$RUNNER_TEMP/azurite.log" 2>&1 &
           azurite=$!
-          npm i -g azure-functions-core-tools@4 --unsafe-perm true > "$RUNNER_TEMP/core-tools.log" 2>&1 &
+          # Its installer downloads a zip and gives up at the first network error, about 1 install in 60 (#1097).
+          (for try in 1 2 3; do
+            npm i -g azure-functions-core-tools@4 --unsafe-perm true && exit 0
+            echo "Try $try of 3 failed"; sleep 5
+          done; exit 1) > "$RUNNER_TEMP/core-tools.log" 2>&1 &
           core_tools=$!
           (cd apps/web && npx playwright install --with-deps --no-shell chromium) > "$RUNNER_TEMP/chromium.log" 2>&1 &
           chromium=$!
