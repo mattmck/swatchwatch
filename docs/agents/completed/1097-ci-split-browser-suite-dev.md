@@ -14,13 +14,13 @@ Wall time is the whole workflow, from its start to its last job. Runner time is 
 | After, three runners | [52383578769, attempt 1](https://github.com/mattmck/swatchwatch/actions/runs/52383578769/attempts/1) | 5 min 13 s | 10.9 min (14) |
 | | [the same, attempt 2](https://github.com/mattmck/swatchwatch/actions/runs/52383578769/attempts/2) | 5 min 19 s | 11.8 min (14) |
 
-The gain is smaller than on `dev-future` (23 to 26 minutes down to 7 to 9), because `dev`'s suite is: 191 browser tests that take 4 to 5 minutes, against 667 that take over 20. The same tests run as before: 191 browser tests, and 160 API tests of which 1 is skipped.
+The gain is smaller than on `dev-future` (23 to 26 minutes down to 7 to 9), because `dev`'s suite is: 191 browser tests that take 4 to 5 minutes, against 667 that take over 20. The same tests run as before: 191 browser tests, and 160 API tests of which 1 is skipped. #1086 then made it 211 and 175, on one runner 8 min 35 s ([52386282480](https://github.com/mattmck/swatchwatch/actions/runs/52386282480)).
 
 **What the split does not fix:** slow downloads. Two runs before it took 10 min 41 s ([52376004622](https://github.com/mattmck/swatchwatch/actions/runs/52376004622)) and 12 min 45 s ([52377121845](https://github.com/mattmck/swatchwatch/actions/runs/52377121845)), because installing Chromium took 135 and 320 s instead of 20. Three runners meet that three times as often: in one of the first runs after it, Ubuntu's package mirror held one runner for almost 7 minutes and the check took about 11 ([52386918098, attempt 2](https://github.com/mattmck/swatchwatch/actions/runs/52386918098/attempts/2)). Caching the downloads is #1095. The Core Tools download failed on 3 of about 190 runners that day, so its install is now tried three times.
 
 ## How it is cut
 
-- Three Playwright shards: 71, 59 and 61 tests, about 75, 90 and 135 s of tests. The first is the lightest and also runs the functions `test:e2e` suites (about 10 s).
+- Three Playwright shards: when it was measured, 71, 59 and 61 tests, about 75, 90 and 135 s of tests (71, 70 and 70 since #1086). The first is the lightest and also runs the functions `test:e2e` suites (about 10 s).
 - Four shards would be slower: Playwright cuts by number of tests, and shard 3 of 4 would hold five `rapid-add-*` files, about 145 s. Two would leave one runner with about 200 s of tests.
 - No file has a runner of its own. The slowest, `rapid-add-phone.spec.ts`, takes about 50 s.
 - Each runner builds shared types, functions and the static export itself, and fetches Azurite, Core Tools and Chromium at the same time.
