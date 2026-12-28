@@ -42,6 +42,27 @@ const SHOPS = {
       "Gift Card": null,
     },
   },
+  LuridLacquerShopify: {
+    brand: "Lurid Lacquer",
+    fixture: "lurid-lacquer-products.json",
+    migration: "20261228211100000_add-lurid-lacquer-source.sql",
+    products: {
+      "Congrats on 15 Years!": "Congrats on 15 Years! | color",
+      "Coyote (PBE Exclusive--Limited Edition)": "Coyote | color",
+      "Monarch Butterfly (PBE Exclusive-Limited Edition)": "Monarch Butterfly | color",
+      "Adventure Awaits (magnetic)": "Adventure Awaits | color",
+      "I Just Really F*cking Love Pink (limited edition)": "I Just Really F*cking Love Pink | color",
+      "Edge Crush Test (2nd Anniversary)": "Edge Crush Test (2nd Anniversary) | color",
+      "(Cauldron Kitty) Countdown to Spooky Season": "(Cauldron Kitty) Countdown to Spooky Season | color",
+      "Margaret's Threadbare Hoodie": null,
+      "Make of This Terrifying Gift": "Make of This Terrifying Gift | color",
+      "Tibberz!!!": "Tibberz!!! | color",
+      "Flickering Flames (shimmer mystery)": null,
+      "HHC Mystery Overpour": null,
+      "PPU Mystery Overpour": null,
+      "Lurid Lacquer Digital Gift Card": null,
+    },
+  },
 };
 
 function rowOf(sql, source) {

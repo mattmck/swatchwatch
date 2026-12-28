@@ -416,6 +416,7 @@ describe("store-filters — shopifyStoreProductVerdict", () => {
       "LightsLacquerShopify",
       "LondontownShopify",
       "LoudBabbsShopify",
+      "LuridLacquerShopify",
       "ManucuristShopify",
       "MoonShineManiShopify",
       "NightOwlLacquerShopify",
