@@ -82,6 +82,11 @@ export const NEAR_HEX_TIER_SQL = `CASE
       ELSE 0
     END`;
 
+/** SQL for the OKLAB distance from the stored color of `shade` (an alias with `oklab_*`) to a color. */
+export function oklabDistanceSql(shade: string, color: { L: string; a: string; b: string }): string {
+  return `sqrt(power(${shade}.oklab_l - ${color.L}, 2) + power(${shade}.oklab_a - ${color.a}, 2) + power(${shade}.oklab_b - ${color.b}, 2))`;
+}
+
 /**
  * SQL expression for the OKLAB distance from shade `s` (its stored display-hex OKLAB,
  * `shade.oklab_l/a/b`, migration 20261023001520034_shade-display-oklab) to the nearest target.
@@ -101,7 +106,7 @@ export function buildNearHexDistanceSql(
     const { L, a, b } = hexToOklab(hex);
     params.push(L, a, b);
     const p = firstParamIndex + i * 3;
-    return `sqrt(power(s.oklab_l - $${p}::float8, 2) + power(s.oklab_a - $${p + 1}::float8, 2) + power(s.oklab_b - $${p + 2}::float8, 2))`;
+    return oklabDistanceSql("s", { L: `$${p}::float8`, a: `$${p + 1}::float8`, b: `$${p + 2}::float8` });
   });
   return { sql: terms.length === 1 ? terms[0] : `LEAST(${terms.join(", ")})`, params };
 }

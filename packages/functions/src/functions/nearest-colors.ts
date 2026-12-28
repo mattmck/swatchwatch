@@ -6,7 +6,7 @@ import { finishFilterSql } from "../lib/detected-finishes";
 import { internalServerError } from "../lib/errors";
 import { canonicalizeFinishes, loadFinishCatalog } from "../lib/finishes";
 import { withCors } from "../lib/http";
-import { NEAR_HEX_TIER_SQL, parseHexListParam } from "../lib/near-hex";
+import { NEAR_HEX_TIER_SQL, oklabDistanceSql, parseHexListParam } from "../lib/near-hex";
 import { NOT_OWNED_SQL, POLISH_VISIBLE_SQL } from "./polishes";
 
 interface NearestRow {
@@ -81,7 +81,7 @@ export async function getNearestColors(
        FROM unnest($2::text[], $3::float8[], $4::float8[], $5::float8[]) AS t(hex, l, a, b)
        LEFT JOIN LATERAL (
          SELECT c.shade_id, c.brand, c.name, c.hex,
-                sqrt(power(c.oklab_l - t.l, 2) + power(c.oklab_a - t.a, 2) + power(c.oklab_b - t.b, 2)) AS distance
+                ${oklabDistanceSql("c", { L: "t.l", a: "t.a", b: "t.b" })} AS distance
          FROM candidate c
          ORDER BY distance, c.shade_id
          LIMIT 1

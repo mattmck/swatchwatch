@@ -87,8 +87,11 @@ export function nearbyQueryKey(query: NearbyQuery): string | null {
 
 export interface LatestLoaderOptions<P, T> {
   load: (params: P, signal: AbortSignal) => Promise<T>;
-  /** The answer of the newest request; an earlier request never answers once a newer one started. */
+  /** A request starts, a retry included. */
+  onStarted?: (key: string) => void;
+  /** An answer newer than every one before it, and than the newest failure. */
   onLoaded: (key: string, value: T) => void;
+  /** The newest request failed. */
   onFailed?: (key: string, error: unknown) => void;
   /** At most one request starts per interval; the latest key is always fetched in the end. */
   minIntervalMs: number;
@@ -100,9 +103,10 @@ export interface LatestLoaderOptions<P, T> {
 /**
  * Throttled "latest wins" loader. While the key keeps changing it starts a request at most
  * every `minIntervalMs` (leading and trailing), so the rows follow a moving color instead of
- * waiting for it to stop. One request runs at a time: a newer one aborts the one before it, whose
- * late answer or failure then changes nothing. So a failure stays until its own retry, or a newer
- * request, replaces it (#1040).
+ * waiting for it to stop, also when an answer takes longer than the interval: earlier requests run
+ * on, and each answer is applied until a newer request has settled. Settling, by an answer or a
+ * failure, aborts the earlier ones, whose late answers then change nothing. So a slow older answer
+ * never replaces a newer one, nor a newer failure and its Try again (#1040).
  * At most one result is ever held by the caller, so nothing grows with the number of colors.
  */
 export class LatestLoader<P, T> {
@@ -115,7 +119,10 @@ export class LatestLoader<P, T> {
   private lastStartedKey: string | null = null;
   private lastStartAt = Number.NEGATIVE_INFINITY;
   private timer: unknown = null;
-  private running: AbortController | null = null;
+  private seq = 0;
+  /** The newest request that answered or failed: nothing older is applied. */
+  private settledSeq = 0;
+  private readonly inFlight = new Map<number, AbortController>();
   private disposed = false;
 
   constructor(options: LatestLoaderOptions<P, T>) {
@@ -132,7 +139,7 @@ export class LatestLoader<P, T> {
     this.wantedParams = params;
     if (key === null) {
       this.cancelTimer();
-      this.abortRunning();
+      this.abortBefore(Infinity);
       this.lastStartedKey = null;
       return;
     }
@@ -156,32 +163,38 @@ export class LatestLoader<P, T> {
   dispose(): void {
     this.disposed = true;
     this.cancelTimer();
-    this.abortRunning();
+    this.abortBefore(Infinity);
   }
 
-  /** Whether a request is running (for tests). */
-  get isRunning(): boolean {
-    return this.running !== null;
+  /** Requests started and not yet settled (for tests). */
+  get pendingCount(): number {
+    return this.inFlight.size;
   }
 
   private start(): void {
     const key = this.wantedKey;
     const params = this.wantedParams;
     if (this.disposed || key === null || params === null || key === this.lastStartedKey) return;
-    this.abortRunning();
+    const seq = ++this.seq;
     const controller = new AbortController();
-    this.running = controller;
+    this.inFlight.set(seq, controller);
     this.lastStartedKey = key;
     this.lastStartAt = this.now();
+    this.options.onStarted?.(key);
     this.options.load(params, controller.signal).then(
       (value) => {
-        if (controller.signal.aborted) return;
-        this.running = null;
+        if (controller.signal.aborted || seq < this.settledSeq) return;
+        this.settle(seq);
         this.options.onLoaded(key, value);
       },
       (error: unknown) => {
-        if (controller.signal.aborted) return;
-        this.running = null;
+        if (controller.signal.aborted || seq < this.settledSeq) return;
+        // A newer request is on its way: its answer decides.
+        if (seq !== this.seq) {
+          this.inFlight.delete(seq);
+          return;
+        }
+        this.settle(seq);
         // A failed request can be retried by asking for the same key again.
         this.lastStartedKey = null;
         if (this.wantedKey === key) this.wantedKey = null;
@@ -190,14 +203,23 @@ export class LatestLoader<P, T> {
     );
   }
 
+  private settle(seq: number): void {
+    this.inFlight.delete(seq);
+    this.settledSeq = seq;
+    this.abortBefore(seq);
+  }
+
   private cancelTimer(): void {
     if (this.timer === null) return;
     this.clearTimer(this.timer);
     this.timer = null;
   }
 
-  private abortRunning(): void {
-    this.running?.abort();
-    this.running = null;
+  private abortBefore(seq: number): void {
+    for (const [other, controller] of this.inFlight) {
+      if (other >= seq) continue;
+      controller.abort();
+      this.inFlight.delete(other);
+    }
   }
 }

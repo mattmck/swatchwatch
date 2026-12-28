@@ -62,7 +62,7 @@ browser or on a phone.
 
 | Place | What it ranks | Within the rule? |
 |---|---|---|
-| Web Color Search, My Collection (`apps/web/src/app/(app)/polishes/search/page.tsx:734-759`) | The whole owned collection | Yes |
+| Web Color Search, My Collection (`sortedPolishes` in `apps/web/src/app/(app)/polishes/search/page.tsx`) | The whole owned collection | Yes |
 | Web Color Search, whole catalog | Nothing since #1040: the API's rows in the API's order, asked for with the colors the list is ranked by | Yes, **fixed by #1040** (was: the owned collection plus fetched rows, sorted again) |
 | Web Have / Buy and palette snapping (`apps/web/src/lib/color-search-match.ts`) | Owned polishes; for the catalog the API's nearest polish per color (`GET /api/catalog/nearest-colors`) | Yes, **fixed by #1040** (was: the nearest of the same mixed rows) |
 | Mobile By color, collection (`apps/mobile/src/components/color-search-panel.tsx:153`) | The whole owned collection (`listOwnedColorPolishes` loads every page) | Yes |

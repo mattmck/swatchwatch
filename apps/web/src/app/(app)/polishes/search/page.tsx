@@ -132,8 +132,15 @@ const NEARBY_CATALOG_PAGE_SIZE = 120;
 /** While the color moves (hover, lightness slider), ask for nearby catalog rows at most this often. */
 const NEARBY_FETCH_MIN_INTERVAL_MS = 300;
 
-/** The latest answer of a loader, the key it was asked with, and the newest request that failed. */
-type Loaded<T> = { key: string | null; value: T; failed: { key: string; reason: string } | null };
+/**
+ * The latest answer of a loader, the key it was asked with, and the newest request that failed, which
+ * stays while the user's Try again runs (`retrying`), and with it the notice and the focus in it.
+ */
+type Loaded<T> = {
+  key: string | null;
+  value: T;
+  failed: { key: string; reason: string; retrying?: boolean } | null;
+};
 const NO_ROWS: Loaded<{ rows: Polish[]; total: number }> = { key: null, value: { rows: [], total: 0 }, failed: null };
 const NO_ANSWERS: Loaded<NearestAnswers> = { key: null, value: { filter: "", byHex: new Map() }, failed: null };
 
@@ -218,6 +225,7 @@ function ColorSearchPageContent() {
   const [ownedRows, setOwnedRows] = useState<Polish[] | null>(null);
   const [ownedFailure, setOwnedFailure] = useState<string | null>(null);
   const [ownedAttempt, setOwnedAttempt] = useState(0);
+  const [ownedRetrying, setOwnedRetrying] = useState(false);
   const [listLoaded, setListLoaded] = useState(NO_ROWS);
   const [nearestLoaded, setNearestLoaded] = useState(NO_ANSWERS);
   /** Polishes changed here, as they are now: laid over both lists, which may be older. */
@@ -316,6 +324,8 @@ function ColorSearchPageContent() {
   // Apply URL changes we did not write ourselves (back/forward, a link while mounted).
   useEffect(() => {
     if (searchParamsString === lastWrittenQueryRef.current) return;
+    // From here on the address is not ours: Back to the one we wrote last is a change again.
+    lastWrittenQueryRef.current = null;
     const next = parseColorSearchState(new URLSearchParams(searchParamsString));
     const nextHsl = next.color ? hexToHsl(next.color) : null;
     /* eslint-disable react-hooks/set-state-in-effect */
@@ -362,6 +372,9 @@ function ColorSearchPageContent() {
       })
       .catch((err: unknown) => {
         if (!cancelled) setOwnedFailure(failureReason(err));
+      })
+      .finally(() => {
+        if (!cancelled) setOwnedRetrying(false);
       });
 
     return () => {
@@ -369,7 +382,7 @@ function ColorSearchPageContent() {
     };
   }, [ownedAttempt]);
   const retryOwned = useCallback(() => {
-    setOwnedFailure(null);
+    setOwnedRetrying(true);
     setOwnedAttempt((attempt) => attempt + 1);
   }, []);
   const ownedReady = ownedRows !== null;
@@ -619,8 +632,7 @@ function ColorSearchPageContent() {
   const listQueryKey = nearbyQueryKey(listQuery);
 
   // Throttled, latest-wins loaders: answers follow a moving color (at most one request per
-  // interval each), a slow older response never replaces a newer one, and superseded requests
-  // are aborted.
+  // interval each), and a slow older one never replaces a newer answer or failure.
   const listLoaderRef = useRef<LatestLoader<NearbyQuery, (typeof NO_ROWS)["value"]> | null>(null);
   const nearestLoaderRef = useRef<LatestLoader<NearestColorsQuery, NearestAnswers> | null>(null);
   useEffect(() => {
@@ -631,6 +643,11 @@ function ColorSearchPageContent() {
       new LatestLoader<P, T>({
         minIntervalMs: NEARBY_FETCH_MIN_INTERVAL_MS,
         load,
+        // An old failure is not true of a color that is being asked for again.
+        onStarted: (key) =>
+          setLoaded((prev) =>
+            prev.failed && !(prev.failed.retrying && prev.failed.key === key) ? { ...prev, failed: null } : prev
+          ),
         onLoaded: (key, value) => setLoaded({ key, value, failed: null }),
         onFailed: (key, error) => setLoaded((prev) => ({ ...prev, failed: { key, reason: failureReason(error) } })),
       });
@@ -680,11 +697,11 @@ function ColorSearchPageContent() {
   );
   useEffect(() => requestNearest(), [requestNearest]);
   const retryList = () => {
-    setListLoaded((prev) => ({ ...prev, failed: null }));
+    setListLoaded((prev) => ({ ...prev, failed: prev.failed && { ...prev.failed, retrying: true } }));
     requestList();
   };
   const retryNearest = () => {
-    setNearestLoaded((prev) => ({ ...prev, failed: null }));
+    setNearestLoaded((prev) => ({ ...prev, failed: prev.failed && { ...prev.failed, retrying: true } }));
     requestNearest();
   };
 
@@ -694,6 +711,19 @@ function ColorSearchPageContent() {
     : listQueryKey !== null && listLoaded.failed?.key === listQueryKey
       ? listLoaded.failed.reason
       : null;
+  const listRetrying = ownedOnly ? ownedRetrying : (listLoaded.failed?.retrying ?? false);
+  const nearestRetrying = nearestLoaded.failed?.retrying ?? false;
+  // "The catalog" and "My polishes" move the harmony's colors to polishes. When those did not load, the
+  // list is ranked by the harmony's own colors, and says so: the panel with the choice may be folded.
+  const harmonySetFailure =
+    harmonyColorSet === "any" || (isSimilarMode && !activePalette) || targetColors.length === 0
+      ? null
+      : (ownedFailure ?? (harmonyColorSet === "all" && nearestFailed ? (nearestLoaded.failed?.reason ?? null) : null));
+  const retryHarmonySet = () => {
+    if (ownedFailure) retryOwned();
+    if (nearestFailed) retryNearest();
+  };
+  const harmonySetRetrying = ownedFailure ? ownedRetrying : nearestRetrying;
   const listPending = !listFailure && (ownedOnly ? !ownedReady || !rankable : !listCurrent);
 
   const sortedPolishes = useMemo(() => {
@@ -959,12 +989,31 @@ function ColorSearchPageContent() {
 
   // The closest measured polish: named under the wheel on phones, where the list is below the screen.
   const closest = sortedPolishes[0];
-  const closestSaid = listFailure
+  const closestSaid = listFailure && !listRetrying
     ? "The closest polishes didn’t load"
-    : listPending
+    : listPending || listRetrying
       ? "Looking for the closest polish…"
       : null;
-  const farMessage = listPending ? null : closestMessage(closest, rankedBy, ownedOnly ? "collection" : "all");
+  const farMessage = listPending || listFailure ? null : closestMessage(closest, rankedBy, ownedOnly ? "collection" : "all");
+
+  // One failure can have a notice in each card; it is announced once, by the list's if there is one.
+  const listNoticeSaysOwned = ownedFailure !== null && (listFailure ? ownedOnly : harmonySetFailure !== null);
+  const listNoticeSaysNearest = !listFailure && !ownedFailure && harmonySetFailure !== null;
+  const panelNoticeQuiet = ownedFailure ? listNoticeSaysOwned : listNoticeSaysNearest;
+
+  // Try again goes away with its notice once it worked: the focus then goes to the card it was in.
+  const retriedCardRef = useRef<HTMLElement | null>(null);
+  const rememberCard = () => {
+    retriedCardRef.current = document.activeElement?.closest<HTMLElement>("[data-slot=card]") ?? null;
+  };
+  useEffect(() => {
+    const card = retriedCardRef.current;
+    if (!card || ownedRetrying || listLoaded.failed?.retrying || nearestLoaded.failed?.retrying) return;
+    retriedCardRef.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    card.tabIndex = -1;
+    card.focus({ preventScroll: true });
+  }, [ownedRetrying, listLoaded.failed, nearestLoaded.failed]);
 
   const nearestFiltered = brandFilter !== "all" || finishFilter !== "all";
   const filterCount = [toneFilter, brandFilter, finishFilter, availabilityFilter].filter((v) => v !== "all").length;
@@ -1144,8 +1193,12 @@ function ColorSearchPageContent() {
                 {wheelMode === "snap" && ownedFailure && (
                   <RetryNotice
                     message={`Your colors didn’t load, so the wheel can’t show them. ${ownedFailure}`}
-                    onRetry={retryOwned}
-                    busy={false}
+                    onRetry={() => {
+                      rememberCard();
+                      retryOwned();
+                    }}
+                    busy={ownedRetrying}
+                    quiet={listNoticeSaysOwned || !harmoniesPanelCollapsed}
                   />
                 )}
                 <ColorIdeaLinks hex={selectedHex} />
@@ -1257,10 +1310,11 @@ function ColorSearchPageContent() {
                       : "We couldn’t check which colors you can buy."
                   }${harmonyColorSet === "any" ? "" : " Until then, palettes use any color."} ${ownedFailure ?? nearestLoaded.failed?.reason ?? ""}`}
                   onRetry={() => {
-                    if (ownedFailure) retryOwned();
-                    if (nearestFailed) retryNearest();
+                    rememberCard();
+                    retryHarmonySet();
                   }}
-                  busy={false}
+                  busy={harmonySetRetrying}
+                  quiet={panelNoticeQuiet}
                 />
               )}
 
@@ -1582,6 +1636,34 @@ function ColorSearchPageContent() {
               </div>
             </div>
 
+            {/* Always here, so that what is written into it later is announced. */}
+            <p
+              aria-live="polite"
+              className={`flex items-center gap-1.5 text-xs text-muted-foreground ${
+                sortedPolishes.length > 0 && !listFailure ? "min-h-4" : "empty:absolute"
+              }`}
+            >
+              {listPending && !ownedOnly && sortedPolishes.length > 0 ? (
+                <>
+                  <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                  Looking for the closest polishes…
+                </>
+              ) : (
+                farMessage
+              )}
+            </p>
+            {!listFailure && harmonySetFailure && (
+              <RetryNotice
+                message={`${
+                  ownedFailure ? "Your collection didn’t load" : "The catalog’s nearest colors didn’t load"
+                }, so this list goes by the harmony’s own colors. ${harmonySetFailure}`}
+                onRetry={() => {
+                  rememberCard();
+                  retryHarmonySet();
+                }}
+                busy={harmonySetRetrying}
+              />
+            )}
             {targetColors.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">
                 Tap a color on the wheel. The polishes closest to it show up here.
@@ -1589,8 +1671,11 @@ function ColorSearchPageContent() {
             ) : listFailure ? (
               <RetryNotice
                 message={`${ownedOnly ? "Your collection didn’t load." : "The polishes for this color didn’t load."} ${listFailure}`}
-                onRetry={ownedOnly ? retryOwned : retryList}
-                busy={false}
+                onRetry={() => {
+                  rememberCard();
+                  (ownedOnly ? retryOwned : retryList)();
+                }}
+                busy={listRetrying}
               />
             ) : listPending && (ownedOnly || sortedPolishes.length === 0) ? (
               <BrandSpinner label={ownedOnly && !ownedReady ? "Loading your collection…" : "Looking for the closest polishes…"} />
@@ -1614,22 +1699,6 @@ function ColorSearchPageContent() {
                 ) : null}
               </div>
             ) : (
-              <>
-              <p
-                aria-live="polite"
-                className={`flex min-h-4 items-center gap-1.5 text-xs text-muted-foreground transition-opacity ${
-                  listPending ? "delay-150" : ""
-                }`}
-              >
-                {listPending ? (
-                  <>
-                    <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                    Looking for the closest polishes…
-                  </>
-                ) : (
-                  farMessage
-                )}
-              </p>
               <ColorSearchResults
                 polishes={sortedPolishes}
                 countLabel={ownedOnly ? undefined : "Closest first"}
@@ -1658,7 +1727,6 @@ function ColorSearchPageContent() {
                 onColorLeave={handleColorLeave}
                 returnTo={returnToHref}
               />
-              </>
             )}
           </CardContent>
         </Card>

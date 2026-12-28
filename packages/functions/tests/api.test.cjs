@@ -327,8 +327,13 @@ describe("Polishes API — pagination and quantity controls", () => {
     assert.ok(crowdAnswer.nearest.distance < 1e-9);
     assert.ok(loneAnswer.nearest.distance < 0.01, `${loneAnswer.nearest.name} at ${loneAnswer.nearest.distance}`);
 
-    const filtered = await get(`/catalog/nearest-colors?hex=${lone.slice(1)}&brand=${encodeURIComponent(TEST_BRAND)}`);
-    assert.equal(filtered.body.colors[0].nearest.brand, TEST_BRAND);
+    const ours = `brand=${encodeURIComponent(TEST_BRAND)}`;
+    const filtered = await get(`/catalog/nearest-colors?hex=${lone.slice(1)}&${ours}`);
+    const { nearest } = filtered.body.colors[0];
+    assert.equal(nearest.brand, TEST_BRAND);
+    // Both routes measure the same polish alike.
+    const listed = await get(`/polishes?nearHex=${lone.slice(1)}&${ours}&category=color&pageSize=250`);
+    assert.equal(listed.body.polishes.find((p) => p.id === nearest.shadeId).colorDistance, nearest.distance);
     const none = await get(`/catalog/nearest-colors?hex=${lone.slice(1)}&brand=no-such-brand`);
     assert.deepEqual(none.body.colors, [{ hex: lone, nearest: null }]);
     assert.equal((await get("/catalog/nearest-colors?hex=green")).status, 400);

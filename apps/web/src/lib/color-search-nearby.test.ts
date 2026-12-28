@@ -81,6 +81,7 @@ function harness(minIntervalMs = 300) {
   const calls: { params: string; signal: AbortSignal; resolve: (v: string) => void; reject: (e: unknown) => void }[] = [];
   const loaded: [string, string][] = [];
   const failed: string[] = [];
+  const started: string[] = [];
   const loader = new LatestLoader<string, string>({
     minIntervalMs,
     now: () => now,
@@ -96,6 +97,7 @@ function harness(minIntervalMs = 300) {
       new Promise<string>((resolve, reject) => {
         calls.push({ params, signal, resolve, reject });
       }),
+    onStarted: (key) => started.push(key),
     onLoaded: (key, value) => loaded.push([key, value]),
     onFailed: (key) => failed.push(key),
   });
@@ -109,7 +111,7 @@ function harness(minIntervalMs = 300) {
     }
   };
   const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
-  return { loader, calls, loaded, failed, advance, flush, timers };
+  return { loader, calls, loaded, failed, started, advance, flush, timers };
 }
 
 describe("LatestLoader", () => {
@@ -144,18 +146,48 @@ describe("LatestLoader", () => {
     assert.deepEqual(h.calls.map((c) => c.params), ["a"]);
   });
 
-  it("aborts the request before it when a newer one starts, whose late answer changes nothing", async () => {
+  it("never lets an older answer replace a newer one, and aborts older requests once a newer one answers", async () => {
     const h = harness(0);
     h.loader.request("a", "a");
     h.loader.request("b", "b");
-    assert.equal(h.calls[0].signal.aborted, true);
-    assert.equal(h.calls[1].signal.aborted, false);
+    h.loader.request("c", "c");
+    assert.equal(h.calls[0].signal.aborted, false, "older requests run on");
     h.calls[1].resolve("rows-b");
     await h.flush();
-    h.calls[0].resolve("rows-a");
-    await h.flush();
     assert.deepEqual(h.loaded, [["b", "rows-b"]]);
-    assert.equal(h.loader.isRunning, false);
+    assert.equal(h.calls[0].signal.aborted, true, "older request a is aborted");
+    assert.equal(h.calls[2].signal.aborted, false, "newer request c keeps running");
+    h.calls[0].resolve("rows-a"); // late, stale
+    h.calls[2].resolve("rows-c");
+    await h.flush();
+    assert.deepEqual(h.loaded, [["b", "rows-b"], ["c", "rows-c"]]);
+    assert.equal(h.loader.pendingCount, 0);
+  });
+
+  it("follows a drag when every answer takes longer than the interval", async () => {
+    const h = harness(300);
+    // A new color every 100 ms for three seconds; each answer takes 700 ms.
+    const due: { at: number; answer: () => void }[] = [];
+    let seen = 0;
+    const followed: number[] = [];
+    for (let t = 0; t <= 3000; t += 100) {
+      if (t > 0) h.advance(100);
+      h.loader.request(`k${t}`, `k${t}`);
+      for (; seen < h.calls.length; seen++) {
+        const call = h.calls[seen];
+        due.push({ at: t + 700, answer: () => call.resolve(call.params) });
+      }
+      while (due.length > 0 && due[0].at <= t) due.shift()!.answer();
+      await h.flush();
+      if (h.loaded.length > (followed.at(-1) ?? 0)) followed.push(h.loaded.length);
+    }
+    assert.ok(h.loaded.length >= 7, `the list moved ${h.loaded.length} times during the drag`);
+    assert.deepEqual(h.loaded.map(([key]) => key), [...h.loaded.map(([key]) => key)].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))));
+    for (const { answer } of due) answer();
+    h.advance(300);
+    h.calls.at(-1)!.resolve("last");
+    await h.flush();
+    assert.equal(h.loaded.at(-1)![0], "k3000");
   });
 
   it("keeps a newer failure when an older request answers after it, until its own retry (#1040)", async () => {
@@ -167,6 +199,7 @@ describe("LatestLoader", () => {
     assert.deepEqual(h.failed, ["b"]);
     h.calls[0].resolve("rows-a");
     await h.flush();
+    assert.equal(h.calls[0].signal.aborted, true);
     assert.deepEqual(h.loaded, [], "nothing replaces the failure");
     h.loader.request("b", "b");
     h.calls[2].resolve("rows-b");
@@ -181,7 +214,7 @@ describe("LatestLoader", () => {
     h.calls[0].reject(new Error("500"));
     await h.flush();
     assert.deepEqual(h.failed, []);
-    assert.equal(h.loader.isRunning, true, "b goes on");
+    assert.equal(h.loader.pendingCount, 1, "b goes on");
     h.calls[1].resolve("rows-b");
     await h.flush();
     assert.deepEqual(h.loaded, [["b", "rows-b"]]);
@@ -209,6 +242,7 @@ describe("LatestLoader", () => {
     assert.deepEqual(h.failed, ["a"]);
     h.loader.request("a", "a");
     assert.equal(h.calls.length, 2);
+    assert.deepEqual(h.started, ["a", "a"], "the caller hears of the retry");
   });
 
   it("cancels everything on null and on dispose", () => {
