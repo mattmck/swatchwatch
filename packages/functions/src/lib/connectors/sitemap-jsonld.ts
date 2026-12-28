@@ -333,6 +333,11 @@ function text(value: unknown): string | null {
   return null;
 }
 
+/** A product or brand name: `text`, with HTML codes decoded (opi.com writes `&amp;`, `&apos;` and `&quot;` in its JSON-LD). */
+function nameText(value: unknown): string | null {
+  return htmlToPlainText(text(value), 500, { sentenceBreaks: false });
+}
+
 /** Picks the offer that carries a price, unwrapping an AggregateOffer's nested offers; null when none does. */
 function firstOffer(product: JsonLdProduct): Record<string, unknown> | null {
   const offers = product.offers;
@@ -365,9 +370,9 @@ export function parseJsonLdAvailability(value: unknown): boolean | null {
 /** Reads the brand name from a Product's `brand` (a string, a list, or a `{ name }` object); null when absent. */
 function brandOf(product: JsonLdProduct): string | null {
   const brand = product.brand;
-  if (typeof brand === "string") return text(brand);
-  if (Array.isArray(brand)) return brand.map((entry) => (isRecord(entry) ? text(entry.name) : text(entry))).find(Boolean) ?? null;
-  return isRecord(brand) ? text(brand.name) : null;
+  if (typeof brand === "string") return nameText(brand);
+  if (Array.isArray(brand)) return brand.map((entry) => nameText(isRecord(entry) ? entry.name : entry)).find(Boolean) ?? null;
+  return isRecord(brand) ? nameText(brand.name) : null;
 }
 
 /** Returns the path of a URL, or the input itself when it is not an absolute URL. */
@@ -418,7 +423,7 @@ export function gateCrawledPage(
   settings: SourceSettings,
   prefixes: readonly string[]
 ): GateOutcome {
-  const title = text(page.product.name);
+  const title = nameText(page.product.name);
   if (!title) return { accept: false };
   const brand = resolveConnectorBrand(brandOf(page.product), settings);
   if (!brand) return { accept: false, vendorless: true };
