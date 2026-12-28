@@ -919,6 +919,7 @@ export const SHOPIFY_SOURCES_PENDING_APPROVAL: ReadonlySet<string> = new Set([
   "LuridLacquerShopify",
   "JenAndBerriesShopify",
   "BcbLacquersShopify",
+  "ClionadhShopify",
 ]);
 
 /** Retailer sources (listings attach to brand shades as extra buy links; never override brand-store data). */
