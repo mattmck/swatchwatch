@@ -2,6 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { MAX_LOOK_NAME_LENGTH, normalizeLookName, type SavedLook } from "swatchwatch-shared";
 import { templateNameOf } from "@/lib/saved-look-view";
+import { useIsMounted } from "@/lib/use-is-mounted";
 import { useTheme } from "@/theme/theme";
 import { FormInput } from "./polish-form-fields";
 import { AppText, Button } from "./ui";
@@ -14,6 +15,7 @@ export function LookName({ look, onRename }: { look: SavedLook; onRename: (name:
   const theme = useTheme();
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const isMounted = useIsMounted();
   const title = templateNameOf(look);
 
   if (draft === null) {
@@ -32,6 +34,7 @@ export function LookName({ look, onRename }: { look: SavedLook; onRename: (name:
     if (name === look.name) return setDraft(null);
     setBusy(true);
     const closes = await onRename(name);
+    if (!isMounted()) return;
     setBusy(false);
     if (closes) setDraft(null);
   }

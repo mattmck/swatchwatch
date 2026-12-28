@@ -56,6 +56,7 @@ import { confirmDestructive } from "@/lib/pick-photo";
 import { useRowChanges } from "@/lib/row-changes";
 import { keepShownExtras } from "@/lib/status-change";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
+import { useIsMounted } from "@/lib/use-is-mounted";
 import { changePolish, changeStatus } from "@/lib/use-polish-status";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
@@ -80,6 +81,7 @@ export default function PolishDetailScreen() {
   const { user } = useAuth();
   const scope = user ? String(user.userId) : null;
   const show = useEntryPoints();
+  const isMounted = useIsMounted();
   const [editForm, setEditForm] = useState<PolishEditForm | null>(null);
   const [editErrors, setEditErrors] = useState<PolishEditErrors | undefined>(undefined);
   /** Why the last save did not work, said in the reopened sheet: the page behind it is not seen. */
@@ -261,6 +263,7 @@ export default function PolishDetailScreen() {
     setBusy("undo");
     setActionError(null);
     const result = await undoLog(loggedMani.mani);
+    if (!isMounted()) return;
     if (result.kind === "deleted" || result.kind === "gone") {
       const stats = result.kind === "deleted" ? (result.wearStats ?? []) : [];
       setLoggedMani(null);

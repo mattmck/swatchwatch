@@ -23,6 +23,7 @@ import { homeNewUserText, insightsButtonTitle } from "@/lib/entry-points";
 import { maniNotUndoneText, maniUndoneText, withWearStat } from "@/lib/mani";
 import { logWithOneTap, undoLog } from "@/lib/quick-log";
 import { localIsoDate } from "@/lib/status";
+import { useIsMounted } from "@/lib/use-is-mounted";
 import { useEntryPoints, useUserFeatures } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 import { Swatch } from "./swatch";
@@ -62,6 +63,7 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
   const [logging, setLogging] = useState(false);
   const [logged, setLogged] = useState<{ mani: Manicure; label: string; undoable: boolean } | null>(null);
   const [undoing, setUndoing] = useState(false);
+  const isMounted = useIsMounted();
   /** What an Undo came to, until the next pick or log. */
   const [undone, setUndone] = useState<string | null>(null);
   /** "Pair it": owned pairings for the current pick, and which of them to log with it. */
@@ -158,6 +160,7 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
     setUndoing(true);
     setActionError(null);
     const result = await undoLog(logged.mani);
+    if (!isMounted()) return;
     setUndoing(false);
     if (result.kind === "deleted" || result.kind === "gone") {
       const stats = result.kind === "deleted" ? (result.wearStats ?? []) : [];
