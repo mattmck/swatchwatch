@@ -997,7 +997,9 @@ function ColorSearchPageContent() {
   const farMessage = listPending || listFailure ? null : closestMessage(closest, rankedBy, ownedOnly ? "collection" : "all");
 
   // One failure can have a notice in each card; it is announced once, by the list's if there is one.
-  const listNoticeSaysOwned = ownedFailure !== null && (listFailure ? ownedOnly : harmonySetFailure !== null);
+  // Without a color there is no list, and no notice of it.
+  const listNoticeSaysOwned =
+    ownedFailure !== null && targetColors.length > 0 && (listFailure ? ownedOnly : harmonySetFailure !== null);
   const listNoticeSaysNearest = !listFailure && !ownedFailure && harmonySetFailure !== null;
   const panelNoticeQuiet = ownedFailure ? listNoticeSaysOwned : listNoticeSaysNearest;
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { colorDistance } from "swatchwatch-shared";
+import { allUserFeatures, colorDistance } from "swatchwatch-shared";
 
 /** Color Search at phone width: a pink and a green, so the ranking shows which color the list follows. */
 const shade = (id: number, name: string, vendorHex: string, status: string | null) => ({
@@ -402,7 +402,7 @@ test("with the panel folded, a harmony the catalog's colors did not load for say
   await notice.getByRole("button", { name: "Try again" }).click();
   await expect(main.getByRole("alert")).toHaveCount(0);
   // The list is now ranked by the catalog's own color, not by the plain harmony color.
-  await expect.poll(() => asked.filter((query) => query.includes("nearHex")).at(-1)).not.toContain("008893");
+  await expect.poll(() => new URLSearchParams(asked.filter((query) => query.includes("nearHex")).at(-1)).get("nearHex")).toBe("C4113C,5B3FD8");
 });
 
 test("a collection that did not load is announced once, and its notice stays with the focus while it is tried again (#1040)", async ({ page }) => {
@@ -436,6 +436,16 @@ test("a collection that did not load is announced once, and its notice stays wit
   await expect(main.getByRole("alert")).toHaveCount(0);
   // Not lost to the top of the page: on the card the button was in.
   await expect(page.locator("[data-slot=card]:focus")).toContainText("Polishes for this harmony");
+});
+
+test("a collection that did not load is announced without a picked color too (#1040)", async ({ page }) => {
+  await mockCatalog(page, REDS);
+  await page.route("**/api/polishes?status=owned*", serverError);
+  await page.goto("/polishes/search/?scope=collection&harmony=triadic");
+  const main = page.getByRole("main");
+  await expect(main.getByText(/^Tap a color on the wheel/)).toBeVisible();
+  await expect(main.getByRole("alert")).toHaveCount(1);
+  await expect(main.getByRole("alert")).toContainText("Your collection didn’t load");
 });
 
 test("an old failure is not shown while its color is being asked for again (#1040)", async ({ page }) => {
@@ -480,6 +490,8 @@ for (const width of [375, 1280]) {
   test(`Back brings the picked color back after Color Search was opened afresh at ${width} px (#1040)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 });
     await mockCatalog(page, [...REDS, VIOLET]);
+    // With every feature on, the phone's bar holds Color Search under More.
+    await page.route("**/api/config/flags", (route) => route.fulfill({ json: { features: allUserFeatures(true) } }));
     await page.goto("/polishes/search/");
     await page.getByLabel("Color", { exact: true }).fill("#c4113c");
     await expect(page).toHaveURL(/\?color=C4113C$/);

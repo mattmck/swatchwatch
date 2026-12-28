@@ -18,7 +18,7 @@
  * names, nothing about the caller's own list. Colors the caller owns are therefore not left out, unlike
  * on the page, where "Have" comes first. Needs built shared types (`npm run build:shared`).
  */
-const { HARMONY_TYPES, colorDistance, generateHarmonyPalette, hexToOklab, isEstimatedDisplayHex, resolveDisplayHex } =
+const { HARMONY_TYPES, NEAREST_COLORS_MAX, colorDistance, generateHarmonyPalette, hexToOklab, isEstimatedDisplayHex, resolveDisplayHex } =
   require("swatchwatch-shared");
 const { requireKnownOptions } = require("./known-options.cjs");
 
@@ -101,11 +101,15 @@ async function main() {
     const colors = unique([color, ...others, ...palettes.flat()]);
     const { polishes } = await get(`/polishes?category=color&nearHex=${bare(colors.slice(0, PAGE_COLORS))}&pageSize=${PAGE_ROWS}`);
     const rows = polishes.map((polish) => catalog.get(polish.id)).filter(Boolean);
-    const { colors: answers } = await get(`/catalog/nearest-colors?hex=${bare(colors)}`);
+    const answers = [];
+    for (let start = 0; start < colors.length; start += NEAREST_COLORS_MAX) {
+      answers.push(...(await get(`/catalog/nearest-colors?hex=${bare(colors.slice(start, start + NEAREST_COLORS_MAX))}`)).colors);
+    }
     const byHex = new Map(answers.map((answer) => [answer.hex, answer.nearest?.distance ?? Infinity]));
     for (const answer of answers) {
-      const own = answer.nearest && colorDistance(answer.nearest.hex, answer.hex);
-      if (own && Math.abs(own - answer.nearest.distance) > 1e-6) throw new Error(`${answer.hex}: the route's distance is not its polish's`);
+      if (!answer.nearest) continue;
+      const own = colorDistance(answer.nearest.hex, answer.hex);
+      if (Math.abs(own - answer.nearest.distance) > 1e-6) throw new Error(`${answer.hex}: the route's distance is not its polish's`);
     }
     // Counted per palette color shown, so a color in two palettes counts twice, as it is read twice.
     for (const hex of palettes.flat().map((slot) => slot.toUpperCase())) {
