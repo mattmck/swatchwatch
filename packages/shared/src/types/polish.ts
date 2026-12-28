@@ -352,11 +352,19 @@ export interface PolishChangedResponse {
   polish: Polish;
 }
 
+/**
+ * What a polish on the list can hold of the user's own. `dates`: bought or expires. `worn`: it is in their mani
+ * log, which keeps it also when the polish is removed; everything else is deleted, the photo for good.
+ */
+export const POLISH_DETAIL_KINDS = ["rating", "notes", "tags", "size", "price", "dates", "tried", "photo", "worn"] as const;
+export type PolishDetailKind = (typeof POLISH_DETAIL_KINDS)[number];
+
 /** The optional JSON body of `DELETE /api/polishes/{id}`. */
 export interface PolishDeleteRequest {
   /**
-   * Only the ♡ goes. A polish with something of the user's own on it goes back to where it was before the
-   * wishlist, and only a row with nothing on it is deleted. 409 when the polish is not on the wishlist.
+   * Only the ♡ goes. A polish that was somewhere before the wishlist goes back there with everything on it.
+   * One that was on no list is deleted; when it holds something of the user's own, only with `confirmed`
+   * (else 409 `polish_has_details`). 409 `polish_changed` when the polish is not on the wishlist.
    */
   offWishlist?: boolean;
   /** The user was asked: their own details on the polish (notes, rating, photo, …) are deleted with it. */
@@ -366,20 +374,21 @@ export interface PolishDeleteRequest {
 }
 
 /**
- * 409 of `DELETE /api/polishes/{id}` without `confirmed`: the row carries the user's own notes,
- * rating, tags, size, price, dates or photo, which go with it. Nothing was deleted.
+ * 409 of `DELETE /api/polishes/{id}` without `confirmed`: the row carries something of the user's own
+ * (`details`), which would go with it. Nothing was deleted: ask the user, naming it.
  */
 export interface PolishHasDetailsResponse {
   error: string;
   code: "polish_has_details";
+  details: PolishDetailKind[];
 }
 
 export interface PolishDeleteResponse {
   message: string;
   id: string;
   /**
-   * With `offWishlist`: the polish as it is now. It is archived (or where it was before it went on the
-   * wishlist) when the row held something of the user's own, and on no list (`status` null) otherwise.
+   * With `offWishlist`: the polish as it is now, where it was before it went on the wishlist (`status` null:
+   * on no list).
    */
   polish?: Polish;
 }

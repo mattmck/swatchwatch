@@ -4,9 +4,8 @@
  * list, may delete. Everything runs in the caller's transaction on the caller's own row.
  */
 import type { PoolClient } from "pg";
-import { isPolishStatus, type PolishExpectation, type PolishStatus } from "swatchwatch-shared";
-import { ROW_BARE_SQL } from "./capture-review-save";
-import { InventoryValidationError, WISHLISTED_EVENT_TYPE } from "./inventory";
+import { isPolishStatus, type PolishDetailKind, type PolishExpectation, type PolishStatus } from "swatchwatch-shared";
+import { ARCHIVE_EVENT_TYPES, InventoryValidationError, WISHLISTED_EVENT_TYPE } from "./inventory";
 import { POLISH_MAX_QUANTITY } from "./polish-request";
 
 type Client = Pick<PoolClient, "query">;
@@ -19,9 +18,9 @@ export class PolishChangedError extends Error {
   }
 }
 
-/** A delete that did not say the user was asked, of a row that carries the user's own details. */
+/** A removal that did not say the user was asked, of a row that carries something of the user's own (`details`). */
 export class PolishHasDetailsError extends Error {
-  constructor() {
+  constructor(readonly details: PolishDetailKind[]) {
     super("This polish has your own notes, rating or other details on it, so it was not removed.");
     this.name = "PolishHasDetailsError";
   }
@@ -88,19 +87,32 @@ export async function assertAsExpected(
 }
 
 /**
- * $1 user_id, $2 shade_id. `details`: what deleting the row would lose. `history`: the user had the polish in
- * this row, worn or archived. Events older than the row are of an earlier one that was removed (D8): they
- * outlive this one too, and before the ♡ the polish was on no list.
+ * $1 user_id, $2 shade_id. What the row holds of the user's own: all of `PolishDetailKind`, and whether it was
+ * archived. Events older than the row are of an earlier one that was removed (D8): they outlive this one too,
+ * and before the ♡ the polish was on no list.
  */
 export const SELECT_ROW_CONTENTS_SQL = `SELECT ui.inventory_item_id::text AS "inventoryItemId",
        ui.status,
-       NOT (${ROW_BARE_SQL}
-         AND ui.tried_at IS NULL
-         AND ui.expiration_date IS NULL) AS details,
+       array_remove(ARRAY[
+         CASE WHEN ui.rating IS NOT NULL THEN 'rating' END,
+         CASE WHEN ui.notes IS NOT NULL THEN 'notes' END,
+         CASE WHEN COALESCE(cardinality(ui.tags), 0) > 0 THEN 'tags' END,
+         CASE WHEN ui.size_display IS NOT NULL THEN 'size' END,
+         CASE WHEN ui.purchase_price IS NOT NULL THEN 'price' END,
+         CASE WHEN ui.purchase_date IS NOT NULL OR ui.expiration_date IS NOT NULL THEN 'dates' END,
+         CASE WHEN ui.tried_at IS NOT NULL THEN 'tried' END,
+         CASE WHEN EXISTS (SELECT 1 FROM inventory_nail_photo p WHERE p.inventory_item_id = ui.inventory_item_id) THEN 'photo' END,
+         CASE WHEN EXISTS (
+           SELECT 1 FROM inventory_event ie
+           WHERE ie.inventory_item_id = ui.inventory_item_id AND ie.event_type = 'used' AND ie.created_at >= ui.created_at
+         ) THEN 'worn' END
+       ], NULL) AS details,
        EXISTS (
          SELECT 1 FROM inventory_event ie
-         WHERE ie.inventory_item_id = ui.inventory_item_id AND ie.created_at >= ui.created_at
-       ) AS history
+         WHERE ie.inventory_item_id = ui.inventory_item_id
+           AND ie.event_type IN (${ARCHIVE_EVENT_TYPES.map((type) => `'${type}'`).join(", ")})
+           AND ie.created_at >= ui.created_at
+       ) AS archived
 FROM user_inventory_item ui
 WHERE ui.user_id = $1
   AND ui.shade_id = $2`;
@@ -136,11 +148,13 @@ export async function recordWishlisted(
  * What a request to take a polish away does. `delete`: the row goes. `kept`: it was taken off the
  * wishlist and is back where it was. `missing`: the caller has no such row.
  *
- * - **Off the wishlist** (`offWishlist`) never deletes anything of the user's own. A polish that was
- *   somewhere before the ♡ goes back there with its bottles; one with details or history of which that is
- *   not known is archived; only a row with nothing on it is deleted.
+ * - **Off the wishlist** (`offWishlist`): a polish that was somewhere before the ♡ goes back there with its
+ *   bottles and everything on it. Where it was is in the event `recordWishlisted` wrote; for a row from
+ *   before that, its archive event says that it was archived. One that was nowhere goes, when it holds
+ *   nothing of the user's own; else the user is asked first (`PolishHasDetailsError` until `confirmed`).
  * - **A delete** (the user asked to remove the polish) takes everything, so of a row with details the
- *   request has to say that the user was asked (`confirmed`). Wear history stays either way (D8).
+ *   request has to say that the user was asked. Wear history stays either way (D8), so wears alone are
+ *   no reason to ask here.
  *
  * The row must be locked by an earlier statement of the transaction, so that a photo being saved
  * meanwhile is seen.
@@ -152,14 +166,14 @@ export async function planRemoval(
   { offWishlist, confirmed }: { offWishlist: boolean; confirmed: boolean }
 ): Promise<"delete" | "kept" | "missing"> {
   if (confirmed && !offWishlist) return "delete";
-  const { rows } = await client.query<{ inventoryItemId: string; status: PolishStatus; details: boolean; history: boolean }>(
+  const { rows } = await client.query<{ inventoryItemId: string; status: PolishStatus; details: PolishDetailKind[]; archived: boolean }>(
     SELECT_ROW_CONTENTS_SQL,
     [userId, shadeId]
   );
   const row = rows[0];
   if (!row) return "missing";
   if (!offWishlist) {
-    if (row.details) throw new PolishHasDetailsError();
+    if (row.details.some((kind) => kind !== "worn")) throw new PolishHasDetailsError(row.details);
     return "delete";
   }
   if (row.status !== "wishlist") throw new PolishChangedError();
@@ -167,7 +181,10 @@ export async function planRemoval(
     await client.query<{ status: string | null; quantity: number | null }>(SELECT_WISHLISTED_FROM_SQL, [row.inventoryItemId])
   ).rows[0];
   const known = isPolishStatus(from?.status) && from.status !== "wishlist";
-  if (!known && !row.details && !row.history) return "delete";
+  if (!known && !row.archived) {
+    if (row.details.length > 0 && !confirmed) throw new PolishHasDetailsError(row.details);
+    return "delete";
+  }
   await client.query(
     `UPDATE user_inventory_item
      SET status = $3, quantity = COALESCE($4::int, quantity), updated_at = now()

@@ -628,6 +628,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
             trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
             return;
           }
+          // Asked, and kept on the wishlist.
+          if (updated.status === original.status) return;
           trackEvent("collection.status_changed", statusChangeEvent(original.status, updated.status ?? null, source));
           // Archiving an owned polish from the menu records `used_up`; offer the reason / Undo.
           if (action.kind === "set-status" && isArchivingChange(original, action)) {

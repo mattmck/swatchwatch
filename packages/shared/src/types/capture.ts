@@ -229,6 +229,8 @@ export interface CaptureUndoRequest {
    * off the count there is now instead of refusing (409 `changed_since`).
    */
   takeOneBottle?: boolean;
+  /** `saveId` of a save of this scan that got no answer: if it is still on its way, it writes nothing. */
+  pendingSaveId?: string;
 }
 
 /** `POST /api/capture/{captureId}/undo`: the scan's last save was taken back. */

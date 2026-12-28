@@ -314,6 +314,7 @@ function GapMapView({
         }
         trackEvent("collection.status_changed", statusChangeEvent(polish.status, expected.status ?? null, source));
         if (saved.status === "owned") showAddedToast(before, saved);
+        else if (action.kind === "remove-from-wishlist" && saved.status === "wishlist") return;
         else if (saved.status === "wishlist") toast.success("Added to wishlist", { description: `${label} is on your wishlist.` });
         else if (action.kind === "remove-from-wishlist") toast.success("Removed from wishlist", { description: label });
       } catch (err: unknown) {

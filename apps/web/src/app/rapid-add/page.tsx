@@ -286,9 +286,6 @@ export default function RapidAddPage() {
     >
       {header}
 
-      {/* In one place, on or off: where it moved to when it was switched on, nobody found it before (#1039). */}
-      {modeSwitch}
-
       {/* Always there, so a result is said also when focus stays in a field the user is typing in. */}
       <p role="status" className="sr-only">
         {resultHeadline}
@@ -419,6 +416,9 @@ export default function RapidAddPage() {
           onAction={handleQuestionAction}
         />
       )}
+
+      {/* In one place, on or off (#1039). Not above the camera: a small phone has no room for it there (#674). */}
+      {modeSwitch}
 
       {phase !== "verdict" && (
         <FindMatchBar

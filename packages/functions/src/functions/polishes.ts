@@ -24,6 +24,7 @@ import {
   resolveProductCategory,
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
+import { retryDeadlocks } from "../lib/deadlocks";
 import { withAuth, withAdmin } from "../lib/auth";
 import { withCors } from "../lib/http";
 import { withGzipJson } from "../lib/compress-json";
@@ -661,7 +662,7 @@ async function applyArchiveEventPlan(
  * it can only ever touch the caller's own row).
  *
  * Omitted fields keep their stored value, except that a row moving into `owned` or `destash` from
- * another status without a `quantity` has at least one bottle. On a NEW row an omitted `status` defaults to
+ * another status without a `quantity` has at least one bottle (exactly one out of the wishlist or the archive). On a NEW row an omitted `status` defaults to
  * `owned` (only an explicit `quantity: 0` gives `wishlist`; `defaultStatusForNewItem`,
  * decision D5a) and an omitted `quantity` from the status (one bottle when owned/destash,
  * else none), so clients that predate the status model behave as before. Nothing moves to the
@@ -690,8 +691,11 @@ async function applyArchiveEventPlan(
  * the wishlist records where the polish was in the same way (`recordWishlisted`), unless it is the Undo of
  * an add (`undoAdd`). For all of these the row is read under a lock first.
  *
- * `firstBottle`: a scan's Add without a number. A wishlist or archived row holds no bottles, whatever
- * count it kept, so the bottle in the hand is the first. Returns the inventory item id.
+ * A wishlist or archived row holds no bottles, whatever count it kept, so one that moves into `owned` or
+ * `destash` without a number ends at exactly one. `keptIsNoCount` (every update but the Undo of an archive):
+ * the number the row kept, sent back with that move, is no number either: a client that writes from its row
+ * sends it without anyone having typed it. The edit form sends a count only when it was changed.
+ * Returns the inventory item id.
  */
 export async function upsertInventoryItem(
   client: PoolClient,
@@ -699,7 +703,7 @@ export async function upsertInventoryItem(
   shadeId: number,
   body: PolishUpdateRequest,
   fields: InventoryFieldsUpdate,
-  options: { addBottle?: boolean; keepHeldCount?: boolean; firstBottle?: boolean } = {}
+  options: { addBottle?: boolean; keepHeldCount?: boolean; keptIsNoCount?: boolean } = {}
 ): Promise<{ inventoryItemId: string; status: PolishStatus; inserted: boolean } | undefined> {
   let quantity = body.quantity ?? null;
   const touchesArchive = fields.status === "archived" || fields.undoArchive;
@@ -745,8 +749,10 @@ export async function upsertInventoryItem(
                              WHEN $18::boolean AND user_inventory_item.status IN ('owned', 'destash')
                                THEN CASE WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status <> $10::text
                                  THEN GREATEST(user_inventory_item.quantity, 1) ELSE user_inventory_item.quantity END
+                             -- Out of the wishlist or the archive with no new number: the first bottle.
+                             WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status IN ('wishlist', 'archived')
+                               AND ($3::int IS NULL OR ($19::boolean AND $3::int = user_inventory_item.quantity)) THEN 1
                              WHEN $3::int IS NOT NULL THEN EXCLUDED.quantity
-                             WHEN $19::boolean AND user_inventory_item.status IN ('wishlist', 'archived') THEN 1
                              WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status <> $10::text
                                THEN GREATEST(user_inventory_item.quantity, 1)
                              ELSE user_inventory_item.quantity
@@ -785,7 +791,7 @@ export async function upsertInventoryItem(
       Boolean(body.captureId) && fields.status === "wishlist",
       options.addBottle === true,
       options.keepHeldCount === true,
-      options.firstBottle === true && fields.status === "owned",
+      options.keptIsNoCount === true && !fields.undoArchive,
     ]
   );
   const row = result.rows[0];
@@ -1725,7 +1731,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     let updatedShadeId: number;
     let endedScan: EndedCaptureSession | null = null;
     try {
-      updatedShadeId = await transaction(async (client) => {
+      updatedShadeId = await retryDeadlocks(() => transaction(async (client) => {
       // First, before any other row (`lockCaptureSession`), so saves of one scan run one after the
       // other. Not the caller's session: 404, as create does. A repeat needs no special answer: the
       // save sets the row and does not count up.
@@ -1783,7 +1789,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields, {
         // Only for a named save: sending any other update again would count again.
         addBottle: review !== null && body.addBottle,
-        firstBottle: captureId !== null,
+        keptIsNoCount: true,
       });
       if (!saved?.inventoryItemId) {
         throw new Error("Inventory upsert failed");
@@ -1813,7 +1819,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       }
 
       return targetShadeId;
-      });
+      }));
     } catch (error) {
       if (error instanceof NotInCollectionError) {
         return { status: 404, jsonBody: { error: "This polish is no longer in your collection" } };
@@ -1962,7 +1968,7 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
       return { status, jsonBody: { error: error.message } };
     }
     if (error instanceof PolishHasDetailsError) {
-      const answer: PolishHasDetailsResponse = { error: error.message, code: "polish_has_details" };
+      const answer: PolishHasDetailsResponse = { error: error.message, code: "polish_has_details", details: error.details };
       return { status: 409, jsonBody: answer };
     }
     return internalServerError(context, error, "Failed to delete polish", "polishes.delete");

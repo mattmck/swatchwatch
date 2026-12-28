@@ -267,14 +267,37 @@ dbTest("off the wishlist, a polish is where it was before, with everything on it
   }
 });
 
-dbTest("off the wishlist, details of a polish that was nowhere before are kept in Archived; a bare one goes", async () => {
-  for (const own of [{ notes: "for spring" }, { rating: 4 }, { tags: ["gift"] }, { size: "mini" }, { purchasePrice: 9 }]) {
+dbTest("off the wishlist, a polish that was nowhere before goes only after a question that names what is on it", async () => {
+  for (const [own, details] of [
+    [OWN, ["rating", "notes", "tags", "size"]],
+    [{ purchasePrice: 9, purchaseDate: "2026-02-01" }, ["price", "dates"]],
+    [{ triedAt: "2026-02-01" }, ["tried"]],
+  ]) {
     const shadeId = await catalogShade();
     await put(shadeId, { status: "wishlist", ...own });
-    const off = await remove(shadeId, { offWishlist: true });
-    assert.equal(off.body.polish.status, "archived", JSON.stringify(own));
-    assert.equal(await place(shadeId), "archived, 0");
+    const asks = await remove(shadeId, { offWishlist: true });
+    assert.deepEqual([asks.status, asks.body.code, asks.body.details], [409, "polish_has_details", details]);
+    assert.equal(await place(shadeId), "wishlist, 0");
+    const off = await remove(shadeId, { offWishlist: true, confirmed: true });
+    assert.deepEqual([off.status, off.body.polish.status], [200, null]);
+    assert.equal(await row(shadeId), null);
   }
+  // A nail photo, which the page cannot see on the row, and a wear.
+  const seen = await catalogShade();
+  await put(seen, { status: "wishlist" });
+  const { rows } = await db.query(`SELECT inventory_item_id AS id FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`, [users.owner, seen]);
+  const image = await db.query(
+    `INSERT INTO image_asset (owner_type, owner_id, storage_url, checksum_sha256) VALUES ('user', $1, $2, $3) RETURNING image_id AS id`,
+    [users.owner, `https://blob.invalid/nail-photos/${RUN_ID}.jpg`, RUN_ID]
+  );
+  await db.query(`INSERT INTO inventory_nail_photo (inventory_item_id, image_id, content_type) VALUES ($1, $2, 'image/jpeg')`, [rows[0].id, image.rows[0].id]);
+  await db.query(
+    `INSERT INTO inventory_event (inventory_item_id, user_id, shade_id, event_type) VALUES ($1, $2, $3, 'used')`,
+    [rows[0].id, users.owner, seen]
+  );
+  assert.deepEqual((await remove(seen, { offWishlist: true })).body.details, ["photo", "worn"]);
+  await db.query(`DELETE FROM image_asset WHERE image_id = $1`, [image.rows[0].id]);
+
   // One that went on the wishlist before this was recorded, and was used up earlier.
   const usedUp = await catalogShade();
   await put(usedUp, { status: "owned", quantity: 1 });
@@ -282,7 +305,7 @@ dbTest("off the wishlist, details of a polish that was nowhere before are kept i
   await put(usedUp, { status: "wishlist" });
   await db.query(`DELETE FROM inventory_event WHERE event_type = 'wishlisted' AND shade_id = $1`, [usedUp]);
   await remove(usedUp, { offWishlist: true });
-  assert.equal(await place(usedUp), "archived, 1");
+  assert.equal(await place(usedUp), "archived, 1", "its archive record says where it was");
 
   // One the user had once, removed, and only wished for since: its old history stays without a row.
   await remove(usedUp, { confirmed: true });
@@ -303,6 +326,36 @@ dbTest("off the wishlist, details of a polish that was nowhere before are kept i
   const off = await remove(bare, { offWishlist: true });
   assert.deepEqual([off.status, off.body.polish.status], [200, null]);
   assert.equal(await row(bare), null);
+});
+
+dbTest("out of the wishlist or the archive a polish has one bottle, unless a new number is typed", async () => {
+  for (const from of ["archived", "wishlist"]) {
+    for (const to of ["owned", "destash"]) {
+      for (const [sent, after] of [
+        [{}, 1],
+        // What a client that writes from its row sends: the number the row kept.
+        [{ quantity: 3 }, 1],
+        [{ quantity: 2 }, 2],
+      ]) {
+        const shadeId = await catalogShade();
+        await put(shadeId, { status: from, quantity: 3 });
+        await put(shadeId, { status: to, ...sent });
+        assert.equal(await place(shadeId), `${to}, ${after}`, `${from} ${JSON.stringify(sent)}`);
+      }
+    }
+  }
+  // Archived with three, Rebuy, "I own it".
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "owned", quantity: 3 });
+  await put(shadeId, { status: "archived" });
+  await put(shadeId, { status: "wishlist" });
+  await put(shadeId, { status: "owned", quantity: 3 });
+  assert.equal(await place(shadeId), "owned, 1");
+  // Between owned and Destash the bottles stay.
+  await put(shadeId, { quantity: 4 });
+  await put(shadeId, { status: "destash", quantity: 4 });
+  await put(shadeId, { status: "owned" });
+  assert.equal(await place(shadeId), "owned, 4");
 });
 
 dbTest("the Undo of an add from the wishlist is not where the polish came from", async () => {

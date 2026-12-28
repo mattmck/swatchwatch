@@ -107,11 +107,8 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
   const nearDupeReportedRef = useRef<NearDupeVerdict | null>(null);
   /** The result of a save after which the next bottle starts by itself. */
   const advanceRef = useRef<CaptureVerdict | null>(null);
-  /**
-   * The names of the cards' saves (`saveId`), by scan, polish and what was tapped. The server counts a named
-   * save once, from the polish as it is then, so a retry is the same save and never one bottle more (#1039).
-   */
-  const cardSavesRef = useRef(new Map<string, string>());
+  /** The save of the card that has no answer yet (`nameSave`). */
+  const cardSaveRef = useRef<{ scan: number; shadeId: string; status: "owned" | "wishlist"; id: string } | null>(null);
   /** Marks the changes the card made itself (`notifyPolishChanged`). */
   const sourceRef = useRef({});
   /** The card whose save the saved line can undo. */
@@ -305,6 +302,30 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     }
   }
 
+  /**
+   * The name of the card's save (`saveId`). The server counts a named save once, from the polish as it is
+   * then, so a retry is the same save and never one bottle more (#1039). It is on the scan's shelf entry
+   * before the save is sent: a repeat from the shelf, or after a reload, is the same save too. The answer
+   * clears it.
+   */
+  function nameSave(shadeId: string, status: "owned" | "wishlist"): { saveId: string; retry: boolean; answered: () => void } {
+    const key = shelfRef.current.currentKey;
+    const entry = shelfRef.current.entries.find((e) => e.key === key);
+    // Without a known user there is no shelf to keep it on.
+    const mine = cardSaveRef.current?.scan === scanRef.current ? cardSaveRef.current : null;
+    const last = [mine, entry && { shadeId: entry.shadeId, ...entry.attempt }].find(
+      (save) => save?.id && save.shadeId === shadeId && save.status === status,
+    );
+    const saveId = last?.id ?? crypto.randomUUID();
+    cardSaveRef.current = { scan: scanRef.current, shadeId, status, id: saveId };
+    if (key) dispatchShelf({ type: "attempt", key, attempt: { id: saveId, status } });
+    const answered = () => {
+      if (cardSaveRef.current?.id === saveId) cardSaveRef.current = null;
+      if (key) dispatchShelf({ type: "attempt", key });
+    };
+    return { saveId, retry: last !== undefined, answered };
+  }
+
   /** The save of a bottle the user has left landed: its shelf entry shows it, its card is gone. */
   function markLateSave(key: string | null, acted: ShelfActed | undefined, quantity?: number) {
     if (key) dispatchShelf({ type: "acted", key, acted, quantity });
@@ -326,16 +347,14 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     try {
       const captureId = await ensureSession(session.barcode);
       dispatch({ type: "busy", busy: "finalizing" });
-      const saveKey = `${captureId}:${shadeId}:${another}`;
-      const tried = cardSavesRef.current.get(saveKey);
       // Only to say what the save did: a polish that was added elsewhere since the check keeps its count.
-      const before = another || tried ? null : await withTimeout(getPolish(shadeId), QUICK_REQUEST_TIMEOUT_MS);
-      const saveId = tried ?? crypto.randomUUID();
-      cardSavesRef.current.set(saveKey, saveId);
+      const before = another ? null : await withTimeout(getPolish(shadeId), QUICK_REQUEST_TIMEOUT_MS);
+      const { saveId, retry, answered } = nameSave(shadeId, "owned");
       const updated = await withTimeout(
         updatePolish(shadeId, { status: "owned", captureId, saveId, ...(another ? { addBottle: true } : {}) }),
         QUICK_REQUEST_TIMEOUT_MS,
       );
+      answered();
       notifyPolishChanged(updated, sourceRef.current);
       void loadSnapshot();
       verdictFunnel.outcome(verdict, "added");
@@ -346,7 +365,8 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
       const result = verdictAfterBottleAdd(verdict, updated);
       // "I didn't buy another" on the result card takes back this verdict's add.
       verdictFunnel.follows(result, verdict);
-      showSaved(result, addedText(before, updated));
+      // A retry finds the polish its first try added.
+      showSaved(result, addedText(retry ? null : before, updated));
     } catch (error) {
       // The user had moved on, or left by a link, while the add was on its way, and it failed:
       // nothing was saved.
@@ -434,10 +454,14 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
         scanDispatch(scan)({ type: "failed", error: "You own this one now, so it stays in your collection." });
         return;
       }
+      const captureId = await ensureSession(session.barcode);
+      dispatch({ type: "busy", busy: "wishlisting" });
+      const { saveId, answered } = nameSave(verdict.shadeId, "wishlist");
       const updated = await withTimeout(
-        updatePolish(verdict.shadeId, { status: "wishlist", captureId: session.captureId ?? undefined }),
+        updatePolish(verdict.shadeId, { status: "wishlist", captureId, saveId }),
         QUICK_REQUEST_TIMEOUT_MS,
       );
+      answered();
       // The API keeps an owned polish owned (#851): an Add whose answer was lost got there first (#916).
       if (updated.status === "owned") {
         void loadSnapshot();

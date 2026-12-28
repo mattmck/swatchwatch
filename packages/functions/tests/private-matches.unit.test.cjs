@@ -12,7 +12,7 @@ const {
   parsePrivateMatchBatchBody,
   runPrivateMatchBatch,
 } = require("../dist/lib/private-matches");
-const { retryDeadlocks } = require("../dist/functions/private-matches");
+const { retryDeadlocks } = require("../dist/lib/deadlocks");
 const { NailPhotosOnBothError } = require("../dist/lib/shade-review");
 
 const candidate = (over = {}) => ({

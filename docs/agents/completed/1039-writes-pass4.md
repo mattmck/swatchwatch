@@ -9,25 +9,26 @@
 | **B1** Undo of an archive | 3 bottles, Archived, Undo: 1 bottle | 3 bottles, the same status, no archive event left. The API puts back what it recorded with the archive, once, also for the edit form's "0 bottles", for Destash, and for a page or app that still sends `quantity: 1` |
 | **B2** old rows on `/polishes`, a polish's page and Looks | an owned polish went to the wishlist, or 3 bottles became 1 | nothing is written and the page says so; + counts from what there is |
 | the gap between the read and the write | a few milliseconds, everywhere | `expected` on `PUT` and `DELETE`: the API writes only while the polish is as it was read, else 409 with the polish as it is |
-| **B3** ♡ on, ♡ off | the row was deleted with notes, rating, tags and size | the polish is back where it was, with everything on it. A plain `DELETE` of a row with details is refused unless the user was asked |
+| **B3** ♡ on, ♡ off | the row was deleted with notes, rating, tags and size | the polish is back where it was, with everything on it; one that was nowhere before asks, naming what would go. A plain `DELETE` of a row with details is refused unless the user was asked |
 | **I1** Rapid Add, Add to collection | reset a count raised since the check | keeps it: "Already in your collection, you have 3 bottles" |
 | **I2** "I didn't buy another", tried again | overwrote a count set meanwhile | the scan's undo on the server, once by name; it takes one bottle off what there is now |
 | **I7** a color the user picked | "from the brand", "Brand's color" | "picked by you", "Color you picked"; the source of every color shown is named |
 | **M3** `finalize` | archived with 3 became 4 | wishlist and archived become exactly 1; owned and Destash gain one. It can be undone like any other save |
 | **M7** a polish's page | read in another order than drawn | one order, on a phone and on a computer |
 | **M11** the shelf's "I bought another" | no Undo; the card above went on saying 1 | Undo, also after a reload; the card changes with it |
-| **M12** Rapid Add | two "Start over"; "Finish" twice; the mode switch jumped | one "Start over"; the run ends with "End run"; the switch stays above the camera |
+| **M12** Rapid Add | two "Start over"; "Finish" twice; the mode switch jumped | one "Start over"; the run ends with "End run"; the switch has one place, directly under the camera card (above it, a small phone lost its shutter) |
 | **M24** a polish's page | three ways to log a mani | "Log today's mani" once, and one link for another day or more polishes |
 
 The rules are in `docs/agents/inventory-and-wear.md` ("Writes that lose nothing") and `docs/agents/capture-barcodes-bottle.md`.
 
 ## Decisions made here
 
-- **Off the wishlist means back where it was,** and that is recorded: a move to the wishlist writes an `inventory_event` `wishlisted` with the status and count from before. No migration. For a row from before this, details or history send it to Archived; that loses nothing.
+- **Off the wishlist means back where it was,** and that is recorded: a move to the wishlist writes an `inventory_event` `wishlisted` with the status and count from before. No migration. A row from before this has its archive event, which says that it was archived; one with neither and with something on it asks first.
 - **The server restores, the client only asks.** So an old page's Undo is right as well.
+- **Out of the wishlist or the archive is one bottle,** on the web and on the server, also for "I own it" and Rebuy, and for a client that sends the count the row kept. Only an Undo brings the earlier count back.
 - **A changed count is no conflict for + and −.** The change is made again from the new count, up to three times.
 - **`finalize` writes no note any more.** "Added via Rapid Add capture" stood in the user's own notes, and would now have kept the row from being removed.
-- **Rapid Add counts on the server.** Every save of the card and the shelf has a name (`saveId`), as inventory mode's had.
+- **Rapid Add counts on the server.** Every Add and Wishlist of the card and the shelf has a name (`saveId`), as inventory mode's saves had, and the name is on the shelf entry before the save is sent.
 
 ## One helper instead of two
 

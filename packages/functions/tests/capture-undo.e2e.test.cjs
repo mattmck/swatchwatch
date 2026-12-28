@@ -203,6 +203,73 @@ dbTest("I didn't buy another takes one bottle off whatever was set since, once (
   assert.deepEqual(await row(archived), { status: "archived", quantity: 2 });
 });
 
+const bought = async (shadeId) => {
+  const [captureId, saveId] = [await startScan(), randomUUID()];
+  assert.equal((await put(shadeId, { status: "owned", addBottle: true, captureId, saveId })).status, 200);
+  return captureId;
+};
+const notBought = (captureId, more) =>
+  call("capture-undo", {
+    params: { captureId },
+    body: { takeOneBottle: true, ...more },
+    headers: { "content-type": "application/json" },
+  });
+
+dbTest("two scans that each counted a bottle are both taken back, in any order (#1039)", async () => {
+  for (const order of [[0, 1], [1, 0]]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status: "owned", quantity: 1 });
+    const scans = [await bought(shadeId), await bought(shadeId)];
+    assert.equal((await row(shadeId)).quantity, 3);
+    for (const index of order) assert.equal((await notBought(scans[index])).status, 200);
+    assert.deepEqual(await row(shadeId), { status: "owned", quantity: 1 });
+  }
+});
+
+dbTest("a save without an answer counts nothing once the scan was undone (#1039)", async () => {
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "owned", quantity: 1 });
+  const captureId = await bought(shadeId);
+  const pendingSaveId = randomUUID();
+  assert.equal((await notBought(captureId, { pendingSaveId })).status, 200);
+  const late = await put(shadeId, { status: "owned", addBottle: true, captureId, saveId: pendingSaveId });
+  assert.deepEqual([late.status, late.body.code], [409, "save_taken_back"]);
+  assert.deepEqual(await row(shadeId), { status: "owned", quantity: 1 });
+  assert.equal((await notBought(captureId, { pendingSaveId: "z" })).status, 400);
+});
+
+dbTest("inventory mode's undo, then the shelf's: both bottles of the scan go (#1039)", async () => {
+  const shadeId = await catalogShade();
+  const captureId = await startScan();
+  await db.query(`UPDATE capture_session SET matched_shade_id = $2 WHERE capture_uuid = $1`, [captureId, shadeId]);
+  const { transaction } = require("../dist/lib/db");
+  const { autoAddScan, undoAutoAdd } = require("../dist/lib/capture-auto-add");
+  const scan = { userId: users.owner, captureId };
+  await transaction((client) => autoAddScan(client, { ...scan, shadeId, available: true }));
+  await put(shadeId, { status: "owned", addBottle: true, captureId, saveId: randomUUID() });
+  assert.equal((await row(shadeId)).quantity, 2);
+  assert.equal((await transaction((client) => undoAutoAdd(client, scan))).response.result, "one_less");
+  assert.deepEqual((await notBought(captureId)).body.restored, null);
+  assert.equal(await row(shadeId), null);
+});
+
+dbTest("I didn't buy another keeps what the barcode means (#1039)", async () => {
+  const learned = async (shadeId) =>
+    (await db.query(`SELECT 1 FROM user_shade_barcode WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId])).rows.length;
+  for (const [takeOneBottle, left] of [[true, 1], [false, 0]]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status: "owned", quantity: 1 });
+    const captureId = await startScan();
+    const body = { shadeId: String(shadeId), brand: BRAND, name: "x", color: "", addBottle: true, captureId, barcode: GTIN, barcodeFormat: "ean_13" };
+    assert.equal((await call("polishes-create", { body })).status, 201);
+    assert.deepEqual([(await row(shadeId)).quantity, await learned(shadeId)], [2, 1]);
+    const headers = { "content-type": "application/json" };
+    assert.equal((await call("capture-undo", { params: { captureId }, body: { takeOneBottle }, headers })).status, 200);
+    assert.deepEqual([(await row(shadeId)).quantity, await learned(shadeId)], [1, left]);
+    await db.query(`DELETE FROM user_shade_barcode WHERE user_id = $1`, [users.owner]);
+  }
+});
+
 dbTest("a late repeat of the undo leaves a bottle that was added again", async () => {
   const shadeId = await catalogShade();
   const captureId = await startScan();

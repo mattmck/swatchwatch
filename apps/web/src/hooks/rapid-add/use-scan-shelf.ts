@@ -258,7 +258,7 @@ export function useScanShelf(scan: BottleScan) {
     trackShelf("undo", entry);
     try {
       const { captureId } = entry;
-      const undone = await withTimeout(undoCaptureSave(captureId, { takeOneBottle: true }), QUICK_REQUEST_TIMEOUT_MS);
+      const undone = await withTimeout(undoCaptureSave(captureId, { takeOneBottle: true, pendingSaveId: entry.attempt?.id }), QUICK_REQUEST_TIMEOUT_MS);
       const { restored, shadeDeleted } = undone;
       dispatchShelf({ type: "undone", captureId, restored, shadeDeleted });
       setShelfNote({ key: entry.key, text: undoneText(restored) });

@@ -321,8 +321,8 @@ async function fakeQuery(via, sql, params = []) {
     const rows = visibleInventory(boundUserId(text, params), Number(params[1])).map((item) => ({
       inventoryItemId: item.inventoryItemId,
       status: item.status ?? "owned",
-      details: item.notes !== null || item.rating !== null,
-      history: false,
+      details: [item.notes !== null && "notes", item.rating !== null && "rating"].filter(Boolean),
+      archived: false,
     }));
     return { rows, rowCount: rows.length };
   }

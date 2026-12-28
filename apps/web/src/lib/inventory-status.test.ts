@@ -29,8 +29,10 @@ describe("quantityChangeUpdate", () => {
     assert.deepEqual(quantityChangeUpdate({ status: "wishlist", quantity: 0 }, 1), { quantity: 1, status: "owned" });
   });
 
-  it("adding an archived polish keeps its bottle count (at least one)", () => {
-    assert.deepEqual(quantityChangeUpdate({ status: "archived", quantity: 2 }, 1), { quantity: 2, status: "owned" });
+  it("adding an archived or wishlist polish is one bottle, whatever count it kept (#1039); one in Destash keeps its own", () => {
+    assert.deepEqual(quantityChangeUpdate({ status: "archived", quantity: 2 }, 1), { quantity: 1, status: "owned" });
+    assert.deepEqual(quantityChangeUpdate({ status: "wishlist", quantity: 3 }, 1), { quantity: 1, status: "owned" });
+    assert.deepEqual(quantityChangeUpdate({ status: "destash", quantity: 2 }, 1), { quantity: 2, status: "owned" });
   });
 
   it("increments and decrements owned polishes", () => {

@@ -349,7 +349,7 @@ export default function PolishDetailClient({
     if (!polish) return;
     const confirmed = await confirm({
       title: `Remove ${polish.brand} ${polish.name}?`,
-      description: "Your notes and rating for it go too.",
+      description: "Everything you wrote on it is deleted for good, and your nail photo of it.",
       confirmLabel: "Remove",
       destructive: true,
     });

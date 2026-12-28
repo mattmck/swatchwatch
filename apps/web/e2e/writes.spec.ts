@@ -155,6 +155,32 @@ test.describe("on the list and the polish's page", () => {
     await expect(card.getByText("Archived", { exact: true })).toBeVisible();
   });
 
+  test("♡ off asks before it deletes what was written on a wishlist polish, and Keep it keeps it", async ({ page, request }) => {
+    await elsewhere(request, { status: "wishlist", notes: "for spring", rating: 4 });
+    const card = await openCard(page);
+    const heart = card.getByRole("button", { name: /^Remove .* from wishlist/ });
+    const question = page.getByRole("dialog");
+    await heart.click();
+    await expect(question).toContainText("Your rating and notes for it are deleted for good.");
+    await question.getByRole("button", { name: "Keep it" }).click();
+    await expect(question).toHaveCount(0);
+    await expect(heart).toBeEnabled();
+    expect(await row()).toMatchObject({ status: "wishlist", notes: "for spring", rating: 4 });
+    await heart.click();
+    await question.getByRole("button", { name: "Remove" }).click();
+    await expect.poll(place).toBe(null);
+  });
+
+  test("archived with three bottles, Rebuy, then Add is one bottle", async ({ page, request }) => {
+    await elsewhere(request, { status: "owned", quantity: 3 });
+    await elsewhere(request, { status: "archived" });
+    await openPolish(page);
+    await page.getByRole("button", { name: "Rebuy" }).click();
+    await expect.poll(place).toBe("wishlist, 3");
+    await page.getByRole("button", { name: "Add to collection" }).click();
+    await expect.poll(place).toBe("owned, 1");
+  });
+
   test("the page reads in the order it is drawn in, and logs a mani from one button", async ({ page, request }) => {
     await elsewhere(request, { status: "owned", quantity: 1 });
     await openPolish(page);

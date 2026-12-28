@@ -1033,10 +1033,10 @@ for (const [size, use] of Object.entries({
       await page.goto(`/polishes/detail/?id=${red.id}`);
       await expect(page.getByRole("heading", { name: red.name })).toBeVisible();
       const button = page.getByRole("button", { name: `Log today's mani with ${nameOf(red)}` });
-      const history = page.getByTestId("wear-history");
-      // One in the header and one in the empty wear card, which goes once a mani is logged.
-      await expect(button).toHaveCount(2);
-      await history.getByRole("button", { name: "Log today's mani" }).dblclick();
+      // One, at the top; the wear card leads to the form for anything else (#1039).
+      await expect(button).toHaveCount(1);
+      await expect(page.getByTestId("wear-history").getByRole("link", { name: "Log another day, or with more polishes" })).toBeVisible();
+      await button.dblclick();
       await expect(page.getByText("Logged today's mani")).toBeVisible();
       await expect(button).toHaveCount(1);
       await button.click();

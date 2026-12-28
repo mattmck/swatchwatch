@@ -315,7 +315,8 @@ export type ShelfAction =
   | { type: "hold_state"; key: string; state: ShelfHold["state"] }
   /** An answer turned the bottle into another question (or a finished one); it keeps its key and times. */
   | { type: "replaced"; key: string; entry: ShelfEntry }
-  | { type: "attempt"; key: string; attempt: ShelfAttempt }
+  /** Without an `attempt`: it was answered. */
+  | { type: "attempt"; key: string; attempt?: ShelfAttempt }
   /** Another tab changed the stored shelf. */
   | { type: "synced"; entries: ShelfEntry[] }
   | { type: "hydrated"; entries: ShelfEntry[] }
@@ -413,6 +414,8 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
           verdict: entry.verdict === "not_found" ? incoming.verdict : entry.verdict,
           captureId: incoming.captureId ?? entry.captureId,
         };
+        // A save without an answer was of the polish the entry was then.
+        if (incoming.shadeId && incoming.shadeId !== entry.shadeId) delete next.attempt;
         for (const field of ["shadeId", "display", "hex", "finishes", "quantity", "brand", "shadeName"] as const) {
           if (incoming[field] !== undefined) (next as unknown as Record<string, unknown>)[field] = incoming[field];
         }
@@ -441,6 +444,8 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         const next: ShelfEntry = { ...current };
         delete next.acted;
         delete next.quantity;
+        // The undo closed its name too: the next save needs one of its own.
+        delete next.attempt;
         if (restored?.status === "wishlist") next.verdict = "wishlist";
         if (restored?.status === "owned") Object.assign(next, { verdict: "owned", quantity: restored.quantity });
         if (action.shadeDeleted) {

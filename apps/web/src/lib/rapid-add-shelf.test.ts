@@ -468,6 +468,16 @@ describe("taking back a bottle from the shelf (#1039)", () => {
     assert.deepEqual(shelfQuickActions(again), ["undo", "bought_another"]);
   });
 
+  it("names the next save anew after an undo, and after the scan turned out to be another polish", () => {
+    const attempt = { id: "z", status: "owned" as const };
+    const undone = { type: "undone", captureId: CAPTURE, restored: null, shadeDeleted: false } as const;
+    assert.equal(shelfReducer(state({ ...counted, attempt }), undone).entries[0].attempt, undefined);
+    const seen = (shadeId: string) =>
+      shelfReducer(state({ ...counted, attempt }), { type: "verdict_updated", key: "a", entry: { ...counted, shadeId } }).entries[0].attempt;
+    assert.deepEqual([seen("7"), seen("8")], [attempt, undefined]);
+    assert.equal(shelfReducer(state({ ...counted, attempt }), { type: "attempt", key: "a" }).entries[0].attempt, undefined);
+  });
+
   it("shows the count that is left, with nothing more to undo", () => {
     const restored = { status: "owned", quantity: 2 };
     const undone = shelfReducer(state(counted), { type: "undone", captureId: CAPTURE, restored, shadeDeleted: false }).entries[0];

@@ -150,8 +150,34 @@ describe("changeFreshPolish", () => {
     const keeps = { ...api, deletePolish: async () => ({ message: "", id: "70", polish: kept }) };
     const now = await changeFreshPolish(wished, unwish, { api: keeps });
     assert.equal(now, kept);
-    assert.equal(offWishlistMessage(now)?.description, "OPI Big Apple Red is kept in Archived, with everything on it.");
+    assert.equal(offWishlistMessage(now)?.description, "OPI Big Apple Red is archived again, with everything on it.");
     assert.equal(offWishlistMessage(polish({ status: null })), null);
+  });
+
+  it("asks before the ♡ takes what the user wrote, names it, and leaves the polish alone on a no", async () => {
+    const wished = polish({ status: "wishlist", quantity: 0, notes: "for spring" });
+    const unwish = (now: Polish) => collectionActionRequest(now, { kind: "remove-from-wishlist" });
+    const sent: object[] = [];
+    const { api } = server(wished);
+    const guarded = {
+      ...api,
+      deletePolish: async (_id: string | number, how: { confirmed?: boolean } = {}) => {
+        sent.push(how);
+        if (!how.confirmed) throw new ApiError(409, "no", { code: "polish_has_details", details: ["notes", "photo"] });
+        return { message: "", id: "70" };
+      },
+    };
+    const asked: unknown[] = [];
+    const answer = (yes: boolean) => async (_polish: unknown, details: readonly string[]) => {
+      asked.push(details);
+      return yes;
+    };
+    assert.equal(await changeFreshPolish(wished, unwish, { api: guarded, ask: answer(false) }), wished);
+    assert.equal(sent.length, 1);
+    assert.equal((await changeFreshPolish(wished, unwish, { api: guarded, ask: answer(true) })).status, null);
+    assert.deepEqual(asked, [["notes", "photo"], ["notes", "photo"]]);
+    const expected = { status: "wishlist", quantity: 0, updatedAt: wished.updatedAt };
+    assert.deepEqual(sent.at(-1), { offWishlist: true, confirmed: true, expected });
   });
 
   it("removes a wishlist polish for good only when the user was asked", async () => {
@@ -252,6 +278,43 @@ describe("changeFreshPolish, when the answer is lost", () => {
     // An answer is an answer.
     const refused = new ApiError(400, "no");
     await assert.rejects(changeFreshPolish(owned, more, { api: losing({ ...owned, quantity: 2, updatedAt: later }, refused) }), refused);
+  });
+
+  it("counts once when neither the answer nor the second look got through, and the user taps again", async () => {
+    let row = polish({ id: "lost", status: "owned", quantity: 3 });
+    let down = false;
+    const api = {
+      getPolish: async () => {
+        if (down) throw lost;
+        return row;
+      },
+      updatePolish: async (_id: string | number, { quantity, status }: PolishUpdateRequest) => {
+        row = { ...row, quantity, status, updatedAt: `${row.updatedAt}+` };
+        if (row.quantity === 2) {
+          down = true;
+          throw lost;
+        }
+        return row;
+      },
+      deletePolish: () => Promise.reject(lost),
+      getNailPhoto: async () => ({ photo: null }),
+    };
+    const shown = row;
+    const less = (now: Polish) => ({ method: "update" as const, body: quantityChangeUpdate(now, -1) });
+    await assert.rejects(changeFreshPolish(shown, less, { api }), lost);
+    down = false;
+    // The row went back to three, so this tap is the same one.
+    assert.equal((await changeFreshPolish(shown, less, { api })).quantity, 2);
+    // Now it shows two, and one more goes.
+    assert.equal((await changeFreshPolish(row, less, { api })).quantity, 1);
+  });
+
+  it("does not take another change for a tried date that was not saved", async () => {
+    const noted = { ...owned, notes: "from Angela", updatedAt: later };
+    const tried = () => ({ method: "update" as const, body: { triedAt: "2026-01-01" } });
+    await assert.rejects(changeFreshPolish(owned, tried, { api: losing(noted) }), PolishChangedError);
+    const saved = { ...owned, triedAt: "2026-01-01T00:00:00.000Z", updatedAt: later };
+    assert.equal(await changeFreshPolish(owned, tried, { api: losing(saved) }), saved);
   });
 
   it("shows the polish as it is when something else was written since", async () => {

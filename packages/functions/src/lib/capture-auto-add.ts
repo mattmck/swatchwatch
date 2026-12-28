@@ -8,6 +8,7 @@ import type {
 } from "swatchwatch-shared";
 import type { EndedCaptureSession } from "./capture-failure";
 import { LOCK_ROW_SQL, ROW_UNTOUCHED_SQL } from "./capture-review-save";
+import { rebaseSaveUndo } from "./capture-undo";
 import {
   CaptureSessionNotFoundError,
   CaptureSessionStateError,
@@ -214,6 +215,7 @@ export async function undoAutoAdd(
        WHERE inventory_item_id = $1::bigint AND user_id = $2`,
       [autoAdd.inventoryItemId, userId]
     );
+    await rebaseSaveUndo(client, { session, userId, shadeId: Number(row.shadeId) });
     return answer("one_less", row.quantity - 1, Number(row.shadeId));
   }
   return answer("kept", row.quantity);
