@@ -1,9 +1,11 @@
 /** The polish screen's own writes (#1043): the bottle count on "Edit details", and taking a polish off the wishlist. */
-import { answerQuestions, answerWith, offline, render, unmount, type Api, type Rendered } from "./render";
-import { BASE, inApp, page, polish } from "./fixtures";
+import { answerQuestions, answerWith, offline, refusal, render, unmount, type Api, type Rendered } from "./render";
+import { collectionOf, inApp } from "./fixtures";
 import assert from "node:assert/strict";
 import { afterEach, describe, it, mock } from "node:test";
-import type { Polish, PolishUpdateRequest } from "swatchwatch-shared";
+import { act } from "react";
+import type { Polish } from "swatchwatch-shared";
+import { updatePolish } from "@/api/client";
 import PolishDetailScreen from "@/app/(app)/polishes/[id]";
 
 afterEach(async () => {
@@ -11,19 +13,7 @@ afterEach(async () => {
   mock.restoreAll();
 });
 
-function open(first: Partial<Polish>) {
-  let stored = polish("1", "#C0392B", { inventoryItemId: "1", quantity: 2, ...first });
-  const api: Api = {
-    ...BASE,
-    "GET /polishes/1": () => stored,
-    "GET /polishes/1/dupes": { dupeCount: 0, dupes: [] },
-    "PUT /polishes/1": (_url: URL, body: unknown) => (stored = { ...stored, ...(body as PolishUpdateRequest) } as Polish),
-    "GET /manicures": { manicures: [], total: 0 },
-    "GET /inventory/": { photo: null },
-    "GET /polishes?category=color": page([]),
-  };
-  return { api, now: () => stored, become: (next: Partial<Polish>) => void (stored = { ...stored, ...next }) };
-}
+const open = collectionOf;
 const start = async (api: Api) => {
   const screen = await render(inApp(PolishDetailScreen), { api, params: { id: "1" } });
   await screen.press("Edit details");
@@ -47,7 +37,20 @@ describe("the bottle count on Edit details", () => {
     assert.match(screen.text(), /Details saved\./);
   });
 
-  it("does not replace a count set on another device: the draft stays, and says how many there are", async () => {
+  it("nor does a count in Destash: the sheet says how many there are, shows them, and the next Save leaves them", async () => {
+    const { api, now, become } = open({ status: "destash", quantity: 2 });
+    const screen = await start(api);
+    await screen.type("Notes", "two coats");
+    await screen.press("One more bottle");
+    become({ quantity: 5 });
+    await screen.press("Save");
+    assert.match(screen.text(), /You have 5 bottles in Destash now: it was changed somewhere else, so nothing was saved\. Check the number/);
+    assert.doesNotMatch(screen.text(), /is marked for destash now/);
+    await screen.press("Save");
+    assert.deepEqual([puts(screen), now().status, now().quantity, now().notes], [[undefined], "destash", 5, "two coats"]);
+  });
+
+  it("does not replace a count set on another device: the notes stay, and the box shows how many there are", async () => {
     const { api, now, become } = open({});
     const screen = await start(api);
     await screen.type("Notes", "two coats");
@@ -57,8 +60,9 @@ describe("the bottle count on Edit details", () => {
     assert.deepEqual([puts(screen), now().quantity], [[], 5]);
     assert.match(screen.text(), /You have 5 bottles now: it was changed somewhere else, so nothing was saved\./);
     assert.equal(screen.valueOf("Notes"), "two coats");
+    await screen.press("One more bottle");
     await screen.press("Save");
-    assert.deepEqual([puts(screen), now().quantity], [[3], 3], "now it was meant");
+    assert.deepEqual([puts(screen), now().quantity], [[6], 6], "typed over the number there is, it is meant");
   });
 
   it("a polish archived meanwhile gets no bottles back, and the notes can still be saved", async () => {
@@ -112,6 +116,95 @@ describe("the bottle count on Edit details", () => {
   });
 });
 
+describe("the status on Edit details", () => {
+  const NOTE = /This polish held no bottles\. Starting at 1; change it if you have more\./;
+
+  it("from the archive to the collection: starts at one bottle, says so, and saves what is shown", async () => {
+    const { api, now } = open({ status: "archived", quantity: 3 });
+    const screen = await start(api);
+    assert.equal(screen.button("One more bottle") === undefined, true, "archived holds no bottles");
+    await screen.press("Owned");
+    assert.match(screen.text(), NOTE);
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity], ["owned", 1]);
+    assert.match(screen.text(), /Details saved\. In your collection, 1 bottle\./);
+  });
+
+  it("the very count it kept, typed, is saved as typed", async () => {
+    const { api, now } = open({ status: "wishlist", quantity: 2 });
+    const screen = await start(api);
+    await screen.press("Owned");
+    await screen.press("One more bottle");
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity], ["owned", 2]);
+    assert.equal(screen.bodies("PUT /polishes/1")[0].quantityTyped, true);
+  });
+
+  it("from Destash to the collection keeps its bottles, without the note", async () => {
+    const { api, now } = open({ status: "destash", quantity: 3 });
+    const screen = await start(api);
+    await screen.press("Owned");
+    assert.doesNotMatch(screen.text(), NOTE);
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity], ["owned", 3]);
+  });
+
+  it("does not offer the wishlist for an owned polish, as its buttons do not", async () => {
+    const screen = await start(open({}).api);
+    assert.ok(screen.button("Archived"));
+    assert.equal(screen.button("Wishlist") === undefined, true);
+  });
+
+  it("bought elsewhere while Rebuy was chosen here: it is not moved, now or on the next Save", async () => {
+    const { api, now, become } = open({ status: "archived", quantity: 0 });
+    const screen = await start(api);
+    await screen.press("Wishlist");
+    become({ status: "owned", quantity: 2 });
+    await screen.press("Save");
+    assert.match(screen.text(), /You have 2 bottles now: it was changed somewhere else, so nothing was saved\./);
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity, puts(screen).length], ["owned", 2, 0]);
+  });
+
+  it("bought elsewhere while the sheet is open: the draft goes on from that, and a note does not take it back to the wishlist", async () => {
+    const { api, now } = open({ status: "wishlist", quantity: 0, rating: 2 });
+    const screen = await start(api);
+    await screen.type("Notes", "two coats");
+    await act(async () => void (await updatePolish("1", { status: "owned", quantity: 2, rating: 5 })));
+    assert.ok(screen.button("One more bottle"), "the sheet shows it as owned");
+    assert.match(screen.text(), /You have 2 bottles now: it was changed somewhere else/);
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity, now().notes, now().rating], ["owned", 2, "two coats", 5]);
+    assert.deepEqual(screen.bodies("PUT /polishes/1").map((body) => [body.status, body.rating]).at(-1), [undefined, undefined]);
+  });
+
+  it("changed under every try: the draft is over the polish as it is, not as it was", async () => {
+    const { api, now, meanwhile } = open({ quantity: 2 });
+    const screen = await start(api);
+    await screen.type("Notes", "two coats");
+    meanwhile({ quantity: 3 }, { quantity: 4 }, { quantity: 5 });
+    await screen.press("Save");
+    assert.match(screen.text(), /is being changed somewhere else/);
+    await screen.press("Cancel");
+    assert.equal(now().quantity, 5);
+    assert.match(screen.text(), /5 bottles/);
+  });
+
+  it("saved without an answer: the next Save goes on from it", async () => {
+    const { api, now } = open({ status: "archived", quantity: 3 });
+    const screen = await start(api);
+    await screen.press("Owned");
+    losesAnswers(api, now);
+    await screen.press("Save");
+    assert.match(screen.text(), /Can't reach SwatchWatch/);
+    answerWith(api);
+    await screen.press("One more bottle");
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity], ["owned", 2]);
+    assert.doesNotMatch(screen.text(), /somewhere else/);
+  });
+});
+
 describe("I own it", () => {
   it("on a polish that was archived with three bottles and wanted again is one bottle", async () => {
     const { api, now } = open({ status: "archived", quantity: 3 });
@@ -119,7 +212,7 @@ describe("I own it", () => {
     await screen.press("Rebuy (wishlist)");
     await screen.press("I own it");
     assert.deepEqual([now().status, now().quantity], ["owned", 1]);
-    assert.match(screen.text(), /1 bottle/);
+    assert.match(screen.text(), /In your collection, 1 bottle\./, "says what was saved");
   });
 
   it("\"Own it again\" on an archived one too; Keep on one for destash keeps its bottles", async () => {
@@ -133,68 +226,219 @@ describe("I own it", () => {
   });
 });
 
+describe("a change made elsewhere between the read and the write", () => {
+  const show = (server: ReturnType<typeof open>) => render(inApp(PolishDetailScreen), { api: server.api, params: { id: "1" } });
+
+  it("Add to wishlist on a polish bought meanwhile: refused, not sent again, and the page shows what is there", async () => {
+    const server = open({ status: null, quantity: 0 });
+    const screen = await show(server);
+    server.meanwhile({ status: "owned", quantity: 3 });
+    await screen.press("Add to wishlist");
+    assert.deepEqual([server.now().status, server.now().quantity], ["owned", 3]);
+    assert.equal(screen.bodies("PUT /polishes/1").length, 1);
+    assert.match(screen.text(), /Shade 1 is already in your collection, so nothing was changed\./);
+    assert.match(screen.text(), /3 bottles/);
+    assert.ok(screen.button("Destash"));
+  });
+
+  it("Destash on a polish whose count was changed meanwhile: done again from the new count, which is kept", async () => {
+    const server = open({ quantity: 2 });
+    const screen = await show(server);
+    server.meanwhile({ quantity: 5 });
+    await screen.press("Destash");
+    assert.deepEqual([server.now().status, server.now().quantity], ["destash", 5]);
+    assert.deepEqual(screen.bodies("PUT /polishes/1").map(({ quantity, expected }) => [quantity, (expected as Polish).quantity]), [[2, 2], [5, 5]]);
+  });
+
+  it("a polish that changes under every try: nothing is written, the page says so and shows it as it is", async () => {
+    const server = open({ quantity: 2 });
+    const screen = await show(server);
+    server.meanwhile({ quantity: 3 }, { quantity: 4 }, { quantity: 5 });
+    await screen.press("Destash");
+    assert.deepEqual([server.now().status, server.now().quantity, screen.bodies("PUT /polishes/1").length], ["owned", 5, 3]);
+    assert.match(screen.text(), /Shade 1 is being changed somewhere else, so nothing was changed here\. Try again\./);
+    assert.match(screen.text(), /5 bottles/);
+  });
+
+  it("the API says that it was changed, and not to what: said as a failure, and not sent again", async () => {
+    const server = open({ quantity: 2 });
+    const screen = await show({ ...server, api: { ...server.api, "PUT /polishes/1": refusal(409, { error: "This polish was changed somewhere else, so nothing was changed.", code: "polish_changed" }) } });
+    await screen.press("Destash");
+    assert.equal(screen.bodies("PUT /polishes/1").length, 1);
+    assert.match(screen.text(), /This polish was changed somewhere else, so nothing was changed\./);
+    assert.match(screen.text(), /2 bottles/);
+  });
+
+  it("a count typed on Edit details is not written over one set meanwhile", async () => {
+    const server = open({});
+    const screen = await start(server.api);
+    await screen.press("One more bottle");
+    server.meanwhile({ quantity: 5 });
+    await screen.press("Save");
+    assert.equal(server.now().quantity, 5);
+    assert.match(screen.text(), /You have 5 bottles now: it was changed somewhere else, so nothing was saved\./);
+  });
+
+  it("notes typed on Edit details are saved all the same, and the count set meanwhile stays", async () => {
+    const server = open({});
+    const screen = await start(server.api);
+    await screen.type("Notes", "two coats");
+    server.meanwhile({ quantity: 5 });
+    await screen.press("Save");
+    assert.deepEqual([server.now().quantity, server.now().notes], [5, "two coats"]);
+    assert.match(screen.text(), /Details saved\./);
+    assert.match(screen.text(), /5 bottles/);
+  });
+});
+
 describe("Remove from wishlist", () => {
   const BARE = { status: "wishlist", quantity: 0 } as const;
-  /** `change`: what another device did after the screen was drawn. */
-  async function removal(first: Partial<Polish>, options: { answers?: boolean[]; photo?: unknown; change?: Partial<Polish> } = {}) {
-    const asked = answerQuestions(...(options.answers ?? [false]));
-    const { api, now, become } = open({ ...BARE, ...first });
-    let deleted = false;
-    const screen = await render(inApp(PolishDetailScreen), {
-      api: {
-        ...api,
-        "GET /polishes/1": () => (deleted ? { ...now(), status: null, inventoryItemId: undefined } : now()),
-        "GET /inventory/": options.photo ?? { photo: null },
-        "DELETE /polishes/1": () => ((deleted = true), { id: 1 }),
-      },
-      params: { id: "1" },
-    });
-    become(options.change ?? {});
+  const deletes = (screen: Rendered) => screen.bodies("DELETE /polishes/1").map(({ expected: _expected, ...how }) => how);
+  async function removal(first: Partial<Polish>, { answers = [false], prepare, ...options }: { answers?: boolean[]; prepare?: (server: ReturnType<typeof open>) => void } & Parameters<typeof open>[1] = {}) {
+    const asked = answerQuestions(...answers);
+    const server = open({ ...BARE, ...first }, options);
+    const screen = await render(inApp(PolishDetailScreen), { api: server.api, params: { id: "1" } });
+    prepare?.(server);
     await screen.press("Remove from wishlist");
-    return { screen, asked, now, become, deletes: screen.bodies("DELETE /polishes/1"), isDeleted: () => deleted };
+    return { ...server, screen, asked };
   }
 
+  it("owned, wished for, ♡ off: back in the collection with its bottles, and the page says so", async () => {
+    // The app has no button from the collection to the wishlist: that was the web.
+    const { now, screen, asked } = await removal({ quantity: 3, notes: "Wedding polish", rating: 5 }, { from: { status: "owned", quantity: 3 } });
+    assert.deepEqual([now().status, now().quantity, now().notes, now().rating], ["owned", 3, "Wedding polish", 5]);
+    assert.match(screen.text(), /Back in your collection, 3 bottles\. Shade 1 is off your wishlist, with everything on it\./);
+    assert.deepEqual([asked, deletes(screen), screen.bodies("PUT /polishes/1")], [[], [{ offWishlist: true }], []]);
+    assert.ok(screen.button("Archive (used up)"));
+  });
+
+  it("one that was marked for destash goes back there", async () => {
+    const { now, screen } = await removal({}, { from: { status: "destash", quantity: 1 } });
+    assert.deepEqual([now().status, now().quantity], ["destash", 1]);
+    assert.match(screen.text(), /Back in Destash, 1 bottle\./);
+  });
+
+  it("archived with no bottles and nothing written on it, wished for on another device: back in the archive", async () => {
+    const { now, screen, asked } = await removal({}, { from: { status: "archived", quantity: 0 } });
+    assert.equal(now().status, "archived");
+    assert.deepEqual(asked, []);
+    assert.match(screen.text(), /Back in your archive\. Shade 1 is off your wishlist/);
+    assert.ok(screen.button("Own it again"));
+  });
+
+  it("a slip on Rebuy is undone", async () => {
+    const { api, now } = open({ status: "archived", quantity: 0 });
+    const screen = await render(inApp(PolishDetailScreen), { api, params: { id: "1" } });
+    await screen.press("Rebuy (wishlist)");
+    assert.equal(now().status, "wishlist");
+    await screen.press("Remove from wishlist");
+    assert.equal(now().status, "archived");
+  });
+
   it("a bare one goes without a question", async () => {
-    const { asked, isDeleted, screen } = await removal({});
-    assert.deepEqual([asked, isDeleted()], [[], true]);
+    const { asked, now, screen } = await removal({});
+    assert.deepEqual([asked, now().status], [[], null]);
     assert.match(screen.text(), /Removed from your wishlist\./);
+    assert.ok(screen.button("Add to wishlist"));
+  });
+
+  it("a kept count or a wear is no proof that it was archived: the API decides", async () => {
+    const { asked, now, screen } = await removal({ quantity: 3, wearCount: 2, lastWornAt: "2026-05-01" }, { answers: [true] });
+    assert.match(asked[0], /Your mani log keeps the times you wore it\./);
+    assert.equal(now().status, null);
+    assert.deepEqual(screen.bodies("PUT /polishes/1"), []);
   });
 
   const DETAILS: [string, Partial<Polish>][] = [
-    ["rating", { rating: 5 }],
-    ["notes", { notes: "Wedding polish" }],
-    ["tags", { tags: ["fave"] }],
-    ["size", { size: "15 ml" }],
-    ["price", { purchasePrice: 0 }],
-    ["purchase date", { purchaseDate: "2026-01-02" }],
-    ["tried date", { triedAt: "2026-01-02T00:00:00.000Z" }],
+    ["rating for it is", { rating: 5 }],
+    ["notes for it are", { notes: "Wedding polish" }],
+    ["tags for it are", { tags: ["fave"] }],
+    ["size for it is", { size: "15 ml" }],
+    ["price for it is", { purchasePrice: 0 }],
+    ["purchase date for it is", { purchaseDate: "2026-01-02" }],
+    ["tried date for it is", { triedAt: "2026-01-02T00:00:00.000Z" }],
   ];
-  for (const [name, detail] of DETAILS) {
-    it(`asks before "${name}" goes, and "no" deletes nothing`, async () => {
-      const { asked, isDeleted } = await removal(detail);
-      assert.equal(asked.length, 1);
-      assert.match(asked[0], /^Remove Shade 1 from your wishlist\?\n\nYour /);
-      assert.ok(asked[0].includes(`Your ${name} for it go`));
-      assert.equal(isDeleted(), false);
+  for (const [words, detail] of DETAILS) {
+    it(`"Your ${words} deleted for good": asked, and "no" deletes nothing`, async () => {
+      const { asked, now, screen } = await removal(detail);
+      assert.deepEqual(asked, [`Take Brand Shade 1 off your wishlist?\n\nYour ${words} deleted for good.`]);
+      assert.equal(now().status, "wishlist");
+      assert.deepEqual(deletes(screen), [{ offWishlist: true }]);
+      assert.doesNotMatch(screen.text(), /Removed from|Couldn't/);
     });
   }
 
-  it("names the nail photo, which this screen does not show for a wishlist polish", async () => {
-    const { asked, isDeleted, deletes } = await removal({ notes: "x" }, { answers: [true], photo: { photo: { imageId: "9", url: null } } });
-    assert.match(asked[0], /Your notes and nail photo for it go too\. This can't be undone\./);
-    assert.deepEqual([isDeleted(), deletes], [true, [{ confirmed: true }]]);
+  it("only a nail photo, which this screen does not show for a wishlist polish: named, and gone after a yes", async () => {
+    const { asked, now, screen } = await removal({}, { photo: true, answers: [true] });
+    assert.deepEqual(asked, ["Take Brand Shade 1 off your wishlist?\n\nYour nail photo for it is deleted for good."]);
+    assert.deepEqual(deletes(screen), [{ offWishlist: true }, { offWishlist: true, confirmed: true }]);
+    assert.equal(now().status, null);
   });
 
-  it("removes nothing while it cannot tell whether there is a photo", async () => {
-    const { screen, isDeleted } = await removal({}, { photo: offline });
-    assert.equal(isDeleted(), false);
-    assert.match(screen.text(), /Can't reach SwatchWatch/);
+  /** Something happens while the first question is open, which gets a yes; the second gets a no. */
+  async function whileAsked(server: ReturnType<typeof open>, happens: () => void) {
+    const asked: string[] = [];
+    answerQuestions(true);
+    mock.method(globalThis as unknown as { confirm: (text: string) => boolean }, "confirm", (text: string) => {
+      if (asked.push(text) > 1) return false;
+      happens();
+      return true;
+    });
+    const screen = await render(inApp(PolishDetailScreen), { api: server.api, params: { id: "1" } });
+    await screen.press("Remove from wishlist");
+    return { asked, screen };
+  }
+  const AGAIN = /off your wishlist\?\n\nIt was changed somewhere else just now\. /;
+
+  it("a nail photo replaced while the question was open: asked again, because the yes was about another one", async () => {
+    const server = open(BARE, { photo: true });
+    const { asked, screen } = await whileAsked(server, server.savePhoto);
+    assert.equal(asked.length, 2);
+    assert.match(asked[1], AGAIN);
+    assert.match(asked[1], /Your nail photo for it is deleted for good\./);
+    assert.equal(server.now().status, "wishlist");
+    assert.ok(deletes(screen).every((how) => !("confirmed" in how)), "the yes was never sent");
   });
 
-  it("sees a note written on another device since the screen was opened", async () => {
-    const { asked, isDeleted } = await removal({}, { change: { notes: "for Mia" } });
-    assert.match(asked[0], /Your notes for it go too/);
-    assert.equal(isDeleted(), false);
+  it("one added while the question was open is named then", async () => {
+    const server = open({ ...BARE, notes: "x" });
+    const { asked } = await whileAsked(server, server.savePhoto);
+    assert.match(asked[1], /Your notes and nail photo for it are deleted for good/);
+    assert.equal(server.now().status, "wishlist");
+  });
+
+  it("one replaced after the yes, right before the delete: it goes with what was asked about, is refused, and asked again", async () => {
+    const server = open(BARE, { photo: true });
+    const { asked, screen } = await whileAsked(server, () => server.savePhotoBetween());
+    const [first, confirmed, afterwards] = screen.bodies("DELETE /polishes/1");
+    assert.equal(confirmed.confirmed, true);
+    assert.deepEqual(confirmed.expected, first.expected, "the polish as it was when the question was asked");
+    assert.deepEqual([afterwards.confirmed, afterwards.offWishlist], [undefined, true]);
+    assert.match(asked[1], AGAIN);
+    assert.equal(server.now().status, "wishlist");
+  });
+
+  it("the API names no details: asked all the same, for everything", async () => {
+    const asked = answerQuestions(false);
+    const server = open(BARE);
+    const screen = await render(inApp(PolishDetailScreen), {
+      api: { ...server.api, "DELETE /polishes/1": refusal(409, { error: "Not removed.", code: "polish_has_details" }) },
+      params: { id: "1" },
+    });
+    await screen.press("Remove from wishlist");
+    assert.deepEqual(asked, ["Take Brand Shade 1 off your wishlist?\n\nEverything you wrote on it is deleted for good, and your nail photo of it."]);
+  });
+
+  it("a note written on another device since the screen was opened is asked about", async () => {
+    const { asked, now } = await removal({}, { prepare: (server) => server.become({ notes: "for Mia" }) });
+    assert.match(asked[0], /Your notes for it are deleted for good/);
+    assert.equal(now().status, "wishlist");
+  });
+
+  it("one written between the read and the delete too", async () => {
+    const { asked, now } = await removal({}, { prepare: (server) => server.meanwhile({ notes: "for Mia" }) });
+    assert.match(asked[0], /Your notes for it are deleted for good/);
+    assert.equal(now().notes, "for Mia");
   });
 
   it("asks again when something was added while the question was open", async () => {
@@ -207,31 +451,48 @@ describe("Remove from wishlist", () => {
     });
     const screen = await render(inApp(PolishDetailScreen), { api, params: { id: "1" } });
     await screen.press("Remove from wishlist");
-    assert.match(asked[1], /Your rating and notes for it go too/);
+    assert.match(asked[1], /Your rating and notes for it are deleted for good/);
     assert.equal(now().status, "wishlist");
   });
 
-  const HELD: [string, Partial<Polish>][] = [
-    ["was archived with bottles", { quantity: 3, notes: "Wedding polish", rating: 5 }],
-    ["was worn", { wearCount: 2, lastWornAt: "2026-05-01" }],
-  ];
-  for (const [what, held] of HELD) {
-    it(`one that ${what} goes to Archived with everything on it, without a question`, async () => {
-      const { asked, isDeleted, now, screen } = await removal(held);
-      assert.deepEqual([asked, isDeleted()], [[], false]);
-      assert.deepEqual(screen.bodies("PUT /polishes/1"), [{ status: "archived" }]);
-      assert.deepEqual({ ...now(), status: null }, { ...now(), ...held, status: null });
-      assert.match(screen.text(), /Off your wishlist\. It is in Archived, with everything on it\./);
-      assert.ok(screen.button("Own it again") !== undefined);
-    });
-  }
-
-  it("a slip on Rebuy is undone, also for an archived polish that says nothing about itself", async () => {
-    const { api, now } = open({ status: "archived", quantity: 0 });
+  it("bought while the question was open: it stays, whatever the answer was", async () => {
+    const { api, now, become } = open({ ...BARE, notes: "x" });
+    answerQuestions(true);
+    mock.method(globalThis as unknown as { confirm: (text: string) => boolean }, "confirm", () => (become({ status: "owned", quantity: 1 }), true));
     const screen = await render(inApp(PolishDetailScreen), { api, params: { id: "1" } });
-    await screen.press("Rebuy (wishlist)");
-    assert.equal(now().status, "wishlist");
     await screen.press("Remove from wishlist");
-    assert.equal(now().status, "archived");
+    assert.deepEqual([now().status, now().notes], ["owned", "x"]);
+    assert.match(screen.text(), /already in your collection, so nothing was changed/);
+  });
+
+  describe("the answer is lost", () => {
+    it("looked up: says where it went", async () => {
+      const { now, screen } = await removal({}, { from: { status: "owned", quantity: 3 }, prepare: (server) => server.fail("lost") });
+      assert.equal(now().status, "owned");
+      assert.match(screen.text(), /Back in your collection, 3 bottles\./);
+      assert.doesNotMatch(screen.text(), /Can't reach/);
+    });
+
+    it("it never arrived: says that it failed, and it is still on the wishlist", async () => {
+      const { now, screen } = await removal({}, { prepare: (server) => server.fail("offline") });
+      assert.equal(now().status, "wishlist");
+      assert.match(screen.text(), /Can't reach SwatchWatch/);
+      assert.ok(screen.button("Remove from wishlist"));
+    });
+
+    it("and it could not be looked up either: the next tap finds it done, not \"changed\" by somebody", async () => {
+      const server = open(BARE, { from: { status: "archived", quantity: 0 } });
+      const screen = await render(inApp(PolishDetailScreen), { api: server.api, params: { id: "1" } });
+      server.fail("lost");
+      let reads = 0;
+      answerWith({ "GET /polishes/1": () => (++reads === 1 ? server.now() : offline()) });
+      await screen.press("Remove from wishlist");
+      assert.match(screen.text(), /Can't reach SwatchWatch/);
+      answerWith(server.api);
+      await screen.press("Remove from wishlist");
+      assert.match(screen.text(), /Back in your archive\./);
+      assert.doesNotMatch(screen.text(), /nothing was changed/);
+      assert.equal(deletes(screen).length, 1);
+    });
   });
 });

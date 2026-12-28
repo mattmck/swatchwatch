@@ -10,10 +10,11 @@
  * the shared catalog row's, so the form edits them only for the caller's own private
  * `user_submitted` shade (`polish.ownSubmitted`); for every other shade they are not sent.
  */
-import { resolvePolishFinishes, type FinishName, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
+import { resolvePolishFinishes, type FinishName, type Polish, type PolishStatus, type PolishUpdateRequest } from "swatchwatch-shared";
 import { normalizeHexParam } from "./color-search";
 import { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity, colorNameFor } from "./manual-add";
 import { bottlesText } from "./saved-message";
+import { heldBottles, holdsBottles, statusChoicesFor } from "./status";
 import { outdatedMessage } from "./status-change";
 
 export { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity };
@@ -127,7 +128,8 @@ export interface PolishEditForm {
   /** 0 = unrated, else 1–5. */
   rating: number;
   notes: string;
-  /** Bottles (owned only). */
+  status: PolishStatus | null;
+  /** Bottles; shown and saved only while `status` is one that holds bottles. */
   quantity: number;
   /** Price text as typed; empty = none. */
   price: string;
@@ -149,7 +151,9 @@ export function initialEditForm(polish: Polish, currency: string): PolishEditFor
   return {
     rating: polish.rating && polish.rating >= 1 && polish.rating <= 5 ? Math.round(polish.rating) : 0,
     notes: polish.notes ?? "",
-    quantity: clampQuantity(polish.quantity ?? 1),
+    status: polish.status ?? null,
+    // A wishlist or archived polish holds none, whatever count it kept: one that comes back starts at one.
+    quantity: holdsBottles(polish.status) ? clampQuantity(polish.quantity ?? 1) : 1,
     price: priceToInput(polish.purchasePrice),
     currency,
     purchaseDate: polish.purchaseDate ? polish.purchaseDate.slice(0, 10) : "",
@@ -159,6 +163,11 @@ export function initialEditForm(polish: Polish, currency: string): PolishEditFor
     hex: normalizeHexParam(polish.vendorHex) ?? "",
     finishes: [...resolvePolishFinishes(polish)],
   };
+}
+
+/** The polish held no bottles and is to hold some: the sheet says that the count starts at one (web: `startsWithOneBottle`). */
+export function startsWithOneBottle(polish: Pick<Polish, "status">, form: Pick<PolishEditForm, "status">): boolean {
+  return !holdsBottles(polish.status) && holdsBottles(form.status);
 }
 
 /** Tapping the current star clears the rating (sent as `rating: null` when one was saved). */
@@ -191,7 +200,7 @@ export function validateEditForm(form: PolishEditForm, polish: Polish, today: st
     if (hex && !normalizeHexParam(hex)) errors.hex = "Use a 6-digit hex such as #C0392B.";
     else if (!hex && normalizeHexParam(polish.vendorHex)) errors.hex = "A saved color can be changed but not removed.";
   }
-  if (polish.status === "owned" && (!Number.isInteger(form.quantity) || form.quantity < 1 || form.quantity > MAX_QUANTITY)) {
+  if (holdsBottles(form.status) && (!Number.isInteger(form.quantity) || form.quantity < 1 || form.quantity > MAX_QUANTITY)) {
     errors.quantity = `Bottles must be 1–${MAX_QUANTITY}.`;
   }
   return errors;
@@ -232,9 +241,13 @@ export function buildEditPatch(form: PolishEditForm, polish: Polish): PolishUpda
   else if (form.rating === 0 && polish.rating) patch.rating = null;
   const notes = form.notes.trim();
   if (notes !== (polish.notes ?? "").trim()) patch.notes = notes;
-  if (polish.status === "owned") {
+  const moved = form.status !== null && form.status !== (polish.status ?? null);
+  if (moved) patch.status = form.status!;
+  if (holdsBottles(form.status)) {
     const quantity = clampQuantity(form.quantity);
-    if (quantity !== (polish.quantity ?? 1)) patch.quantity = quantity;
+    if (moved || quantity !== (polish.quantity ?? 1)) patch.quantity = quantity;
+    // The API takes the count a polish kept for no count when it comes back; this one was on screen.
+    if (moved) patch.quantityTyped = true;
   }
   const parsed = parsePriceInput(form.price);
   const price = parsed.ok ? parsed.value : null;
@@ -293,17 +306,41 @@ export function isPatchSaved(now: Polish, patch: PolishUpdateRequest): boolean {
   const text = (value: string | null | undefined) => (value ?? "").trim();
   return (
     (["brand", "name", "color", "vendorHex", "notes", "purchaseCurrency"] as const).every((key) => text(saved[key]) === text(now[key])) &&
-    (["rating", "quantity", "purchasePrice"] as const).every((key) => (saved[key] ?? null) === (now[key] ?? null)) &&
+    (["status", "rating", "quantity", "purchasePrice"] as const).every((key) => (saved[key] ?? null) === (now[key] ?? null)) &&
     text(saved.purchaseDate).slice(0, 10) === text(now.purchaseDate).slice(0, 10) &&
     sameList(resolvePolishFinishes(saved), resolvePolishFinishes(now))
   );
 }
 
-/** When the count was changed on another device since the sheet was opened: nothing was saved. */
-export function bottlesChangedMessage(now: Pick<Polish, "name" | "status" | "quantity">): string {
-  return now.status === "owned"
-    ? `You have ${bottlesText(now.quantity ?? 1)} now: it was changed somewhere else, so nothing was saved. Check the number, then save again.`
-    : outdatedMessage(now);
+/** The list a polish is on, with its bottles where the list holds any: what an edit of either replaces. */
+export function placeOf(polish: Pick<Polish, "status" | "quantity">): string {
+  return holdsBottles(polish.status) ? `${polish.status} ${heldBottles(polish)}` : `${polish.status ?? null}`;
+}
+
+/**
+ * The draft to go on from when the polish was changed since the sheet was opened with it as `before`:
+ * everything the user typed. What they left alone is that of `now`, so that saving does not put an old note
+ * or count back. So is a status that the polish can't be moved to from there, and a count that was typed over
+ * another one than there is now: the next Save would replace bottles nobody saw here.
+ */
+export function draftFor(form: PolishEditForm, before: Polish, now: Polish): PolishEditForm {
+  const opened = initialEditForm(before, before.purchaseCurrency ?? form.currency);
+  const current = initialEditForm(now, now.purchaseCurrency ?? form.currency);
+  const typed = Object.fromEntries(
+    Object.entries(form).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(opened[key as keyof PolishEditForm])),
+  ) as Partial<PolishEditForm>;
+  const chosen = form.status !== opened.status && form.status && now.status && statusChoicesFor(now.status).includes(form.status);
+  const recount = holdsBottles(now.status) && placeOf(now) !== placeOf(before);
+  return { ...current, ...typed, status: chosen ? form.status : current.status, ...(recount ? { quantity: current.quantity } : {}) };
+}
+
+/**
+ * When the count or the status was changed on another device since the sheet was opened. Nothing was saved, and
+ * the sheet shows the count there is (`draftFor`).
+ */
+export function changedMeanwhileMessage(now: Pick<Polish, "name" | "status" | "quantity">): string {
+  if (!holdsBottles(now.status)) return outdatedMessage(now);
+  return `You have ${bottlesText(heldBottles(now))}${now.status === "destash" ? " in Destash" : ""} now: it was changed somewhere else, so nothing was saved. Check the number, then save again.`;
 }
 
 /** The polish as it will look once `patch` is saved (optimistic update). */
@@ -319,6 +356,7 @@ export function applyEditPatch(polish: Polish, patch: PolishUpdateRequest): Poli
       next.finish = patch.finishes[0] ?? undefined;
     }
   }
+  if (patch.status !== undefined) next.status = patch.status;
   if (patch.rating !== undefined) next.rating = patch.rating ?? undefined;
   if (patch.notes !== undefined) next.notes = patch.notes ?? undefined;
   if (patch.quantity !== undefined) next.quantity = patch.quantity;

@@ -90,9 +90,19 @@ describe("words", () => {
   it("a polish's colors say where they come from", async () => {
     const text = await detail(polish("1", "#55663A", { detectedHex: "#1F4E9C", nameHex: "#C0392B" }));
     assert.match(text, /Green, from the brand/);
-    assert.match(text, /Blue, read from a picture|Dark blue, read from a picture/);
-    assert.match(text, /Red, guessed from the name/);
-    assert.doesNotMatch(text, /Vendor/);
+    assert.match(text, /(Blue|Dark blue), measured from a photo/);
+    assert.doesNotMatch(text, /Vendor|guessed from the name/, "a guess says nothing beside a measured color");
+  });
+
+  it("a guess from the name is said when it is all there is, and so is no color at all", async () => {
+    assert.match(await detail(polish("1", "", { vendorHex: undefined, nameHex: "#C0392B" })), /Red, guessed from the name/);
+    assert.match(await detail(polish("1", "", { vendorHex: undefined })), /No color recorded\./);
+  });
+
+  it("a color another user picked is not the brand's either", async () => {
+    const text = await detail(polish("1", "#55663A", { vendorHexPicked: true }));
+    assert.match(text, /Green, picked by a user/);
+    assert.doesNotMatch(text, /from the brand|picked by you/);
   });
 
   it("a color the user picked is not the brand's", async () => {

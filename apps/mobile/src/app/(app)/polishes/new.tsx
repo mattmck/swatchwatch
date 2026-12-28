@@ -9,6 +9,7 @@ import { ColorField, Field, FinishField, FormInput, QuantityStepper, StarRating 
 import { AppText, Button, Card, Chip, ErrorBanner, Notice } from "@/components/ui";
 import { confirmAlreadyOwned, confirmDupes } from "@/lib/add-guard";
 import { outcomeUnknown } from "@/lib/collection-writes";
+import { similarText, splitDupes } from "@/lib/dupes";
 import { manualFormAlwaysOpen } from "@/lib/entry-points";
 import {
   MAX_QUANTITY,
@@ -27,7 +28,7 @@ import {
   type ManualAddErrors,
   type ManualAddForm,
 } from "@/lib/manual-add";
-import { savedMessage, savedOf } from "@/lib/saved-message";
+import { isEarlierTry, savedMessage, savedOf } from "@/lib/saved-message";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useTheme } from "@/theme/theme";
 
@@ -79,7 +80,7 @@ function NewPolishScreen() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [finishTypes, setFinishTypes] = useState<FinishType[] | null>(null);
-  const [saved, setSaved] = useState<{ polish: PolishCreateResponse; asked: PolishStatus; repeated: boolean; savedEarlier: boolean } | null>(null);
+  const [saved, setSaved] = useState<{ polish: PolishCreateResponse; asked: PolishStatus; repeated: boolean; savedEarlier: boolean; similarCount: number } | null>(null);
   /** The polishes whose add got no answer, by name: they may be saved, so adding one again is a repeat. */
   const unanswered = useRef(new Set<string>());
   const isMounted = useIsMounted();
@@ -123,7 +124,8 @@ function NewPolishScreen() {
         if (choice !== "another") return;
       }
       // Add guard (#266): a brand-new shade has no id, so compare the entered color against
-      // the owned collection with the shared dupe rule (skipped without a color).
+      // the owned collection with the shared dupe rule (skipped without a color). Only a close one asks.
+      let similarCount = 0;
       if (request.vendorHex) {
         const dupes = owned
           ? dupesForNewShade({ brand: form.brand, name: form.name, hex: request.vendorHex, finishes: form.finishes }, owned, {
@@ -133,6 +135,7 @@ function NewPolishScreen() {
         const choice = await confirmDupes(dupes, form.status);
         if (choice === "cancel") return;
         if (choice === "wishlist") request = asWishlistRequest(request);
+        similarCount = splitDupes(dupes).similarCount;
       }
       let polish: PolishCreateResponse;
       try {
@@ -141,13 +144,10 @@ function NewPolishScreen() {
         if (outcomeUnknown(err)) unanswered.current.add(namedPolish(form));
         throw err;
       }
-      const { alreadyHeld, anotherBottle } = savedOf(polish);
-      // A scan saves one polish: the API answers with that of a try whose answer was lost, whatever is sent now.
-      const savedEarlier =
-        Boolean(request.captureId) && !repeated && unanswered.current.size > 0 && alreadyHeld && !anotherBottle && namedPolish(polish) !== namedPolish(form);
+      const savedEarlier = Boolean(request.captureId) && isEarlierTry(polish, form, unanswered.current);
       if (request.captureId) unanswered.current.clear();
       else unanswered.current.delete(namedPolish(form));
-      if (isMounted()) setSaved({ polish, asked: request.status ?? "owned", repeated, savedEarlier });
+      if (isMounted()) setSaved({ polish, asked: request.status ?? "owned", repeated, savedEarlier, similarCount });
     } catch (err) {
       if (!isMounted()) return;
       const message = errorMessage(err, "Couldn't add the polish.");
@@ -173,6 +173,12 @@ function NewPolishScreen() {
             {title}
           </AppText>
           <Notice message={text} />
+          {/* Compared with the color typed, which is not the catalog's or that of an earlier try. */}
+          {saved.similarCount > 0 && savedOf(saved.polish).as === "private" && !savedOf(saved.polish).alreadyHeld && (
+            <AppText variant="small" muted testID="manual-add-similar">
+              {similarText(saved.similarCount)}.
+            </AppText>
+          )}
         </Card>
         <Button title="View polish" variant="brand" onPress={() => router.replace({ pathname: "/polishes/[id]", params: { id: saved.polish.id } })} />
         <Button title="Add another polish" variant="outline" onPress={addAnother} />

@@ -4,15 +4,17 @@ import { Linking, ScrollView, View } from "react-native";
 import {
   canBeInLook,
   canLogAsWorn,
+  COLOR_SOURCE_TEXT,
   countsForWear,
+  knownColors,
   resolveDisplayHex,
   resolvePolishFinishes,
   resolveShownFinishes,
+  type ColorSource,
   type Manicure,
   type Polish,
   type PolishUpdateRequest,
   type PolishDupesResponse,
-  type PolishStatus,
 } from "swatchwatch-shared";
 import {
   errorMessage,
@@ -21,6 +23,7 @@ import {
   updatePolish,
 } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
+import { DupeList } from "@/components/dupe-list";
 import { EditDetailsSheet } from "@/components/edit-details-sheet";
 import { GoesWith } from "@/components/goes-with";
 import { NailPhotoSection } from "@/components/nail-photo-section";
@@ -31,22 +34,27 @@ import { cacheWriter, readCache } from "@/lib/api-cache";
 import { formatBuyPriceLine } from "@/lib/buy-price";
 import { outcomeUnknown } from "@/lib/collection-writes";
 import { colorTitle } from "@/lib/color-words";
+import { dupesTitle, splitDupes } from "@/lib/dupes";
 import { logWithOneTap, undoLog } from "@/lib/quick-log";
 import { finishLabel } from "@/lib/finishes";
 import { MANI_ALREADY_REMOVED, maniNotUndoneText, maniUndoneText, wearLine, withWearStat } from "@/lib/mani";
 import {
   applyEditPatch,
-  bottlesChangedMessage,
+  changedMeanwhileMessage,
   defaultCurrency,
+  draftFor,
   formatPurchaseLine,
   initialEditForm,
   isPatchSaved,
   isShadeIdentityTaken,
+  placeOf,
   SHADE_IDENTITY_TAKEN_MESSAGE,
   type PolishEditErrors,
   type PolishEditForm,
 } from "@/lib/polish-edit";
+import { bottlesText } from "@/lib/saved-message";
 import {
+  heldBottles,
   isOwnedPolish,
   localIsoDate,
   POLISH_STATUS_LABELS,
@@ -54,8 +62,9 @@ import {
   statusActionsFor,
   type StatusAction,
 } from "@/lib/status";
-import { removalWarning } from "@/lib/off-wishlist";
+import { removalText } from "@/lib/off-wishlist";
 import { confirmDestructive } from "@/lib/pick-photo";
+import { PolishKeepsChangingError } from "@/lib/polish-write";
 import { useRowChanges } from "@/lib/row-changes";
 import { keepShownExtras } from "@/lib/status-change";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
@@ -89,8 +98,8 @@ export default function PolishDetailScreen() {
   const [editErrors, setEditErrors] = useState<PolishEditErrors | undefined>(undefined);
   /** Why the last save did not work, said in the reopened sheet: the page behind it is not seen. */
   const [editFailure, setEditFailure] = useState<string | null>(null);
-  /** Bottle counts this screen sent without an answer: they may be saved. */
-  const unansweredCounts = useRef(new Set<number>());
+  /** Statuses and bottle counts this screen sent without an answer: they may be saved. */
+  const unansweredPlaces = useRef(new Set<string>());
 
   const { replace, load: loadRow } = useRowChanges(
     useCallback((changedId: string, next: Polish) => setPolish((now) => (now?.id === changedId ? keepShownExtras(next, now) : now)), []),
@@ -125,7 +134,7 @@ export default function PolishDetailScreen() {
     manis: true,
   });
 
-  // "You own N close dupes" (#265) — only interesting when this one isn't the owned bottle.
+  // "You own a close dupe", or "Similar to 3 you own" (#265): only interesting when this one isn't owned.
   useEffect(() => {
     if (!polish || isOwnedPolish(polish)) return;
     let cancelled = false;
@@ -159,17 +168,23 @@ export default function PolishDetailScreen() {
     try {
       const change =
         action.kind === "remove"
-          ? await takeOffWishlist(polish.id, (now, details) => confirmDestructive(`Remove ${now.name} from your wishlist?`, removalWarning(details), "Remove"))
+          ? await takeOffWishlist(polish.id, (now, details, again) =>
+              confirmDestructive(
+                `Take ${now.brand} ${now.name} off your wishlist?`,
+                `${again ? "It was changed somewhere else just now. " : ""}${removalText(details)}`,
+                "Remove",
+                "Keep it",
+              ),
+            )
           : await changeStatus(polish, action.status);
-      if (change.kind === "cancelled") return;
+      if (!isMounted() || change.kind === "cancelled") return;
       replace(polish.id, change.polish);
       if (change.kind === "outdated") setActionError(change.message);
-      else if (change.kind === "archived") setNotice("Off your wishlist. It is in Archived, with everything on it.");
-      else setNotice(action.kind === "remove" ? "Removed from your wishlist." : statusNotice(action.status));
+      else setNotice(change.kind === "off" ? change.message : statusNotice(change.polish));
     } catch (err) {
-      setActionError(errorMessage(err, "Couldn't update this polish."));
+      if (isMounted()) setActionError(errorMessage(err, "Couldn't update this polish."));
     } finally {
-      setBusy(null);
+      if (isMounted()) setBusy(null);
     }
   }
 
@@ -195,34 +210,36 @@ export default function PolishDetailScreen() {
     setPolish(applyEditPatch(before, patch));
     setActionError(null);
     setNotice(null);
-    const { quantity } = patch;
-    let bottlesChanged = false;
+    const place = placeOf(applyEditPatch(before, patch));
+    const replacesPlace = patch.status !== undefined || patch.quantity !== undefined;
+    let changedMeanwhile = false;
     changePolish(before.id, (now) => {
-      if (now.status === before.status && isPatchSaved(now, patch)) return { kind: "nothing" };
-      const count = now.quantity ?? 1;
-      // The count typed here was meant to replace the one on screen, or one that an earlier try of this
-      // form saved without an answer; not one set elsewhere since.
-      const known = count === (before.quantity ?? 1) || count === quantity || unansweredCounts.current.has(count);
-      bottlesChanged = quantity !== undefined && (now.status !== before.status || !known);
-      return bottlesChanged ? { kind: "nothing" } : { kind: "write", patch };
+      if ((now.status ?? null) === (patch.status ?? before.status ?? null) && isPatchSaved(now, patch)) return { kind: "nothing" };
+      // The status and the count chosen here were meant to replace those on screen, or those that an earlier
+      // try of this form saved without an answer; not those set elsewhere since.
+      const known = [placeOf(before), place, ...unansweredPlaces.current].includes(placeOf(now));
+      changedMeanwhile = replacesPlace && !known;
+      return changedMeanwhile ? { kind: "nothing" } : { kind: "write", patch };
     })
       .then(({ polish: updated }) => {
-        if (bottlesChanged) {
+        if (!changedMeanwhile && patch.purchaseCurrency && scope) void save(scope, LAST_CURRENCY_KEY, patch.purchaseCurrency);
+        if (!isMounted()) return;
+        if (changedMeanwhile) {
           setPolish(keepShownExtras(updated, before));
-          setEditFailure(bottlesChangedMessage(updated));
-          setEditForm(form);
+          setEditFailure(changedMeanwhileMessage(updated));
+          setEditForm(draftFor(form, before, updated));
           return;
         }
-        unansweredCounts.current.clear();
+        unansweredPlaces.current.clear();
         setPolish(updated.id === before.id ? keepShownExtras(updated, before) : updated);
-        setNotice("Details saved.");
+        setNotice(patch.status === undefined ? "Details saved." : `Details saved. ${statusNotice(updated)}`);
         // Renaming a private shade resolves it by its new identity, which can be another shade.
         if (updated.id !== before.id) router.replace({ pathname: "/polishes/[id]", params: { id: updated.id } });
-        if (patch.purchaseCurrency && scope) void save(scope, LAST_CURRENCY_KEY, patch.purchaseCurrency);
       })
       .catch((err: unknown) => {
-        if (quantity !== undefined && outcomeUnknown(err)) unansweredCounts.current.add(quantity);
-        setPolish(before);
+        if (!isMounted()) return;
+        if (replacesPlace && outcomeUnknown(err)) unansweredPlaces.current.add(place);
+        setPolish(err instanceof PolishKeepsChangingError ? keepShownExtras(err.current, before) : before);
         if (isShadeIdentityTaken(err)) {
           // The rename collides with another shade: keep the draft and flag the name.
           setEditErrors({ name: SHADE_IDENTITY_TAKEN_MESSAGE });
@@ -231,7 +248,9 @@ export default function PolishDetailScreen() {
         }
         setEditForm(form);
       })
-      .finally(() => setBusy(null));
+      .finally(() => {
+        if (isMounted()) setBusy(null);
+      });
   }
 
   async function markTried(triedAt: string | null) {
@@ -406,19 +425,9 @@ export default function PolishDetailScreen() {
         )}
 
         {dupes && dupes.dupeCount > 0 && !isOwnedPolish(polish) && (
-          <Card style={{ borderColor: theme.colors.warning }}>
-            <AppText style={{ fontWeight: "600" }}>
-              You own {dupes.dupeCount} close {dupes.dupeCount === 1 ? "dupe" : "dupes"}
-            </AppText>
-            {dupes.dupes.map((dupe) => (
-              <View key={dupe.shadeId} style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
-                <ColorDot hex={dupe.displayHex} size={18} />
-                <AppText variant="small" style={{ flex: 1 }} numberOfLines={1}>
-                  {dupe.brand} — {dupe.name}
-                </AppText>
-                <Chip label={dupe.grade === "high" ? "Near-identical" : "Close"} tone="warning" />
-              </View>
-            ))}
+          <Card testID="polish-dupes" style={splitDupes(dupes).stopping.length > 0 ? { borderColor: theme.colors.warning } : undefined}>
+            <AppText style={{ fontWeight: "600" }}>{dupesTitle(dupes)}</AppText>
+            <DupeList dupes={dupes.dupes} />
           </Card>
         )}
 
@@ -451,9 +460,14 @@ export default function PolishDetailScreen() {
           <AppText variant="label" muted>
             Color
           </AppText>
-          <HexRow source={polish.ownSubmitted ? "picked by you" : "from the brand"} hex={polish.vendorHex} />
-          <HexRow source="read from a picture" hex={polish.detectedHex} />
-          <HexRow source="guessed from the name" hex={polish.nameHex} />
+          {knownColors(polish).map(({ hex, source }) => (
+            <HexRow key={source} hex={hex} source={source} />
+          ))}
+          {knownColors(polish).length === 0 && (
+            <AppText variant="small" muted>
+              No color recorded.
+            </AppText>
+          )}
         </Card>
 
         {Boolean(polish.buyUrl) && (
@@ -472,28 +486,32 @@ export default function PolishDetailScreen() {
   );
 }
 
-function statusNotice(status: PolishStatus): string {
-  switch (status) {
+/** Where the polish is, and with how many bottles: one that comes back has one, whatever count it kept. */
+function statusNotice(polish: Polish): string {
+  const bottles = heldBottles(polish);
+  const withBottles = bottles > 0 ? `, ${bottlesText(bottles)}` : "";
+  switch (polish.status) {
     case "owned":
-      return "In your collection.";
+      return `In your collection${withBottles}.`;
     case "wishlist":
       return "On your wishlist.";
     case "destash":
-      return "Marked for destash.";
+      return `Marked for destash${withBottles}.`;
     case "archived":
       return "Archived.";
+    default:
+      return "Not in your collection.";
   }
 }
 
 /** "Dark blue, from the brand": the color in words and where it comes from, as on the web. */
-function HexRow({ source, hex }: { source: string; hex?: string }) {
+function HexRow({ source, hex }: { source: ColorSource; hex: string }) {
   const theme = useTheme();
-  if (!hex) return null;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
       <ColorDot hex={hex} size={18} />
       <AppText variant="small" style={{ flex: 1 }}>
-        {colorTitle(hex)}, {source}
+        {colorTitle(hex)}, {COLOR_SOURCE_TEXT[source]}
       </AppText>
       <AppText variant="small" muted selectable style={{ fontVariant: ["tabular-nums"] }}>
         {hex.toUpperCase()}
