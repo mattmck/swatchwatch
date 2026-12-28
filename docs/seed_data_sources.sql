@@ -827,6 +827,15 @@ VALUES
     '{"displayName": "Essie", "brand": "Essie", "sitemapUrl": "https://www.essie.com/sitemap.xml", "productUrlPrefixes": ["https://www.essie.com/nail-polish/enamel/", "https://www.essie.com/nail-polish/quick-dry/", "https://www.essie.com/nail-polish/longwear/"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Essie brand store (USD), checked 2026-12-28. One JSON-LD product per shade page; its SKU is the barcode and the address names the line. THE STORE''S TERMS DO NOT ALLOW THIS. Terms of use, prohibited conduct (u): no harvesting or scraping of content, and no software or other process to crawl or spider the site. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
   ),
   (
+    'MorganTaylorSitemap',
+    'api',
+    'https://gelish.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://gelish.com/terms',
+    false,
+    '{"displayName": "Morgan Taylor", "brand": "Morgan Taylor", "sitemapUrl": "https://gelish.com/sitemap.xml", "productUrlPrefixes": ["https://www.gelish.com/colors/morgan-taylor", "https://gelish.com/colors/morgan-taylor"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Morgan Taylor brand store (USD), checked 2026-12-28. The lacquer line of gelish.com; Gelish itself is gel polish and is left out. The brand''s color pages carry all its products in one script; the SKU is the vendor code. THE STORE''S TERMS DO NOT ALLOW THIS. Terms: no use of data mining, robots or similar data gathering and extraction tools. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
     'OpiSitemap',
     'api',
     'https://www.opi.com',
