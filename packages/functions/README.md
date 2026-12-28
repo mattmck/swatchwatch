@@ -708,7 +708,7 @@ Current source support:
   - `KiaraSkyShopify` (kiarasky.com, USD), own clause: 250, gel-heavy (HF Gel Polish 149).
   - `StaticNailsShopify` (staticnails.com, USD), own clause: 250 (Liquid Glass Lacquer 70).
   - `PacificaShopify` (pacificabeauty.com, USD), own clause: 250, mostly cosmetics.
-  - `RevlonShopify` (revlon.com, USD), own clause: 147, a makeup store with no polish on page 1.
+  - `RevlonShopify` (revlon.com, USD), own clause: **known-blocked** (`metadata.blocked: "terms"`, migration `20261228210000000_block-revlon-shopify`). The site left Shopify (`/products.json` 404) and its terms forbid robots and equivalent manual processes.
   - `ModelonesShopify` (modelones.com, USD), own clause: 250 (PL 212).
   - `DreamlandLacquerShopify` (dreamlandlacquer.com, USD), own clause: 72 (Nail Polishes 50).
   - `EtherealLacquerShopify` (ethereallacquer.com, USD), own clause: 9, types empty.
