@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PolishCreateResponse, PolishDupesResponse } from "swatchwatch-shared";
 import { NoColorNote } from "@/components/no-color-note";
 import { OwnedDupeList } from "@/components/owned-dupe-list";
@@ -9,6 +9,7 @@ import { PolishSwatch } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { detailHref, returnToLabel } from "@/lib/detail-href";
+import { getPolishDupes } from "@/lib/api";
 import { dupeCalloutText } from "@/lib/dupes";
 import { savedMessage, savedOf, type SaveAsked } from "@/lib/manual-add-form";
 import { hasNoColor } from "@/lib/no-color";
@@ -18,16 +19,38 @@ const SIMILAR_SHOWN = 3;
 
 interface SavedPolishProps extends SaveAsked {
   polish: PolishCreateResponse;
-  /** Owned polishes of a similar color, when none was close enough to ask about before the save. */
-  similar?: PolishDupesResponse | null;
   listHref: string;
   onAddAnother: () => void;
 }
 
+/**
+ * What the user owns like the polish that was saved, asked for that polish: it can be the catalog's, with
+ * another color than the one typed, and the API never names a polish as its own dupe. Not for one they had
+ * already. Null until the answer, and when it fails: it is a line more, not a condition.
+ */
+function useOwnedLike(shadeId: string, isNew: boolean): PolishDupesResponse | null {
+  const [response, setResponse] = useState<PolishDupesResponse | null>(null);
+  useEffect(() => {
+    if (!isNew) return;
+    let cancelled = false;
+    getPolishDupes(shadeId, { limit: SIMILAR_SHOWN })
+      .then((answer) => {
+        if (!cancelled && answer.dupeCount > 0) setResponse(answer);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [shadeId, isNew]);
+  return response;
+}
+
 /** After a save: which polish it became (the catalog's or a private one), and the ways on. */
-export function SavedPolish({ polish, asked, typedByHand, addedBottle, similar, listHref, onAddAnother }: SavedPolishProps) {
+export function SavedPolish({ polish, asked, typedByHand, addedBottle, listHref, onAddAnother }: SavedPolishProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const { title, text } = savedMessage(polish, savedOf(polish), { typedByHand, asked, addedBottle });
+  const saved = savedOf(polish);
+  const { title, text } = savedMessage(polish, saved, { typedByHand, asked, addedBottle });
+  const similar = useOwnedLike(polish.id, !saved.alreadyHeld);
 
   // The form that had the focus is gone; the heading also reads the news to a screen reader.
   useEffect(() => {
@@ -76,7 +99,7 @@ export function SavedPolish({ polish, asked, typedByHand, addedBottle, similar, 
           <CardContent>
             <OwnedDupeList
               target={similar.target}
-              dupes={similar.dupes.slice(0, SIMILAR_SHOWN)}
+              dupes={similar.dupes}
               label="Similar polishes you own"
               returnTo={listHref}
             />

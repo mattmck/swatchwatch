@@ -5,13 +5,14 @@
  */
 import type { CaptureBrandConflict, CaptureReadSummary, Polish, PolishDupeHint } from "swatchwatch-shared";
 import type { CaptureVerdict } from "./capture-verdict";
+import { similarText } from "./dupes";
 import { HOLD_COPY, spokenName, type HoldReason } from "./inventory-mode";
 import {
   isKeptEntry,
   SHELF_MAX_ENTRIES,
   SHELF_STORAGE_PREFIX,
-  shelfDupeFromHint,
   shelfEntryFromVerdict,
+  withDupeHint,
   type ShelfCandidate,
   type ShelfEntry,
 } from "./rapid-add-shelf";
@@ -135,7 +136,6 @@ export function pickedEntry(
   hint: PolishDupeHint | null | undefined,
 ): ShelfEntry {
   const status = current.inventoryItemId ? current.status : undefined;
-  const dupe = status ? null : shelfDupeFromHint(hint);
   const reason: HoldReason =
     status === "owned"
       ? "owned"
@@ -143,26 +143,23 @@ export function pickedEntry(
         ? "wishlist"
         : status
           ? "had_before"
-          : dupe
-            ? "near_dupe"
-            : "confirm";
+          : "confirm";
   const next: ShelfEntry = {
     ...entry,
-    verdict: status === "owned" ? "owned" : status === "wishlist" ? "wishlist" : dupe ? "near_dupe" : "new",
+    verdict: status === "owned" ? "owned" : status === "wishlist" ? "wishlist" : "new",
     shadeId: candidate.shadeId,
     display: candidate.display,
     hex: candidate.hex,
     hold: { reason, state: entry.hold?.state ?? "waiting" },
   };
   if (status === "owned") next.quantity = current.quantity ?? 1;
-  if (dupe) next.dupe = dupe;
-  return next;
+  return status ? next : withDupeHint(next, hint);
 }
 
 /** Back from a picked shade to its list. */
 export function unpickedEntry(entry: ShelfEntry): ShelfEntry {
   const next: ShelfEntry = { ...entry, verdict: "pick", hold: { reason: "pick", state: entry.hold?.state ?? "waiting" } };
-  for (const field of ["shadeId", "display", "hex", "quantity", "dupe"] as const) delete next[field];
+  for (const field of ["shadeId", "display", "hex", "quantity", "dupe", "similarCount"] as const) delete next[field];
   return next;
 }
 
@@ -278,7 +275,10 @@ export interface RunNotice {
 }
 
 export function addedNotice(entry: ShelfEntry): RunNotice {
-  return { tone: "added", text: `Added ${spokenName(entryName(entry))}`, undoKey: entry.key };
+  // Added without a question, so what it resembles is said here, beside Undo (#1041).
+  const similar = similarText(entry.similarCount);
+  const text = `Added ${spokenName(entryName(entry))}${similar ? `. ${similar}` : ""}`;
+  return { tone: "added", text, undoKey: entry.key };
 }
 
 export function heldNotice(entry: ShelfEntry): RunNotice {

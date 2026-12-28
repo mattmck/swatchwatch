@@ -472,13 +472,43 @@ for (const [device, viewport] of [["375 px", phone], ["desktop", desktop]] as co
       await expect.poll(() => saves.length).toBe(1);
     });
 
-    test("the same color in another finish is saved, and mentioned on the page", async ({ page }) => {
-      const saves = await add(page, "#C8A2C8", "Glitter");
-      const similar = page.getByTestId("similar-owned");
-      await expect(similar).toContainText(/Similar to [12] you own/);
-      await expect(similar.getByRole("link", { name: /Do You Lilac It\?.*Different finish/ })).toHaveAttribute("href", /id=1/);
-      await expect(page.getByTestId("add-guard-dialog")).toHaveCount(0);
-      expect(saves).toHaveLength(1);
+    test("what they own like it is asked for the polish that was saved, not for what was typed", async ({ page }) => {
+      const asked: string[] = [];
+      const like = {
+        target: { shadeId: "90", displayHex: "#C8A2C8", displayHexSource: "vendor", finishes: ["glitter"] },
+        dupes: [{ shadeId: "1", brand: "OPI", name: "Do You Lilac It?", finishes: ["creme"], displayHex: "#C8A2C8", displayHexSource: "vendor", distance: 0, colorGrade: "high", grade: "medium", finishCompatibility: "different" }],
+        dupeCount: 1, highCount: 0, candidateCount: 3,
+      };
+      // Private and new; the catalog's polish instead of the typed one; one they had already.
+      for (const [saved, ids] of [
+        [{ as: "private", alreadyHeld: false }, ["90"]],
+        [{ as: "catalog", alreadyHeld: false }, ["90", "90"]],
+        [{ as: "catalog", alreadyHeld: true, anotherBottle: true }, ["90", "90"]],
+      ] as const) {
+        await mockAddForm(page, {
+          save: (body) => ({ status: 201, json: { ...catalogRow({ ...body, id: "90", quantity: 2 }), saved } }),
+        });
+        await page.route("**/api/polishes/*/dupes*", (route) => {
+          asked.push(new URL(route.request().url()).pathname.split("/")[3]);
+          return route.fulfill({ json: like });
+        });
+        await page.route("**/api/polishes?*status=owned*", (route) => route.fulfill({ json: { polishes: lilacs, total: 3, page: 1, pageSize: 250 } }));
+        await fillRequired(page);
+        await page.getByLabel("Color code").fill("#C8A2C8");
+        await page.getByRole("button", { name: "Glitter", exact: true }).click();
+        await page.getByRole("button", { name: "Save Polish" }).click();
+        await expect(page.getByTestId("saved-polish")).toBeVisible();
+        await expect(page.getByTestId("add-guard-dialog")).toHaveCount(0);
+        if (saved.alreadyHeld) {
+          await expect(page.getByRole("heading", { name: "You now have 2 bottles" })).toBeVisible();
+          await page.waitForLoadState("networkidle");
+          await expect(page.getByTestId("similar-owned")).toHaveCount(0);
+        } else {
+          await expect(page.getByTestId("similar-owned")).toContainText("Similar to 1 you own");
+          await expect(page.getByTestId("similar-owned").getByRole("link", { name: /Do You Lilac It\?.*Different finish/ })).toHaveAttribute("href", /id=1/);
+        }
+        expect(asked).toEqual(ids);
+      }
     });
   });
 }

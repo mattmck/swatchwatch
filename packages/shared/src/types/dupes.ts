@@ -8,12 +8,13 @@ import type { MatchConfidence } from "./color-match";
  */
 
 /**
- * How the finishes of two shades relate:
- * - `same`: same primary finish (creme vs creme).
- * - `compatible`: same finish family (creme vs jelly, shimmer vs metallic) or the two shades
- *   share any finish (jelly+glitter vs glitter).
- * - `different`: both finishes are known and in different families (holographic vs creme).
- *   The dupe grade is downgraded one step.
+ * How the finishes of two shades relate. In the dupe rule (`dupeFinishes`) lists are sets, their
+ * order never matters; Looks uses `finishCompatibility`, which starts from the primary finish.
+ * - `same`: the same finishes (creme vs creme).
+ * - `compatible`: the same effect (creme vs jelly, shimmer vs metallic), or some finish or effect in
+ *   common (jelly+glitter vs glitter, holographic+shimmer vs shimmer).
+ * - `different`: both finishes are known and nothing is in common (holographic vs creme).
+ *   The dupe grade drops one step.
  * - `unknown`: one side has no finish data (or only `other` / a finish type with no family),
  *   so finish cannot confirm or rule out a dupe. Admin-created finish types grade
  *   `compatible`/`different` once an admin gives them a `family` (#320).

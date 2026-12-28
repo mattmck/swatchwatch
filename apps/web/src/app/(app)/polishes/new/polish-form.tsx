@@ -11,7 +11,6 @@ import type {
   Polish,
   PolishCreateRequest,
   PolishCreateResponse,
-  PolishDupesResponse,
   PolishStatus,
   PolishUpdateRequest,
 } from "swatchwatch-shared";
@@ -153,7 +152,6 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     polish: PolishCreateResponse;
     asked?: PolishStatus | null;
     addedBottle: boolean;
-    similar: PolishDupesResponse | null;
   } | null>(null);
   const pickedRef = useRef<HTMLDivElement>(null);
   /** False until the user changes the number. */
@@ -378,7 +376,6 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     // Only guard a transition *into* owned/wishlist; re-saving an owned polish is not an add.
     if (intent && (!isEditing || originalStatus !== status)) {
       const finishes = [...form.finishes];
-      let similar: PolishDupesResponse | null = null;
       setCheckingDupes(true);
       await guardAdd({
         guardKey: existingId ? shadeGuardKey(existingId) : newShadeGuardKey(form.brand, form.name),
@@ -396,11 +393,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                 await listAllPolishes({ status: ["owned"] }),
                 { finishTypes }
               ),
-        onSimilar: (response) => {
-          similar = response;
-        },
         proceed: (finalIntent) =>
-          savePolish(finalIntent === "wishlist" ? { ...payload, status: "wishlist" } : payload, similar),
+          savePolish(finalIntent === "wishlist" ? { ...payload, status: "wishlist" } : payload),
       });
       setCheckingDupes(false);
       return;
@@ -410,7 +404,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
 
   const shadeText = () => ({ brand: form.brand.trim(), name: form.name.trim() });
 
-  async function savePolish(payload: PolishUpdateRequest, similar: PolishDupesResponse | null = null) {
+  async function savePolish(payload: PolishUpdateRequest) {
     setSubmitting(true);
     const retry = unansweredRef.current;
     try {
@@ -444,7 +438,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
           });
           router.replace(listHref);
         } else {
-          setSaved({ polish: created, asked: payload.status, addedBottle: payload.addBottle === true && !retry, similar });
+          setSaved({ polish: created, asked: payload.status, addedBottle: payload.addBottle === true && !retry });
         }
       }
     } catch (err: unknown) {

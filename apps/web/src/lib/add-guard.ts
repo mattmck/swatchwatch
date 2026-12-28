@@ -5,6 +5,7 @@ import {
   isStoppingDupe,
   prepareDupeCandidates,
   prepareDupeShade,
+  shadeNameKey,
   type DupeShade,
   type FinishFamilySource,
   type Polish,
@@ -263,12 +264,13 @@ export function dupesForNewShade(
 ): PolishDupesResponse | null {
   const limit = options.limit ?? DUPE_LIMITS.defaultLimit;
   const brand = normalizeName(shade.brand);
-  const name = normalizeName(shade.name);
+  // Compared as the server does it, which will take "Do You Lilac It" for the "Do You Lilac It?" they own.
+  const name = shadeNameKey(shade.name);
   const ownedPool = owned.filter((polish) => polish.status === "owned");
   if (
     brand &&
     name &&
-    ownedPool.some((polish) => normalizeName(polish.brand) === brand && normalizeName(polish.name) === name)
+    ownedPool.some((polish) => normalizeName(polish.brand) === brand && shadeNameKey(polish.name) === name)
   ) {
     return null;
   }

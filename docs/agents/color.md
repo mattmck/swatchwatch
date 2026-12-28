@@ -39,31 +39,37 @@ The page names colors in words (`colorName`, `nameColors` in `polishes/match/mat
 
 ## Dupes
 
-**One rule (#265, #1041), for the web, the API and the Expo app:** `findDupes` in `packages/shared/src/color/dupes.ts`. Its distance is `dupeDistance` (`color/dupe-distance.ts`), OKLAB as a person sees it:
+**One rule for the grades (#265, #1041), in the API, the web and the Expo app:** `findDupes` in `packages/shared/src/color/dupes.ts`. Its distance is `dupeDistance` (`color/dupe-distance.ts`), OKLAB as a person sees it:
 
 - a difference in tint counts twice, and three times between two pale, nearly colorless shades (the limits of Photo Match). In plain OKLAB a pink and a peach (`#EAB8C8`, `#F1B2B2`) are 0.030 apart, as near as two reds nobody can tell apart;
 - below OKLAB lightness 0.3 a difference in lightness counts a quarter, so `#000000` and `#0A0A0A` are one black creme; their tint counts in full, so a navy or a dark plum is no dupe of a black;
-- it is symmetric, unlike `photoMatchDistance`.
+- it is symmetric, unlike `photoMatchDistance`, and has no jumps (a test sweeps it).
 
-| Grade | Distance | What it means | What the apps do |
+| Grade | Distance | What it means | What the web does |
 |---|---|---|---|
-| `high`, "Close dupe" | up to 0.045 (`DUPE_CLOSE_MAX_DISTANCE`) and the same effects | on two nails a person calls them the same | asks before an add: "You already own a close dupe" |
-| `medium`, "Similar" | up to 0.07 (`DUPE_SIMILAR_MAX_DISTANCE`), or a close color with another effect | a neighbouring shade, or the same color in another finish | says so on the page, "Similar to 3 you own", and never asks |
+| `high`, "Close dupe" | up to 0.045 (`DUPE_CLOSE_MAX_DISTANCE`) and the same effects | on two nails a person calls them the same | asks before an add: "You already own a close dupe"; inventory mode holds the bottle |
+| `medium`, "Similar" | up to 0.07 (`DUPE_SIMILAR_MAX_DISTANCE`), or a close color with another effect | a neighbouring shade, or the same color in another finish | says so, "Similar to 3 you own", and never asks; inventory mode adds the bottle and says it |
 
-**Finish.** Effects are the finish families a shade lists, in any order, without `solid` and with `shimmer` counted only on its own; `magnetic` and the color-shifting finishes (`duochrome`, `multichrome`) are effects of their own, because one hex says little about them. Other effects are never `high`: a creme and a glitter of one hex are similar, not dupes. A finish nobody knows takes nothing away. A topper (by category, or by the finish `topper`) is never compared with a color.
+**Finish (`dupeFinishes`).** Finish lists are sets: the order a shop lists them in changes nothing. What counts is the effects they show, by finish family: a `solid` base (creme, crelly, jelly, sheer) is none, `shimmer` counts only on its own, and `magnetic` and the color-shifting finishes (`duochrome`, `multichrome`) are effects of their own, because one hex says little about them. The same effects keep the grade, whatever base they lie in: a glitter in a creme and a flake, or a creme with shimmer and a metallic, can be close dupes. Other effects are never `high`: a creme and a glitter of one hex are similar. With nothing in common, neither a finish nor an effect, `medium` drops out too. A finish nobody knows takes nothing away. A topper (by category, or by the finish `topper`) is never compared with a color. Looks has a rule of its own, by the first finish (`finishCompatibility`).
 
-**What stops an add** is one constant, `DUPE_STOP_GRADE` (`"high"`), read through `isStoppingDupe()`. Never test a grade or `dupeCount` to decide whether to ask. A color guessed from the name is still never compared, on either side.
+**What stops an add** is one constant, `DUPE_STOP_GRADE` (`"high"`), read through `isStoppingDupe()`. On the web never test a grade or `dupeCount` to decide whether to ask or to hold a bottle. **Not in the Expo app yet:** it still asks, and calls it a close dupe, on any match (`dupeCount > 0`): `confirmDupes` in `apps/mobile/src/lib/add-guard.ts` and `withDupes` in `apps/mobile/src/lib/rapid-add.ts`, a follow-up for the mobile app. A color guessed from the name is never compared, on either side.
 
-**Measured (#1041)** on the 4,348 catalog colors with a measured hex, for collections sampled from them (five of each size). Share of the not owned shades that ask, and that are only called similar:
+**Measured (#1041)** with `npm run eval:dupe-rates --workspace=swatchwatch-functions` on a copy of the local catalog: 6,534 color shades, 4,348 with a measured hex. Share of the shades a random collection does not hold (five collections of each size):
 
 | Owned | Asked before | Asks now | Only similar now |
 |---|---|---|---|
-| 23 (a real local collection) | 44% | 3% | 12% |
-| 23 | 64% | 7% | 18% |
+| *of the shades with a measured hex* | | | |
+| 23 | 64% | 7% | 19% |
 | 100 | 94% | 23% | 43% |
-| 700 | 100% | 70% | 27% |
+| 700 | 100% | 70% | 26% |
+| *of all color shades, as the audit counted* | | | |
+| 23 | 36% | 3% | 10% |
+| 100 | 60% | 11% | 25% |
+| 700 | 66% | 39% | 23% |
 
-Another third of the catalog's color shades has no measured hex and is never compared. Asked of the real API as the audit did (500 random color shades, with or without a hex, for a collection drawn the same way), an add is stopped for 3% with 23 owned (28% before), 11% with 100 and 37% with 700 (64% before). What is left is no fault of the distance. Those 4,348 shades have 1,112 different hexes, so with 700 polishes one does own most colors. When a finish is not known on one side, that alone brings 44% to 70%. The limits come from pairs judged by eye; how, and what the pairs showed, is in `completed/1041-dupes-add-import-pass4.md`. Judge new pairs the same way before changing a number.
+What is left with a large collection is no fault of the distance. The 4,348 shades have 1,112 different hexes, so with 700 polishes one does own most colors. Not asking when the finish of one side is not known would bring the 70% to 45%.
+
+**Before changing a number, judge pairs by eye.** `npm run eval:dupe-pairs` draws what the rule calls close and similar now (`--before`: the rule before #1041), and `--judged` the 80 pairs the limits were taken from (`packages/shared/testdata/dupe-judged-pairs.json`: 20 the same, 14 unsure, 46 different; none of the 46 is close, and the 4 of the 20 that are not are similar). `dupe-distance.test.ts` holds each constant with a pair of colors that moves when it does. How it was judged, and by whom, is in `completed/1041-dupes-add-import-pass4.md`.
 
 **A polish without any color** (`hasNoColor`, `apps/web/src/lib/no-color.ts`) is on every list and in every count of polishes, last in a search by color, in no color family, on no square of the Gap Map (which says how many are left out) and in no look. It is drawn as an empty outline, never with a made-up color, and `<NoColorNote>` says "No color yet. Add one".
 

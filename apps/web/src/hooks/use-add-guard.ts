@@ -34,8 +34,6 @@ export interface AddGuardRequest {
   loadDupes: () => Promise<PolishDupesResponse | null>;
   /** Commit the add with the final intent (the original one, or `wishlist` for "wishlist instead"). */
   proceed: (intent: AddGuardIntent) => void | Promise<void>;
-  /** The user owns similar colors, none of them close enough to ask about: the add goes on. */
-  onSimilar?: (response: PolishDupesResponse) => void;
   /** The user cancelled in the dialog. */
   onCancel?: () => void;
 }
@@ -113,7 +111,6 @@ export function useAddGuard() {
           error: outcome.error instanceof Error ? outcome.error.message : String(outcome.error),
         });
       }
-      if (outcome.kind === "proceed" && outcome.similar) request.onSimilar?.(outcome.similar);
       await request.proceed(request.intent);
     },
     [setCheckingKey]

@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { CaptureCheckOutcome, CaptureCheckResponse, CaptureOwnershipRelationship } from "swatchwatch-shared";
-import { verdictFromBottleCheck, verdictFromCheck, type CaptureVerdict, type CaptureVerdictKind } from "./capture-verdict";
+import type { CaptureCheckOutcome, CaptureCheckResponse, CaptureOwnershipRelationship, PolishDupe } from "swatchwatch-shared";
+import { resolveNearDupeVerdict, verdictFromBottleCheck, verdictFromCheck, type CaptureVerdict, type CaptureVerdictKind } from "./capture-verdict";
 import {
   HOLD_COPY,
   HOLD_REASONS,
@@ -10,6 +10,7 @@ import {
   spokenName,
   type InventoryModePlan,
 } from "./inventory-mode";
+import { addedNotice, runEntry } from "./inventory-run";
 
 const clear = { dupesChecked: true, brandConflict: false };
 const add: InventoryModePlan = { action: "add", shadeId: "7" };
@@ -165,5 +166,46 @@ describe("copy", () => {
   it("has words for every reason, and says a name without its dash", () => {
     assert.deepEqual(Object.keys(HOLD_COPY).sort(), [...HOLD_REASONS].sort());
     assert.equal(spokenName("OPI — Big Apple Red"), "OPI Big Apple Red");
+  });
+});
+
+describe("a match beside what the user owns (#1041)", () => {
+  /** The whole way of a run: the check, the look at what they own, the plan, the shelf entry. */
+  async function scan(grades: ("high" | "medium")[]) {
+    const best = { shadeId: "3", brand: "Zoya", name: "Pixie", grade: grades[0] } as PolishDupe;
+    const base = verdictFromBottleCheck(check({ outcome: "matched", match: match("notOwned") }), { afterNoneOfThese: false, evidence: {} });
+    assert.ok(base);
+    const { verdict, answered } = await resolveNearDupeVerdict(base, {
+      suppressed: new Set(),
+      loadDupes: async () => ({
+        target: { shadeId: "7", displayHex: "#C4113C", displayHexSource: "vendor", finishes: [] },
+        dupes: grades.length ? [best] : [],
+        dupeCount: grades.length,
+        highCount: grades.filter((grade) => grade === "high").length,
+        candidateCount: 5,
+      }),
+    });
+    const plan = planInventoryMode(verdict, { dupesChecked: answered, brandConflict: false });
+    const entry = runEntry(verdict, { captureId: "c1", run: "r1", now: 1, reason: plan.action === "add" ? "save_failed" : plan.reason });
+    return { plan, entry };
+  }
+
+  it("is added when it is only similar, and the line says how many", async () => {
+    const { plan, entry } = await scan(["medium", "medium"]);
+    assert.deepEqual(plan, add);
+    assert.equal(entry.similarCount, 2);
+    assert.equal(addedNotice(entry).text, "Added OPI Big Apple Red. Similar to 2 you own");
+  });
+
+  it("is added without a word when nothing is like it", async () => {
+    const { plan, entry } = await scan([]);
+    assert.deepEqual(plan, add);
+    assert.equal(addedNotice(entry).text, "Added OPI Big Apple Red");
+  });
+
+  it("is held for a close dupe, also beside similar ones", async () => {
+    const { plan, entry } = await scan(["high", "medium"]);
+    assert.deepEqual(plan, hold("near_dupe"));
+    assert.deepEqual([entry.dupe?.name, entry.similarCount], ["Zoya Pixie", undefined]);
   });
 });

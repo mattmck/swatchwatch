@@ -17,6 +17,7 @@
  */
 import {
   deriveCreateCard,
+  isStoppingDupe,
   type CaptureBrandConflict,
   type CaptureBrandRef,
   type CaptureOwnershipRelationship,
@@ -80,6 +81,8 @@ export interface ShelfEntry {
   /** Bottles owned when known (owned entries, and after Add / "I bought another"). */
   quantity?: number;
   dupe?: ShelfDupe;
+  /** Owned polishes of a similar color, when none is a close dupe: said beside it, never asked about. */
+  similarCount?: number;
   /** Set once the user acted on it; the entry shows the new state. */
   acted?: ShelfActed;
   /** Brand/shade learned by a label scan, for the manual add link of a not-found entry. */
@@ -166,6 +169,7 @@ export function shelfEntryFromVerdict(
       if (verdict.hex) entry.hex = verdict.hex;
       if (verdict.finishes) entry.finishes = verdict.finishes;
       if (typeof verdict.quantity === "number") entry.quantity = verdict.quantity;
+      if (verdict.similarCount) entry.similarCount = verdict.similarCount;
       if (verdict.wishlistedNow) entry.acted = "wishlisted";
       return entry;
     }
@@ -267,11 +271,35 @@ function withCard(entry: ShelfEntry, card: CreateCardModel): ShelfEntry {
   };
 }
 
-/** Near-dupe info from a dupe-finder hint; null when nothing owned grades HIGH/MEDIUM. */
+/**
+ * The owned close dupe of a dupe-finder hint, which holds a bottle or marks it; null when nothing
+ * owned is that close (`isStoppingDupe`, #1041). Similar colors are `similarCountFromHint`.
+ */
 export function shelfDupeFromHint(hint: PolishDupeHint | null | undefined): ShelfDupe | null {
   const best = hint?.best;
-  if (!best) return null;
+  if (!best || !isStoppingDupe(best)) return null;
   return { grade: best.grade === "high" ? "high" : "medium", name: [best.brand, best.name].filter(Boolean).join(" ") };
+}
+
+/** How many owned polishes are only similar; undefined for none, or when there is a close dupe to name. */
+export function similarCountFromHint(hint: PolishDupeHint | null | undefined): number | undefined {
+  return hint?.best && !isStoppingDupe(hint.best) ? hint.dupeCount : undefined;
+}
+
+/**
+ * A bottle of a run that would be added or confirmed, after the look at what the user owns: held for a
+ * close dupe, as it is on the first scan, else with the similar colors to mention.
+ */
+export function withDupeHint(entry: ShelfEntry, hint: PolishDupeHint | null | undefined): ShelfEntry {
+  const next: ShelfEntry = { ...entry };
+  delete next.dupe;
+  delete next.similarCount;
+  const dupe = shelfDupeFromHint(hint);
+  if (dupe) {
+    return { ...next, dupe, verdict: "near_dupe", hold: { reason: "near_dupe", state: entry.hold?.state ?? "waiting" } };
+  }
+  const similarCount = similarCountFromHint(hint);
+  return similarCount ? { ...next, similarCount } : next;
 }
 
 /** Whether a dupe check is worth making for an entry: a catalog shade the user doesn't own. */
@@ -775,6 +803,8 @@ function parseEntry(value: unknown): ShelfEntry | null {
   }
   const quantity = finiteNumber(raw.quantity);
   if (quantity !== undefined) entry.quantity = quantity;
+  const similarCount = finiteNumber(raw.similarCount);
+  if (similarCount !== undefined && similarCount > 0) entry.similarCount = Math.floor(similarCount);
   if (ACTED.has(raw.acted as ShelfActed)) entry.acted = raw.acted as ShelfActed;
   const dupe = raw.dupe as Record<string, unknown> | undefined;
   if (dupe && (dupe.grade === "high" || dupe.grade === "medium") && typeof dupe.name === "string") {

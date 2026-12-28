@@ -106,7 +106,7 @@ export function keepDupeHints(
 /** Short row hint ("Dupe owned" / "Similar to 3 you own"), or null when there is nothing like it. */
 export function dupeHintLabel(hint: PolishDupeHint | null | undefined): string | null {
   if (!hint?.best) return null;
-  return hint.best.grade === "high" ? "Dupe owned" : `Similar to ${hint.dupeCount} you own`;
+  return hint.best.grade === "high" ? "Dupe owned" : similarText(hint.dupeCount);
 }
 
 /**
@@ -124,11 +124,16 @@ export function dupeHintTitle(hint: PolishDupeHint | null | undefined): string |
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** "Similar to 3 you own", for a count of similar colors; null for none. */
+export function similarText(similarCount: number | null | undefined): string | null {
+  return similarCount ? `Similar to ${similarCount} you own` : null;
+}
+
 /** Detail-page callout headline, e.g. "You own 2 close dupes"; null when there is nothing like it. */
 export function dupeCalloutText(response: Pick<PolishDupesResponse, "dupeCount" | "highCount"> | null | undefined): string | null {
   if (!response || response.dupeCount <= 0) return null;
   const { dupeCount, highCount } = response;
-  if (highCount === 0) return `Similar to ${dupeCount} you own`;
+  if (highCount === 0) return similarText(dupeCount);
   const close = `You own ${count(highCount, "close dupe", "close dupes")}`;
   const similar = dupeCount - highCount;
   return similar > 0 ? `${close} and ${count(similar, "similar color", "similar colors")}` : close;

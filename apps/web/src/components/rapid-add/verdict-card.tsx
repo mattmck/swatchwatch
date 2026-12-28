@@ -9,7 +9,7 @@ import { PolishTip } from "@/components/polish-tip";
 import { Badge } from "@/components/ui/badge";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { resolveFinishLabel } from "@/lib/finish-options";
-import { DUPE_GRADE_META, FINISH_COMPATIBILITY_LABELS, dupeCalloutText, dupeHref } from "@/lib/dupes";
+import { DUPE_GRADE_META, FINISH_COMPATIBILITY_LABELS, dupeCalloutText, dupeHref, similarText } from "@/lib/dupes";
 import {
   NEAR_DUPE_CARD_MAX,
   manualAddHref,
@@ -289,7 +289,12 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         icon: <CircleCheck className="size-4" aria-hidden />,
         eyebrow: "Found it",
         title: "You don't own this yet",
-        body: <p>Add it to your collection, or save it to your wishlist for later.</p>,
+        body: (
+          <p>
+            {verdict.similarCount ? `${similarText(verdict.similarCount)}. ` : ""}Add it to your collection, or save it to
+            your wishlist for later.
+          </p>
+        ),
         // A matched bottle the user does not own: adding is the likely next step (#570), so Add
         // is the highlighted button and "Scan next" moves on without adding.
         primaryAction: addButton("Add to collection", "default"),

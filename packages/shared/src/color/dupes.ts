@@ -30,17 +30,17 @@ import { hexToOklab, type OKLab } from "./oklab";
  * 2. `distance` = `dupeDistance` (./dupe-distance.ts, #1041): OKLAB distance as a person sees it,
  *    with tint counting twice (three times between pale neutrals) and lightness counting less
  *    between near-blacks. `colorGrade` (`dupeColorGrade`): HIGH ≤ 0.045, MEDIUM ≤ 0.07, else LOW.
- * 3. Finish compatibility (`finishCompatibility`) compares the primary finishes and their
- *    families. Families come from the `finish_type.family` catalog column when the caller
- *    passes it (`buildFinishFamilyMap`, #320), with the static `DUPE_FINISH_FAMILIES` as the
- *    fallback, the same way `CANONICAL_FINISHES` backs the finish catalog:
- *    - `same` (same primary finish) and `compatible` (same family, or any shared finish) keep
- *      the color grade when both show the same effects (`sameVisibleEffects`); a holographic
- *      shimmer and a plain one share a finish but are never HIGH;
+ * 3. Finishes (`dupeFinishes`) are compared as sets, so the order a shop lists them in never
+ *    matters. What counts is the effects they show (`visibleEffects`), by family. Families come
+ *    from the `finish_type.family` catalog column when the caller passes it
+ *    (`buildFinishFamilyMap`, #320), with the static `DUPE_FINISH_FAMILIES` as the fallback, the
+ *    same way `CANONICAL_FINISHES` backs the finish catalog:
+ *    - the same effects keep the color grade (`same` for the same finishes, else `compatible`);
+ *    - other effects are never HIGH. With something in common, a finish or an effect
+ *      (`compatible`: a holographic shimmer and a plain one), MEDIUM stays; with nothing in
+ *      common (`different`: holo vs creme) the grade drops one step, HIGH → MEDIUM, MEDIUM → LOW;
  *    - `unknown` (either side lacks finish data) keeps the color grade — missing data should
- *      not hide a likely dupe;
- *    - `different` (known finishes in different families, e.g. holo vs creme) drops the grade
- *      one step: HIGH → MEDIUM, MEDIUM → LOW.
+ *      not hide a likely dupe.
  * 4. Product categories (#349, D-C): a color polish is only compared with color polishes and a
  *    topper only with toppers (`areDupeComparableCategories`); top coats, base coats, treatments
  *    and accessories are never dupes. A shade without a category counts as `color`; a color shade
@@ -48,8 +48,8 @@ import { hexToOklab, type OKLab } from "./oklab";
  * 5. Only final grades HIGH and MEDIUM are returned. They are ordered by grade, then finish
  *    compatibility (same < compatible < unknown < different), then distance, then brand/name,
  *    so a same-finish dupe ranks above an equally graded one with a different finish.
- * 6. HIGH is a dupe and may stop an add (`DUPE_STOP_GRADE`). MEDIUM is a similar color: apps say
- *    so on the page ("Similar to 3 you own") and never ask about it.
+ * 6. HIGH is a dupe and may stop an add (`DUPE_STOP_GRADE`). MEDIUM is a similar color, to be said
+ *    on the page ("Similar to 3 you own") and not asked about.
  *
  * ## Complexity
  *
@@ -60,8 +60,10 @@ import { hexToOklab, type OKLab } from "./oklab";
  */
 
 /**
- * The loosest grade that interrupts an add with "You already own a close dupe" (#1041). Change it
- * here to change it in every app: `"medium"` would also ask about similar colors.
+ * The loosest grade that interrupts an add with "You already own a close dupe" (#1041), for whatever
+ * decides with `isStoppingDupe`: today the web app. `"medium"` would also ask about similar colors.
+ * The Expo app does not read it yet and asks about any match: `confirmDupes` in
+ * `apps/mobile/src/lib/add-guard.ts` and `withDupes` in `apps/mobile/src/lib/rapid-add.ts`.
  */
 export const DUPE_STOP_GRADE: DupeGrade = "high";
 
@@ -254,9 +256,9 @@ const OWN_EFFECTS: Readonly<Record<string, string>> = {
   multichrome: "color shift",
 };
 
-/** What a finish list shows on the nail; null when no listed finish is known. */
+/** What a normalized finish list shows on the nail; null when no listed finish has a family. */
 function visibleEffects(finishes: readonly string[], families: FinishFamilyMap): Set<string> | null {
-  const known = normalizeFinishList(finishes, families).flatMap((finish) => {
+  const known = finishes.flatMap((finish) => {
     const family = lookupFamily(families, finish);
     return family ? [family === "shimmer" ? (OWN_EFFECTS[finish] ?? family) : family] : [];
   });
@@ -268,19 +270,33 @@ function visibleEffects(finishes: readonly string[], families: FinishFamilyMap):
 }
 
 /**
- * Whether two shades show the same effects, by the finish families they list in any order. A creme,
- * crelly, jelly or sheer base is no effect, and a shimmer counts only on its own. True when either
- * side has no known family to compare.
+ * How the finishes of two shades relate for the dupe rule, whatever order they are listed in, and
+ * whether they show the same effects. A creme, crelly, jelly or sheer base is no effect, and a
+ * shimmer counts only on its own. (`finishCompatibility` goes by the first finish; Looks uses it.)
  */
-export function sameVisibleEffects(
+export function dupeFinishes(
   targetFinishes: readonly string[],
   candidateFinishes: readonly string[],
   families: FinishFamilyMap = DUPE_FINISH_FAMILIES
-): boolean {
-  const a = visibleEffects(targetFinishes, families);
-  const b = visibleEffects(candidateFinishes, families);
-  if (!a || !b) return true;
-  return a.size === b.size && [...a].every((effect) => b.has(effect));
+): { compatibility: FinishCompatibility; sameEffects: boolean } {
+  const a = normalizeFinishList(targetFinishes, families);
+  const b = normalizeFinishList(candidateFinishes, families);
+  if (a.length === 0 || b.length === 0) return { compatibility: "unknown", sameEffects: true };
+  const sharesFinish = a.some((finish) => b.includes(finish));
+  if (a.length === b.length && a.every((finish) => b.includes(finish))) {
+    return { compatibility: "same", sameEffects: true };
+  }
+  const effectsA = visibleEffects(a, families);
+  const effectsB = visibleEffects(b, families);
+  // A finish without a family says nothing about the look, so only the name can be compared.
+  if (!effectsA || !effectsB) return { compatibility: sharesFinish ? "compatible" : "unknown", sameEffects: true };
+  if (effectsA.size === effectsB.size && [...effectsA].every((effect) => effectsB.has(effect))) {
+    return { compatibility: "compatible", sameEffects: true };
+  }
+  const effectFamilies = (finishes: string[]) =>
+    finishes.map((finish) => lookupFamily(families, finish)).filter((family) => family && family !== "solid");
+  const sharesEffect = effectFamilies(a).some((family) => effectFamilies(b).includes(family));
+  return { compatibility: sharesFinish || sharesEffect ? "compatible" : "different", sameEffects: false };
 }
 
 /** One grade step down: HIGH → MEDIUM → LOW. */
@@ -411,12 +427,8 @@ export function findDupes(
     if (!areDupeComparableCategories(targetCategory, dupeCategory(candidate))) continue;
     candidateCount += 1;
     const distance = dupeDistance(target.lab, candidate.lab);
-    const compatibility = finishCompatibility(target.finishes, candidate.finishes, families);
-    const { colorGrade, grade } = gradeDupe(
-      distance,
-      compatibility,
-      sameVisibleEffects(target.finishes, candidate.finishes, families)
-    );
+    const { compatibility, sameEffects } = dupeFinishes(target.finishes, candidate.finishes, families);
+    const { colorGrade, grade } = gradeDupe(distance, compatibility, sameEffects);
     if (!grade) continue;
     dupes.push({
       shadeId: candidate.shadeId,

@@ -416,6 +416,9 @@ describe("dupesForNewShade", () => {
       dupesForNewShade({ brand: "brand ", name: "SHADE", hex: "#B0303A", finishes: [] }, [owned({ vendorHex: "#B0303A" })]),
       null
     );
+    // Typed as the server reads it: not a dupe of itself (#1041).
+    const lilac = owned({ name: "Do You Lilac It?", vendorHex: "#C8A2C8" });
+    assert.equal(dupesForNewShade({ brand: "Brand", name: "do you lilac it", hex: "#C8A2C8", finishes: [] }, [lilac]), null);
   });
 
   it("returns null for an unusable hex and an empty result when nothing is close", () => {

@@ -1,10 +1,14 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { colorDistance, hexToOklab } from "./oklab";
+import { readFileSync } from "node:fs";
+import { colorDistance, hexToOklab, type OKLab } from "./oklab";
 import { dupeDistance } from "./dupe-distance";
 import {
+  DUPE_CLOSE_MAX_DISTANCE,
+  DUPE_SIMILAR_MAX_DISTANCE,
   DUPE_STOP_GRADE,
   dupeColorGrade,
+  dupeFinishes,
   findDupes,
   isStoppingDupe,
   prepareDupeCandidates,
@@ -100,6 +104,102 @@ describe("dupeDistance (#1041)", () => {
   });
 });
 
+/**
+ * Catalog colors at the edge of a grade, each of which moves when the constant it is named for does.
+ * A change of a constant is a change of the rule: judge pairs by eye first (docs/agents/color.md).
+ */
+const PINNED: [holds: string, a: string, b: string, grade: string][] = [
+  ["the extra weight of a pale tint: rose white, grey blue", "#E8D3D0", "#D7D9E0", "low"],
+  ["the extra weight of a pale tint: ivory, pale mauve", "#EAE8D5", "#EAE6E9", "low"],
+  ["the weight of tint, not less: blue, slate", "#4B3D5B", "#5C3A4D", "low"],
+  ["the weight of tint, not less: two oranges", "#C76A3D", "#D95F0E", "low"],
+  ["the weight of tint, not more: two blues", "#3B8DBF", "#5B8DB1", "medium"],
+  ["the weight of tint, not more: two navies", "#1E1E4F", "#1A1E3B", "medium"],
+  ["where dark begins, not lower: two dark reds", "#4A0000", "#5B1F1F", "medium"],
+  ["where dark begins, not higher: plum, dark plum", "#5B2E6D", "#3B0B4D", "low"],
+  ["lightness between blacks counts little", "#0A0A0A", "#1F1F1F", "high"],
+  ["but it counts: black, charcoal black", "#000000", "#1C1C1C", "medium"],
+  ["the close limit, just inside", "#5B3F8D", "#5B4B9A", "high"],
+  ["the close limit, just outside", "#E0E0E0", "#D7D1D1", "medium"],
+  ["the similar limit, just inside", "#7C2A2A", "#8B1A1A", "medium"],
+  ["the similar limit, just outside", "#4B4B4B", "#4B5B4E", "low"],
+];
+
+describe("the constants of dupeDistance and its limits", () => {
+  for (const [holds, a, b, expected] of PINNED) {
+    it(`${holds}: ${a} ${b} is ${expected}`, () => assert.equal(colorGrade(a, b), expected, distance(a, b).toFixed(4)));
+  }
+
+  it("has pairs close to each limit on both sides", () => {
+    const near = (limit: number) => PINNED.map(([, a, b]) => distance(a, b) - limit).filter((d) => Math.abs(d) < 0.001);
+    for (const limit of [DUPE_CLOSE_MAX_DISTANCE, DUPE_SIMILAR_MAX_DISTANCE]) {
+      assert.ok(near(limit).some((d) => d <= 0) && near(limit).some((d) => d > 0), String(limit));
+    }
+  });
+
+  it("agrees with the 80 pairs judged by eye: nothing different is close, and what it misses is similar", () => {
+    const { pairs } = JSON.parse(readFileSync(new URL("../../testdata/dupe-judged-pairs.json", import.meta.url), "utf8")) as {
+      pairs: { a: string; b: string; judged: "same" | "unsure" | "different" }[];
+    };
+    const count = (judged: string, grade?: string) =>
+      pairs.filter((pair) => pair.judged === judged && (!grade || colorGrade(pair.a, pair.b) === grade)).length;
+    assert.deepEqual([count("same"), count("unsure"), count("different")], [20, 14, 46]);
+    assert.equal(count("different", "high"), 0);
+    assert.equal(count("same", "high"), 16);
+    assert.equal(count("same", "medium"), 4);
+  });
+});
+
+describe("dupeDistance has no jumps", () => {
+  const color = (L: number, C: number, degrees: number): OKLab => {
+    const h = (degrees * Math.PI) / 180;
+    return { L, a: C * Math.cos(h), b: C * Math.sin(h) };
+  };
+
+  it("changes by at most 6 times what a color moved, over all of lightness and chroma", () => {
+    const step = 0.002;
+    for (const [bL, bC, bh] of [[0.05, 0.01, 0], [0.29, 0.05, 280], [0.31, 0.05, 20], [0.6, 0.12, 150], [0.75, 0.03, 330], [0.9, 0.02, 90]]) {
+      const b = color(bL, bC, bh);
+      for (const hue of [0, 90, 200, 300]) {
+        for (let at = 0; at <= 1; at += step) {
+          for (const fixed of [0.005, 0.03, 0.119, 0.2]) {
+            const overL = Math.abs(dupeDistance(color(at, fixed, hue), b) - dupeDistance(color(at + step, fixed, hue), b));
+            assert.ok(overL <= 6 * step, `lightness ${at.toFixed(3)}, chroma ${fixed}, hue ${hue}: ${overL}`);
+          }
+          if (at > 0.3) continue;
+          for (const fixed of [0.1, 0.299, 0.68, 0.75, 0.82, 0.95]) {
+            const overC = Math.abs(dupeDistance(color(fixed, at, hue), b) - dupeDistance(color(fixed, at + step, hue), b));
+            assert.ok(overC <= 6 * step, `chroma ${at.toFixed(3)}, lightness ${fixed}, hue ${hue}: ${overC}`);
+          }
+        }
+      }
+    }
+  });
+
+  it("grades two colors one RGB step apart alike, except right at a limit", () => {
+    // Fixed numbers, so that a failure can be repeated.
+    let seed = 1041;
+    const next = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+    const hex = (rgb: number[]) => `#${rgb.map((value) => value.toString(16).padStart(2, "0")).join("")}`;
+    let changes = 0;
+    for (let i = 0; i < 20_000; i++) {
+      const a = [next(256), next(256), next(256)];
+      const b = a.map((value) => Math.min(255, Math.max(0, value + next(41) - 20)));
+      const moved = [...a];
+      const channel = next(3);
+      moved[channel] += moved[channel] < 255 ? 1 : -1;
+      const [before, after] = [distance(hex(a), hex(b)), distance(hex(moved), hex(b))];
+      const stepSize = colorDistance(hex(a), hex(moved));
+      assert.ok(Math.abs(before - after) <= 6 * stepSize + 1e-12, `${hex(a)} ${hex(moved)} ${hex(b)}`);
+      if (dupeColorGrade(before) === dupeColorGrade(after)) continue;
+      changes += 1;
+      const atLimit = [DUPE_CLOSE_MAX_DISTANCE, DUPE_SIMILAR_MAX_DISTANCE].some((limit) => Math.abs(before - limit) <= 6 * stepSize);
+      assert.ok(atLimit, `${hex(a)} ${hex(moved)} ${hex(b)}`);
+    }
+    assert.ok(changes > 50, `only ${changes} pairs were near a limit`);
+  });
+});
+
 describe("the dupe rule, with finish (#1041)", () => {
   it("stops an add only for the closest grade", () => {
     assert.equal(DUPE_STOP_GRADE, "high");
@@ -140,6 +240,40 @@ describe("the dupe rule, with finish (#1041)", () => {
     for (const finish of ["magnetic", "multichrome", "duochrome"]) {
       assert.equal(grade({ vendorHex: "#4B0082", finishes: ["shimmer"] }, { vendorHex: "#4B0082", finishes: [finish, "shimmer"] }), "medium", finish);
     }
+  });
+
+  it("compares finishes as sets: the order a shop lists them in changes nothing", () => {
+    const of = (a: string[], b: string[]) => grade({ vendorHex: "#4B0082", finishes: a }, { vendorHex: "#4B0082", finishes: b });
+    // Decided on purpose: the same visible effect is the same look, whatever base it lies in.
+    const decided: [string[], string[], string][] = [
+      [["glitter", "creme"], ["flake"], "high"],
+      [["creme", "glitter"], ["flake"], "high"],
+      [["jelly", "flake"], ["glitter"], "high"],
+      [["creme", "shimmer"], ["metallic"], "high"],
+      [["creme"], ["glitter", "creme"], "medium"],
+      [["shimmer", "holographic"], ["shimmer"], "medium"],
+      [["glitter", "holographic"], ["holographic"], "medium"],
+    ];
+    for (const [a, b, expected] of decided) {
+      for (const left of [a, [...a].reverse()]) {
+        for (const right of [b, [...b].reverse()]) {
+          assert.equal(of(left, right), expected, `${left} / ${right}`);
+          assert.equal(of(right, left), expected, `${right} / ${left}`);
+          assert.deepEqual(dupeFinishes(left, right), dupeFinishes(a, b));
+        }
+      }
+    }
+  });
+
+  it("names how the finishes relate", () => {
+    const relation = (a: string[], b: string[]) => dupeFinishes(a, b).compatibility;
+    assert.equal(relation(["holographic", "shimmer"], ["shimmer", "holographic"]), "same");
+    assert.equal(relation(["creme"], ["jelly"]), "compatible");
+    assert.equal(relation(["shimmer"], ["holographic", "shimmer"]), "compatible", "a finish in common");
+    assert.equal(relation(["shimmer"], ["magnetic"]), "compatible", "one family");
+    assert.equal(relation(["creme"], ["jelly", "glitter"]), "different", "a solid base is nothing in common");
+    assert.equal(relation(["creme"], []), "unknown");
+    assert.equal(relation(["creme"], ["velvet"]), "unknown", "a finish without a family");
   });
 
   it("never takes a topper for a dupe of a color, whichever field says it is one", () => {
