@@ -199,6 +199,9 @@ export const USER_OWNED_DELETES: ReadonlyArray<{ table: string; sql: string; cou
   { table: "manicure", sql: `DELETE FROM manicure WHERE user_id = $1`, count: "manicures" },
   { table: "user_inventory_item", sql: `DELETE FROM user_inventory_item WHERE user_id = $1`, count: "inventoryItems" },
   { table: "user_submission", sql: `DELETE FROM user_submission WHERE user_id = $1` },
+  // Optional site email (#1081): what was queued or sent, and the yes or no.
+  { table: "email_message", sql: `DELETE FROM email_message WHERE user_id = $1` },
+  { table: "user_email_preference", sql: `DELETE FROM user_email_preference WHERE user_id = $1` },
   { table: "user_external_identities", sql: `DELETE FROM user_external_identities WHERE user_id = $1` },
 ];
 

@@ -21,7 +21,10 @@ import {
   ADMIN_USER_SELECT,
   buildListFilter,
   buildListOrder,
+  CANCEL_SOURCE_PENDING_EMAIL_SQL,
   loadAdminUserDetail,
+  MOVE_EMAIL_PREFERENCE_SQL,
+  MOVE_SENT_EMAIL_SQL,
   parseListQuery,
   parseUserId,
   parseUserUpdate,
@@ -432,6 +435,12 @@ async function mergeUsers(
          WHERE created_by_user_id = $2`,
         [targetUserId, sourceUserId]
       );
+
+      // Optional email (#1081). What the source was still waiting for is not sent to anyone; what
+      // it was sent moves over, so the target is not sent it again. The rest goes with the source.
+      await client.query(CANCEL_SOURCE_PENDING_EMAIL_SQL, [sourceUserId]);
+      await client.query(MOVE_SENT_EMAIL_SQL, [targetUserId, sourceUserId]);
+      await client.query(MOVE_EMAIL_PREFERENCE_SQL, [targetUserId, sourceUserId]);
 
       await client.query(
         `DELETE FROM app_user

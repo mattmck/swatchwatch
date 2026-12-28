@@ -743,6 +743,25 @@ describe("functions/admin-users — merge guards", () => {
     assert.ok(at(/UPDATE inventory_nail_photo/) < at(/DELETE FROM user_inventory_item/));
   });
 
+  it("cancels the source's pending email, then moves its sent email and preference (#1081)", async () => {
+    queryMock = adminQueryMock(async () => ({ rows: [] }));
+    const statements = mergeTx(false);
+    assert.equal((await merge({ sourceUserId: 10, targetUserId: 20 })).status, 200);
+    const at = (sql) => statements.findIndex((s) => s.sql === sql);
+    const steps = [
+      [lib.CANCEL_SOURCE_PENDING_EMAIL_SQL, [10]],
+      [lib.MOVE_SENT_EMAIL_SQL, [20, 10]],
+      [lib.MOVE_EMAIL_PREFERENCE_SQL, [20, 10]],
+    ];
+    let previous = -1;
+    for (const [sql, params] of steps) {
+      assert.ok(typeof sql === "string" && at(sql) > previous, `${sql} runs, in order`);
+      assert.deepEqual(statements[at(sql)].params, params);
+      previous = at(sql);
+    }
+    assert.ok(previous < statements.findIndex((s) => /DELETE FROM app_user/.test(s.sql)), "before the source is deleted");
+  });
+
   it("recomputes wear stats from the mani log for every polish the source held or wore (#765)", async () => {
     queryMock = adminQueryMock(async () => ({ rows: [] }));
     const statements = mergeTx(false);
