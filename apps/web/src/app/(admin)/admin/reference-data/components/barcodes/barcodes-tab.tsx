@@ -41,7 +41,7 @@ export function BarcodesTab() {
   return (
     <section aria-labelledby="barcodes-heading" className="space-y-8">
       <div ref={topRef}>
-        <h2 id="barcodes-heading" className="text-lg font-semibold">
+        <h2 id="barcodes-heading" className="heading-section">
           Barcodes
         </h2>
         <p className="text-sm text-muted-foreground">Which polishes a scan can find, and what to do when it finds the wrong one.</p>

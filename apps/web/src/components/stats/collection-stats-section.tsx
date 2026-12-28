@@ -3,9 +3,9 @@
 import { useMemo, useState } from "react";
 import type { CollectionStatsResponse, Polish } from "swatchwatch-shared";
 import { currencyKey, currencyLabel, currencyOptions, statsLayout } from "@/lib/collection-stats";
-import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import { RetryNotice } from "@/components/retry-notice";
+import { ViewSwitch } from "@/components/view-switch";
 import type { Refreshable } from "@/hooks/use-refreshable";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
 import { GETTING_STARTED_STEPS } from "@/lib/onboarding";
@@ -58,7 +58,7 @@ export function CollectionStatsSection({
     <section aria-labelledby="collection-stats-heading" className={cn("space-y-4", className)}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="collection-stats-heading" className="text-xl font-semibold">
+          <h2 id="collection-stats-heading" className="heading-section">
             Collection stats
           </h2>
           {currencies.length > 1 && (
@@ -68,24 +68,13 @@ export function CollectionStatsSection({
           )}
         </div>
         {currencies.length > 1 && (
-          <div role="group" aria-label="Currency" className="flex flex-wrap gap-2">
-            {currencies.map((c) => {
-              const key = currencyKey(c);
-              const active = key === currency;
-              return (
-                <Button
-                  key={key}
-                  type="button"
-                  size="sm"
-                  variant={active ? "default" : "outline"}
-                  aria-pressed={active}
-                  onClick={() => setSelectedCurrency(key)}
-                >
-                  {currencyLabel(c)}
-                </Button>
-              );
-            })}
-          </div>
+          <ViewSwitch
+            label="Currency"
+            options={currencies.map((c) => ({ value: currencyKey(c), label: currencyLabel(c) }))}
+            value={currency}
+            onChange={setSelectedCurrency}
+            className="flex-wrap"
+          />
         )}
       </div>
 
@@ -121,7 +110,7 @@ export function CollectionStatsSection({
             onClick: () =>
               trackOnboardingStepClicked({ step: "import", surface: "dashboard_stats_empty", ownedCount: 0 }),
           }}
-          className="min-h-[240px] px-0 py-2"
+          className="min-h-[240px] py-2"
         />
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:*:last:odd:col-span-2">

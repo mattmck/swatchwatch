@@ -39,11 +39,6 @@ type StatCard = {
   leadsTo?: string;
 };
 
-/** What a tile shows, and where it leads, in one sentence for a screen reader. */
-function tileName({ label, value, subText }: Pick<StatCard, "label" | "value" | "subText">, leadsTo: string): string {
-  return `${label}: ${value === NO_VALUE ? "" : `${value}, `}${subText.replace(/…$/, "")}. ${leadsTo}`;
-}
-
 /** Stands in for a number that is not known, or for nothing to count. */
 const NO_VALUE = "—";
 
@@ -207,7 +202,7 @@ export default function DashboardPage() {
       <div className="space-y-6">
         <h1 className="heading-page">Dashboard</h1>
         {error ? (
-          <ErrorState message={error} onRetry={() => window.location.reload()} />
+          <ErrorState title="Your dashboard didn't load" message={error} onRetry={() => window.location.reload()} />
         ) : (
           <CollectionRackSkeleton label="Loading your collection…" />
         )}
@@ -356,17 +351,21 @@ function StatTile({ card }: { card: StatCard }) {
   const fact = (
     <>
       <p className="text-sm text-muted-foreground">{card.label}</p>
-      <p className="truncate text-2xl font-bold leading-tight tabular-nums font-stretch-expanded group-hover:underline group-hover:decoration-2 group-hover:underline-offset-4">
+      <p
+        className="truncate text-2xl font-bold leading-tight tabular-nums font-stretch-expanded group-hover:underline group-hover:decoration-2 group-hover:underline-offset-4"
+        aria-hidden={card.value === NO_VALUE}
+      >
         {card.value}
       </p>
       <p className="text-sm text-muted-foreground">{card.subText}</p>
+      {/* Not a label of its own: what is read out has to begin with what is seen (voice control). */}
+      {card.leadsTo && <span className="sr-only">{card.leadsTo}</span>}
     </>
   );
   if (!card.href) return <div className="py-4">{fact}</div>;
   return (
     <Link
       href={card.href}
-      aria-label={tileName(card, card.leadsTo ?? "")}
       className="group block rounded-lg py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       {fact}

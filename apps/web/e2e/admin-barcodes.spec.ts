@@ -179,6 +179,27 @@ test("shares and dismisses a code people agree on, only after asking, and opens 
   await expect(page.getByRole("searchbox", { name: "Find a code" })).toHaveValue(GTIN);
 });
 
+test("while a decision is saved, Back twice leaves its dialog open (#1042)", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await openTab(page, {
+    intercept: async (action) => {
+      if (action === "promote") await held;
+      return false;
+    },
+  });
+  await page.getByRole("button", { name: "Share 4006381333931 for Mooncat The Reaper" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Share" }).click();
+  for (let press = 0; press < 2; press += 1) {
+    await page.evaluate(() => window.history.back());
+    await page.waitForTimeout(150);
+  }
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page).toHaveURL(/tab=barcodes/);
+  answer();
+  await expect(page.getByText("4006381333931 now answers Mooncat The Reaper for everyone.")).toBeVisible();
+});
+
 test("deciding the last row of the last page opens the page before it", async ({ page }) => {
   const rows = Array.from({ length: 26 }, (_, index) => ({ ...CANDIDATE, gtin: `40063813${String(index).padStart(5, "0")}` }));
   // The same for the disagreements: their second page empties at the same moment.
@@ -229,7 +250,7 @@ test("sharing switched off is said, and a part that fails to load can be tried a
   });
   await expect(page.getByText("Switched off. A code that one person")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Codes for two polishes" })).toHaveCount(0);
-  await expect(page.getByRole("alert").filter({ hasText: "Failed to load the barcodes" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "The list could not be loaded. Try again." })).toBeVisible();
   failing = false;
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("The catalog has no polishes yet.")).toBeVisible();
@@ -241,7 +262,9 @@ test("someone who is no admin sees no tab and asks the API for nothing", async (
   await page.addInitScript(() => localStorage.setItem("swatchwatch:dev-role", "user"));
   let asked = 0;
   await openTab(page, { intercept: async () => { asked += 1; return false; } });
-  await expect(page.getByText("Admin Access Required")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Admin" })).toBeVisible();
+  await expect(page.getByText("This page is for admins")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to the dashboard" })).toHaveAttribute("href", /^\/dashboard/);
   await expect(page.getByRole("tab")).toHaveCount(0);
   expect(asked).toBe(0);
 });

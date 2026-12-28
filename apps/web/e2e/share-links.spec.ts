@@ -480,6 +480,11 @@ for (const { name, phone, use } of [
       failing = false;
       await dialog.getByRole("button", { name: "Try again" }).click();
       await expect(dialog.getByRole("link", { name: /See what others see/ })).toHaveAttribute("href", new RegExp(`/l/\\?token=${TOKEN}$`));
+      // With a link, what people can see is folded away below it (#1042), as in the wishlist's dialog.
+      const note = dialog.getByText("They can't see your email");
+      await expect(note).toBeHidden();
+      await dialog.getByText("What people can see").click();
+      await expect(note).toBeVisible();
       await dialog.getByRole("button", { name: "Turn off link" }).click();
       const question = dialog.getByRole("group", { name: "Turn off link" });
       await expect(question).toContainText("If you share this look again later, it gets a new link.");
@@ -542,7 +547,12 @@ for (const { name, phone, use } of [
       await mockApp(page, { shareableLooks: true });
       await page.route("**/api/look-share", (route) => route.fulfill(answer));
       const question = page.getByRole("dialog");
-      const keepIt = () => question.getByRole("button", { name: "Cancel" }).click();
+      const keepIt = async () => {
+        await question.getByRole("button", { name: "Cancel" }).click();
+        // A reload from outside the page a few milliseconds after the click can meet the dialog's step on its
+        // way out of the history, which no page can prevent; one of the app's own is in `back-closes.spec.ts`.
+        await expect(question).toHaveCount(0);
+      };
       const remove = page.getByRole("button", { name: /^Remove Berry Gradient/ });
       const loaded = () => page.waitForResponse("**/api/look-share");
 

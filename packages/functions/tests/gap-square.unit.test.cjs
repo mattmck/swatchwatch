@@ -86,7 +86,7 @@ describe("GET /api/polishes?gap=", () => {
     const placeholder = text.match(/\|\| ':' \|\| [\s\S]*? END\) = \$(\d+)/);
     assert.ok(placeholder, "the square is compared with a bound parameter");
     assert.equal(params[Number(placeholder[1]) - 1], "blues-teals:medium");
-    assert.match(text, /ui\.status IS DISTINCT FROM 'owned'/);
+    assert.match(text, /\(ui\.status IS NULL OR ui\.status NOT IN \('owned', 'destash'\)\)/);
     assert.match(text, /ui\.user_id = \$1/);
     assert.equal(params[0], 1);
     const limit = text.match(/LIMIT \$(\d+) OFFSET \$(\d+)/);
@@ -101,7 +101,7 @@ describe("GET /api/polishes?gap=", () => {
   });
   it("leaves the list alone without it", async () => {
     await get("polishes-list", "polishes?availability=owned");
-    assert.doesNotMatch(calls[0].text, /atan2|IS DISTINCT FROM 'owned'/);
+    assert.doesNotMatch(calls[0].text, /atan2|NOT IN \('owned', 'destash'\)/);
   });
 });
 

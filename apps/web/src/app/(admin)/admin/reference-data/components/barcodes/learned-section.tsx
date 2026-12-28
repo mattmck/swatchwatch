@@ -34,7 +34,7 @@ export function LearnedSection({ version, onDecided, onOpenCode }: { version: nu
   return (
     <section aria-labelledby="barcode-learned-heading" className="space-y-3">
       <div>
-        <h3 id="barcode-learned-heading" ref={headingRef} tabIndex={-1} className="scroll-mt-20 font-semibold outline-none">
+        <h3 id="barcode-learned-heading" ref={headingRef} tabIndex={-1} className="scroll-mt-20 heading-card outline-none">
           Codes people agree on
         </h3>
         <p className="text-sm text-muted-foreground">
@@ -63,7 +63,7 @@ export function LearnedSection({ version, onDecided, onOpenCode }: { version: nu
               data.candidates.length === 0 ? (
                 <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">None right now.</p>
               ) : (
-                <ul aria-label="Codes people agree on" className="divide-y divide-border rounded-xl border border-border">
+                <ul aria-label="Codes people agree on" className="divide-y divide-border/60 rounded-2xl border bg-card">
                   {data.candidates.map((candidate) => (
                     <li key={candidate.gtin} className="flex flex-col gap-2 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
@@ -100,7 +100,7 @@ export function LearnedSection({ version, onDecided, onOpenCode }: { version: nu
           </PagedSection>
 
           <div className="pt-5">
-            <h3 className="font-semibold">Codes for two polishes</h3>
+            <h3 className="heading-card">Codes for two polishes</h3>
             <p className="text-sm text-muted-foreground">
               People taught the same code for different polishes, or for another one than it answers now. If the shared one is
               wrong, open the code and correct it.
@@ -111,7 +111,7 @@ export function LearnedSection({ version, onDecided, onOpenCode }: { version: nu
               data.conflicts.length === 0 ? (
                 <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">None right now.</p>
               ) : (
-                <ul aria-label="Codes for two polishes" className="divide-y divide-border rounded-xl border border-border">
+                <ul aria-label="Codes for two polishes" className="divide-y divide-border/60 rounded-2xl border bg-card">
                   {data.conflicts.map((conflict) => (
                     <li key={conflict.gtin} className="flex flex-col gap-2 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0 break-words">

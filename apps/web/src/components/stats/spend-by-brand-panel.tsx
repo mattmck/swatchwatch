@@ -25,7 +25,7 @@ export function SpendByBrandPanel({
       {stats && group && (
         <>
           <p className="mb-3 text-sm text-muted-foreground">
-            <span className="text-2xl font-semibold text-foreground">{formatMoney(group.total, group.currency)}</span>{" "}
+            <span className="text-2xl font-bold text-foreground font-stretch-expanded">{formatMoney(group.total, group.currency)}</span>{" "}
             for {countPolishes(group.itemCount)}
           </p>
           <ul role="list" aria-label={`Spend by brand, ${label}`} className="space-y-3">
@@ -45,7 +45,7 @@ export function SpendByBrandPanel({
                 <div
                   aria-hidden
                   data-testid="bar"
-                  className={`mt-1 h-2.5 rounded-r-[4px] ${entry.isOther ? "bg-brand-purple/45" : "bg-brand-purple"} ${
+                  className={`mt-1 h-2 rounded-full ${entry.isOther ? "bg-foreground/35" : "bg-foreground/70"} ${
                     entry.total > 0 ? "min-w-0.5" : ""
                   }`}
                   style={{ width: `${barPercent(entry.total, max)}%` }}

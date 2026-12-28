@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button";
 /** A short message in the page, with what to do about it as buttons below. */
 export function Notice({ children, actions, alert = false }: { children: React.ReactNode; actions?: React.ReactNode; alert?: boolean }) {
   return (
-    <div role={alert ? "alert" : undefined} className="flex items-start gap-2 rounded-lg border border-brand-purple/20 bg-brand-purple/5 px-3 py-2 text-sm">
-      <Info className="mt-0.5 size-4 shrink-0 text-brand-purple" aria-hidden />
+    <div role={alert ? "alert" : undefined} className="flex items-start gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
+      <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
       <div className="min-w-0 space-y-2">
         <p>{children}</p>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}

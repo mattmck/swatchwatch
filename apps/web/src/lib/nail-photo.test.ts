@@ -63,7 +63,8 @@ describe("describeNailPhotoError", () => {
   });
 
   it("falls back to the given message, then a generic one", () => {
-    assert.equal(describeNailPhotoError(500, "Failed to save nail photo"), "Failed to save nail photo");
+    assert.equal(describeNailPhotoError(400, "Pick a polish first"), "Pick a polish first");
+    assert.match(describeNailPhotoError(500, "Failed to save nail photo"), /^Something went wrong/);
     assert.match(describeNailPhotoError(undefined), /went wrong/);
   });
 });

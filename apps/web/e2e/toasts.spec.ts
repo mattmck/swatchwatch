@@ -177,6 +177,32 @@ for (const [size, use] of Object.entries({
       await expect(dialog).toBeVisible();
     });
 
+    test("a form makes room for it: no control lies under it, and none moves when it goes (#1042)", async ({ page }) => {
+      await page.clock.install();
+      const calls = await logMani(page);
+      // The mani log in the same visit, so the toast is still there; its form is as tall as the screen.
+      if (use.viewport.width < 768) await page.getByRole("button", { name: "More", exact: true }).tap();
+      await page.getByRole("link", { name: "Mani Log", exact: true }).filter({ visible: true }).click();
+      await page.getByRole("button", { name: "Log a mani" }).first().click();
+      const form = page.getByRole("dialog", { name: "Log a mani" });
+      await expect(form).toBeVisible();
+      await page.clock.runFor(1_000);
+      expect(await isOnTop(undo(page))).toBe(true);
+      for (const control of await form.locator("button, input:not([type=file]), textarea").filter({ visible: true }).all()) {
+        await control.scrollIntoViewIfNeeded();
+        await expect.poll(() => isOnTop(control), (await control.getAttribute("aria-label")) ?? (await control.innerText())).toBe(true);
+      }
+      const save = form.getByRole("button", { name: "Log mani" });
+      const before = await save.boundingBox();
+      await undo(page).click();
+      await expect.poll(() => calls.undone).toBe(1);
+      await page.clock.runFor(20_000);
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+      expect(await save.boundingBox()).toEqual(before);
+      // Its own close button is small to see and large to tap.
+      await expect(form).toBeVisible();
+    });
+
     test("an open menu lies above it", async ({ page }) => {
       await page.setViewportSize({ width: use.viewport.width, height: 700 });
       await logMani(page);

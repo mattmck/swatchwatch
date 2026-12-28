@@ -254,6 +254,11 @@ describe("shelfReducer", () => {
     let state = shelfReducer(EMPTY_SHELF, { type: "scanned", entry: entry() });
     state = shelfReducer(state, { type: "dupe_resolved", key: "gtin:012345678905", dupe: { grade: "medium", name: "X Y" } });
     assert.equal(state.entries[0].verdict, "near_dupe");
+    // Only similar colors: counted, and no reason to call it a dupe.
+    const similar = shelfReducer(shelfReducer(EMPTY_SHELF, { type: "scanned", entry: entry() }), {
+      type: "dupe_resolved", key: "gtin:012345678905", dupe: null, similarCount: 3,
+    });
+    assert.deepEqual([similar.entries[0].verdict, similar.entries[0].dupe, similar.entries[0].similarCount], ["new", undefined, 3]);
     state = shelfReducer(state, { type: "acted", key: "gtin:012345678905", acted: "added", quantity: 1 });
     assert.equal(state.entries[0].acted, "added");
     assert.equal(state.entries[0].quantity, 1);

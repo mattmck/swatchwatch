@@ -326,7 +326,7 @@ export type ShelfAction =
   | { type: "undo_refused"; key: string }
   /** The manual form saved a bottle: the not-found entry of that scan, if any, shows it. */
   | { type: "manual_saved"; save: ManualSave }
-  | { type: "dupe_resolved"; key: string; dupe: ShelfDupe | null }
+  | { type: "dupe_resolved"; key: string; dupe: ShelfDupe | null; similarCount?: number }
   /**
    * Inventory mode (#533): a result of the run. The same bottle that waits already (`waitingTwin`) is
    * not asked about twice. `entry.hold` stays on a bottle being added until `auto_added` clears it, so
@@ -580,6 +580,8 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         } else {
           delete next.dupe;
         }
+        if (!action.dupe && action.similarCount) next.similarCount = action.similarCount;
+        else delete next.similarCount;
         return next;
       });
     case "hydrated":

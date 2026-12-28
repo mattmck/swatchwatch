@@ -83,7 +83,7 @@ function ArchiveReasonPicker({ polish, onUpdated }: ArchivedToastOptions) {
         return;
       }
       toast.error("Couldn't save the reason", {
-        description: err instanceof Error ? err.message : "Please try again.",
+        description: loadErrorMessage(err, "Please try again."),
       });
     } finally {
       setPending(false);

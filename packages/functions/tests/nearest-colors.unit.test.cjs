@@ -81,7 +81,7 @@ describe("GET /api/catalog/nearest-colors", () => {
     assert.match(text, /LIMIT 1/);
     assert.match(text, /AND ui\.user_id = \$1/);
     assert.match(text, /s\.status <> 'user_submitted' OR s\.created_by_user_id = \$1/, "private shades of others stay out");
-    assert.match(text, /ui\.status IS DISTINCT FROM 'owned'/);
+    assert.match(text, /\(ui\.status IS NULL OR ui\.status NOT IN \('owned', 'destash'\)\)/);
     assert.match(text, /s\.product_category = 'color'/);
     // Never a color guessed from the name (#929).
     assert.match(text, /IS NULL THEN 1\s+ELSE 0\s+END = 0/);

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import type { SavedLookReplaceOption } from "swatchwatch-shared";
+import { LookHand } from "@/components/look-hand";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,7 +14,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { MAX_SAVED_LOOKS, suggestedReplacement, type SavedLook } from "@/lib/looks-saved";
-import { LookSwatchStrip } from "./look-card";
 
 export interface ReplaceRequest {
   look: SavedLook;
@@ -36,7 +36,7 @@ interface ReplaceLookDialogProps {
 export function ReplaceLookDialog({ request, looks, onCancel, onReplace }: ReplaceLookDialogProps) {
   return (
     <Dialog open={request !== null} onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+      <DialogContent className="sm:max-w-md">
         {request && <ReplaceLookBody request={request} looks={looks} onCancel={onCancel} onReplace={onReplace} />}
       </DialogContent>
     </Dialog>
@@ -68,7 +68,7 @@ function ReplaceLookBody({ request, looks, onCancel, onReplace }: ReplaceLookDia
             return (
               <label
                 key={option.id}
-                className="flex min-h-11 items-center gap-3 rounded-md px-2 py-1.5 text-sm has-checked:bg-primary/10 has-focus-visible:ring-2 has-focus-visible:ring-ring/60"
+                className="flex min-h-11 items-center gap-3 rounded-md px-2 py-1.5 text-sm has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring/60"
               >
                 <input
                   type="radio"
@@ -84,7 +84,7 @@ function ReplaceLookBody({ request, looks, onCancel, onReplace }: ReplaceLookDia
                     {option.shared && " · has a share link, which would stop working"}
                   </span>
                 </span>
-                {steps && <LookSwatchStrip steps={steps} className="h-6 w-16 shrink-0 rounded-md" />}
+                {steps && <LookHand steps={steps} size="xs" />}
               </label>
             );
           })}

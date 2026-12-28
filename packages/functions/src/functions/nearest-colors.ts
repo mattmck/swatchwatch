@@ -21,11 +21,12 @@ interface NearestRow {
 
 /**
  * GET /api/catalog/nearest-colors?hex=RRGGBB,…[&brand=][&finish=]: for each color on its own, the
- * nearest measured color polish the caller does not own, by either color of a thermal (#1070: the answer
- * holds the color that matched, and its `role` when it is the extra one). `GET /api/polishes?nearHex=` with several
- * colors ranks by the nearest of them and fills its page with the colors that have many polishes, so
- * it cannot say that a color has none (#1040). The visible shades are read once and each color picks
- * its nearest among them: 128 colors over 7,500 shades take the database about 40 ms.
+ * nearest measured color polish the caller does not own or have on the destash list
+ * (`NOT_OWNED_SQL`), by either color of a thermal (#1070: the answer holds the color that matched, and
+ * its `role` when it is the extra one). `GET /api/polishes?nearHex=` with several colors ranks by the
+ * nearest of them and fills its page with the colors that have many polishes, so it cannot say that a
+ * color has none (#1040). The visible shades are read once and each color picks its nearest among them:
+ * 128 colors over 7,500 shades take the database about 40 ms.
  */
 export async function getNearestColors(
   request: HttpRequest,

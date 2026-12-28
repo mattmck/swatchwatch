@@ -5,6 +5,7 @@ import { Repeat } from "lucide-react";
 import { PolishSwatch } from "@/components/polish-tip";
 import type { Polish } from "swatchwatch-shared";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
+import { LookHand } from "@/components/look-hand";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,7 +17,7 @@ import {
 import type { Look, LookTemplate, Vibe } from "@/lib/looks";
 import { shopCandidatesForStep } from "@/lib/looks";
 import { applicationOrder, finishNotes, type ApplicationStep, type FinishNote } from "@/lib/looks-detail";
-import { EstimatedColorNote, LookColorSearchLink, LookSwatchStrip, PolishLink } from "./look-card";
+import { EstimatedColorNote, LookColorSearchLink, PolishLink } from "./look-card";
 import { TryAgainButton } from "./notice";
 
 interface LookDrawerProps {
@@ -100,7 +101,7 @@ export function LookDrawer({
   }, [look]);
   return (
     <Dialog open={look !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{look?.name ?? "Look"}</DialogTitle>
           <DialogDescription>{look ? `${look.description} · ${look.minutes} min` : ""}</DialogDescription>
@@ -108,9 +109,9 @@ export function LookDrawer({
         {look && (
           <div className="space-y-6">
             <div className="space-y-1">
-              <LookSwatchStrip steps={look.steps} className="h-10" />
+              <LookHand steps={look.steps} size="md" />
               {colorSearchHref && (
-                <div className="flex justify-end">
+                <div className="-ml-2.5">
                   <LookColorSearchLink href={colorSearchHref} onClick={onColorSearch} />
                 </div>
               )}
@@ -142,8 +143,8 @@ export function LookDrawer({
                       tabIndex={-1}
                       className="rounded-sm text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                     >
-                      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{step.label}</span>
-                      {step.polish && <span> · now {step.polish.name}</span>}
+                      <span className="font-medium">{step.label}</span>
+                      {step.polish && <span className="text-muted-foreground"> · now {step.polish.name}</span>}
                     </p>
                     {mine.length + undo.length + shop.length === 0 ? (
                       <p className="py-1.5 text-sm text-muted-foreground">

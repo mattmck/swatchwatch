@@ -37,10 +37,10 @@ interface ChipRowProps<T extends string> {
 function ChipRow<T extends string>({ label, options, labels, value, onChange, anyLabel, onAny }: ChipRowProps<T>) {
   return (
     <fieldset className="min-w-0">
-      <legend className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</legend>
+      <legend className="mb-1 text-xs text-muted-foreground">{label}</legend>
       <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
         {anyLabel && onAny && (
-          <ToggleChip pressed={value === null} onPressedChange={() => onAny()} className="shrink-0 rounded-full border border-border">
+          <ToggleChip pressed={value === null} onPressedChange={() => onAny()} className="shrink-0 rounded-full border">
             {anyLabel}
           </ToggleChip>
         )}
@@ -49,7 +49,7 @@ function ChipRow<T extends string>({ label, options, labels, value, onChange, an
             key={option}
             pressed={value === option}
             onPressedChange={() => onChange(option)}
-            className="shrink-0 rounded-full border border-border"
+            className="shrink-0 rounded-full border"
           >
             {labels[option]}
           </ToggleChip>
@@ -87,16 +87,16 @@ export function VibeSelector({ vibe, onChange, toppers, onToppersChange, classNa
     <div className={className}>
       <button
         type="button"
-        className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-left text-sm lg:hidden"
+        className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-foreground/25 bg-card px-3 py-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
         aria-expanded={open}
         aria-controls="looks-vibe-controls"
         onClick={() => setOpen((current) => !current)}
       >
-        <SlidersHorizontal className="size-4 shrink-0 text-brand-purple" aria-hidden />
+        <SlidersHorizontal className="size-4 shrink-0" aria-hidden />
         <span className="flex min-w-0 flex-1 flex-wrap gap-1">
           <span className="sr-only">Your vibe: </span>
           {summary.map((label) => (
-            <span key={label} className="rounded-full bg-primary/15 px-2 py-0.5 text-xs font-medium">
+            <span key={label} className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium">
               {label}
             </span>
           ))}
@@ -160,14 +160,14 @@ function VibeControls({ id, vibe, onChange, toppers, onToppersChange, className 
           onChange={(depth) => onChange({ ...vibe, skinTone: skinToneFrom(vibe.skinTone?.undertone ?? null, depth) })}
         />
       )}
-      <label className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm">
+      <label className="flex items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
         <span>
           <span className="font-medium">Owned only</span>
           <span className="block text-xs text-muted-foreground">Only looks you can do right now</span>
         </span>
         <Switch checked={vibe.ownedOnly} onCheckedChange={(ownedOnly) => onChange({ ...vibe, ownedOnly })} />
       </label>
-      <label className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm">
+      <label className="flex items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
         <span>
           <span className="font-medium">Include toppers</span>
           <span className="block text-xs text-muted-foreground">Glitter, flake and chrome layers on top</span>

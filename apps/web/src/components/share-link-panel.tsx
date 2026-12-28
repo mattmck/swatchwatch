@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { WISHLIST_SHARE_DISPLAY_NAME_MAX_LENGTH, SHARE_OFF_CODE } from "swatchwatch-shared";
-import { Copy, ExternalLink, Link2, Loader2, RefreshCw, Share2, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, ExternalLink, Link2, Loader2, RefreshCw, Share2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,6 +41,19 @@ interface ShareLinkPanelProps {
   onCheck?: () => Promise<ShareLink | null>;
   /** The link shown here may no longer be the real one: stop showing it and load it again. */
   onStale: () => void;
+}
+
+/** What a visitor sees and does not, folded away once there is a link: then the link and its buttons come first. */
+export function SharePrivacyNote({ children }: { children: ReactNode }) {
+  return (
+    <details className="group rounded-lg border px-3 text-sm">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        What people can see
+        <ChevronDown aria-hidden className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+      <p className="pb-3 text-muted-foreground">{children}</p>
+    </details>
+  );
 }
 
 /** How long "Link copied" waits to hear that the link still works; a later no is still said. */

@@ -75,6 +75,16 @@ export function activeNavHref(items: readonly AppNavItem[], pathname: string): s
 export const PHONE_BAR_PLACES = 5;
 
 /**
+ * What a phone shows while the features are not known yet (a first visit): the places that depend on none
+ * are all there, Color Search and Account behind "More", and only the fourth, which will be another one
+ * with Looks on, waits.
+ */
+export function pendingPhoneNav(items: readonly AppNavItem[]): { bar: AppNavItem[]; more: AppNavItem[] } {
+  const certain = items.filter((item) => !item.feature);
+  return { bar: certain.slice(0, PHONE_BAR_PLACES - 2), more: [...certain.slice(PHONE_BAR_PLACES - 2), ACCOUNT_NAV_ITEM] };
+}
+
+/**
  * What a phone shows: the places in the bar, and those behind "More". When everything fits there is
  * no "More" (`more` is empty); else it takes the last place, and the account page is listed there too.
  */

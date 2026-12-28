@@ -11,6 +11,7 @@ import { DeleteAccountDialog } from "@/components/delete-account-dialog";
 import { NameForm } from "@/components/name-form";
 import { useAuth, useDevAuth } from "@/hooks/use-auth";
 import { getAccountProfile } from "@/lib/account-api";
+import { backSteps } from "@/lib/back-step";
 import { clearLocalAccountData } from "@/lib/account-deletion";
 import { accountProfileStore } from "@/lib/account-profile-store";
 import { deleteAccount } from "@/lib/api";
@@ -126,7 +127,9 @@ function AccountView({
           // otherwise land in the new, empty account the next time the app is used).
           clearLocalAccountData(safeLocalStorage());
           signingOut.start("Your account was deleted. Signing you out…");
-          onSignOut();
+          // Not in the same moment as the dialog closes: its step back in the history would call the way to
+          // the sign-out page off, and leave the user here with the session still open.
+          backSteps.whenClosed(onSignOut);
         }}
       />
     </div>

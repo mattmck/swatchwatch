@@ -9,6 +9,7 @@ const assert = require("node:assert/strict");
 
 const { classifyHexToGapCell, gapCellKey } = require("swatchwatch-shared");
 const { GAP_SQUARE_SQL } = require("../dist/lib/gap-square");
+const { NOT_OWNED_SQL } = require("../dist/functions/polishes");
 const { pgConfig } = require("./helpers/catalog-barcode.cjs");
 
 async function connect(t) {
@@ -49,6 +50,19 @@ test("?gap= puts every color on the square the map puts it on", async (t) => {
       `SELECT ${GAP_SQUARE_SQL} AS square FROM (SELECT NULL::float8 AS oklab_l, NULL::float8 AS oklab_a, NULL::float8 AS oklab_b) s`
     );
     assert.equal(none.rows[0].square, null, "a polish without a color is on no square");
+  } finally {
+    await client.end();
+  }
+});
+
+test("what the map offers to add is not the bottle on the destash list, but one had before is (#1042)", async (t) => {
+  const client = await connect(t);
+  if (!client) return;
+  try {
+    const { rows } = await client.query(
+      `SELECT ui.status FROM (VALUES ('owned'), ('wishlist'), ('destash'), ('archived'), (NULL)) AS ui(status) WHERE ${NOT_OWNED_SQL}`
+    );
+    assert.deepEqual(rows.map((row) => row.status), ["wishlist", "archived", null]);
   } finally {
     await client.end();
   }

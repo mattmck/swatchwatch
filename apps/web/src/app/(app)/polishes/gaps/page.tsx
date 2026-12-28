@@ -180,8 +180,12 @@ function GapMapView({
     ownedIdsRef.current = new Set(polishes.map((polish) => polish.id));
   }, [polishes]);
   const selectedKeyRef = useRef(selectedKey);
+  /** A square was just tapped, and its details may not be on the page yet. */
+  const showDetailsRef = useRef(false);
   useEffect(() => {
     selectedKeyRef.current = selectedKey;
+    if (showDetailsRef.current) bringIntoView(detailRef.current);
+    showDetailsRef.current = false;
   }, [selectedKey]);
 
   // Opened with a square in the address (Back, a link, a reload): its details are what the user came
@@ -250,7 +254,8 @@ function GapMapView({
     // written: the static export needs the path's trailing slash for a reload.
     window.history.replaceState(null, "", `?${new URLSearchParams({ cell: key }).toString()}`);
     // On a phone the details are below the map: a tap has to show what it did.
-    bringIntoView(detailRef.current);
+    if (selectedKeyRef.current === key) bringIntoView(detailRef.current);
+    else showDetailsRef.current = true;
   }, []);
 
   // Add guard (#266), as everywhere a polish is added: owned near-dupes are shown first.
@@ -419,14 +424,15 @@ function GapMapView({
         <p className="text-muted-foreground">The colors you own, the ones you’re missing, and what would fill them.</p>
       </div>
 
-      <dl className="grid grid-cols-3 gap-2 sm:gap-3">
+      <dl className="grid grid-cols-3 gap-x-4 border-y border-border sm:gap-x-6">
         <Tile label="On the map" value={map.placed.length} hint="Polishes you own, by color" />
         <Tile label="Colors with none" value={counts.none} hint={`Of ${map.analysis.cells.length} squares`} />
         <Tile label="With just a few" value={counts.few} hint="Room for more" />
       </dl>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:items-start">
-        <Card ref={mapRef} className="gap-4 py-4 sm:py-6">
+      {/* Beside each other from `xl`: the map stays, and the chosen color is above what to add next. */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
+        <Card ref={mapRef} className="gap-4 py-4 sm:py-6 xl:sticky xl:top-6">
           <CardHeader className="px-3 sm:px-6">
             <CardTitle>Your colors</CardTitle>
             <CardDescription>
@@ -454,12 +460,9 @@ function GapMapView({
           </CardContent>
         </Card>
 
-        <Card
-          ref={detailRef}
-          className="gap-4 py-4 sm:py-6 xl:sticky xl:top-6 xl:col-start-2 xl:row-span-2 xl:row-start-1"
-        >
-          {selectedCell ? (
-            <>
+        <div className="grid min-w-0 grid-cols-1 gap-4">
+        {selectedCell && (
+          <Card ref={detailRef} className="gap-4 py-4 sm:py-6">
               <CardHeader className="px-3 sm:px-6">
                 <h2
                   ref={detailHeadingRef}
@@ -560,17 +563,8 @@ function GapMapView({
                   </Button>
                 </div>
               </CardContent>
-            </>
-          ) : (
-            <CardHeader className="px-3 sm:px-6">
-              <CardTitle>No color chosen</CardTitle>
-              <CardDescription>
-                Choose a square on the map, or a suggestion, to see your polishes in that color and the closest ones you
-                could add.
-              </CardDescription>
-            </CardHeader>
-          )}
-        </Card>
+          </Card>
+        )}
 
         <Card className="gap-4 py-4 sm:py-6">
           <CardHeader className="px-3 sm:px-6">
@@ -619,6 +613,7 @@ function GapMapView({
             />
           </CardContent>
         </Card>
+        </div>
       </div>
 
       <AddGuardDialog guard={activeGuard} onChoice={chooseGuard} returnTo={returnTo} />
@@ -628,11 +623,11 @@ function GapMapView({
 
 function Tile({ label, value, hint }: { label: string; value: number; hint: string }) {
   return (
-    <div className="flex flex-col rounded-xl border border-border/70 bg-card p-3 shadow-sm sm:p-4">
-      <dt className="text-xs text-muted-foreground sm:text-sm">{label}</dt>
-      <dd className="mt-auto pt-1">
-        <span className="text-2xl font-bold tabular-nums">{value.toLocaleString("en-US")}</span>
-        <span className="hidden text-xs text-muted-foreground sm:block">{hint}</span>
+    <div className="flex flex-col py-4">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="mt-auto">
+        <span className="text-2xl font-bold leading-tight font-stretch-expanded">{value.toLocaleString("en-US")}</span>
+        <span className="hidden text-sm text-muted-foreground sm:block">{hint}</span>
       </dd>
     </div>
   );

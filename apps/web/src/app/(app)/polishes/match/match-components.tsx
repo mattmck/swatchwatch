@@ -10,12 +10,13 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { SwatchWords } from "@/components/polish-tip";
+import { ColorDot } from "@/components/color-dot";
+import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Image from "next/image";
 import Link from "next/link";
 import type { ExtractedColor, MatchConfidence, PolishMatch } from "swatchwatch-shared";
 import { isEstimatedDisplayHex, resolveDisplayHex } from "swatchwatch-shared";
-import { ArrowDown, Camera, Crop, EyeOff, ImageUp, Loader2, Minus, Plus, Upload, X } from "lucide-react";
+import { ArrowDown, Camera, CircleHelp, Crop, EyeOff, ImageUp, Loader2, Minus, Plus, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { POLISH_STATUS_LABELS } from "@/lib/inventory-status";
@@ -148,7 +149,7 @@ export function ImageDropZone({ onFile, disabled = false, compact = false }: Ima
       )}
     >
       <div className="inline-flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground">
-        <ImageUp className="size-6 text-brand-purple-deep dark:text-brand-lilac" aria-hidden="true" />
+        <ImageUp className="size-6" aria-hidden="true" />
       </div>
       <div>
         <p className="font-semibold">Start with a photo</p>
@@ -320,7 +321,7 @@ function AreaPicker({
         aria-describedby={hintId}
         tabIndex={0}
         onKeyDown={handleKeyDown}
-        className="absolute cursor-move rounded-sm border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.5)] outline-none focus-visible:border-brand-purple focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
+        className="absolute cursor-move rounded-sm border-2 border-white shadow-[0_0_0_9999px_rgba(0,0,0,0.5)] outline-none focus-visible:border-ring focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white"
         style={regionStyle(region)}
       >
         {REGION_CORNERS.map((corner) => (
@@ -479,8 +480,9 @@ type ExtractedPaletteProps = {
 };
 
 /**
- * One chip per extracted color. Tapping a chip takes it out of matching (or puts it back);
- * background and skin colors start hidden (dashed, dimmed) and can be tapped back in.
+ * One chip per extracted color, a round dot as for every color that is no polish. Tapping a chip takes it
+ * out of matching (or puts it back); background and skin colors start hidden (dashed) and can be tapped
+ * back in.
  */
 export function ExtractedPalette({ colors, selection, names, onToggle }: ExtractedPaletteProps) {
   return (
@@ -504,25 +506,25 @@ export function ExtractedPalette({ colors, selection, names, onToggle }: Extract
                 : `${name} ${share} of the photo`
             }
             className={cn(
-              "group relative flex h-20 w-[5.5rem] flex-col overflow-hidden rounded-xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              active
-                ? "border-border hover:border-foreground/50"
-                : "border-dashed border-muted-foreground/60",
+              "inline-flex min-h-9 items-center gap-2 rounded-full border bg-card py-1 pl-1.5 pr-3 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11",
+              active ? "border-foreground/50" : "border-dashed border-input",
             )}
           >
-            <span className={cn("relative block flex-1", !active && "opacity-45")} style={{ backgroundColor: color.hex }} />
-            {!active && (
-              <span className="absolute left-1/2 top-2 flex size-6 -translate-x-1/2 items-center justify-center rounded-full bg-background/90">
-                {state === "dropped" ? (
-                  <X className="size-4" aria-hidden="true" />
-                ) : (
-                  <EyeOff className="size-4" aria-hidden="true" />
-                )}
-              </span>
-            )}
-            <span className="block w-full bg-card px-1.5 py-1 text-[11px] leading-tight">
-              <span className="block truncate font-medium text-foreground">{name}</span>{" "}
-              <span className="block truncate tabular-nums text-muted-foreground">{state === "hidden" ? kind : share}</span>
+            <span className="relative flex size-7 shrink-0 items-center justify-center">
+              <ColorDot hex={color.hex} size="md" className={cn("size-7", !active && "opacity-45")} />
+              {!active && (
+                <span className="absolute flex size-5 items-center justify-center rounded-full bg-background">
+                  {state === "dropped" ? (
+                    <X className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <EyeOff className="size-3.5" aria-hidden="true" />
+                  )}
+                </span>
+              )}
+            </span>
+            <span className="leading-tight">
+              <span className="block text-sm font-medium">{name}</span>{" "}
+              <span className="block text-xs text-muted-foreground">{state === "hidden" ? kind : share}</span>
             </span>
           </button>
         );
@@ -562,27 +564,36 @@ function MatchScore({ match }: { match: PolishMatch }) {
   );
 }
 
-/** What each grade means, shown above the results. */
+/** What each grade means and how many there are, behind one line above the results. */
 export function ConfidenceLegend({ counts }: { counts?: Record<MatchConfidence, number> }) {
   const grades: MatchConfidence[] = ["high", "medium", "low"];
   return (
-    <dl className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground" aria-label="What the grades mean">
-      {grades.map((grade) => (
-        <div key={grade} className="flex items-center gap-2">
-          <dt>
-            <ConfidenceBadge confidence={grade} />
-          </dt>
-          <dd>
-            {CONFIDENCE_META[grade].description}
-            {counts ? <span className="tabular-nums"> · {counts[grade]}</span> : null}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <details className="text-sm text-muted-foreground">
+      <summary className="flex w-fit cursor-pointer items-center gap-1.5 rounded-md outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        <CircleHelp className="size-4" aria-hidden="true" />
+        What the grades mean
+      </summary>
+      <dl className="space-y-2 py-2" aria-label="What the grades mean">
+        {grades.map((grade) => (
+          <div key={grade} className="flex items-center gap-2">
+            <dt>
+              <ConfidenceBadge confidence={grade} />
+            </dt>
+            <dd>
+              {CONFIDENCE_META[grade].description}
+              {counts ? <span> · {counts[grade]}</span> : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 
-/** The photo's color and the polish's color side by side, so they can be compared at any width. */
+/**
+ * The photo's color and the polish's color side by side, so they can be compared at any width. Flat on
+ * purpose, not a painted tip: the shine of a finish would change the very color that is compared.
+ */
 function ColorPair({ photoHex, polishHex }: { photoHex: string; polishHex: string }) {
   const label = `Photo color: ${colorName(photoHex).toLowerCase()}. Polish color: ${colorName(polishHex).toLowerCase()}.`;
   return (
@@ -623,7 +634,7 @@ export function MatchResultsList({
   onOpen,
 }: MatchResultsListProps) {
   return (
-    <ul className="@container space-y-1">
+    <ul role="list" className="@container divide-y divide-border/60">
       {matches.map((match, index) => {
         const { polish, matchedColor } = match;
         const polishHex = resolveDisplayHex(polish);
@@ -634,18 +645,22 @@ export function MatchResultsList({
           <li
             key={polish.id}
             id={matchPlaceId(list, polish.id)}
-            className="flex scroll-mt-40 flex-wrap items-center gap-x-2 rounded-md transition-colors hover:bg-muted"
+            className="flex scroll-mt-40 flex-wrap items-center gap-x-2"
           >
             <Link
               href={detailHref(polish.id, placeHref(list, polish.id))}
               onClick={() => onOpen?.(match, rank)}
-              className="flex min-w-[14rem] flex-1 items-center gap-3 overflow-hidden p-2"
+              className="group flex min-w-[14rem] flex-1 items-center gap-3 overflow-hidden rounded-md px-1 py-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
               {polishHex && <ColorPair photoHex={matchedColor} polishHex={polishHex} />}
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">
-                  {polish.name}
-                  <SwatchWords polish={polish} />
+                <p className="flex items-center gap-1.5">
+                  {/* The polish as every other list draws it, beside its flat color. */}
+                  <PolishSwatch polish={polish} size="xs" decorative />
+                  <span className="truncate font-semibold underline decoration-foreground/30 underline-offset-4 group-hover:decoration-foreground">
+                    {polish.name}
+                    <SwatchWords polish={polish} />
+                  </span>
                 </p>
                 <p className="truncate text-sm text-muted-foreground">
                   {polish.brand}
@@ -665,7 +680,8 @@ export function MatchResultsList({
                   src={polish.swatchImageUrl}
                   displaySize={40}
                   alt=""
-                  className="h-11 w-11 shrink-0 rounded-md border object-cover"
+                  hideWhenMissing
+                  className="size-11 shrink-0 rounded-lg object-cover"
                 />
               )}
               {status && (
@@ -682,7 +698,7 @@ export function MatchResultsList({
                 <MatchScore match={match} />
               </span>
             </Link>
-            {renderActions && <div className="ml-auto shrink-0 px-2 py-1">{renderActions(match, rank)}</div>}
+            {renderActions && <div className="ml-auto shrink-0 pb-2 @md:py-1">{renderActions(match, rank)}</div>}
           </li>
         );
       })}
@@ -706,7 +722,7 @@ type MatchEmptyStateProps = {
 /** Compact empty state for the results card, with an in-page action and an optional link. */
 export function MatchEmptyState({ title, description, actionLabel, onAction, linkLabel, linkHref }: MatchEmptyStateProps) {
   return (
-    <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-input px-4 py-8 text-center">
+    <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 px-4 py-8 text-center">
       <div>
         <p className="font-semibold text-foreground">{title}</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{description}</p>

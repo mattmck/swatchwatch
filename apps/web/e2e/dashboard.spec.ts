@@ -73,17 +73,17 @@ test("the page shows as soon as the collection is in, whatever the stats and the
 
   await page.goto("/dashboard/");
   await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Wishlist: Loading. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist Loading… View wishlist" })).toBeVisible();
 
   answerStats();
-  await expect(page.getByRole("link", { name: "Wishlist: 3, Polishes you want next. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist 3 Polishes you want next View wishlist" })).toBeVisible();
 });
 
 test("a wishlist that cannot be counted leaves the rest of the page up (#878)", async ({ page }) => {
   await mockCollection(page, [1, 2, 3, 4, 5].map((id) => polish(id)));
   await page.route("**/api/polishes?*status=wishlist*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
   await page.goto("/dashboard/");
-  await expect(page.getByRole("link", { name: "Wishlist: Could not be loaded. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist Could not be loaded View wishlist" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
 });
 
@@ -131,18 +131,15 @@ test("a tile's name for a screen reader has everything it shows, and where it le
     })
   );
   await page.goto("/dashboard/");
-  const tiles = page.getByRole("main").locator("a[aria-label]");
-  await expect(page.getByRole("link", { name: "Wishlist: 2, $21.50. View wishlist" })).toBeVisible();
-  const words = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-  const named = await tiles.evaluateAll((links) =>
-    links.map((link) => ({ name: link.getAttribute("aria-label") ?? "", shown: (link as HTMLElement).innerText }))
-  );
-  expect(named.map(({ name }) => name)).toEqual([
-    "Polishes: 5, 4.5 star average, 2 rated. View your collection",
-    "Wishlist: 2, $21.50. View wishlist",
-    "Untried: 80%, 4 of 5 color polishes never tried. View untried polishes",
-  ]);
-  for (const { name, shown } of named) expect(words(name)).toContain(words(shown));
+  // Named by what they show, so a name begins with the words on the tile (voice control), then where it leads.
+  for (const name of [
+    "Polishes 5 4.5 star average, 2 rated View your collection",
+    "Wishlist 2 $21.50 View wishlist",
+    "Untried 80% 4 of 5 color polishes never tried View untried polishes",
+  ]) {
+    await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole("main").locator("a[aria-label]")).toHaveCount(0);
 });
 
 test("a large collection is shown from the stats, without loading every polish", async ({ page }) => {
@@ -172,7 +169,7 @@ test("a large collection is shown from the stats, without loading every polish",
   };
   await page.route("**/api/stats/**", (route) => route.fulfill({ json: stats }));
   await page.goto("/dashboard/");
-  await expect(page.getByRole("link", { name: "Polishes: 700, 4.3 star average, 80 rated. View your collection" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Polishes 700 4.3 star average, 80 rated View your collection" })).toBeVisible();
   await expect(page.getByText("4.3 star average, 80 rated")).toBeVisible();
   await expect(page.getByText("41", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /Red\s*400/ })).toHaveAttribute("href", /status=owned&family=red/);

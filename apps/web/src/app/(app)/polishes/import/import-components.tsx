@@ -124,7 +124,7 @@ export function CsvDropZone({ onFile, disabled = false }: { onFile: (file: File)
         We also read finish, quantity, price, currency, purchase date, status and notes. Rows without a status are added
         as owned.{" "}
         <a
-          className="inline-block py-2 underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-block py-2 pointer-coarse:py-3 underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring"
           href={`data:text/csv;charset=utf-8,${encodeURIComponent(SAMPLE_CSV)}`}
           download="swatchwatch-import-template.csv"
         >

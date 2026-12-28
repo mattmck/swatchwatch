@@ -63,7 +63,14 @@ export function DeleteAccountDialog({ open, onOpenChange, onDelete, onDeleted }:
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      onBack={() => {
+        handleOpenChange(false);
+        return !deleting;
+      }}
+    >
       <DialogContent className="sm:max-w-md" showCloseButton={!deleting} data-testid="delete-account-dialog">
         {step === "warn" ? (
           <>

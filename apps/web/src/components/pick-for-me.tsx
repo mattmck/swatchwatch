@@ -20,7 +20,6 @@ import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state"
 import { FinishBadges } from "@/components/finish-badges";
 import { LogManiButton } from "@/components/log-mani-button";
 import { NavIcon } from "@/components/nav-icon";
-import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { listAllPolishes } from "@/lib/api";
 import { appNavItems, type AppNavId } from "@/lib/app-nav";
@@ -282,9 +281,9 @@ export function PickForMeCard({ onOutdated }: { onOutdated?: () => void }) {
         </CardContent>
       )}
       {ideas.length > 0 && (
-        <nav aria-label="More ideas" className="mx-5 flex flex-wrap gap-x-1 gap-y-2 border-t pt-3">
+        <nav aria-label="More ideas" className="mx-5 grid auto-cols-fr grid-flow-col gap-2 border-t pt-4 sm:auto-cols-max">
           {ideas.map((item) => (
-            <Button key={item.id} asChild size="sm" variant="ghost" className="has-[>svg]:px-2">
+            <Button key={item.id} asChild size="sm" variant="outline" className="max-sm:h-auto max-sm:flex-col max-sm:gap-1 max-sm:px-1 max-sm:py-2 max-[359px]:text-xs">
               <Link href={item.href}>
                 <NavIcon id={item.id} />
                 {item.label}
@@ -300,10 +299,6 @@ export function PickForMeCard({ onOutdated }: { onOutdated?: () => void }) {
 /** The "Pick for me" dialog; loads the owned list when it opens. */
 export function PickForMeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const features = useUserFeatures();
-  useBackToClose(open, () => {
-    onOpenChange(false);
-    return true;
-  });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">

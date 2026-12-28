@@ -216,7 +216,7 @@ export function UserDetailDialog({
 
   return (
     <Dialog open={userId !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         {confirmDialog}
         <DialogHeader>
           <DialogTitle>User #{userId}</DialogTitle>
