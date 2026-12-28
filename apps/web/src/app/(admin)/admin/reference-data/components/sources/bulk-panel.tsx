@@ -8,7 +8,6 @@ import { runIngestionJob, setAdminSourceEnabled, updateAdminSourcePermission } f
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ingestionRunConfirmation } from "@/lib/admin-jobs";
-import { bringIntoView } from "@/lib/bring-into-view";
 import { sourceLabel } from "@/lib/source-groups";
 import {
   SOURCE_BULK_ACTIONS,
@@ -107,7 +106,7 @@ export function BulkPanel({
   const busy = progress !== null;
 
   return (
-    <aside ref={bringIntoView} aria-label="Selected sources" className={SOURCE_PANEL_CLASS}>
+    <aside aria-label="Selected sources" className={SOURCE_PANEL_CLASS}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="font-semibold">{selected.length} selected</h3>
