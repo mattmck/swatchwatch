@@ -1,0 +1,16 @@
+import { parseRevlonPage } from "./revlon.js";
+import type { PageParser } from "./types.js";
+
+export type { PageParser, PageShade } from "./types.js";
+
+/**
+ * Shops whose product pages the sitemap connector cannot read by the first JSON-LD `Product` alone:
+ * pages that list many shades, or that carry their data in another form. Keyed by `data_source.name`.
+ */
+const PAGE_PARSERS: Readonly<Record<string, PageParser>> = {
+  RevlonSitemap: parseRevlonPage,
+};
+
+export function pageParserFor(source: string): PageParser | null {
+  return Object.prototype.hasOwnProperty.call(PAGE_PARSERS, source) ? PAGE_PARSERS[source] : null;
+}

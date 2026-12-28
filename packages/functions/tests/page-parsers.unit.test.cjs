@@ -1,0 +1,92 @@
+/** Page parsers of the sitemap connector (lib/connectors/page-parsers), on trimmed copies of real pages. */
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { resolve } = require("node:path");
+
+const { pageParserFor } = require("../dist/lib/connectors/page-parsers");
+const { SitemapJsonLdConnector, buildCrawledRecord, gateCrawledPage } = require("../dist/lib/connectors/sitemap-jsonld");
+const { readSourceSettings } = require("../dist/lib/source-settings");
+
+const page = (name) => readFileSync(resolve(__dirname, "fixtures/pages", name), "utf8");
+const parse = (source, url, html) => pageParserFor(source)(html, url);
+const settings = (brand) => readSourceSettings({ brand, currency: "USD" });
+
+/** The record of one parsed shade, as the connector builds it. */
+function recordOf(brand, url, shade) {
+  const gate = gateCrawledPage({ url, lastmod: null, product: shade.product, shade }, settings(brand), [url]);
+  assert.equal(gate.accept, true, shade.name);
+  return buildCrawledRecord(gate.gated, settings(brand)).record;
+}
+
+/** Runs a whole crawl over canned pages. */
+async function crawl(source, brand, pages, prefixes) {
+  const origin = new URL(prefixes[0]).origin;
+  const sitemap = `<urlset>${Object.keys(pages).map((url) => `<url><loc>${url}</loc></url>`).join("")}</urlset>`;
+  const bodies = { [`${origin}/robots.txt`]: "User-agent: *\nAllow: /", [`${origin}/sitemap.xml`]: sitemap, ...pages };
+  let checkpoint = null;
+  const connector = new SitemapJsonLdConnector(source, origin, settings(brand), {
+    sitemapUrl: `${origin}/sitemap.xml`,
+    productUrlPrefixes: prefixes,
+    now: () => 0,
+    sleep: async () => {},
+    fetchImpl: async (url) => {
+      const body = bodies[url];
+      return { ok: body !== undefined && body !== 403, status: body === 403 ? 403 : body === undefined ? 404 : 200, headers: null, text: async () => String(body ?? "") };
+    },
+  });
+  return connector.pullProducts({
+    searchTerm: "", page: 1, pageSize: 100, maxRecords: 100, deadlineMs: 10_000_000,
+    catalogCache: {
+      durable: true, load: async () => null, save: async () => {},
+      loadCheckpoint: async () => checkpoint, saveCheckpoint: async (value) => { checkpoint = { value, etag: "1" }; },
+    },
+  });
+}
+
+it("a source without a parser has none", () => {
+  assert.equal(pageParserFor("OpiSitemap"), null);
+  assert.equal(pageParserFor("toString"), null);
+});
+
+describe("Revlon", () => {
+  const url = "https://www.revlon.com/en/us/products/revlon-super-lustrous-nail-enamel-7254060xxx/7254060xxx";
+  const html = page("revlon.html");
+
+  it("gives one shade per variant, with its number, barcode, price, picture and own address", () => {
+    const shades = parse("RevlonSitemap", url, html);
+    assert.deepEqual(shades.map((shade) => [shade.id, shade.name, shade.vendorCode, shade.productLine]), [
+      ["7254060027", "Pure Pearl", "020", "Super Lustrous Nail Enamel"],
+      ["7254060043", "Amethyst Smoke", "120", "Super Lustrous Nail Enamel"],
+      ["7254060024", "Clear", "771", "Super Lustrous Nail Enamel"],
+    ]);
+    const record = recordOf("Revlon", url, shades[1]);
+    assert.equal(record.externalId, "7254060043");
+    assert.equal(record.gtin, "0309977467084");
+    const { name, brand, price, currency, available, primaryImageUrl, productUrl } = record.normalized;
+    assert.deepEqual({ name, brand, price, currency, available }, { name: "Amethyst Smoke", brand: "Revlon", price: "8.99", currency: "USD", available: true });
+    assert.match(primaryImageUrl, /^https:\/\/images\.salsify\.com\//);
+    assert.match(productUrl, /7254060xxx\?variant=/);
+  });
+
+  it("turns one page into several records in a crawl, and lists a shade of two pages once", async () => {
+    const result = await crawl("RevlonSitemap", "Revlon", { [url]: html, [`${url}-copy`]: html }, [url]);
+    assert.deepEqual(result.records.map((record) => record.normalized.name), ["Pure Pearl", "Amethyst Smoke", "Clear"]);
+    assert.deepEqual(result.catalog, { externalIds: ["7254060027", "7254060043", "7254060024"], complete: true });
+  });
+
+  it("marks nothing missing when a page failed, because its shades are unknown", async () => {
+    const result = await crawl("RevlonSitemap", "Revlon", { [url]: html, [`${url}-2`]: 403 }, [url]);
+    assert.equal(result.records.length, 3);
+    assert.equal(result.catalog.complete, false);
+  });
+
+  it("does not trust an address on another shop", () => {
+    const [shade] = parse("RevlonSitemap", url, html);
+    assert.equal(recordOf("Revlon", url, { ...shade, url: "https://elsewhere.example/x" }).normalized.productUrl, url);
+  });
+
+  it("gives nothing for a page without variants", () => {
+    assert.deepEqual(parse("RevlonSitemap", url, "<html></html>"), []);
+  });
+});
