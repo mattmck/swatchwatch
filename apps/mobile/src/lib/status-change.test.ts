@@ -15,7 +15,8 @@ function collection(status: PolishStatus | null, options: { write?: (sent: unkno
   const store = { status, quantity: status === "owned" ? 2 : 0 };
   const change = statusChange({
     read: async () => polish(store.status, { quantity: store.quantity }),
-    write: async (_id, patch) => {
+    write: async (_id, { expected, ...patch }) => {
+      assert.deepEqual(expected, store.status ? { status: store.status, quantity: store.quantity } : { status: null });
       sent.push(patch);
       if (options.write) return options.write(patch);
       Object.assign(store, patch);

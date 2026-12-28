@@ -1,74 +1,103 @@
 /**
- * Taking a polish off the wishlist without destroying anything of the user's (#1043; the web's rule is
- * #1039). The polish's row is what holds their notes, rating and photo, so it is decided from the row as
- * it is now, not from what is on screen:
- *
- * - one the user had before goes to Archived, with everything on it;
- * - one with details, which would go with it, is asked about, and the question names them;
- * - only a bare one is removed without a question.
+ * Taking a polish off the wishlist (#1043, #1051). What becomes of it is the API's to decide, from the
+ * polish as it is (`docs/agents/inventory-and-wear.md`, "The ♡ switched off"): one that was somewhere
+ * before the wishlist goes back there with its bottles; one that was nowhere is removed, and when it holds
+ * something of the user's own only after they were asked. The app asks, and says where it went.
  */
-import type { Polish } from "swatchwatch-shared";
-import type { ChangePolish } from "./polish-write";
+import {
+  expectationOf,
+  type Polish,
+  type PolishDetailKind,
+  type PolishExpectation,
+  type PolishHasDetailsResponse,
+  type PolishStatus,
+} from "swatchwatch-shared";
+import { conflictBody, outcomeUnknown } from "./collection-writes";
+import { SIGNED_OUT, type ChangePolish } from "./polish-write";
+import { bottlesText } from "./saved-message";
+import { heldBottles } from "./status";
 import { outdatedMessage } from "./status-change";
 
 export type OffWishlist =
   | { kind: "cancelled" }
-  | { kind: "removed"; polish: Polish }
-  /** Back in Archived, with everything on it. */
-  | { kind: "archived"; polish: Polish }
+  /** Off the wishlist: on no list now, or back where it was; `message` says which. */
+  | { kind: "off"; polish: Polish; message: string }
   /** It was not on the wishlist any more, so nothing was sent. */
   | { kind: "outdated"; polish: Polish; message: string };
 
-/**
- * Whether the user had the polish before they wanted it (again). A row made for the wishlist starts without
- * bottles; one that was archived keeps its count, and the mani log its wears.
- */
-function wasHeld(polish: Polish): boolean {
-  return (polish.quantity ?? 0) > 0 || (polish.wearCount ?? 0) > 0 || Boolean(polish.lastWornAt);
+const BACK_IN: Record<Exclude<PolishStatus, "wishlist">, string> = {
+  owned: "Back in your collection",
+  destash: "Back in Destash",
+  archived: "Back in your archive",
+};
+
+/** Where a polish went. With the count, because that can be from months ago. */
+export function offWishlistMessage(now: Pick<Polish, "name" | "status" | "quantity">): string {
+  if (!now.status || now.status === "wishlist") return "Removed from your wishlist.";
+  const held = heldBottles(now);
+  return `${BACK_IN[now.status]}${held > 0 ? `, ${bottlesText(held)}` : ""}. ${now.name} is off your wishlist, with everything on it.`;
 }
 
-/** What goes with the row, in the words of the question. */
-function detailsOn(polish: Polish, hasPhoto: boolean): string[] {
+const NAMES: Record<Exclude<PolishDetailKind, "worn">, string> = {
+  rating: "rating",
+  notes: "notes",
+  tags: "tags",
+  size: "size",
+  price: "price",
+  dates: "purchase date",
+  tried: "tried date",
+  photo: "nail photo",
+};
+
+/** "Your notes and nail photo for it are deleted for good. Your mani log keeps the times you wore it." (web: `removalText`) */
+export function removalText(details: readonly PolishDetailKind[]): string {
+  const names = details.flatMap((kind) => (kind === "worn" ? [] : [NAMES[kind]]));
+  const listed = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
   return [
-    polish.rating ? "rating" : null,
-    polish.notes ? "notes" : null,
-    polish.tags?.length ? "tags" : null,
-    polish.size ? "size" : null,
-    polish.purchasePrice != null ? "price" : null,
-    polish.purchaseDate ? "purchase date" : null,
-    polish.expirationDate ? "expiration date" : null,
-    polish.triedAt ? "tried date" : null,
-    hasPhoto ? "nail photo" : null,
-  ].filter((detail) => detail !== null);
+    listed && `Your ${listed} for it ${names.length > 1 || listed === "notes" || listed === "tags" ? "are" : "is"} deleted for good.`,
+    details.includes("worn") && "Your mani log keeps the times you wore it.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
-/** "Your rating, notes and nail photo for it go too. This can't be undone." */
-export function removalWarning(details: readonly string[]): string {
-  const list = details.length === 1 ? details[0] : `${details.slice(0, -1).join(", ")} and ${details.at(-1)}`;
-  return `Your ${list} for it ${details.length === 1 && !/s$/.test(list) ? "goes" : "go"} too. This can't be undone.`;
-}
+const sameAs = (now: Polish, asked: PolishExpectation) => JSON.stringify(expectationOf(now)) === JSON.stringify(asked);
 
-export function createOffWishlist(api: { changePolish: ChangePolish; hasPhoto: (inventoryItemId: string) => Promise<boolean> }) {
-  /** Rejects when the polish or its photo could not be looked at: then nothing was sent. */
-  return async function takeOffWishlist(id: string, ask: (polish: Polish, details: string[]) => Promise<boolean>): Promise<OffWishlist> {
-    const agreed = new Set<string>();
+export function createOffWishlist(api: { changePolish: ChangePolish; session: () => () => boolean }) {
+  /** Polishes whose removal got no answer: it may have been carried out. */
+  const unanswered = new Map<string, () => boolean>();
+
+  /** Rejects when the polish could not be read (nothing was sent) or the answer was lost and could not be looked up. */
+  return async function takeOffWishlist(
+    id: string,
+    ask: (polish: Polish, details: readonly PolishDetailKind[]) => Promise<boolean>,
+  ): Promise<OffWishlist> {
+    const sameSession = api.session();
+    /** The polish the user said yes about. */
+    let agreed: PolishExpectation | null = null;
     for (;;) {
-      let question: string[] | null = null;
-      const { polish, wrote } = await api.changePolish(id, async (now, { wasArchived }) => {
-        if (now.status !== "wishlist") return { kind: "nothing" };
-        if (wasArchived || wasHeld(now)) return { kind: "write", patch: { status: "archived" } };
-        const details = detailsOn(now, now.inventoryItemId ? await api.hasPhoto(now.inventoryItemId) : false);
-        if (details.every((detail) => agreed.has(detail))) return { kind: "remove", confirmed: details.length > 0 };
-        question = details;
-        return { kind: "nothing" };
-      });
-      if (question === null) {
-        if (!polish.status) return { kind: "removed", polish };
-        return wrote ? { kind: "archived", polish } : { kind: "outdated", polish, message: outdatedMessage(polish) };
+      const sent: { polish?: Polish } = {};
+      try {
+        const { polish, wrote } = await api.changePolish(id, (now) => {
+          if (now.status !== "wishlist") return { kind: "nothing" };
+          sent.polish = now;
+          // A yes was about the polish as it was then: with another note on it, the API is to ask again.
+          return { kind: "off-wishlist", confirmed: agreed !== null && sameAs(now, agreed) };
+        });
+        const wentThroughBefore = unanswered.get(id)?.() ?? false;
+        unanswered.delete(id);
+        return wrote || wentThroughBefore || !polish.status
+          ? { kind: "off", polish, message: offWishlistMessage(polish) }
+          : { kind: "outdated", polish, message: outdatedMessage(polish) };
+      } catch (error) {
+        if (outcomeUnknown(error) && sent.polish) unanswered.set(id, sameSession);
+        const details = conflictBody<PolishHasDetailsResponse>(error, "polish_has_details")?.details;
+        if (!details || !sent.polish) throw error;
+        // Asked outside the change, which others wait for.
+        if (!(await ask(sent.polish, details))) return { kind: "cancelled" };
+        if (!sameSession()) throw new Error(SIGNED_OUT);
+        agreed = expectationOf(sent.polish);
       }
-      // Asked outside the change, which others wait for; what is there is then looked at again.
-      if (!(await ask(polish, question))) return { kind: "cancelled" };
-      for (const detail of question as string[]) agreed.add(detail);
     }
   };
 }

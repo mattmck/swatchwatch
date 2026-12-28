@@ -43,6 +43,8 @@ import {
   type Polish,
   type PolishCreateRequest,
   type PolishCreateResponse,
+  type PolishDeleteRequest,
+  type PolishDeleteResponse,
   type PolishDupesResponse,
   type PolishFilters,
   type PolishImageMatchRequest,
@@ -271,7 +273,8 @@ export function listReferenceFinishTypes(): Promise<FinishTypeListResponse> {
 
 /**
  * `PUT /api/polishes/{shadeId}`: inventory quick actions. On a shade the caller has no row
- * for, this creates one (how Search's "Add" / "Wishlist" work, like the web).
+ * for, this creates one (how Search's "Add" / "Wishlist" work, like the web). A status or a bottle count
+ * goes through `changePolish` (`lib/use-polish-status.ts`), which sends the condition (`expected`).
  */
 export function updatePolish(id: string | number, data: PolishUpdateRequest): Promise<Polish> {
   return collectionWrite(apiRequest<Polish>(`/polishes/${encodeURIComponent(String(id))}`, { method: "PUT", body: data }), {
@@ -280,12 +283,14 @@ export function updatePolish(id: string | number, data: PolishUpdateRequest): Pr
 }
 
 /**
- * Remove the caller's inventory row, with everything on it. Only `takeOffWishlist`
- * (`lib/use-polish-status.ts`) calls it. `how` is for the API of #1039, which then keeps what is the
- * user's own unless they `confirmed`; an API before it ignores the body.
+ * Take a polish off the caller's list. The app only does it through `takeOffWishlist`
+ * (`lib/use-polish-status.ts`), with `offWishlist`: the polish then goes back to where it was before the
+ * wishlist, and one with something of the user's own that was nowhere is refused until they `confirmed` it.
  */
-export function deletePolish(id: string | number, how?: { offWishlist: true } | { confirmed: true }): Promise<{ message: string; id: number }> {
-  return collectionWrite(apiRequest(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE", body: how }));
+export function deletePolish(id: string | number, request?: PolishDeleteRequest): Promise<PolishDeleteResponse> {
+  return collectionWrite(apiRequest<PolishDeleteResponse>(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE", body: request }), {
+    polish: (answer) => answer.polish,
+  });
 }
 
 /** Owned near-dupes of a shade (#265). */

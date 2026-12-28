@@ -54,7 +54,7 @@ import {
   statusActionsFor,
   type StatusAction,
 } from "@/lib/status";
-import { removalWarning } from "@/lib/off-wishlist";
+import { removalText } from "@/lib/off-wishlist";
 import { confirmDestructive } from "@/lib/pick-photo";
 import { useRowChanges } from "@/lib/row-changes";
 import { keepShownExtras } from "@/lib/status-change";
@@ -159,17 +159,18 @@ export default function PolishDetailScreen() {
     try {
       const change =
         action.kind === "remove"
-          ? await takeOffWishlist(polish.id, (now, details) => confirmDestructive(`Remove ${now.name} from your wishlist?`, removalWarning(details), "Remove"))
+          ? await takeOffWishlist(polish.id, (now, details) =>
+              confirmDestructive(`Take ${now.brand} ${now.name} off your wishlist?`, removalText(details), "Remove", "Keep it"),
+            )
           : await changeStatus(polish, action.status);
-      if (change.kind === "cancelled") return;
+      if (!isMounted() || change.kind === "cancelled") return;
       replace(polish.id, change.polish);
       if (change.kind === "outdated") setActionError(change.message);
-      else if (change.kind === "archived") setNotice("Off your wishlist. It is in Archived, with everything on it.");
-      else setNotice(action.kind === "remove" ? "Removed from your wishlist." : statusNotice(action.status));
+      else setNotice(change.kind === "off" ? change.message : statusNotice(change.polish.status ?? "owned"));
     } catch (err) {
-      setActionError(errorMessage(err, "Couldn't update this polish."));
+      if (isMounted()) setActionError(errorMessage(err, "Couldn't update this polish."));
     } finally {
-      setBusy(null);
+      if (isMounted()) setBusy(null);
     }
   }
 

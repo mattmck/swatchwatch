@@ -2,9 +2,11 @@
  * The one step after every inventory or mani-log write (#991): drop the saved copies that no longer
  * hold, then tell the mounted screens. When no answer came, the write may or may not have been carried
  * out: the screens ask again, but the saved copies stay, since offline they are all there is. The API client wraps each write in it, so a screen cannot
- * forget; a new write function there goes through `collectionWrite` too.
+ * forget; a new write function there goes through `collectionWrite` too. A write that was refused because
+ * the polish is not as the app read it changed nothing, but its answer holds the polish as it is (#1051):
+ * the saved copies are old then, and every screen shows it as it is.
  */
-import type { Polish } from "swatchwatch-shared";
+import type { Polish, PolishChangedResponse } from "swatchwatch-shared";
 import { invalidateInventoryCaches } from "./api-cache";
 import { notifyCollectionChanged, type CollectionChange } from "./collection-events";
 
@@ -23,25 +25,36 @@ export function outcomeUnknown(error: unknown): boolean {
   return typeof status !== "number" || status === 0 || status >= 500;
 }
 
+/** The body of a 409 with this `code`; null for any other failure. */
+export function conflictBody<T extends { code: string }>(error: unknown, code: T["code"]): Partial<T> | null {
+  const { status, body } = (error ?? {}) as { status?: unknown; body?: Partial<T> | null };
+  return status === 409 && body?.code === code ? body : null;
+}
+
+/** The polish as it is now, when the API refused a write because it is not as it was read. */
+export const changedPolish = (error: unknown): Polish | null => conflictBody<PolishChangedResponse>(error, "polish_changed")?.polish ?? null;
+
 export function createCollectionWrite(steps: {
   invalidate: (change: CollectionChange) => Promise<void>;
   notify: (change: CollectionChange) => void;
 }) {
   return async function collectionWrite<T>(request: Promise<T>, options: CollectionWriteOptions<T> = {}): Promise<T> {
     const manis = options.manis ?? false;
+    const tell = async (change: CollectionChange) => {
+      // In this order: a screen that refetches writes a fresh copy, which must not be dropped after.
+      await steps.invalidate(change).catch(() => undefined);
+      steps.notify(change);
+    };
     let result: T;
     try {
       result = await request;
     } catch (error) {
-      if (outcomeUnknown(error)) steps.notify({ manis });
+      const polish = changedPolish(error);
+      if (polish) await tell({ manis, polish });
+      else if (outcomeUnknown(error)) steps.notify({ manis });
       throw error;
     }
-    if (options.wrote?.(result) ?? true) {
-      const change = { manis, polish: options.polish?.(result) };
-      // In this order: a screen that refetches writes a fresh copy, which must not be dropped after.
-      await steps.invalidate(change).catch(() => undefined);
-      steps.notify(change);
-    }
+    if (options.wrote?.(result) ?? true) await tell({ manis, polish: options.polish?.(result) });
     return result;
   };
 }

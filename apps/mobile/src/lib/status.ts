@@ -13,6 +13,12 @@ export function isOwnedPolish(polish: Pick<Polish, "status">): boolean {
   return polish.status === "owned";
 }
 
+/** Only these two lists hold bottles; a wishlist or archived polish holds none, whatever count it kept. */
+export const holdsBottles = (status: PolishStatus | null | undefined): boolean => status === "owned" || status === "destash";
+
+/** Bottles in the drawer (web: `heldBottles`). */
+export const heldBottles = (polish: Pick<Polish, "status" | "quantity">): number => (holdsBottles(polish.status) ? Math.max(0, polish.quantity ?? 0) : 0);
+
 export interface CollectionPreset {
   key: "owned" | "untried" | "wishlist" | "destash" | "archived" | "all";
   label: string;
@@ -46,16 +52,12 @@ export function statusChangePatch(
   polish: Pick<Polish, "status" | "quantity">,
   status: PolishStatus,
 ): { status: PolishStatus; quantity?: number } {
-  if (status === "owned" || status === "destash") {
-    const holdsBottles = polish.status === "owned" || polish.status === "destash";
-    return { status, quantity: holdsBottles ? Math.max(1, polish.quantity ?? 0) : 1 };
-  }
-  return { status };
+  return holdsBottles(status) ? { status, quantity: Math.max(1, heldBottles(polish)) } : { status };
 }
 
 /**
  * Status actions offered for a polish. Archived → wishlist only through an explicit Rebuy
- * (D5); taking a wishlist row off the wishlist deletes the row (`remove`).
+ * (D5); `remove` takes a polish off the wishlist, back to where it was before (`off-wishlist.ts`).
  */
 export type StatusAction =
   | { kind: "status"; status: PolishStatus; label: string }
