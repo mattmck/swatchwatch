@@ -9,7 +9,7 @@ export type PublicFeatureFlagName = (typeof FEATURE_FLAG_NAMES)[number];
  * `USER_FEATURES`, a migration that inserts its row, and its override in the Functions registry
  * (`lib/feature-flags.ts`).
  */
-export const USER_FEATURE_NAMES = ["looks", "trendingLooks", "photoMatch", "gapMap", "maniLog", "stats", "manualAdd", "inventoryMode"] as const;
+export const USER_FEATURE_NAMES = ["looks", "trendingLooks", "photoMatch", "gapMap", "maniLog", "stats", "manualAdd", "inventoryMode", "multiColor"] as const;
 
 export type UserFeatureName = (typeof USER_FEATURE_NAMES)[number];
 
@@ -35,6 +35,11 @@ export const USER_FEATURES: Record<UserFeatureName, { label: string; description
     label: "Inventory mode",
     description:
       "A switch in Rapid Add that adds bottles we are sure about without a tap. Turn it on only after a bottle replay with 0 wrong matches.",
+  },
+  multiColor: {
+    label: "Two colors for thermals",
+    description:
+      "Marks thermal polishes and shows both colors, cold and warm, of those labeled in Hex Labeling. Labeling works while this is off.",
   },
 };
 
