@@ -16,7 +16,11 @@ export const changePolish = createPolishWrites(api);
 export const changeStatus = createStatusChange(changePolish, currentSession);
 
 /** "Remove from wishlist"; see `off-wishlist.ts` for where the polish goes and when it asks. */
-export const takeOffWishlist = createOffWishlist({ changePolish, session: currentSession });
+const offWishlist = createOffWishlist({ changePolish, session: currentSession });
+export const { takeOffWishlist } = offWishlist;
+
+/** Sign-out: forget which removals got no answer. */
+export const clearPolishWrites = offWishlist.clear;
 
 /**
  * Add / ♡ Wishlist on a row, behind the add guard (#266). `replace` puts what the polish is now into

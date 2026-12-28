@@ -159,6 +159,8 @@ describe("edit form", () => {
     const archived = polish({ status: "archived", quantity: 3 });
     const typed = { ...initialEditForm(owned, "USD"), notes: "x", quantity: 4 };
     assert.deepEqual(draftFor(typed, owned, archived), { ...typed, status: "archived" });
+    const noted = draftFor(typed, owned, polish({ rating: 5, purchasePrice: 9, purchaseCurrency: "EUR" }));
+    assert.deepEqual([noted.notes, noted.rating, noted.price, noted.currency], ["x", 5, "9.00", "EUR"], "what was left alone is as it is now");
     const rebuy = { ...initialEditForm(archived, "USD"), status: "wishlist" as const };
     const bought = draftFor(rebuy, archived, polish({ quantity: 2 }));
     assert.deepEqual([bought.status, bought.quantity], ["owned", 2], "bought meanwhile: not to the wishlist, and with its bottles");

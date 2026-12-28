@@ -3,7 +3,9 @@ import { answerQuestions, answerWith, offline, render, unmount, type Api, type R
 import { collectionOf, inApp } from "./fixtures";
 import assert from "node:assert/strict";
 import { afterEach, describe, it, mock } from "node:test";
+import { act } from "react";
 import type { Polish } from "swatchwatch-shared";
+import { updatePolish } from "@/api/client";
 import PolishDetailScreen from "@/app/(app)/polishes/[id]";
 
 afterEach(async () => {
@@ -106,7 +108,7 @@ describe("the status on Edit details", () => {
   it("from the archive to the collection: starts at one bottle, says so, and saves what is shown", async () => {
     const { api, now } = open({ status: "archived", quantity: 3 });
     const screen = await start(api);
-    assert.equal(screen.button("One more bottle"), undefined, "archived holds no bottles");
+    assert.equal(screen.button("One more bottle") === undefined, true, "archived holds no bottles");
     await screen.press("Owned");
     assert.match(screen.text(), NOTE);
     await screen.press("Save");
@@ -136,7 +138,7 @@ describe("the status on Edit details", () => {
   it("does not offer the wishlist for an owned polish, as its buttons do not", async () => {
     const screen = await start(open({}).api);
     assert.ok(screen.button("Archived"));
-    assert.equal(screen.button("Wishlist"), undefined);
+    assert.equal(screen.button("Wishlist") === undefined, true);
   });
 
   it("bought elsewhere while Rebuy was chosen here: it is not moved, now or on the next Save", async () => {
@@ -148,6 +150,29 @@ describe("the status on Edit details", () => {
     assert.match(screen.text(), /You have 2 bottles now: it was changed somewhere else, so nothing was saved\./);
     await screen.press("Save");
     assert.deepEqual([now().status, now().quantity, puts(screen).length], ["owned", 2, 0]);
+  });
+
+  it("bought elsewhere while the sheet is open: the draft goes on from that, and a note does not take it back to the wishlist", async () => {
+    const { api, now } = open({ status: "wishlist", quantity: 0, rating: 2 });
+    const screen = await start(api);
+    await screen.type("Notes", "two coats");
+    await act(async () => void (await updatePolish("1", { status: "owned", quantity: 2, rating: 5 })));
+    assert.ok(screen.button("One more bottle"), "the sheet shows it as owned");
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity, now().notes, now().rating], ["owned", 2, "two coats", 5]);
+    assert.deepEqual(screen.bodies("PUT /polishes/1").map((body) => [body.status, body.rating]).at(-1), [undefined, undefined]);
+  });
+
+  it("changed under every try: the draft is over the polish as it is, not as it was", async () => {
+    const { api, now, meanwhile } = open({ quantity: 2 });
+    const screen = await start(api);
+    await screen.type("Notes", "two coats");
+    meanwhile({ quantity: 3 }, { quantity: 4 }, { quantity: 5 });
+    await screen.press("Save");
+    assert.match(screen.text(), /is being changed somewhere else/);
+    await screen.press("Cancel");
+    assert.equal(now().quantity, 5);
+    assert.match(screen.text(), /5 bottles/);
   });
 
   it("saved without an answer: the next Save goes on from it", async () => {
@@ -322,8 +347,19 @@ describe("Remove from wishlist", () => {
   it("only a nail photo, which this screen does not show for a wishlist polish: named, and gone after a yes", async () => {
     const { asked, now, screen } = await removal({}, { photo: true, answers: [true] });
     assert.deepEqual(asked, ["Take Brand Shade 1 off your wishlist?\n\nYour nail photo for it is deleted for good."]);
-    assert.deepEqual(deletes(screen), [{ offWishlist: true }, { offWishlist: true, confirmed: true }]);
+    assert.deepEqual(deletes(screen), [{ offWishlist: true }, { offWishlist: true }, { offWishlist: true, confirmed: true }]);
     assert.equal(now().status, null);
+  });
+
+  it("a nail photo added while the question was open is asked about too: it shows nowhere on the polish", async () => {
+    const { api, now, addPhoto } = open({ ...BARE, notes: "x" });
+    const asked: string[] = [];
+    answerQuestions(true);
+    mock.method(globalThis as unknown as { confirm: (text: string) => boolean }, "confirm", (text: string) => (addPhoto(), asked.push(text) === 1));
+    const screen = await render(inApp(PolishDetailScreen), { api, params: { id: "1" } });
+    await screen.press("Remove from wishlist");
+    assert.match(asked[1], /Your notes and nail photo for it are deleted for good/);
+    assert.equal(now().status, "wishlist");
   });
 
   it("a note written on another device since the screen was opened is asked about", async () => {

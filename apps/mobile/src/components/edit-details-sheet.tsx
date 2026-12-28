@@ -9,6 +9,7 @@ import {
   buildEditPatch,
   clampQuantity,
   currencyOptions,
+  draftFor,
   hasEditErrors,
   MAX_QUANTITY,
   nextEditRating,
@@ -54,6 +55,12 @@ export function EditDetailsSheet(props: {
 function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSave }: Parameters<typeof EditDetailsSheet>[0]) {
   const theme = useTheme();
   const [form, setForm] = useState<PolishEditForm>(initialForm);
+  /** The polish the form was made from. When it is changed elsewhere the draft goes on from what it is now. */
+  const [base, setBase] = useState(polish);
+  if (polish !== base) {
+    setBase(polish);
+    setForm(draftFor(form, base, polish));
+  }
   const [errors, setErrors] = useState<PolishEditErrors>(initialErrors ?? {});
   const finishes = resolvePolishFinishes(polish);
   const ownShade = Boolean(polish.ownSubmitted);

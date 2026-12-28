@@ -124,6 +124,20 @@ describe("the add form", () => {
     assert.match(screen.text(), /Similar to 1 you own\./);
   });
 
+  it("a repeat that got the first try's polish: nothing is said about the color typed since, which was not saved", async () => {
+    const saved = { ...polish("41", "#1F4E9C", { brand: "Mooncat", name: "Teddy Girl", ownSubmitted: true }), saved: { as: "private", alreadyHeld: true } };
+    const screen = await render(inApp(NewPolishRoute), {
+      api: { ...BASE, "GET /reference/finishes": { finishTypes: [] }, "GET /polishes?status=owned": page([polish("1", "#C0392B", { finishes: ["glitter"] })]), "POST /polishes": saved },
+    });
+    await screen.type("Brand", "Mooncat");
+    await screen.type("Shade name", "Teddy Girl");
+    await screen.press("Creme");
+    await screen.type("Color hex", "#C0392B");
+    await screen.press("Add to collection");
+    assert.deepEqual(screen.bodies("POST /polishes").length, 1);
+    assert.doesNotMatch(screen.text(), /Similar to/);
+  });
+
   it("the same color and finish: asked", async () => {
     const { screen, asked } = await save(polish("1", "#C0392B"));
     assert.match(asked[0], /You own a close dupe/);

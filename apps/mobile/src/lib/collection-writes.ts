@@ -7,7 +7,7 @@
  * the saved copies are old then, and every screen shows it as it is.
  */
 import type { Polish, PolishChangedResponse } from "swatchwatch-shared";
-import { invalidateInventoryCaches } from "./api-cache";
+import { currentSession, invalidateInventoryCaches } from "./api-cache";
 import { notifyCollectionChanged, type CollectionChange } from "./collection-events";
 
 export interface CollectionWriteOptions<T> {
@@ -37,10 +37,15 @@ export const changedPolish = (error: unknown): Polish | null => conflictBody<Pol
 export function createCollectionWrite(steps: {
   invalidate: (change: CollectionChange) => Promise<void>;
   notify: (change: CollectionChange) => void;
+  /** Taken when the request is sent; false once someone else may be signed in. */
+  session: () => () => boolean;
 }) {
   return async function collectionWrite<T>(request: Promise<T>, options: CollectionWriteOptions<T> = {}): Promise<T> {
     const manis = options.manis ?? false;
+    const sameSession = steps.session();
     const tell = async (change: CollectionChange) => {
+      // An answer from before a sign-out is about somebody else's collection.
+      if (!sameSession()) return;
       // In this order: a screen that refetches writes a fresh copy, which must not be dropped after.
       await steps.invalidate(change).catch(() => undefined);
       steps.notify(change);
@@ -65,4 +70,4 @@ export function createCollectionWrite(steps: {
  */
 export const lookAtManisAgain = (): void => notifyCollectionChanged({ manis: true });
 
-export const collectionWrite = createCollectionWrite({ invalidate: invalidateInventoryCaches, notify: notifyCollectionChanged });
+export const collectionWrite = createCollectionWrite({ invalidate: invalidateInventoryCaches, notify: notifyCollectionChanged, session: currentSession });

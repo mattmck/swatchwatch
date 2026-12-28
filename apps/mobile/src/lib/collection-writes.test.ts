@@ -5,10 +5,11 @@ import { createApiCache, isInventoryCacheKey, MANIS_CACHE_KEY } from "./api-cach
 import type { CollectionChange } from "./collection-events";
 import { createCollectionWrite } from "./collection-writes";
 
-function setup() {
+function setup(session = () => true) {
   const steps: string[] = [];
   const changes: CollectionChange[] = [];
   const write = createCollectionWrite({
+    session: () => session,
     invalidate: async (change) => void steps.push(change.manis ? "invalidate+manis" : "invalidate"),
     notify: (change) => {
       steps.push("notify");
@@ -51,6 +52,14 @@ describe("collectionWrite", () => {
     assert.deepEqual([steps, changes], [["invalidate", "notify"], [{ manis: false, polish }]]);
   });
 
+  it("an answer from before a sign-out reaches nobody's screens", async () => {
+    const { steps, write } = setup(() => false);
+    const polish = { id: "7" } as Polish;
+    await write(Promise.resolve(polish), { polish: (p) => p });
+    await assert.rejects(write(Promise.reject(Object.assign(failure(409), { body: { code: "polish_changed", polish } }))), /no/);
+    assert.deepEqual(steps, []);
+  });
+
   it("after a failure that may have been carried out the screens ask again, the saved copies stay, and it still fails", async () => {
     for (const status of [undefined, 0, 500, 503]) {
       const { steps, write } = setup();
@@ -71,6 +80,7 @@ describe("collectionWrite", () => {
     await cache.write("1", "polishes:{}", ["a"]);
     await cache.write("1", "manis", ["b"]);
     const write = createCollectionWrite({
+    session: () => () => true,
       invalidate: ({ manis }) => cache.invalidate((key) => isInventoryCacheKey(key) || (manis && key === MANIS_CACHE_KEY)),
       notify: () => undefined,
     });
@@ -86,6 +96,7 @@ describe("collectionWrite", () => {
   it("tells the screens also when the saved copies could not be dropped", async () => {
     let told = false;
     const write = createCollectionWrite({
+    session: () => () => true,
       invalidate: () => Promise.reject(new Error("storage")),
       notify: () => (told = true),
     });

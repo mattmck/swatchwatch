@@ -68,13 +68,15 @@ export function createOffWishlist(api: { changePolish: ChangePolish; session: ()
   const unanswered = new Map<string, () => boolean>();
 
   /** Rejects when the polish could not be read (nothing was sent) or the answer was lost and could not be looked up. */
-  return async function takeOffWishlist(
+  async function takeOffWishlist(
     id: string,
     ask: (polish: Polish, details: readonly PolishDetailKind[]) => Promise<boolean>,
   ): Promise<OffWishlist> {
     const sameSession = api.session();
-    /** The polish the user said yes about. */
-    let agreed: PolishExpectation | null = null;
+    /** The polish the user said yes about, and what of it was named. */
+    let agreed: { as: PolishExpectation; details: readonly PolishDetailKind[] } | null = null;
+    /** Since that yes the API named nothing else. It is asked, because a photo added meanwhile shows nowhere on the polish. */
+    let checked = false;
     for (;;) {
       const sent: { polish?: Polish } = {};
       try {
@@ -82,7 +84,7 @@ export function createOffWishlist(api: { changePolish: ChangePolish; session: ()
           if (now.status !== "wishlist") return { kind: "nothing" };
           sent.polish = now;
           // A yes was about the polish as it was then: with another note on it, the API is to ask again.
-          return { kind: "off-wishlist", confirmed: agreed !== null && sameAs(now, agreed) };
+          return { kind: "off-wishlist", confirmed: checked && agreed !== null && sameAs(now, agreed.as) };
         });
         const wentThroughBefore = unanswered.get(id)?.() ?? false;
         unanswered.delete(id);
@@ -93,11 +95,17 @@ export function createOffWishlist(api: { changePolish: ChangePolish; session: ()
         if (outcomeUnknown(error) && sent.polish) unanswered.set(id, sameSession);
         const details = conflictBody<PolishHasDetailsResponse>(error, "polish_has_details")?.details;
         if (!details || !sent.polish) throw error;
+        const named = agreed;
+        checked = named !== null && sameAs(sent.polish, named.as) && details.every((detail) => named.details.includes(detail));
+        if (checked) continue;
         // Asked outside the change, which others wait for.
         if (!(await ask(sent.polish, details))) return { kind: "cancelled" };
         if (!sameSession()) throw new Error(SIGNED_OUT);
-        agreed = expectationOf(sent.polish);
+        agreed = { as: expectationOf(sent.polish), details };
       }
     }
-  };
+  }
+
+  /** `clear`: sign-out. */
+  return { takeOffWishlist, clear: () => unanswered.clear() };
 }

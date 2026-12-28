@@ -319,18 +319,17 @@ export function placeOf(polish: Pick<Polish, "status" | "quantity">): string {
 
 /**
  * The draft to go on from when the polish was changed since the sheet was opened with it as `before`:
- * everything the user typed. A status or a count they left alone is that of `now`, and so is a status that
- * the polish can't be moved to from there.
+ * everything the user typed. What they left alone is that of `now`, so that saving does not put an old note
+ * or count back, and so is a status that the polish can't be moved to from there.
  */
 export function draftFor(form: PolishEditForm, before: Polish, now: Polish): PolishEditForm {
-  const opened = initialEditForm(before, form.currency);
-  const current = initialEditForm(now, form.currency);
+  const opened = initialEditForm(before, before.purchaseCurrency ?? form.currency);
+  const current = initialEditForm(now, now.purchaseCurrency ?? form.currency);
+  const typed = Object.fromEntries(
+    Object.entries(form).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(opened[key as keyof PolishEditForm])),
+  ) as Partial<PolishEditForm>;
   const chosen = form.status !== opened.status && form.status && now.status && statusChoicesFor(now.status).includes(form.status);
-  return {
-    ...form,
-    status: chosen ? form.status : current.status,
-    quantity: form.quantity === opened.quantity ? current.quantity : form.quantity,
-  };
+  return { ...current, ...typed, status: chosen ? form.status : current.status };
 }
 
 /** When the count or the status was changed on another device since the sheet was opened: nothing was saved. */

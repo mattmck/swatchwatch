@@ -64,6 +64,7 @@ import {
 } from "@/lib/status";
 import { removalText } from "@/lib/off-wishlist";
 import { confirmDestructive } from "@/lib/pick-photo";
+import { PolishKeepsChangingError } from "@/lib/polish-write";
 import { useRowChanges } from "@/lib/row-changes";
 import { keepShownExtras } from "@/lib/status-change";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
@@ -233,7 +234,7 @@ export default function PolishDetailScreen() {
       .catch((err: unknown) => {
         if (!isMounted()) return;
         if (replacesPlace && outcomeUnknown(err)) unansweredPlaces.current.add(place);
-        setPolish(before);
+        setPolish(err instanceof PolishKeepsChangingError ? keepShownExtras(err.current, before) : before);
         if (isShadeIdentityTaken(err)) {
           // The rename collides with another shade: keep the draft and flag the name.
           setEditErrors({ name: SHADE_IDENTITY_TAKEN_MESSAGE });

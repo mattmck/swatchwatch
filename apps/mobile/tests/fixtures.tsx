@@ -44,7 +44,8 @@ function detailsOf(row: Polish, photo: boolean): PolishDetailKind[] {
  * `from`: where it was before the wishlist, when that was so already at the start.
  */
 export function collectionOf(first: Partial<Polish>, options: { id?: string; from?: { status: PolishStatus; quantity: number }; photo?: boolean } = {}) {
-  const { id = "1", photo = false } = options;
+  const { id = "1" } = options;
+  let photo = options.photo ?? false;
   const path = `/polishes/${id}`;
   let version = 1;
   const stamp = () => `2026-01-01T00:00:00.${String(version).padStart(3, "0")}Z`;
@@ -109,6 +110,8 @@ export function collectionOf(first: Partial<Polish>, options: { id?: string; fro
     now: () => row,
     /** Another device changes it. */
     become: change,
+    /** Another device adds a nail photo, which changes nothing on the polish itself. */
+    addPhoto: () => void (photo = true),
     /** Another device changes it between the app's read and its next write; more than one: the writes after it. */
     meanwhile: (...changes: Partial<Polish>[]) => void between.push(...changes.map((next) => () => change(next))),
     /** What happens to the next writes: "lost" is carried out and nobody hears of it. */

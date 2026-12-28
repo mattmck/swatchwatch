@@ -317,6 +317,16 @@ describe("the create card of a scan, for a bottle the catalog has by that name",
       assert.doesNotMatch(screen.text(), /Saved earlier/);
     });
 
+    it("the correction was lost too: still said, when it is sent again", async () => {
+      const screen = await card({ ...server().api, "POST /polishes": offline });
+      await screen.press("Add to collection");
+      await screen.type("Shade name", "Teddy Bear");
+      await screen.press("Add to collection");
+      answerWith({ "POST /polishes": { ...first, saved: { as: "private", alreadyHeld: true } } });
+      await screen.press("Add to collection");
+      assert.match(screen.text(), /this scan is saved as Mooncat Teddy Girl\./);
+    });
+
     it("the same name again is no correction", async () => {
       const screen = await card({ ...server().api, "POST /polishes": offline });
       await screen.press("Add to collection");

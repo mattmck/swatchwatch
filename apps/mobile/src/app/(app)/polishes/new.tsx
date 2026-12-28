@@ -173,8 +173,8 @@ function NewPolishScreen() {
             {title}
           </AppText>
           <Notice message={text} />
-          {/* Compared with the color typed, which is not the catalog's or the earlier try's. */}
-          {saved.similarCount > 0 && savedOf(saved.polish).as === "private" && !saved.savedEarlier && (
+          {/* Compared with the color typed, which is not the catalog's or that of an earlier try. */}
+          {saved.similarCount > 0 && savedOf(saved.polish).as === "private" && !savedOf(saved.polish).alreadyHeld && (
             <AppText variant="small" muted testID="manual-add-similar">
               {similarText(saved.similarCount)}.
             </AppText>

@@ -14,12 +14,15 @@ export function savedOf(created: Polish & Partial<Pick<PolishCreateResponse, "sa
 /**
  * A scan saves one polish: when an earlier try got through and its answer was lost, the API answers the next
  * try with that polish, whatever is sent now. True when this try named another one, which was not saved.
- * `unanswered`: the polishes the scan's tries named that got no answer (`namedPolish`).
+ * `unanswered`: the polishes the scan's tries named that got no answer (`namedPolish`). When this name is one
+ * of them, only another one of them tells: the catalog can spell this very polish in its own way.
  */
 export function isEarlierTry(created: PolishCreateResponse, asked: Pick<Polish, "brand" | "name">, unanswered: ReadonlySet<string>): boolean {
   const { alreadyHeld, anotherBottle, movedFrom } = savedOf(created);
   const name = namedPolish(asked);
-  return unanswered.size > 0 && !unanswered.has(name) && alreadyHeld && !anotherBottle && !movedFrom && namedPolish(created) !== name;
+  const got = namedPolish(created);
+  const isAnother = got !== name && (unanswered.has(name) ? unanswered.has(got) : unanswered.size > 0);
+  return isAnother && alreadyHeld && !anotherBottle && !movedFrom;
 }
 
 /** What is said then, under "Saved earlier". */
