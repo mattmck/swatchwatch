@@ -728,6 +728,15 @@ VALUES
     '{"displayName": "BCB Lacquers", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "BCB Lacquers Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 209 products; 170 are single polishes, coats or nail treatments (connectors/store-filters/bcb-lacquers.ts). robots.txt does not disallow products.json. The terms page (/policies/terms-of-service) answers 404, so no terms were found to read. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 209, "accepted": 170, "termsScrapingClause": null}}'::jsonb
   ),
   (
+    'ArcanaLacquerShopify',
+    'api',
+    'https://arcanalacquer.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    'https://arcanalacquer.com/policies/terms-of-service',
+    false,
+    '{"displayName": "Arcana Lacquer", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Arcana Lacquer Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 134 products; 131 are single polishes, coats or nail treatments (connectors/store-filters/arcana-lacquer.ts). robots.txt does not disallow products.json. The terms page has no terms text: no automated-access clause. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 134, "accepted": 131, "termsScrapingClause": false}}'::jsonb
+  ),
+  (
     'RevlonShopify',
     'api',
     'https://revlon.com',
