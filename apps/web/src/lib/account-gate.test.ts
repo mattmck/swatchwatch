@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { AccountProfile } from "swatchwatch-shared";
-import { checkAccount, markAccountReady, readAccountReady } from "./account-gate";
+import { checkAccount, markAccountReady, noticeNoAccount, onNoAccount, readAccountReady } from "./account-gate";
 
 const profile = (displayName: string | null): AccountProfile => ({ userId: 7, email: "ada@example.com", displayName });
 const failure = (status: number, code?: string) => Object.assign(new Error("x"), { status, body: { code } });
@@ -65,6 +65,17 @@ describe("checkAccount", () => {
     assert.equal(await state(loading(failure(404))), "ready", "an API without the route");
   });
 
+  it("asks before starting an account, also with a name in the sign-in, and says when one was deleted", async () => {
+    const load = async () => {
+      throw failure(401, "no_account");
+    };
+    for (const readyBefore of [false, true]) {
+      const { args, saved } = sources({ load, tokenName: "Ada", readyBefore });
+      assert.deepEqual(await checkAccount(args), { state: "no-account", deleted: readyBefore });
+      assert.deepEqual(saved, []);
+    }
+  });
+
   it("holds a first-timer while the API is down, and lets a returning one through", async () => {
     for (const error of [failure(500), failure(503), new TypeError("Failed to fetch")]) {
       const load = async () => {
@@ -98,5 +109,21 @@ describe("account ready marker", () => {
     assert.equal(readAccountReady(storage, "b"), false);
     assert.equal(readAccountReady(null, "a"), false);
     assert.doesNotThrow(() => markAccountReady(null, "a", true));
+  });
+});
+
+describe("an open page whose account was deleted elsewhere", () => {
+  it("hears about it from any refused call, and only from that refusal", () => {
+    let heard = 0;
+    const stop = onNoAccount(() => (heard += 1));
+    noticeNoAccount(failure(401));
+    noticeNoAccount(failure(403, "account_suspended"));
+    noticeNoAccount(new TypeError("Failed to fetch"));
+    assert.equal(heard, 0);
+    noticeNoAccount(failure(401, "no_account"));
+    assert.equal(heard, 1);
+    stop();
+    noticeNoAccount(failure(401, "no_account"));
+    assert.equal(heard, 1);
   });
 });

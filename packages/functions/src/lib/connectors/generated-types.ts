@@ -42,6 +42,8 @@ export type SupportedConnectorSource =
   | "HypnoticPolishShopify"
   | "IlnpWooCommerce"
   | "ImpactAffiliateNetwork"
+  | "JenAndBerriesShopify"
+  | "JessicaWooCommerce"
   | "JinsoonShopify"
   | "KathleenAndCoShopify"
   | "KbshimmerWooCommerce"
@@ -51,6 +53,7 @@ export type SupportedConnectorSource =
   | "LightsLacquerShopify"
   | "LondontownShopify"
   | "LoudBabbsShopify"
+  | "LuridLacquerShopify"
   | "MakeupAPI"
   | "ManucuristShopify"
   | "MavalaShopify"
@@ -136,6 +139,8 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   HypnoticPolishShopify: "Shopify",
   IlnpWooCommerce: "WooCommerce",
   ImpactAffiliateNetwork: "Custom",
+  JenAndBerriesShopify: "Shopify",
+  JessicaWooCommerce: "WooCommerce",
   JinsoonShopify: "Shopify",
   KathleenAndCoShopify: "Shopify",
   KbshimmerWooCommerce: "WooCommerce",
@@ -145,6 +150,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   LightsLacquerShopify: "Shopify",
   LondontownShopify: "Shopify",
   LoudBabbsShopify: "Shopify",
+  LuridLacquerShopify: "Shopify",
   MakeupAPI: "MakeupAPI",
   ManucuristShopify: "Shopify",
   MavalaShopify: "Shopify",
@@ -231,6 +237,8 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "HypnoticPolishShopify",
   "IlnpWooCommerce",
   "ImpactAffiliateNetwork",
+  "JenAndBerriesShopify",
+  "JessicaWooCommerce",
   "JinsoonShopify",
   "KathleenAndCoShopify",
   "KbshimmerWooCommerce",
@@ -240,6 +248,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "LightsLacquerShopify",
   "LondontownShopify",
   "LoudBabbsShopify",
+  "LuridLacquerShopify",
   "MakeupAPI",
   "ManucuristShopify",
   "MavalaShopify",

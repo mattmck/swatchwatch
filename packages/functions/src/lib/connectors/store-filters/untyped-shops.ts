@@ -14,6 +14,8 @@ import type { StoreFilterProduct, StoreProductFilter, StoreTitleParser } from ".
 interface UntypedShop {
   /** The store's usual bottle prices, where nothing that is no polish costs the same unnoticed. */
   bottlePrices?: readonly number[];
+  /** Shades whose name reads as something else ("Make of This Terrifying Gift"). */
+  shadeTitles?: RegExp;
 }
 
 const UNTYPED_SHOPS: Readonly<Record<string, UntypedShop>> = {
@@ -60,7 +62,7 @@ export function plainTitle(product: StoreFilterProduct): string {
   return typeof product.title === "string" ? product.title.replace(/\s+/g, " ").trim() : "";
 }
 
-function lowestPrice(variants: unknown): number | null {
+export function lowestPrice(variants: unknown): number | null {
   const prices = (Array.isArray(variants) ? variants : [])
     .map((variant) => Number.parseFloat(String((variant as { price?: unknown } | null)?.price)))
     .filter((price) => Number.isFinite(price));
@@ -77,7 +79,7 @@ function isUntypedShade(product: StoreFilterProduct, shop: UntypedShop): boolean
   }
   const price = lowestPrice(product.variants);
   if (
-    NOT_A_SHADE_TITLE_REGEX.test(title) ||
+    (NOT_A_SHADE_TITLE_REGEX.test(title) && !shop.shadeTitles?.test(title)) ||
     price === null ||
     price < MIN_BOTTLE_PRICE ||
     price > MAX_BOTTLE_PRICE
@@ -88,6 +90,11 @@ function isUntypedShade(product: StoreFilterProduct, shop: UntypedShop): boolean
     return true;
   }
   return shop.bottlePrices?.includes(price) && !NOT_A_SHADE_WITHOUT_TEXT_REGEX.test(title) ? true : null;
+}
+
+/** The rule above for a shop with a filter file of its own. */
+export function untypedShopFilter(shop: UntypedShop): StoreProductFilter {
+  return (product) => isUntypedShade(product, shop);
 }
 
 export const UNTYPED_SHOP_FILTERS: Readonly<Record<string, StoreProductFilter>> = Object.fromEntries(

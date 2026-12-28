@@ -1,0 +1,516 @@
+{
+ "_note": "jandberries.com product list fetched 2026-12-28 (329 products), trimmed to the 18 that exercise the filter and the name parser; descriptions are plain text cut to 700 characters",
+ "products": [
+  {
+   "id": 9218497151174,
+   "title": "reconciliation 2.0",
+   "handle": "reconciliation-2-0-periwinkle-shimmer-nail-polish",
+   "vendor": "Jen & Berries",
+   "product_type": "Nail Polish",
+   "tags": [
+    "holographic",
+    "new",
+    "purple",
+    "shimmer",
+    "winter"
+   ],
+   "body_html": "Yes, these are all photos of the same polish! Due to popular demand, Reconciliation is coming back! This 2.0 version has a slightly more pigmented periwinkle base color, though it remains sheer enough to be used as a topper, with the same copper/orange/gold/green shimmer and smaller scattered holographic microflakes than the original version from 2022. It looks identical when painted on a nail. After Black Friday, this polish will be permanently available in the catalog.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.50",
+     "sku": "np_reconciliation",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/reconciliation2.jpg?v=1795546942"
+    }
+   ]
+  },
+  {
+   "id": 9183341412550,
+   "title": "best of the rest",
+   "handle": "best-of-the-rest-silver-magnetic-nail-polish-topper",
+   "vendor": "Jen & Berries",
+   "product_type": "Nail Polish",
+   "tags": [
+    "grey",
+    "magnetic",
+    "new",
+    "silver",
+    "topper",
+    "wildcard",
+    "winter"
+   ],
+   "body_html": "Best of the Rest is a magnetic polish topper with a light silver chromey shimmer. Best over dark colors. Live swatches by @thepolishedmage :",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "10.00",
+     "sku": "np_top_rest",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/bestoftherest_ez.webp?v=1795117916"
+    }
+   ]
+  },
+  {
+   "id": 8733807608006,
+   "title": "side by side with a friend",
+   "handle": "side-by-side-with-a-friend-browns-shimmer-lotr-nail-polish",
+   "vendor": "Jen & Berries",
+   "product_type": "",
+   "tags": [
+    "autumn",
+    "brown",
+    "lotr",
+    "shimmer",
+    "winter"
+   ],
+   "body_html": "From the Lord of the Rings collab with @lovemesomesparkle, Side By Side With a Friend is a Violet nail polish with a metallic greenish taupe/brown shimmer.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "12.50",
+     "sku": "np_sidexside",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/sidebysidewithafriend_15.webp?v=1765923489"
+    }
+   ]
+  },
+  {
+   "id": 8687216328902,
+   "title": "snazberries",
+   "handle": "snazberries-magnetic-multichrome-nail-polish",
+   "vendor": "Jen & Berries",
+   "product_type": "",
+   "tags": [
+    "blue",
+    "magnetic",
+    "multichrome",
+    "purple",
+    "snazzy",
+    "wildcard"
+   ],
+   "body_html": "Created specifically to launch along side the SnazzyMag magnetic nail art system, this ultra-shifty magnetic polish has a black base with teal/blue/purple/pink/red/orange/gold magnetic multichrome shimmer. The latter colors will only show at the most extreme angles. Note: Photos with the black stiletto swatch sticks were taken in a lightbox (diffused lighting from all sides) to best show off the magnetic effects of the SnazzyMag cartridges. These sticks have an extreme curve so you may not see all of these colors on your own nails simultaneously. See lighting options and angle photos. Polish saver tip! Appy 1 coat over a black crème then magnetize.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.00",
+     "sku": "np_snazberries",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/snazberries_angles_d2f4487a-27b3-417c-afb6-b6215effdbaa.webp?v=1761848292"
+    }
+   ]
+  },
+  {
+   "id": 8580203348166,
+   "title": "cloud control",
+   "handle": "cloud-control-sky-blue-neon-creme-nail-polish",
+   "vendor": "Jen & Berries",
+   "product_type": "",
+   "tags": [
+    "blue",
+    "creme",
+    "neon",
+    "sale",
+    "spring",
+    "summer",
+    "wildcard",
+    "winter"
+   ],
+   "body_html": "Available 8/16 Cloud Control is an easy 2-coater sky blue neon crème. Requested by The Polished Mage after she swatched a collab polish with this base color.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "8.50",
+     "sku": "np_creme_cloudcontrol",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/PXL_20250811_213335755_2.jpg?v=1754957025"
+    }
+   ]
+  },
+  {
+   "id": 8854756753606,
+   "title": "head strong",
+   "handle": "head-strong-charity-nail-polish",
+   "vendor": "Archive",
+   "product_type": "Nail Polish",
+   "tags": [
+    "holographic",
+    "pink",
+    "spring"
+   ],
+   "body_html": "For this year's Brain Tumor Awareness polish, I've made Head Strong . This polish has a pink tinted base with pink/orange large particle shimmer, loads of holographic flakes and black flakes. $5 from each polish sold will be donated equally between the Idrees Danish Memorial Scholarship and Preston Robert Tisch Brain Tumor Center /Angels Among Us. Please note this polish does not qualify for discounts.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.50",
+     "sku": "np_headstrong",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/headstrong_chey1.webp?v=1776790896"
+    }
+   ]
+  },
+  {
+   "id": 8452280811718,
+   "title": "darmok and jalad on the ocean",
+   "handle": "trek-of-the-month-darmok-and-jalad-on-the-ocean-star-trek-nail-polish",
+   "vendor": "Jen & Berries",
+   "product_type": "Nail Polish",
+   "tags": [
+    "blue",
+    "fave",
+    "perm trek",
+    "shimmer",
+    "summer",
+    "trek of the month",
+    "winter"
+   ],
+   "body_html": "Any TNG purist will know of Captain Jean Luc Picard's experience with the Children of Tama when he is captured, then trapped on a planet with an alien captain (Darmok himself!) who speaks a metaphorical language incompatible with the universal translator. They must learn to communicate with each other before a deadly planetary beast overwhelms them. When the roaring creature on the planet approached them, Picard understands that the Tamarians communicate by citing example – by metaphor. Darmok and Jalad on the ocean represents new friendship and understanding gained through a shared challenge. From February 2025",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.50",
+     "sku": "np_totm_darmokandjalad",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/1_72534599-97e1-4790-a21e-d614c1de2664.jpg?v=1738441924"
+    }
+   ]
+  },
+  {
+   "id": 8752645144774,
+   "title": "overhaul",
+   "handle": "overhaul-deep-nutrition-base-coat",
+   "vendor": "Jen & Berries",
+   "product_type": "Nail Care",
+   "tags": [
+    "base",
+    "Cuticle & Nail Care",
+    "exclude",
+    "Treatment"
+   ],
+   "body_html": "Here by request, Overhaul is a deeply quenching, nutritional treatment for weak and damaged nails. With nourishing avocado and apricot kernel oils and a keratin-smoothing complex, it's aimed to restore your nails to their healthiest state in 3 weeks. 4oz refill bottle contains approx 9 J&B bottle refills. Refill is sold by weight, not volume. Bottle may not be \"full\". This indie base coat is 5-free, meaning it does not contain toluene, formaldehyde, camphor, formaldehyde resins or dibutyl pthlalate (DBP), nor does it contain Polyvinyl Betrayal Butyral.",
+   "variants": [
+    {
+     "title": "12.5mL",
+     "price": "7.50",
+     "sku": "overhaul",
+     "available": false
+    },
+    {
+     "title": "4oz REFILL",
+     "price": "57.50",
+     "sku": "overhaul_4oz",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/closethegap.jpg?v=1734895669"
+    }
+   ]
+  },
+  {
+   "id": 8405566783686,
+   "title": "flat track matte top coat",
+   "handle": "flat-track-matte-top-coat-nail-polish",
+   "vendor": "Jen & Berries",
+   "product_type": "Nail Care",
+   "tags": [
+    "Cuticle & Nail Care",
+    "top",
+    "Treatment"
+   ],
+   "body_html": "Flat Track matte top coat is an indie matte top coat that transforms your glossy nail polish into a velvety matte finish. Matte top coats bring out the flakies and glitter in nail polishes exceptionally well, though they do lessen the effect of holographic polishes. Please note that the matte finish will eventually smooth out to a more satin finish in time, but this matte top coat applied and remained matte the longest, out of all of the ones I tested. Please take a look at the 4 day comparison between Flat Track and another indie matte top coat! Shown over Deviled Eggplant.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "7.50",
+     "sku": "np_matte",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/a-eggplant_10.jpg?v=1736454562"
+    }
+   ]
+  },
+  {
+   "id": 8466826789062,
+   "title": "the precious cuticle & nail oil",
+   "handle": "the-precious-cuticle-nail-oil",
+   "vendor": "Jen & Berries",
+   "product_type": "",
+   "tags": [
+    "skincare"
+   ],
+   "body_html": "The Precious cuticle & nail oil soothes and hydrates both your nails and the skin surrounding them, helping them grow stronger and longer. I formulated this to absorb quickly, reduce inflammation and leave your nails looking their best. With regular use, The Precious will: · Moisturize cuticles & nails · Soothe irritated skin · Reduce or eliminate the occurrence of hangnails · Make nails more flexible and less prone to breakage When developing this soothing blend, I sourced all-natural, organic ingredients, whenever possible. Please note that some added fragrances may be synthetic. This comes in a 2mL twist pen with brush for easy use and portability.",
+   "variants": [
+    {
+     "title": "Coco Has it All-Mond",
+     "price": "5.00",
+     "sku": "prec_coco",
+     "available": false
+    },
+    {
+     "title": "Coconut Crush",
+     "price": "5.00",
+     "sku": "prec_crush",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/precious_brush.jpg?v=1740607161"
+    }
+   ]
+  },
+  {
+   "id": 9183388827846,
+   "title": "q's winter wonderland - full",
+   "handle": "qs-winter-wonderland-full-velvet-linear-holographic-nail-polish-set",
+   "vendor": "Jen & Berries",
+   "product_type": "Nail Polish",
+   "tags": [
+    "blue",
+    "holographic",
+    "new",
+    "purple",
+    "q's winter wonderland",
+    "winter"
+   ],
+   "body_html": "Q's Winter Wonderland is a collection of velvet linear winter holographic polishes that are based on this seasonal event in Star Trek: Online Unmelting Snowball: light grey velvet linear holographic. This is the only polish that has added holographic flakes. Inspo: weapons used against evil Snowmen in the Wonderland Spiced Bloodwine: dark burgundy Inspo: Holiday Klingon bloodwine Winter Tribble: Cinnamon Inspo: the special winter tribbles Rum. Buttered. Hot.: Gold: Inspo: Neelix’s cooking mission Fast & Flurrious: Green. Inspo by the pine trees that must be avoided in the race course Festive Federation Sweater: Teal. Inspo the winter sweater, “The Dog” Tide of Ice: Dark denim. Inspo: The mis",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "112.50",
+     "sku": "np_q_all",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/q_swinterwonderland_all_01copy.webp?v=1795126511"
+    }
+   ]
+  },
+  {
+   "id": 8957082304710,
+   "title": "gilmore girls collection",
+   "handle": "gilmore-girls-nail-polish-set",
+   "vendor": "Jen & Berries",
+   "product_type": "Nail Polish",
+   "tags": [
+    "gilmore girls"
+   ],
+   "body_html": "This collection will be available in here August but you can get early access at PBE! Ezgi (@lovemesomesparkle) and I had so much fun collabing on our LOTR collection, we decided to join forces again! This set was inspired by the Gilmore Girls. Vicious Trollop Rich red base with a mix of scattered holographic flakes You jump, I jump Jack Seafoam green base with a green/blue/purple shifty shimmer, purple iridescent and metallic flakes and holographic flakes. I'm all in Hunter green base with a purple/pink/red/gold/green magnetic shimmer and scattered holographic microflakes Why did you drop out of Yale?! Navy blue velvet linear holographic Tie your tubes, idiot Lilac base with an orange/gold ",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "72.00",
+     "sku": "np_gilmore",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/gilmoregirls_collection15.webp?v=1783716387"
+    }
+   ]
+  },
+  {
+   "id": 8687189917894,
+   "title": "snazzymag vortex puck",
+   "handle": "snazzymag-vortex-puck",
+   "vendor": "Jen & Berries",
+   "product_type": "",
+   "tags": [
+    "exclude",
+    "snazzy"
+   ],
+   "body_html": "This is an additional component for the SnazzyMag system. You will need the base system to use it. Vortex puck - The Vortex puck in a static position creates two parallel lines of magnetic particles. The width between them is dependent on how close the puck is set. If the Vortex puck is spinning, the lines are formed in a circle. Magnetic polishes that have a wider color shift, such as snazberries, can create a whorl of color with spinning. This puck works better for wider/longer nails. For shorter, narrower nails try the mini vortex. For more details, tips, tricks, and swatches visit the SnazzyMag website. Discount codes do not apply for SnazzyMag products.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "8.00",
+     "sku": "snazzy_vortex",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/vortexspun2.webp?v=1768601253"
+    }
+   ]
+  },
+  {
+   "id": 8906919575750,
+   "title": "prototypes",
+   "handle": "mystery-nail-polish-prototypes",
+   "vendor": "Jen & Berries",
+   "product_type": "",
+   "tags": [],
+   "body_html": "Limit 2 per person. Get a Jen & Berries full-sized prototype polish! Many (but not all) are one of a kind, though there are several that come from larger batches. Some may be the final version of a collab polish or J&B product launch and some are oops versions of other final batches. These may come in a square, 11mL Zombie-Claw style bottle.",
+   "variants": [
+    {
+     "title": "full",
+     "price": "7.50",
+     "sku": "np_proto-full",
+     "available": false
+    },
+    {
+     "title": "9mL mini",
+     "price": "5.00",
+     "sku": "np_proto-mini",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/mystery_prototype_nail_polish.webp?v=1769907720"
+    }
+   ]
+  },
+  {
+   "id": 9025971585222,
+   "title": "schitty polish box aug '26",
+   "handle": "schitty-polish-box-aug-26",
+   "vendor": "Archive",
+   "product_type": "",
+   "tags": [
+    "prev schitty"
+   ],
+   "body_html": "Pre-order open 8/15 - 8/22. Orders containing this duo will not ship until after 9/5. The August Schitty Box was inspired by Alexis' insight while working with Ted at his Vet clinic. JB: People love extreme vanity. Lavender indigo velvet linear holographic RL: and they love Puppies! a teal to purple shimmer with scattered holo Video: @polishedwithrae on YouTube",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "25.00",
+     "sku": "np_spc_aug26",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/augustschittyboxboth02.jpg?v=1786756833"
+    }
+   ]
+  },
+  {
+   "id": 8405567209670,
+   "title": "mystery overpour",
+   "handle": "mystery-overpour",
+   "vendor": "Jen & Berries",
+   "product_type": "Nail Polish",
+   "tags": [],
+   "body_html": "Are you someone who loves surprises? Add a mystery bottle of Jen & Berries nail polish to your cart! This will be a nail polish that has been previously released as part of a collaboration - Polished Gamers, Polish Pickup, etc. All polishes will be vegan and cruelty-free, like the rest of my products. Here is a list of what's available, though there may be others not listed here (as of 11/24/2026): PPU: The Trees of Light, Curtain Call, Goth Gone Wild, His friends call him Doc, The Good Egg HHC: Where is my mind?, Mood Roulette, Where are my eyelashes (and what is this hair on my chin?), Restless Night?, I didn't always work in space, Guess who's back. Back again. Little Box of Horrors: The ",
+   "variants": [
+    {
+     "title": "12.5mL",
+     "price": "11.00",
+     "sku": "np_overpour-2",
+     "available": false
+    },
+    {
+     "title": "9mL mini",
+     "price": "8.00",
+     "sku": "np_overpour-1",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/mysterycollab.jpg?v=1741402325"
+    }
+   ]
+  },
+  {
+   "id": 8584870199494,
+   "title": "j&b bottle keychains",
+   "handle": "jen-and-berries-bottle-keychains",
+   "vendor": "Jen & Berries",
+   "product_type": "",
+   "tags": [
+    "exclude",
+    "swag"
+   ],
+   "body_html": "Designed and 3D printed by Dear Husband, these keychains are replicas of the iconic Jen & Berries bottles, complete with a mixing bead for a satisfying click when shaken! (See video) Available in 3 colors - rainbow, pink/purple/blue and purple/pink/gold. Rainbow chrome key ring and lobster claw-style fitting included. Not eligible for discounts.",
+   "variants": [
+    {
+     "title": "Rainbow",
+     "price": "8.00",
+     "sku": "key_blue",
+     "available": false
+    },
+    {
+     "title": "Purple/Pink/Gold",
+     "price": "8.00",
+     "sku": "key_purple",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/jenandberrieskeychains.webp?v=1755201343"
+    }
+   ]
+  },
+  {
+   "id": 8536891588806,
+   "title": "jen & trekkies tank",
+   "handle": "jen-trekkies-tank",
+   "vendor": "Printify",
+   "product_type": "Tank Top",
+   "tags": [
+    "swag",
+    "Tank Tops"
+   ],
+   "body_html": "For fans of J&B's Trek-themed polishes. These are shipped directly from the printer and will have a separate shipping charge. As they are slim fit, they do run *a touch* small, please see sizing table. .: Made with extra light fabric (60% combed, ring-spun cotton and 40% polyester: 4 oz/yd² (135 g/m²)) this racerback tank is supremely lightweight and an excellent choice for the active lifestyle. .: The classic fit along make the tank a comfortable choice under high performance while the scooped neckline brings a sporty touch to the whole outfit. .: For a completely scratch-free experience, all tanks come with a tear-away label for unhindered performance on a daily basis. XS S M L XL 2XL Widt",
+   "variants": [
+    {
+     "title": "XS / Solid Black",
+     "price": "24.00",
+     "sku": "32583604116733449555",
+     "available": true
+    },
+    {
+     "title": "XS / Solid Hot Pink",
+     "price": "24.00",
+     "sku": "19847470066819042390",
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0659/7905/6326/files/6506486221556423817_2048.jpg?v=1750883846"
+    }
+   ]
+  }
+ ]
+}

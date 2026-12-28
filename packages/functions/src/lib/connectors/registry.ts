@@ -52,6 +52,8 @@ export const CONNECTOR_SOURCES_PENDING_APPROVAL: ReadonlySet<string> = new Set([
   // decision without a store OK, migration 20261110120000000, decision D27).
   "IlnpWooCommerce",
   "KbshimmerWooCommerce",
+  // No terms page found on 2026-12-28 (docs/source-survey-2026-12.md).
+  "JessicaWooCommerce",
   // Big Cartel stores through the v0 API (brand sources plan, Task 17): products.json answered 200
   // for all five on 2026-11-08. The rest wait for the owner (Big Cartel's API License Agreement and
   // each store's terms). Painted Polish and Potion Polish left this set on 2026-11-10 (enabled by

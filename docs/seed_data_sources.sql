@@ -692,6 +692,33 @@ VALUES
     '{"displayName": "PI Colors", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "PI Colors Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 330 products; 307 are single polishes, coats or nail treatments (connectors/store-filters/pi-colors.ts). robots.txt does not disallow products.json. The terms page only refers to the shipping, return and privacy policies: no automated-access clause. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 330, "accepted": 307, "termsScrapingClause": false}}'::jsonb
   ),
   (
+    'LuridLacquerShopify',
+    'api',
+    'https://luridlacquer.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    NULL,
+    false,
+    '{"displayName": "Lurid Lacquer", "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Lurid Lacquer Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 297 products; 283 are single polishes, coats or nail treatments (connectors/store-filters/lurid-lacquer.ts). robots.txt does not disallow products.json. The terms page (/policies/terms-of-service) answers 404, so no terms were found to read. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 297, "accepted": 283, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
+    'JenAndBerriesShopify',
+    'api',
+    'https://jandberries.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    NULL,
+    false,
+    '{"displayName": "Jen & Berries", "currency": "USD", "vendorAliases": {"Archive": "Jen & Berries", "vendor-unknown": "Jen & Berries"}, "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Jen & Berries Shopify store (USD). Verified 2026-12-28: /products.json returns 200 with 329 products; 289 are single polishes, coats or nail treatments (connectors/store-filters/jen-and-berries.ts). robots.txt does not disallow products.json. The terms page (/policies/terms-of-service) answers 404, so no terms were found to read. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "productsJson": true, "robotsTxt": "products-json-not-disallowed", "products": 329, "accepted": 289, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
+    'JessicaWooCommerce',
+    'api',
+    'https://jessicacosmetics.com',
+    'Storefront terms apply (verify metadata/image usage obligations)',
+    NULL,
+    false,
+    '{"displayName": "Jessica", "brand": "Jessica", "currency": "GBP", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Jessica WooCommerce store (GBP). Verified 2026-12-28: The WooCommerce Store API returns 200 with 311 products; 253 are single polishes, coats or nail treatments (connectors/store-filters/jessica.ts). No terms page was found on the site (only a privacy policy). robots.txt does not disallow /wp-json/. Registered disabled and pending: no store OK is recorded. The owner records it, or that none is needed, in the admin Sources tab.", "verification": {"checkedAt": "2026-12-28", "storeApi": true, "robotsTxt": "store-api-not-disallowed", "products": 311, "accepted": 253, "termsScrapingClause": null}}'::jsonb
+  ),
+  (
     'RevlonShopify',
     'api',
     'https://revlon.com',
