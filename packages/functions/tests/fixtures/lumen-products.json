@@ -1,0 +1,336 @@
+{
+ "_note": "lumennails.com product list fetched 2026-12-28 (112 products), trimmed to the 14 that exercise the filter and the name parser; descriptions are plain text cut to 700 characters",
+ "products": [
+  {
+   "id": 15466616783018,
+   "title": "Last Kiss Of Light",
+   "handle": "last-kiss-of-light",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [
+    "My Moon"
+   ],
+   "body_html": "Last Kiss Of Light inspired by that moment the moon and the sun kiss. A blue gray crelly base with a large particle red to Gold shimmer",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.50",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/Polish_20261029_221122826.jpg?v=1795127586"
+    }
+   ]
+  },
+  {
+   "id": 8602081657002,
+   "title": "13th Floor",
+   "handle": "13th-floor",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [
+    "Hidden Hotel"
+   ],
+   "body_html": "There is no 13th floor…or so they say. A blackened cranberry base with a fiery shimmer that shifts from rich red to molten gold and orange A shimmer jelly base full coverage in 2-3 thin coats. Try it with honeyfire shimmer topcaot and lunar canvas base coat",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.50",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/Polish_20260727_005111652_1.jpg?v=1787249952"
+    }
+   ]
+  },
+  {
+   "id": 8083830112426,
+   "title": "Fire",
+   "handle": "fire",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [
+    "Elements"
+   ],
+   "body_html": "Fire is a deep red with a red to orange shift in both small and large particle shimmers for extra depth and glow.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.00",
+     "sku": "",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/IMG_1918.jpg?v=1739401045"
+    }
+   ]
+  },
+  {
+   "id": 8083804520618,
+   "title": "Fire Quick dry scented top coat",
+   "handle": "fire-quick-dry-scented-top-coat",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [
+    "Elements",
+    "topcoat"
+   ],
+   "body_html": "Fire is a clear quick dry scented top coat with notes of sweet vanilla marshmallow, hardwoods and smoke Finish your mani with a quick dying formula that leaves a gloss and a sweet smokey scent, Scent is released when dry and slowly fades as worn.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "10.00",
+     "sku": "",
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/Untitleddesign_13.png?v=1739395100"
+    }
+   ]
+  },
+  {
+   "id": 8316190425258,
+   "title": "Starwoven Viel Quick dry Scented Topcaot",
+   "handle": "starwoven-viel-quick-dry-scented-topcaot",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [],
+   "body_html": "With notes of marine, lily of the valley, sandalwood, jasmine, rose, and musk. This clear quick dry glossy topcoat is softly scented when dry. Starwoven veil evokes a magical land with starlit skies lush hidden gardens and water-lapped shores.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "10.00",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/Untitleddesign_36.png?v=1765655739"
+    }
+   ]
+  },
+  {
+   "id": 8342378283178,
+   "title": "Prism Seal",
+   "handle": "prism-seal",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [
+    "illume essentials"
+   ],
+   "body_html": "Gel-Like Glitter Sealing Topcoat Meet your manicure’s final (and most important) step. This high-shine, gel-like topcoat is specially formulated to s eal in chunky glitter, smooth textured finishes, and lock your manicure in place with a glassy, plump finish—no UV lamp required. Designed to hug every sparkle, this topcoat creates a flexible, self-leveling shield that prevents glitter from snagging, dulling, or lifting over time. The result? A manicure that looks freshly applied for days longer. Perfect as the finishing touch for glitter bombs, shimmers, magnetics, and statement nails that deserve to last.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "7.50",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/fullsizeoutput_42ca.heic?v=1768070291"
+    }
+   ]
+  },
+  {
+   "id": 8342382084266,
+   "title": "Illume Lift",
+   "handle": "illume-lift",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [
+    "illume essentials"
+   ],
+   "body_html": "Change your manicure without the commitment. Illume Lift is a peel-off base coat designed for effortless removal while still delivering a smooth, even foundation for polish. This lightweight formula creates a clean release layer between your nail and polish, allowing glitter, shimmer, and statement shades to lift away intact—no soaking, scrubbing, or damage. Perfect for swatchers, frequent color-changers, or anyone who loves variety without compromise. Vegan and Cruelty Free Gentle on Nails",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "9.00",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/fullsizeoutput_42ca_6a7e6404-c435-44ec-81a6-d888fc4d8cfa.heic?v=1768071270"
+    }
+   ]
+  },
+  {
+   "id": 8333532496042,
+   "title": "Lunar Canvas",
+   "handle": "lunar-canvas",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [
+    "illume essentials"
+   ],
+   "body_html": "Meet your secret to flawless nails. Our Ridge Filling Base Coat instantly smooths uneven nail texture, blurring ridges and imperfections for a polished, salon-quality finish—whether worn alone or under your favorite polish. This softly cushioned formula creates the ideal canvas, helping color apply evenly, look brighter, and last longer. Think of it as a filter for your nails",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "7.50",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/fullsizeoutput_42c8.heic?v=1768068674"
+    }
+   ]
+  },
+  {
+   "id": 8420384178346,
+   "title": "Tidal Bloom",
+   "handle": "tidal-bloom",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [
+    "topcoat"
+   ],
+   "body_html": "A veil of shifting light, kissed with something exotic and unforgettable. Tidal Bloom shimmer topcoat transforms any manicure. Illuminated by a delicate shimmer that dances across the surface with a green to blue to indigo aurora shift Designed as a quick-dry topcoat, this formula glides on effortlessly, adding a luminous, multidimensional finish while sealing in shine. Once dry the soft, nostalgic Love Spell scent lingers gently fruity, floral, with notes of vanilla and salt is just a little bit magical turning every application into a moment. Wear it over your favorite shades to create a glowing, color-shifting effect, or layer it over bare nails for a subtle wash of shimmer.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "10.00",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/Polish_20260506_215736357.jpg?v=1778680207"
+    }
+   ]
+  },
+  {
+   "id": 8006094389418,
+   "title": "Over pour Mystery",
+   "handle": "over-pour-mystery",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [
+    "REWIND"
+   ],
+   "body_html": "Mystery over pours POSSIBLE shades Include but not limited to unnamed prototypes, Previous PPU Shades, Previous PGB shades, Previous LBH shades, previous collection mysteries, and previous collection overpours. Some Bottles are unnamed prototypes.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "10.00",
+     "sku": "",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/Mystery_Overpour_3.png?v=1763062764"
+    }
+   ]
+  },
+  {
+   "id": 8631344103594,
+   "title": "The Complete Garden + Exclusive scented  topcoat+ free shipping",
+   "handle": "the-complete-garden-exclusive-scented-topcoat-free-shipping",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [],
+   "body_html": "NOCTURNE GARDEN The Complete Collection · $75 Six shades. One Exclusive scented topcoat. Nothing left unexplored. Step through the garden gate and discover all six Nocturne Garden shades, created to capture the beauty, mystery, and magic of a garden after dark. THE COMPLETE COLLECTION INCLUDES: All 6 full-size Nocturne Garden polishes An exclusive scented topcoat Flor Noctis Night-blooming jasmine + black tea + rain + soft moss, created especially for this collection and not available for individual purchase PLUS FREE SHIPPING",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "75.00",
+     "sku": null,
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/IMG_2485.jpg?v=1789683360"
+    }
+   ]
+  },
+  {
+   "id": 8437029732522,
+   "title": "LŪMEN latte collection bundle",
+   "handle": "lumen-latte-collection-bundle",
+   "vendor": "Lūmen",
+   "product_type": "Nail polish",
+   "tags": [
+    "LŪMEN latte"
+   ],
+   "body_html": "Six decadent shades steeped in caffeine, comfort, obsession, and just a little insomnia. This bundle includes all 6 shades in the collection with one press.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "71.00",
+     "sku": null,
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/691117794_2026319351641473_7787330722232106163_n.jpg?v=1778642370"
+    }
+   ]
+  },
+  {
+   "id": 8084468039850,
+   "title": "Fire Shimmer Powder",
+   "handle": "fire-shimmer-powder",
+   "vendor": "Lūmen",
+   "product_type": "powder",
+   "tags": [],
+   "body_html": "Shimmer powder in a red to gold shift used to burnish, nail art or as an additive to polish. 1G to open container push down and twist",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "15.00",
+     "sku": "",
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/IMG_2002.jpg?v=1739475809"
+    }
+   ]
+  },
+  {
+   "id": 8404695646378,
+   "title": "Holographic LŪMEN collectors bottle sticker",
+   "handle": "holographic-lumen-collectors-bottle-sticker",
+   "vendor": "Lūmen",
+   "product_type": "Sticker",
+   "tags": [
+    "Curiosities"
+   ],
+   "body_html": "Bring a little Lumen magic everywhere you go ✨ This holographic sticker features our iconic polish bottle, transformed into a radiant, light-shifting collectible that flashes with every angle. Whether it’s catching sunlight on your laptop or adding sparkle to your nail station, or like me on a notebook I use daily.... Perfect for polish lovers who know… one bottle is never enough!! ✨ Eye-catching holographic finish that shifts in the light, Features the signature Lumen bottle design.",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "3.00",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0500/5187/4986/files/fullsizeoutput_4415.heic?v=1773947315"
+    }
+   ]
+  }
+ ]
+}
