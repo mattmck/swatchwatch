@@ -23,7 +23,7 @@ export function CoverageSection({ version }: { version: number }) {
   return (
     <section aria-labelledby="barcode-coverage-heading" className="space-y-3">
       <div>
-        <h3 id="barcode-coverage-heading" className="font-semibold">
+        <h3 id="barcode-coverage-heading" className="heading-card">
           Coverage by brand
         </h3>
         <p className="text-sm text-muted-foreground">
@@ -43,7 +43,7 @@ export function CoverageSection({ version }: { version: number }) {
                 {number(totals.sharedCodes)} shared codes. People have taught the app {number(totals.learnedCodes)}{" "}
                 codes of their own, for {number(totals.learnedShades)} polishes.
               </p>
-              <div className="rounded-xl border border-border">
+              <div className="rounded-2xl border bg-card">
                 <div aria-hidden className={`hidden border-b border-border px-3 py-2 text-xs font-medium text-muted-foreground ${GRID}`}>
                   <span>Brand</span>
                   {COLUMNS.map((column) => (

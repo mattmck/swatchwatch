@@ -18,6 +18,7 @@ import {
 } from "swatchwatch-shared";
 import { ChevronLeft, Heart, WandSparkles } from "lucide-react";
 import { ApiError, getPolish, getPolishDupes, listPolishes } from "@/lib/api";
+import { backSteps } from "@/lib/back-step";
 import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { bottlesText, canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
@@ -48,6 +49,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ColorDot } from "@/components/color-dot";
+import { NoColorNote } from "@/components/no-color-note";
 import { PolishSwatch, PolishTip, SwatchWords } from "@/components/polish-tip";
 import { inkOn, paintFor, paintStyle } from "@/lib/polish-paint";
 import { StatusChip } from "@/components/status-chip";
@@ -187,7 +189,7 @@ export default function PolishDetailClient({
           setError(
             isApiUnreachable(err)
               ? unreachableMessage("polish")
-              : err instanceof Error ? err.message : "Failed to load polish"
+              : loadErrorMessage(err, "The polish could not be loaded. Try again.")
           );
         }
       } finally {
@@ -363,7 +365,7 @@ export default function PolishDetailClient({
       toast.success("Polish removed", {
         description: `${polish.brand} ${polish.name} is no longer on your list.`,
       });
-      router.push(listHref);
+      backSteps.whenClosed(() => router.push(listHref));
     } catch (err: unknown) {
       toast.error("Couldn’t remove the polish", {
         description: loadErrorMessage(err, "Try again."),
@@ -545,9 +547,10 @@ export default function PolishDetailClient({
           <dl className="grid grid-cols-2 gap-4 text-sm">
             <DetailField label="Color">
               <span className="flex items-center gap-2">
-                {isTopper ? <TopperSwatch size="md" /> : <ColorDot hex={displayHex} size="md" className="shrink-0" />}
+                {isTopper ? <TopperSwatch size="md" /> : displayHex && <ColorDot hex={displayHex} size="md" className="shrink-0" />}
                 {isTopper ? "Topper (worn over another polish)" : colorName(polish)}
               </span>
+              <NoColorNote polish={polish} returnTo={listHref} className="font-normal" />
             </DetailField>
             <DetailField label={resolveShownFinishes(polish).finishes.length > 1 ? "Finishes" : "Finish"}>
               <FinishBadges polish={polish} finishTypes={finishTypes} empty="Not known yet" />

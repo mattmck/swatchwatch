@@ -49,7 +49,7 @@ export function EmptyState({
   const hasPrimary = Boolean(actionLabel && (actionHref || onAction));
   const secondaryActions = secondaryAction ? [secondaryAction].flat() : [];
   return (
-    <div className={cn("flex min-h-[300px] items-center justify-center px-4 py-8", className)}>
+    <div className={cn("flex min-h-[300px] items-center justify-center py-8", className)}>
       <div className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-card p-6 text-center">
         <div className="mx-auto inline-flex size-14 items-center justify-center rounded-full bg-accent text-accent-foreground">
           {Icon ? (

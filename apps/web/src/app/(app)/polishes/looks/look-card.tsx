@@ -21,6 +21,7 @@ import {
 import type { Polish } from "swatchwatch-shared";
 import { isEstimatedDisplayHex, lookReadiness, wantedShade } from "swatchwatch-shared";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
+import { LookHand } from "@/components/look-hand";
 import { detailHref } from "@/lib/detail-href";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { Look, LookDifficulty, LookStep, LookStepRole } from "@/lib/looks";
+import type { Look, LookDifficulty, LookStep } from "@/lib/looks";
 import { colorSearchHrefFor } from "@/lib/looks-url";
 import { cn } from "@/lib/utils";
 
@@ -40,45 +41,6 @@ const DIFFICULTY_LABELS: Record<LookDifficulty, string> = {
   medium: "Medium",
   advanced: "Advanced",
 };
-
-/** Swatch strip widths: every color step gets an equal cell, toppers are a sliver. */
-const STRIP_GROW: Record<LookStepRole, number> = { base: 2, accent: 2, topper: 1 };
-
-/**
- * A swatch strip for the look's steps, in order (toppers get a sparkle sheen). With `backdrop`
- * (the skin-tone preview) the strip sits on a skin-colored mat; that changes only the mat.
- */
-export function LookSwatchStrip({
-  steps,
-  className,
-  backdrop,
-}: {
-  steps: Pick<LookStep, "role" | "hex">[];
-  className?: string;
-  backdrop?: string;
-}) {
-  const strip = (
-    <div aria-hidden className={cn("flex h-14 overflow-hidden rounded-xl border border-border shadow-inner", className)}>
-      {steps.map((step, index) => (
-        <span
-          key={`${step.role}-${index}`}
-          className="relative block h-full"
-          style={{ backgroundColor: step.hex, flexGrow: STRIP_GROW[step.role] }}
-        >
-          {step.role === "topper" && (
-            <span className="absolute inset-0 bg-[radial-gradient(circle_at_30%_30%,rgba(255,255,255,0.8)_0_1.5px,transparent_2px),radial-gradient(circle_at_70%_60%,rgba(255,255,255,0.7)_0_1px,transparent_1.5px)] bg-[length:10px_10px]" />
-          )}
-        </span>
-      ))}
-    </div>
-  );
-  if (!backdrop) return strip;
-  return (
-    <div aria-hidden className="rounded-2xl p-2.5 transition-colors" style={{ backgroundColor: backdrop }} data-testid="skin-backdrop">
-      {strip}
-    </div>
-  );
-}
 
 /** Whether the user has a step's polish. Plain text in a badge: it is not a button. */
 export function OwnershipPill({ owned }: { owned: boolean }) {
@@ -123,7 +85,7 @@ export function FindShadeLink({ step, returnTo }: { step: Pick<LookStep, "role" 
   return (
     <Link
       href={colorSearchHrefFor(step.targetHex, returnTo)}
-      className="inline-flex min-h-8 items-center gap-1.5 text-sm underline-offset-4 underline hover:text-primary pointer-coarse:min-h-11"
+      className="inline-flex min-h-8 items-center gap-1.5 text-sm underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground pointer-coarse:min-h-11"
     >
       <Search className="size-3.5 shrink-0" aria-hidden />
       Find {aWantedShade(step)}
@@ -135,8 +97,10 @@ export function FindShadeLink({ step, returnTo }: { step: Pick<LookStep, "role" 
 export function PolishLink({ polish, returnTo }: { polish: Polish; returnTo: string }) {
   return (
     <Link href={detailHref(polish.id, returnTo)} className="group flex min-w-0 flex-col justify-center pointer-coarse:min-h-11">
-      <span className="truncate text-sm font-medium group-hover:underline">{polish.name}</span>
-      <span className="truncate text-xs text-muted-foreground">{polish.brand}</span>
+      <span className="truncate font-semibold underline decoration-foreground/30 underline-offset-4 group-hover:decoration-foreground">
+        {polish.name}
+      </span>
+      <span className="truncate text-sm text-muted-foreground">{polish.brand}</span>
       <EstimatedColorNote polish={polish} />
     </Link>
   );
@@ -162,14 +126,9 @@ function StepRow({ step, filling, returnTo, onSwap }: StepRowProps) {
       <div className="flex items-center gap-3">
         {step.polish ? <PolishSwatch polish={step.polish} /> : <PolishTip hex={step.hex} />}
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{step.label}</p>
+          <p className="text-xs text-muted-foreground">{step.label}</p>
           {polish ? (
-            <>
-              <PolishLink polish={polish} returnTo={returnTo} />
-              {step.source === "owned" && step.alternatives.length === 0 && (
-                <p className="text-xs text-muted-foreground">Nothing else you own fits here</p>
-              )}
-            </>
+            <PolishLink polish={polish} returnTo={returnTo} />
           ) : filling ? (
             <p className="flex items-center text-sm text-muted-foreground pointer-coarse:min-h-11">Looking for {aWantedShade(step)}…</p>
           ) : (
@@ -232,6 +191,14 @@ function StepRow({ step, filling, returnTo, onSwap }: StepRowProps) {
   );
 }
 
+/** For which of the user's steps there is nothing to swap to: said once, not on every row. */
+function noSwapNote(steps: readonly LookStep[]): string | null {
+  const alone = steps.filter((step) => step.source === "owned" && step.alternatives.length === 0);
+  if (alone.length === 0) return null;
+  if (alone.length === steps.length) return "Nothing else you own fits this look.";
+  return `Nothing else you own fits the ${alone.map((step) => step.label.toLowerCase()).join(" or the ")}.`;
+}
+
 interface LookCardProps {
   look: Look;
   /** `returnTo` for the links on the card, so Back returns to the same vibe, seed and swaps. */
@@ -258,12 +225,12 @@ interface LookCardProps {
   colorSearchHref: string;
   /** Called when the Color Search link is followed (telemetry). */
   onColorSearch: () => void;
-  /** Skin-tone preview mat color behind the swatch strip (cosmetic). */
+  /** Skin-tone preview: the color of the mat the nails lie on (cosmetic). */
   backdrop?: string;
 }
 
 /**
- * One look: swatch strip, steps with ownership and Swap, difficulty and time. It has one main button,
+ * One look: the painted hand, steps with ownership and Swap, difficulty and time. It has one main button,
  * what is possible now (wear it when its colors are all there, else see what to add, or how to do it); the rest is quieter, with the
  * occasional actions under More.
  */
@@ -295,6 +262,7 @@ export function LookCard({
       ? `If you save it now, the saved look will have ${emptySteps} step${emptySteps === 1 ? "" : "s"} without a polish.`
       : null;
   const { wear, missing } = lookReadiness(look);
+  const noSwap = noSwapNote(look.steps);
   const main = onWear && wear === "ready" ? "wear" : look.missingSteps > 0 ? "shop" : "details";
   const shopLabel = (
     <>
@@ -303,22 +271,26 @@ export function LookCard({
     </>
   );
   return (
-    <Card role="article" aria-labelledby={titleId} className="flex flex-col gap-4">
-      <CardHeader className="gap-1">
-        <div className="flex items-start justify-between gap-2">
-          <CardTitle id={titleId} className="text-lg">
-            {look.name}
-          </CardTitle>
-          <Badge variant="secondary" className="font-normal">
-            <Clock aria-hidden />
+    // Where there is room for two columns, one look takes a whole row, its steps beside it: three looks in
+    // two columns would leave a hole.
+    <Card
+      role="article"
+      aria-labelledby={titleId}
+      className="gap-4 @2xl:grid @2xl:grid-cols-2 @2xl:grid-rows-[auto_1fr] @2xl:gap-x-0 @5xl:flex"
+    >
+      <CardHeader className="gap-4 px-4 sm:px-6">
+        <div className="space-y-1">
+          <CardTitle id={titleId}>{look.name}</CardTitle>
+          <CardDescription>{look.description}</CardDescription>
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <Clock className="size-3.5" aria-hidden />
             {DIFFICULTY_LABELS[look.difficulty]} · {look.minutes} min
-          </Badge>
+          </p>
         </div>
-        <CardDescription>{look.description}</CardDescription>
+        <LookHand steps={look.steps} backdrop={backdrop} />
       </CardHeader>
-      <CardContent className="flex-1 space-y-2">
-        <LookSwatchStrip steps={look.steps} backdrop={backdrop} />
-        <ul className="divide-y divide-border">
+      <CardContent className="flex-1 space-y-2 px-4 sm:px-6 @2xl:col-start-2 @2xl:row-span-2 @2xl:row-start-1 @2xl:pl-0 @5xl:pl-6">
+        <ul className="divide-y divide-border/60">
           {look.steps.map((step, index) => (
             <StepRow
               key={`${step.role}-${index}`}
@@ -329,14 +301,15 @@ export function LookCard({
             />
           ))}
         </ul>
-        {missing && <p className="text-xs text-muted-foreground">{missing}</p>}
+        {missing && <p className="text-sm text-muted-foreground">{missing}</p>}
+        {noSwap && <p className="text-sm text-muted-foreground">{noSwap}</p>}
         {saveNote && (
           <p id={saveNoteId} className={unfinished ? "sr-only" : "text-xs"}>
             {saveNote}
           </p>
         )}
       </CardContent>
-      <CardFooter className="flex flex-wrap gap-2">
+      <CardFooter className="flex-wrap gap-2 px-4 sm:px-6 @2xl:self-end">
         {main === "wear" ? (
           <Button type="button" className="flex-1" onClick={onWear}>
             <Paintbrush className="size-4" aria-hidden />
@@ -397,7 +370,7 @@ export function LookCard({
               {onShareLink && (
                 // A link saves the look first.
                 <DropdownMenuItem onSelect={onShareLink} disabled={unfinished}>
-                  <Share2 className={cn(shared && "text-brand-purple")} aria-hidden />
+                  <Share2 aria-hidden />
                   {shared ? "Manage share link" : "Share link"}
                 </DropdownMenuItem>
               )}

@@ -6,6 +6,7 @@ import {
   APP_NAV_ITEMS,
   COLLECTION_HREF,
   PHONE_BAR_PLACES,
+  pendingPhoneNav,
   RAPID_ADD_HREF,
   activeNavHref,
   appNavItems,
@@ -120,6 +121,18 @@ describe("splitPhoneNav", () => {
         assert.deepEqual([...bar, ...more.filter((id) => id !== "account")], items, label);
         assert.ok(bar.length + (more.length > 0 ? 1 : 0) <= PHONE_BAR_PLACES, label);
         assert.ok(more.length === 0 || more.length >= 3, label);
+      }
+    }
+  });
+});
+
+describe("pendingPhoneNav", () => {
+  it("has every place that needs no feature, in as many places as the bar will have", () => {
+    for (const isAdmin of [false, true]) {
+      for (const features of [ALL_ON, ALL_OFF]) {
+        const { bar, more } = pendingPhoneNav(appNavItems(isAdmin, features));
+        assert.deepEqual(bar.map((item) => item.id), ["dashboard", "polishes", "rapid-add"]);
+        assert.deepEqual(more.map((item) => item.id), ["search", ...(isAdmin ? ["admin"] : []), "account"]);
       }
     }
   });

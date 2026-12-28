@@ -118,4 +118,9 @@ describe("loadErrorMessage", () => {
     assert.equal(loadErrorMessage(new Error("Polish not found"), "Fallback", false), "Polish not found");
     assert.equal(loadErrorMessage("odd", "Fallback", false), "Fallback");
   });
+
+  it("says the page's own words for a failure of the server, not \"Internal server error\"", () => {
+    assert.equal(loadErrorMessage(new FakeApiError(500), "Fallback", false), "Fallback");
+    assert.equal(loadErrorMessage(new FakeApiError(403), "Fallback", false), "api");
+  });
 });

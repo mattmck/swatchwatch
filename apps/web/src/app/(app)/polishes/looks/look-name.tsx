@@ -27,7 +27,7 @@ export function LookName({ look, onRename }: { look: SavedLook; onRename: (name:
   if (draft === null) {
     return (
       <div className="flex min-w-0 items-center justify-between gap-1">
-        <h2 className="min-w-0 break-words font-medium">{look.name}</h2>
+        <h2 className="heading-card min-w-0 break-words">{look.name}</h2>
         <Button asChild size="icon-sm" variant="ghost" className="shrink-0">
           <button ref={pencil} type="button" aria-label={`Rename ${look.name}`} onClick={() => setDraft(look.name === title ? "" : look.name)}>
             <Pencil className="size-4" aria-hidden />

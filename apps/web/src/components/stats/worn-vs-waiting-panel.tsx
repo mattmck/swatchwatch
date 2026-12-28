@@ -41,7 +41,7 @@ export function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse |
                 r={RING_RADIUS}
                 fill="none"
                 strokeWidth={RING_STROKE}
-                className="stroke-brand-purple/20 dark:stroke-brand-purple/35"
+                className="stroke-foreground/15"
               />
               {worn > 0 && (
                 <circle
@@ -53,33 +53,33 @@ export function WornVsWaitingPanel({ stats }: { stats: CollectionStatsResponse |
                   strokeLinecap={worn === worn + waiting ? "butt" : "round"}
                   strokeDasharray={`${arc.filled} ${arc.gap}`}
                   transform={`rotate(-90 ${size / 2} ${size / 2})`}
-                  className="stroke-brand-purple"
+                  className="stroke-foreground/70"
                 />
               )}
             </svg>
             <div aria-hidden className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-2xl font-semibold tabular-nums">{wornShare ?? 0}%</span>
+              <span className="text-2xl font-bold font-stretch-expanded">{wornShare ?? 0}%</span>
               <span className="text-xs text-muted-foreground">worn</span>
             </div>
           </div>
           <div className="w-full space-y-4">
             <dl className="space-y-2 text-sm">
               <div className="flex items-center gap-2">
-                <span aria-hidden className="size-3 rounded-full bg-brand-purple" />
+                <span aria-hidden className="size-3 rounded-full bg-foreground/70" />
                 <dt>Worn</dt>
                 <dd className="ml-auto tabular-nums font-medium">{worn}</dd>
               </div>
               <div className="flex items-center gap-2">
-                <span aria-hidden className="size-3 rounded-full bg-brand-purple/20 dark:bg-brand-purple/35" />
+                <span aria-hidden className="size-3 rounded-full bg-foreground/15" />
                 <dt>Waiting (never worn)</dt>
                 <dd className="ml-auto tabular-nums font-medium">{waiting}</dd>
               </div>
             </dl>
-            <div className="rounded-lg bg-muted/60 p-3">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">Untried</p>
-              <p className="text-2xl font-semibold tabular-nums">{untried.percent}</p>
-              <p className="text-xs text-muted-foreground">{untried.detail}</p>
-              {note && <p className="mt-2 text-xs text-muted-foreground">{note}</p>}
+            <div className="border-t border-border/60 pt-4">
+              <p className="text-sm text-muted-foreground">Untried</p>
+              <p className="text-2xl font-bold leading-tight font-stretch-expanded">{untried.percent}</p>
+              <p className="text-sm text-muted-foreground">{untried.detail}</p>
+              {note && <p className="mt-2 text-sm text-muted-foreground">{note}</p>}
             </div>
             <p className="text-xs text-muted-foreground">
               Toppers count as color polishes. Base coats, top coats and treatments aren&apos;t counted here.

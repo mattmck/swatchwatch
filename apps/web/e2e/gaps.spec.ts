@@ -370,3 +370,31 @@ test("a color that is not for me is not suggested again, until I say so", async 
   await expect(suggestions).toHaveCount(2);
   await expect(page.getByText("Not suggested on this device:")).toHaveCount(0);
 });
+
+test("a polish had before is offered as that, and nothing stands where no color is chosen (#1042)", async ({ page }) => {
+  const mock = await mockApi(page);
+  Object.assign(mock.catalog[1], { status: "archived" });
+  await page.goto("/polishes/gaps/");
+  await expect(page.getByRole("heading", { name: "What to add next" })).toBeVisible();
+  await expect(page.getByText("No color chosen")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Light blues\/teals/ }).click();
+  const row = page.getByRole("listitem").filter({ hasText: "Cloud Nine" });
+  await expect(row).toContainText("Had before");
+  // On a phone the details are below the map: the tap brings them into view.
+  await expect(page.getByRole("heading", { name: /Light blues/ })).toBeInViewport();
+});
+
+test("fits a screen of 320 px, with the map, a chosen color and the suggestions", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await mockApi(page);
+  await page.goto("/polishes/gaps/?cell=blues-teals:light");
+  await expect(page.getByRole("heading", { name: "You could add (370)" })).toBeVisible();
+  // Every card as wide as the page has room for, none wider.
+  const cards = await page.locator("main [data-slot=card]").evaluateAll((all) => all.map((card) => card.getBoundingClientRect().right));
+  expect(cards).toEqual(cards.map(() => 304));
+  const squares = await page.getByRole("group", { name: /^Your colors/ }).getByRole("button").evaluateAll((all) =>
+    all.map((square) => square.getBoundingClientRect()).map(({ width, height }) => Math.min(width, height)));
+  expect(Math.min(...squares)).toBeGreaterThanOrEqual(44);
+  // Not against `innerWidth`: a phone widens its layout to what does not fit.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});

@@ -2,13 +2,14 @@
 
 import { useRef } from "react";
 import type { LookShareStatus } from "swatchwatch-shared";
-import { CloudUpload, Paintbrush, Share2, Smartphone, Trash2 } from "lucide-react";
+import { Bookmark, CloudUpload, Paintbrush, Share2, Smartphone, Trash2 } from "lucide-react";
 import { BrandSpinner } from "@/components/brand-spinner";
+import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
+import { LookHand } from "@/components/look-hand";
 import { Button } from "@/components/ui/button";
 import type { SavedLook } from "@/lib/looks-saved";
 import { savedLookFacts } from "@/lib/saved-look-view";
-import { LookSwatchStrip } from "./look-card";
 import { LookName } from "./look-name";
 import { Notice, TryAgainButton } from "./notice";
 
@@ -22,6 +23,8 @@ interface SavedLooksProps {
   onRetry: () => void;
   shares: ReadonlyMap<string, LookShareStatus> | null;
   onOpen: (look: SavedLook) => void;
+  /** Lead to the looks there are to save. */
+  onFindLooks: () => void;
   /** Omitted while the mani log is off. */
   onWear?: (look: SavedLook, position: number) => void;
   /** Resolves true when the look has the new name. */
@@ -36,7 +39,7 @@ interface SavedLooksProps {
 function SavedLookLines({ look, showWorn }: { look: SavedLook; showWorn: boolean }) {
   const { from, saved, worn } = savedLookFacts(look);
   return (
-    <div className="text-xs text-muted-foreground">
+    <div className="text-sm text-muted-foreground">
       <p>
         {from} · {saved}
       </p>
@@ -46,7 +49,7 @@ function SavedLookLines({ look, showWorn }: { look: SavedLook; showWorn: boolean
 }
 
 /** The Saved tab: every saved look, with a way into it, and what is true when the list could not be loaded. */
-export function SavedLooks({ looks, pendingIds, unsentNameIds, status, onRetry, shares, onOpen, onWear, onRename, onUpload, onRemove }: SavedLooksProps) {
+export function SavedLooks({ looks, pendingIds, unsentNameIds, status, onRetry, shares, onOpen, onFindLooks, onWear, onRename, onUpload, onRemove }: SavedLooksProps) {
   const region = useRef<HTMLDivElement>(null);
 
   if (looks.length === 0) {
@@ -72,18 +75,24 @@ export function SavedLooks({ looks, pendingIds, unsentNameIds, status, onRetry, 
         </Notice>
       )}
       {looks.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          No saved looks yet. Tap <span className="font-medium text-foreground">Save</span> on a look to keep it here,
-          on every device you sign in on.
-        </p>
+        <EmptyState
+          icon={Bookmark}
+          title="No saved looks yet"
+          description="Tap Save on a look to keep it here, on every device you sign in on."
+          actionLabel="See looks for your vibe"
+          onAction={onFindLooks}
+          className="min-h-0 py-0"
+        />
       ) : (
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {looks.map((look, index) => (
-            <li key={look.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
-              <LookName look={look} onRename={(name) => onRename(look, name)} />
-              <SavedLookLines look={look} showWorn={onWear !== undefined} />
-              <LookSwatchStrip steps={look.steps} className="h-8" />
-              <p className="line-clamp-2 text-xs text-muted-foreground">{look.steps.map((s) => s.name ?? s.label).join(" · ")}</p>
+            <li key={look.id} className="flex flex-col gap-3 rounded-2xl border bg-card p-4">
+              <div>
+                <LookName look={look} onRename={(name) => onRename(look, name)} />
+                <SavedLookLines look={look} showWorn={onWear !== undefined} />
+              </div>
+              <LookHand steps={look.steps} size="md" />
+              <p className="line-clamp-2 text-sm">{look.steps.map((s) => s.name ?? s.label).join(" · ")}</p>
               {pendingIds.has(look.id) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="flex items-center gap-1.5">
@@ -109,8 +118,8 @@ export function SavedLooks({ looks, pendingIds, unsentNameIds, status, onRetry, 
                 </div>
               )}
               {shares?.has(look.id) && (
-                <p className="flex items-center gap-1.5 text-xs">
-                  <Share2 className="size-3.5 text-brand-purple" aria-hidden />
+                <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <Share2 className="size-3.5" aria-hidden />
                   Has a share link
                 </p>
               )}

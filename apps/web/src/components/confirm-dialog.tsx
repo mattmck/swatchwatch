@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useBackToClose } from "@/hooks/use-back-to-close";
+import { backSteps } from "@/lib/back-step";
 
 export interface ConfirmOptions {
   /** The question, naming the thing it is about. */
@@ -42,9 +42,11 @@ export function useConfirm(): { confirm: (options: ConfirmOptions) => Promise<bo
   const settle = useRef<((answer: boolean) => void) | null>(null);
 
   const answer = useCallback((value: boolean) => {
-    settle.current?.(value);
+    const settled = settle.current;
     settle.current = null;
     setOpen(false);
+    // Whoever asked may go to another page next, which the closing dialog's step back would call off.
+    if (settled) backSteps.whenClosed(() => settled(value));
   }, []);
 
   useEffect(() => () => settle.current?.(false), []);
@@ -101,13 +103,9 @@ interface ConfirmDialogProps {
 
 /**
  * The question a form asks before what was typed in it is lost, also when Back is what would lose it
- * (`useBackToClose`), which a promise of `useConfirm` cannot wait for.
+ * (`Dialog`'s `onBack`), which a promise of `useConfirm` cannot wait for.
  */
 export function ConfirmDialog({ question, onConfirm, onCancel }: ConfirmDialogProps) {
-  useBackToClose(question !== null, () => {
-    onCancel();
-    return true;
-  });
   return (
     <Dialog open={question !== null} onOpenChange={(open) => !open && onCancel()}>
       <DialogContent
@@ -127,7 +125,7 @@ export function ConfirmDialog({ question, onConfirm, onCancel }: ConfirmDialogPr
           <Button type="button" variant="destructive" onClick={onConfirm}>
             {question?.confirm}
           </Button>
-          <Button type="button" data-safe-answer onClick={onCancel}>
+          <Button type="button" variant="outline" data-safe-answer onClick={onCancel}>
             {question?.cancel}
           </Button>
         </DialogFooter>

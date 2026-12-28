@@ -152,7 +152,7 @@ for (const [size, use] of Object.entries({
 
     test("the tile, the panel and the list behind the link say the same number", async ({ page }) => {
       await openDashboard(page);
-      await expect(page.getByRole("link", { name: "Polishes: 8, In your collection. View your collection" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Polishes 8 In your collection View your collection" })).toBeVisible();
       await expect(untriedTile(page)).toHaveAccessibleName(/5 of 5 color polishes never tried/);
       await expect(panel(page, "Worn vs waiting").getByText("5 of 5 color polishes never tried")).toBeVisible();
 
@@ -187,7 +187,7 @@ for (const [size, use] of Object.entries({
 
       await page.getByRole("button", { name: "Pick a polish" }).click();
       await page.getByRole("button", { name: /^Log today's mani with/ }).click();
-      await expect(untriedTile(page)).toHaveAccessibleName(/80%, 4 of 5 color polishes never tried/);
+      await expect(untriedTile(page)).toHaveAccessibleName(/80% 4 of 5 color polishes never tried/);
       await expect(panel(page, "Worn vs waiting").getByRole("img", { name: /^1 of 5 color polishes worn/ })).toBeVisible();
       await expect(panel(page, "Most worn").getByRole("listitem")).toHaveText(/1 wear$/);
       expect(requests).toBe(1);
@@ -314,7 +314,7 @@ for (const [size, use] of Object.entries({
       await page.route(STATS_ROUTE, (route) => route.fulfill({ status: 500, json: { error: "none" } }));
       await openDashboard(page);
       await expect(section(page).getByRole("alert")).toContainText("Your collection stats didn't load.");
-      await expect(untriedTile(page)).toHaveAccessibleName("Untried: Could not be loaded. View untried polishes");
+      await expect(untriedTile(page)).toHaveAccessibleName("Untried Could not be loaded View untried polishes");
       await expect(section(page).locator('[data-slot="card"]')).toHaveCount(0);
       const retry = section(page).getByRole("button", { name: "Try again" });
       if (isPhone) await expectTouchable(retry);
@@ -389,7 +389,7 @@ for (const [size, use] of Object.entries({
     test("a pick that was archived in another tab is not logged, and the page catches up (#1017)", async ({ page }) => {
       test.skip(!isPhone, "the same on every screen; one run is enough");
       await openDashboard(page);
-      await expect(page.getByRole("link", { name: /^Polishes: 8/ })).toBeVisible();
+      await expect(page.getByRole("link", { name: /^Polishes 8/ })).toBeVisible();
       await page.getByRole("button", { name: "Pick a polish" }).click();
       const log = page.getByRole("button", { name: /^Log today's mani with/ });
       const label = (await log.getAttribute("aria-label"))!;
@@ -401,7 +401,7 @@ for (const [size, use] of Object.entries({
       await log.click();
       await expect(page.getByText(new RegExp(`Stats ${picked} is archived, so it can't be logged as worn\\. Nothing was logged`))).toBeVisible();
       await expect(log).not.toHaveAccessibleName(label);
-      await expect(page.getByRole("link", { name: /^Polishes: 7/ })).toBeVisible();
+      await expect(page.getByRole("link", { name: /^Polishes 7/ })).toBeVisible();
       await expect(untriedTile(page)).toHaveAccessibleName(/of 4 color polishes/);
       const { total } = await (await page.request.get(`${API}/manicures`, { headers })).json();
       expect(total).toBe(0);
@@ -447,10 +447,26 @@ for (const [size, use] of Object.entries({
       if (!isPhone) expect(boxes[0]!.y).toBe(boxes[1]!.y);
     });
 
+    test("Show all in Most worn hands the focus to the fourth row, also one without a page of its own (#1042)", async ({ page }) => {
+      const mostWorn = ["Red", "Blue", "Green", "No Page", "Plum"].map((name, i) => ({
+        inventoryItemId: String(i + 1), shadeId: name === "No Page" ? null : String(shades[name]), brand: BRAND, name,
+        vendorHex: "#C4113C", detectedHex: null, nameHex: null, status: "owned" as const, wearCount: 9 - i, lastWornAt: "2026-12-20",
+      }));
+      await answerStats(page, statsWith([], { mostWorn }));
+      await openDashboard(page);
+      const rows = panel(page, "Most worn").getByRole("listitem");
+      await expect(rows).toHaveCount(3);
+      await panel(page, "Most worn").getByRole("button", { name: /^Show all/ }).press("Enter");
+      await expect(rows).toHaveCount(5);
+      await expect(rows.nth(3)).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(rows.nth(4).getByRole("link")).toBeFocused();
+    });
+
     test("with the stats off, nothing of them is there", async ({ page }) => {
       await flags(page, { stats: false });
       await openDashboard(page);
-      await expect(page.getByRole("link", { name: /^Wishlist: 0/ })).toBeVisible();
+      await expect(page.getByRole("link", { name: /^Wishlist 0/ })).toBeVisible();
       await expect(section(page)).toHaveCount(0);
       await expect(untriedTile(page)).toHaveCount(0);
       await expect(page.getByRole("main").getByText(/Spend by|Cost per wear|Most worn/)).toHaveCount(0);

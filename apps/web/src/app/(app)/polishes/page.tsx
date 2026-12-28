@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/table";
 import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
+import { NoColorNote } from "@/components/no-color-note";
 import { PolishSwatch } from "@/components/polish-tip";
 import { LogManiButton } from "@/components/log-mani-button";
 import { useUserFeatures } from "@/lib/use-user-features";
@@ -63,7 +64,7 @@ import {
 } from "@/lib/polish-list-url";
 import { trackEvent } from "@/lib/telemetry";
 import { currentCacheContext, ownedListCacheQuery, readOwnedList, writeOwnedList } from "@/lib/api-cache";
-import { claimOfflineShown, isApiUnreachable, savedCopyAgeBucket, unreachableMessage } from "@/lib/offline";
+import { claimOfflineShown, isApiUnreachable, loadErrorMessage, savedCopyAgeBucket, unreachableMessage } from "@/lib/offline";
 import { trackCollectionOfflineShown } from "@/lib/metrics-events";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
@@ -357,7 +358,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           if (ctx && cacheQuery) writeOwnedList(ctx, cacheQuery, response);
         }
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : "Failed to load polishes";
+        const message = loadErrorMessage(err, "Your polishes could not be loaded. Try again.");
         if (!cancelled) {
           const saved = isApiUnreachable(err) ? readSaved() : null;
           if (saved) {
@@ -641,8 +642,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         })
         .catch((err: unknown) => {
           if (settleRefused(original, optimistic, err)) return;
-          const reason = err instanceof Error && err.message ? `: ${err.message}` : "";
-          toast.error(`Couldn’t update ${original.brand} ${original.name}${reason}`);
+          toast.error(`Couldn’t update ${original.brand} ${original.name}`, {
+            description: loadErrorMessage(err, "Try again in a moment."),
+          });
         })
         .finally(settle);
     },
@@ -938,6 +940,10 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                           {polish.name}
                         </Link>
                         <ProductCategoryPill category={polish.productCategory} className="ml-1.5 align-middle" />
+                        {/* Above the name's link, which covers the card. */}
+                        <div className="relative z-10 w-fit empty:hidden">
+                          <NoColorNote polish={polish} returnTo={returnToHref} />
+                        </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           {!oneStatus && <StatusChip status={polish.status} />}
                           {features.maniLog && polish.isUntried && <UntriedBadge />}
@@ -1144,6 +1150,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                             price={isOwnedPolish(polish) ? null : polish}
                             className="mt-0.5 flex w-fit"
                           />
+                          <NoColorNote polish={polish} returnTo={returnToHref} />
                         </div>
                         {dupeLabel && dupeHint?.best && (
                           <div className="flex shrink-0 flex-wrap gap-1 2xl:ml-auto 2xl:justify-end">

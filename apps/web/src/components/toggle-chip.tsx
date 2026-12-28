@@ -8,6 +8,7 @@ type ToggleChipProps = {
   onPressedChange?: (pressed: boolean) => void;
 } & React.ButtonHTMLAttributes<HTMLButtonElement>;
 
+/** A filter that is on or off. For one of a few views use `ViewSwitch`. */
 export function ToggleChip({
   pressed,
   onPressedChange,
@@ -32,7 +33,7 @@ export function ToggleChip({
         buttonVariants({ variant: pressed ? "default" : "ghost", size: "sm" }),
         "transition-colors",
         pressed
-          ? "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+          ? "bg-primary text-primary-foreground hover:bg-primary/90"
           : "text-muted-foreground hover:bg-muted hover:text-foreground",
         "gap-2 px-3 py-1.5",
         className,

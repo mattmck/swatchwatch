@@ -44,7 +44,8 @@ function contrast(one: Rgb, other: Rgb): number {
 /** Text, and the surfaces it stands on. */
 const PAIRS: [text: string, surfaces: string[]][] = [
   ["foreground", ["background", "card", "muted", "accent"]],
-  ["muted-foreground", ["background", "card", "muted"]],
+  // On `accent`: the date of the look that is chosen to be replaced.
+  ["muted-foreground", ["background", "card", "muted", "accent"]],
   ["primary", ["background", "card"]],
   // The one solid color of buttons, which took the place of the brand gradient.
   ["primary-foreground", ["primary"]],

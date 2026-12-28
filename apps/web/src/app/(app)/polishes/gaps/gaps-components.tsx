@@ -16,6 +16,7 @@ import { Undo2 } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
 import { PolishTip } from "@/components/polish-tip";
 import { StatusChip } from "@/components/status-chip";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { detailHref } from "@/lib/detail-href";
 import { cn } from "@/lib/utils";
@@ -57,7 +58,8 @@ function SquareColor({ cell, state }: { cell: Pick<CollectionGapCell, "hueFamily
 
 /**
  * The map: a row per hue family, a column per lightness band. Five columns, so all of it fits a
- * phone without scrolling sideways. The labels are for the eye: every square says its own name.
+ * phone without scrolling sideways. Below 360 px a row's name stands above its squares, not beside them,
+ * so they keep 44 px. The labels are for the eye: every square says its own name.
  */
 export function SquareGrid({
   map,
@@ -73,9 +75,9 @@ export function SquareGrid({
     <div
       role="group"
       aria-label="Your colors, by color family and from dark to light"
-      className="grid grid-cols-[4.25rem_repeat(5,minmax(2.75rem,1fr))] gap-1 sm:grid-cols-[8.5rem_repeat(5,minmax(2.75rem,1fr))] sm:gap-1.5"
+      className="grid grid-cols-[4.25rem_repeat(5,minmax(2.75rem,1fr))] gap-1 max-[359px]:grid-cols-5 sm:grid-cols-[8.5rem_repeat(5,minmax(2.75rem,1fr))] sm:gap-1.5"
     >
-      <span aria-hidden />
+      <span aria-hidden className="max-[359px]:hidden" />
       {LIGHTNESS_BAND_ORDER.map((band) => (
         <span
           key={band}
@@ -87,7 +89,7 @@ export function SquareGrid({
       ))}
       {HUE_FAMILY_ORDER.map((hueFamily) => (
         <Fragment key={hueFamily}>
-          <span aria-hidden className="self-center pr-1 text-xs font-medium leading-tight sm:text-sm">
+          <span aria-hidden className="self-center pr-1 text-xs font-medium leading-tight max-[359px]:col-span-full max-[359px]:pt-1 sm:text-sm">
             {/* A zero-width space: "Oranges/Corals" breaks after the slash, not in a word. */}
             {GAP_HUE_META[hueFamily].label.replace("/", "/\u200B")}
           </span>
@@ -163,12 +165,14 @@ export function PolishRow({
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 @sm:flex-nowrap">
       <Link
         href={detailHref(polish.id, returnTo)}
-        className="flex min-h-11 min-w-0 flex-1 basis-full items-center gap-3 rounded-md outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring @sm:basis-auto"
+        className="group flex min-h-11 min-w-0 flex-1 basis-full items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring @sm:basis-auto"
       >
         <PolishTip hex={hex} finishes={resolvePolishFinishes(polish)} estimated={estimated} />
         <span className="min-w-0">
-          <span className="block text-sm font-medium leading-snug">{polish.name}</span>
-          <span className="block text-xs text-muted-foreground">{polish.brand}</span>
+          <span className="block font-semibold leading-snug underline decoration-foreground/30 underline-offset-4 group-hover:decoration-foreground">
+            {polish.name}
+          </span>
+          <span className="block text-sm text-muted-foreground">{polish.brand}</span>
           {estimated && (
             <span
               className="block text-xs italic text-muted-foreground"
@@ -178,7 +182,13 @@ export function PolishRow({
             </span>
           )}
         </span>
-        {polish.status && polish.status !== "owned" && <StatusChip status={polish.status} className="ml-auto shrink-0" />}
+        {polish.status === "archived" ? (
+          <Badge variant="outline" className="ml-auto shrink-0 text-muted-foreground">
+            Had before
+          </Badge>
+        ) : (
+          polish.status && polish.status !== "owned" && <StatusChip status={polish.status} className="ml-auto shrink-0" />
+        )}
       </Link>
       {actions && <div className="ml-auto shrink-0">{actions}</div>}
     </li>
@@ -230,8 +240,8 @@ export function SuggestionList({
             >
               <ColorDot hex={gapCellToSeedHex(cell.hueFamily, cell.lightnessBand)} size="lg" className="shrink-0" />
               <span className="min-w-0">
-                <span className="block text-sm font-medium leading-snug">{squareName(cell)}</span>
-                <span className="block text-xs text-muted-foreground">
+                <span className="block font-semibold leading-snug">{squareName(cell)}</span>
+                <span className="block text-sm text-muted-foreground">
                   {map.states.get(key) === "none" ? "None yet" : `You have ${cell.count}`} ·{" "}
                   {(supply[key]?.available ?? 0).toLocaleString("en-US")} in the catalog
                 </span>

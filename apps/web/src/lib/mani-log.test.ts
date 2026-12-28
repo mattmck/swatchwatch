@@ -14,6 +14,8 @@ import {
   formatDateInWords,
   formatMonth,
   formatWornOn,
+  byMonth,
+  maniOf,
   initialManiPhotoDraft,
   isManiDraftChanged,
   maniErrorMessage,
@@ -105,6 +107,23 @@ describe("date helpers", () => {
     assert.match(formatWornOn("2026-10-12", "2026-10-17"), /12/);
     assert.doesNotMatch(formatWornOn("2026-10-12", "2026-10-17"), /2026/);
     assert.match(formatWornOn("2025-12-31", "2026-10-17"), /2025/);
+  });
+});
+
+describe("maniOf", () => {
+  it("names a mani in a sentence", () => {
+    assert.equal(maniOf("2026-10-17", "2026-10-17"), "today's mani");
+    assert.equal(maniOf("2026-10-16", "2026-10-17"), "yesterday's mani");
+    assert.match(maniOf("2026-10-12", "2026-10-17"), /^the mani from .*12/);
+  });
+});
+
+describe("byMonth", () => {
+  it("keeps the order of the log, one group for each month", () => {
+    const on = (id: string, wornOn: string) => ({ id, wornOn }) as Manicure;
+    const months = byMonth([on("3", "2026-10-02"), on("2", "2026-10-01"), on("1", "2026-08-30")]);
+    assert.deepEqual(months.map(({ month, manicures }) => [month, manicures.map((mani) => mani.id)]), [["2026-10", ["3", "2"]], ["2026-08", ["1"]]]);
+    assert.deepEqual(byMonth([]), []);
   });
 });
 

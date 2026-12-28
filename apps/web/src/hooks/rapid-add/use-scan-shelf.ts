@@ -22,6 +22,7 @@ import {
   safeShelfStorage,
   shelfActionEvent,
   shelfDupeFromHint,
+  similarCountFromHint,
   shelfQuantity,
   shelfEntryFromVerdict,
   shelfNeedsDupeCheck,
@@ -110,8 +111,10 @@ export function useScanShelf(scan: BottleScan) {
     const shadeId = entry.shadeId;
     void getPolishDupeHints([shadeId]).then(
       (res) => {
-        const dupe = shelfDupeFromHint(res.results[shadeId]);
-        if (dupe) dispatchShelf({ type: "dupe_resolved", key: entry.key, dupe });
+        const hint = res.results[shadeId];
+        const dupe = shelfDupeFromHint(hint);
+        const similarCount = similarCountFromHint(hint);
+        if (dupe || similarCount) dispatchShelf({ type: "dupe_resolved", key: entry.key, dupe, similarCount });
       },
       () => undefined,
     );

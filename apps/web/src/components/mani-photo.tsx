@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useBackToClose } from "@/hooks/use-back-to-close";
 import { formatDateInWords } from "@/lib/mani-log";
 import { squareImageUrl, usePrivateImage } from "@/lib/private-image";
 import { PhotoRetryButton, PrivateImage } from "@/components/private-image";
@@ -49,10 +48,6 @@ export function ManiPhoto({ src, wornOn, onExpired }: ManiPhotoProps) {
   const { status, objectUrl, retry } = usePrivateImage(seen ? squareImageUrl(src, TILE_IMAGE_PX) : null);
   const [unreadableUrl, setUnreadableUrl] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  useBackToClose(open, () => {
-    setOpen(false);
-    return true;
-  });
   const name = `mani from ${formatDateInWords(wornOn)}`;
   const failed = status === "denied" || status === "error" || (status === "ready" && objectUrl === unreadableUrl);
 

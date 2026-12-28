@@ -218,8 +218,11 @@ async function applyShadeFinishUpdate(
  */
 export const POLISH_VISIBLE_SQL = `(s.merged_into_shade_id IS NULL AND (s.status <> 'user_submitted' OR s.created_by_user_id = $1 OR ui.inventory_item_id IS NOT NULL) AND ((s.product_category <> 'accessory' AND s.status <> 'excluded') OR ui.inventory_item_id IS NOT NULL))`;
 
-/** Everything the caller could add: any shade that is not `owned`, catalog-only shades included. */
-export const NOT_OWNED_SQL = `ui.status IS DISTINCT FROM 'owned'`;
+/**
+ * Everything the caller could add: any shade that is not `owned`, catalog-only shades included. Not one
+ * on the destash list: that bottle is still there, and on its way out (#1042).
+ */
+export const NOT_OWNED_SQL = `(ui.status IS NULL OR ui.status NOT IN ('owned', 'destash'))`;
 
 /** The polish was deleted elsewhere since the caller loaded it. */
 class NotInCollectionError extends Error {}

@@ -192,15 +192,17 @@ test.describe("the bar and the page", () => {
     await expect(nav(page)).toBeVisible();
   });
 
-  test("Back closes the More sheet, and it opens on its first place", async ({ page }) => {
+  test("Back closes the More sheet and stays on the page, and it opens on its first place", async ({ page }) => {
     await page.goto("/dashboard/");
     await nav(page).getByRole("link", { name: "Looks", exact: true }).tap();
     await expect(page).toHaveURL(/looks/);
     await moreButton(page).tap();
     await expect(sheet(page).getByRole("link", { name: "Color Search" })).toBeFocused();
     await page.goBack();
-    await expect(page).toHaveURL(/dashboard/);
     await expect(sheet(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/looks/);
+    await page.goBack();
+    await expect(page).toHaveURL(/dashboard/);
     // And it stays closed on the way back to the page it was opened on.
     await page.goForward();
     await expect(page).toHaveURL(/looks/);
@@ -248,4 +250,33 @@ test("the desktop has the sidebar and no bar", async ({ browser }) => {
   await expect(nav(page).locator('[aria-current="page"]')).toHaveText(["Gap Map"]);
   await expect(page.getByRole("button", { name: /^More/ })).toHaveCount(0);
   await context.close();
+});
+
+test("no place turns into another one while the features are not known yet (#1042)", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/config/flags", async (route) => {
+    await held;
+    await route.fulfill({ json: { features: allUserFeatures(true) } });
+  });
+  await page.goto("/dashboard/");
+  const links = nav(page).getByRole("link");
+  await expect(links).toHaveText(["Dashboard", "Polishes", "Rapid Add"]);
+  // What needs no feature can be reached meanwhile (#1042).
+  await moreButton(page).tap();
+  const sheet = page.getByRole("dialog", { name: "More" });
+  await expect(sheet.getByRole("link")).toContainText(["Color Search", "Account"]);
+  const before = await links.evaluateAll((all) => all.map((link) => Math.round(link.getBoundingClientRect().x)));
+  answer();
+  // The sheet stays as it is under the finger; the answer shows once it is closed.
+  await page.waitForTimeout(300);
+  await expect(sheet.getByRole("link", { name: "Photo Match" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(links).toHaveText(["Dashboard", "Polishes", "Rapid Add", "Looks"]);
+  const after = await links.evaluateAll((all) => all.map((link) => Math.round(link.getBoundingClientRect().x)));
+  for (const [index, x] of before.entries()) expect(Math.abs(after[index] - x)).toBeLessThanOrEqual(6);
+  // Known from now on: another visit shows them at once.
+  await page.reload();
+  await expect(links).toHaveText(["Dashboard", "Polishes", "Rapid Add", "Looks"]);
 });

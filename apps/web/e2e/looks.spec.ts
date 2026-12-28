@@ -186,6 +186,100 @@ for (const { name, phone, use } of SIZES) {
   test.describe(name, () => {
     test.use(use);
 
+    test("Back closes what is open, one layer at a time, and then leaves (#1042)", async ({ page }) => {
+      const api = await mockApi(page);
+      const look = savedLook(1);
+      // Its base is owned, so it can be worn.
+      const [base, ...others] = look.steps as Record<string, unknown>[];
+      api.saved = [{ ...look, id: "berry-gradient:1,3,10", steps: [{ ...base, shadeId: "1", name: "Berry Nights" }, ...others] }];
+      await page.goto("/account/");
+      await page.goto(URL_BERRY);
+      const here = new RegExp("/polishes/looks/\\?");
+      await card(page).getByRole("button", { name: "Details" }).click();
+      const details = page.getByRole("dialog", { name: "Berry Gradient" });
+      await expect(details).toBeVisible();
+      await page.goBack();
+      await expect(details).toHaveCount(0);
+      await expect(page).toHaveURL(here);
+
+      // A saved look writes itself into the address, and the mani form opens over it.
+      await tab(page, /^Saved/).click();
+      await page.getByRole("button", { name: "Open Old look 1" }).click();
+      const saved = page.getByRole("dialog", { name: "Old look 1" });
+      await saved.getByRole("button", { name: "Wear this" }).click();
+      const form = page.getByRole("dialog", { name: "Log a mani" });
+      await form.getByLabel("Notes").fill("Went well");
+      const question = page.getByRole("dialog", { name: "Discard this mani?" });
+      await page.goBack();
+      await expect(question).toBeVisible();
+      await page.goBack();
+      await expect(question).toHaveCount(0);
+      await expect(form.getByLabel("Notes")).toHaveValue("Went well");
+      await page.goBack();
+      await question.getByRole("button", { name: "Discard" }).click();
+      await expect(form).toHaveCount(0);
+      await expect(saved).toBeVisible();
+      await page.goBack();
+      await expect(saved).toHaveCount(0);
+      await expect(page).toHaveURL(here);
+      await expect(page).not.toHaveURL(/look=/);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/account\/$/);
+    });
+
+    test("the Saved tab looks nothing up for recommendations it does not show (#1042)", async ({ page }) => {
+      const api = await mockApi(page);
+      api.saved = [savedLook(1)];
+      await page.goto("/polishes/looks/?view=saved");
+      await expect(page.getByRole("button", { name: "Open Old look 1" })).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      expect(api.catalogQueries).toHaveLength(0);
+      await tab(page, /^For your vibe/).click();
+      await expect(page.getByRole("article")).toHaveCount(3);
+      await expect.poll(() => api.catalogQueries.length).toBeGreaterThan(0);
+    });
+
+    test("looks for a polish without a color say so and lead to adding one (#1042)", async ({ page }) => {
+      const api = await mockApi(page);
+      api.collection = [...OWNED, polish(4, "Sea Glass", "", { vendorHex: null, color: "Teal", ownSubmitted: true })];
+      await page.goto("/polishes/looks/?with=4");
+      await expect(page.getByRole("main")).toContainText("Sea Glass by Essie can't be in one before it has a color.");
+      await expect(page.getByText("None of our looks has a place for")).toHaveCount(0);
+      const add = page.getByRole("link", { name: /^Add one/ });
+      await expect(add).toHaveAttribute("href", /^\/polishes\/new\/?\?id=4&returnTo=%2Fpolishes%2Flooks%3Fwith%3D4#swatch$/);
+      await expect(page.getByRole("button", { name: "Show looks with any polish" })).toBeVisible();
+    });
+
+    test("a copied list does not carry the owner's name for a saved look (#1042)", async ({ page, context }) => {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      const api = await mockApi(page);
+      api.saved = [{ ...savedLook(1), name: "Date with Zoe" }];
+      await page.goto("/polishes/looks/?view=saved");
+      await page.getByRole("button", { name: "Open Date with Zoe" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Copy list" }).click();
+      await expect(page.getByText("Shopping list copied")).toBeVisible();
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      expect(copied).toMatch(/^Shopping list for Berry Gradient\n/);
+      expect(copied).not.toContain("Zoe");
+    });
+
+    test("a polish opened from a dialog: one Back returns to the look", async ({ page }) => {
+      const api = await mockApi(page);
+      api.saved = [savedLook(1)];
+      await page.goto("/account/");
+      await page.goto("/polishes/looks/?view=saved");
+      await page.getByRole("button", { name: "Open Old look 1" }).click();
+      const saved = page.getByRole("dialog", { name: "Old look 1" });
+      await saved.getByRole("link", { name: /Raspberry/ }).click();
+      await expect(page).toHaveURL(/polishes\/detail/);
+      await page.goBack();
+      await expect(saved).toBeVisible();
+      await saved.getByRole("button", { name: "Close" }).last().click();
+      await expect(saved).toHaveCount(0);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/account\/$/);
+    });
+
     test("three looks from the collection, with the gaps asked for by color", async ({ page }) => {
       const api = await mockApi(page);
       await page.goto("/polishes/looks/?occasion=date&mood=bold&finish=flake");
@@ -298,7 +392,7 @@ for (const { name, phone, use } of SIZES) {
       await expect(dialog).toBeHidden();
 
       await page.getByRole("button", { name: "Remove Berry Gradient from saved looks" }).click();
-      await expect(page.getByText("No saved looks yet.")).toBeVisible();
+      await expect(page.getByText("No saved looks yet")).toBeVisible();
       await page.getByRole("button", { name: "Undo" }).click();
       await expect(page.getByRole("button", { name: "Open Berry Gradient" })).toBeVisible();
     });
@@ -723,7 +817,7 @@ for (const { name, phone, use } of SIZES) {
       api.looks = "fail";
       await page.goto("/polishes/looks/?view=saved");
       await expect(page.getByText("Couldn't load your saved looks")).toBeVisible();
-      await expect(page.getByText("No saved looks yet.")).toHaveCount(0);
+      await expect(page.getByText("No saved looks yet")).toHaveCount(0);
       api.looks = "ok";
       api.saved = [savedLook(1)];
       await page.getByRole("button", { name: "Try again" }).click();

@@ -555,6 +555,7 @@ for (const device of [
       await page.goto("/polishes/match/");
       await choose(page);
       await page.getByRole("button", { name: "Whole catalog" }).click();
+      await page.getByRole("button", { name: "Filters" }).click();
       await page.getByRole("button", { name: "All matches" }).click();
       await expect(page.getByText(/^Top 2 of 2 catalog polishes: close matches first/)).toBeVisible();
       await page.reload();
@@ -562,6 +563,32 @@ for (const device of [
       await expect(page.getByText("Start with a photo")).toBeVisible();
       await choose(page);
       await expect(page.getByText(/^Top 2 of 2 catalog polishes/)).toBeVisible();
+    });
+
+    test("the filters that are on show beside the closed button, and a link with some opens them (#1042)", async ({ page }) => {
+      await mockApi(page);
+      await page.goto("/polishes/match/?family=pink,red&view=list");
+      await choose(page);
+      const button = page.getByRole("button", { name: /^Filters/ });
+      const families = page.getByRole("group", { name: "Filter by color family" });
+      await expect(button).toHaveAttribute("aria-expanded", "true");
+      await expect(button).toHaveText("Filters(3)");
+      await expect(families).toBeVisible();
+      const on = page.getByRole("list", { name: "Filters that are on" });
+      await expect(on).toHaveCount(0);
+
+      await button.click();
+      await expect(families).toBeHidden();
+      await expect(on.getByRole("button")).toHaveText(["Red", "Pink", "All matches"]);
+      for (const chip of await on.getByRole("button").all()) {
+        if (use.hasTouch) expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      await on.getByRole("button", { name: "Remove Red" }).click();
+      await expect(on.getByRole("button")).toHaveText(["Pink", "All matches"]);
+      await expect(button).toBeFocused();
+      await expect(page).toHaveURL(/family=pink(&|$)/);
+      await on.getByRole("button", { name: "Remove All matches" }).click();
+      await expect(button).toHaveText("Filters(1)");
     });
   });
 }
@@ -728,4 +755,35 @@ test("Undo puts back the bottles there were just before the add, not the ones sh
   await add.click();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(() => [polish.status, polish.quantity]).toEqual(["destash", 3]);
+});
+
+test("fits a screen of 320 px, with the matches and the filters open", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await mockApi(page);
+  await page.goto("/polishes/match/");
+  await choose(page);
+  await expect(result(page, /Hot Pink/)).toBeVisible();
+  await page.getByRole("button", { name: "Filters" }).click();
+  const scopes = page.getByRole("group", { name: "Match against" });
+  const [outer, last] = [(await scopes.boundingBox())!, (await scopes.getByRole("button").last().boundingBox())!];
+  expect(last.x + last.width).toBeLessThanOrEqual(outer.x + outer.width);
+  // Inside the card and its padding, too.
+  expect(outer.x + outer.width).toBeLessThanOrEqual(304 - 16);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test("a heart switched off says where the polish is now (#1042)", async ({ page }) => {
+  const mock = await mockApi(page);
+  await page.goto("/polishes/match/");
+  await choose(page);
+  await page.getByRole("button", { name: "Wishlist", exact: true }).click();
+  await expect(result(page, /Far Away/)).toBeVisible();
+  // It was owned, three bottles, before the heart: the server puts it back there.
+  await page.route("**/api/polishes/21", (route) => {
+    const { polish } = mock.byScope.wishlist[0];
+    if (route.request().method() !== "DELETE") return route.fulfill({ json: polish });
+    return route.fulfill({ json: { message: "", id: "21", polish: Object.assign(polish, { status: "owned", quantity: 3 }) } });
+  });
+  await page.getByRole("button", { name: /^Remove OPI Far Away from wishlist/ }).click();
+  await expect(page.getByText("Back in your collection, 3 bottles")).toBeVisible();
 });

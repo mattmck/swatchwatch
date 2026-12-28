@@ -71,7 +71,8 @@ test.beforeAll(async () => {
   await db.query(`INSERT INTO user_external_identities (user_id, external_id) VALUES ($1, $2)`, [userId, handle]);
 
   api = await request.newContext({ extraHTTPHeaders: { Authorization: `Bearer dev:${userId}` } });
-  const catalog: Polish[] = (await (await api.get(`${API}/polishes?category=color&pageSize=100`)).json()).polishes;
+  // Only with a color: another run may have left a shade without one.
+  const catalog = ((await (await api.get(`${API}/polishes?category=color&pageSize=100`)).json()).polishes as Polish[]).filter((p) => p.vendorHex);
   const take = async (polish: Polish, status: string): Promise<Polish> => {
     const response = await api.put(`${API}/polishes/${polish.id}`, { data: { status, quantity: 1 } });
     expect(response.status(), await response.text()).toBe(200);
@@ -118,11 +119,13 @@ async function pick(page: Page, polish: Polish) {
   await form(page).getByRole("list", { name: "Matching polishes" }).getByRole("button", { name: nameOf(polish) }).click();
 }
 
-async function submit(page: Page, name = "Log mani") {
-  // A toast is over the end of the form while it shows, and a mouse left where it appeared keeps it there.
-  await page.mouse.move(0, 0);
-  await form(page).getByRole("button", { name, exact: true }).click();
+/** As on a phone: a mouse would stay where the toast appears, which keeps the toast there for good. */
+async function press(page: Page, button: Locator) {
+  if (page.viewportSize()!.width < 768) await button.tap();
+  else await button.click();
 }
+
+const submit = (page: Page, name = "Log mani") => press(page, form(page).getByRole("button", { name, exact: true }));
 
 async function expectTouchable(control: Locator) {
   const label = (await control.getAttribute("aria-label")) ?? (await control.innerText());
@@ -144,7 +147,9 @@ for (const [size, use] of Object.entries({
     test("log, log another, edit and delete", async ({ page }) => {
       await openLog(page);
       await expect(page.getByText("No manis yet")).toBeVisible();
+      await expect(page.getByText(/marks its polishes as tried/)).toBeVisible();
       await openForm(page);
+      await expect(form(page)).toContainText("Logging marks them as tried");
       await pick(page, red);
       await pick(page, blue);
       await form(page).getByLabel("Notes").fill("Two coats");
@@ -152,6 +157,8 @@ for (const [size, use] of Object.entries({
       await expect(form(page)).toHaveCount(0);
       await expect(cards(page)).toHaveCount(1);
       await expect(cards(page)).toContainText("Today");
+      const words = new Date(`${today()}T12:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+      await expect(cards(page).getByText(words).filter({ visible: true }).first(), "which day that is").toBeVisible();
       await expect(cards(page)).toContainText(nameOf(red));
       await expect(cards(page)).toContainText(nameOf(blue));
 
@@ -173,10 +180,10 @@ for (const [size, use] of Object.entries({
       // It can come back as it was, so it goes at once, with Undo (#1017).
       page.on("dialog", (dialog) => expect(dialog.message(), "the browser's own box").toBe(""));
       const before = (await listManis())[0];
-      await page.getByRole("button", { name: /^Delete the mani/ }).click();
+      await press(page, page.getByRole("button", { name: /^Delete the mani/ }));
       await expect(page.getByText("No mani on this day")).toBeVisible();
       expect(await listManis()).toEqual([]);
-      await page.getByRole("button", { name: "Undo" }).click();
+      await press(page, page.getByRole("button", { name: "Undo" }));
       await expect(cards(page)).toContainText("Three coats");
       await expect(day).toHaveAccessibleName(/: 1 mani$/);
       const [after, ...others] = await listManis();
@@ -197,7 +204,7 @@ for (const [size, use] of Object.entries({
       await addPhoto(mani.id);
       await openLog(page);
       const bin = page.getByRole("button", { name: /^Delete the mani/ });
-      const question = page.getByRole("dialog", { name: "Delete the mani from Today?" });
+      const question = page.getByRole("dialog", { name: "Delete today's mani?" });
       await bin.click();
       await expect(question).toContainText("Its photo is deleted too, and neither can be brought back.");
       await expect(question.getByRole("button", { name: "Keep it" })).toBeFocused();
@@ -215,6 +222,21 @@ for (const [size, use] of Object.entries({
       await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
       await expect(page.getByText("No manis yet")).toBeVisible();
       expect(await listManis()).toEqual([]);
+    });
+
+    test("the form shows what is picked before what could be, and one filled button (#1042)", async ({ page }) => {
+      await logMani({ wornOn: today(), polishes: [{ shadeId: blue.id }] });
+      await openLog(page);
+      // The day is marked by the tip of what was worn, which has an edge of its own in either theme.
+      const day = page.getByRole("group", { name: /^Mani calendar/ }).getByRole("button", { name: /: 1 mani$/ });
+      await expect(day.locator(".polish-tip")).toHaveCount(1);
+      expect(await day.locator(".polish-tip").evaluate((tip) => getComputedStyle(tip, "::after").boxShadow)).not.toBe("none");
+      await openForm(page);
+      await pick(page, red);
+      const picked = (await form(page).getByRole("button", { name: `Remove ${nameOf(red)}` }).boundingBox())!;
+      const offered = (await form(page).getByRole("group", { name: "Pick without typing" }).boundingBox())!;
+      expect(picked.y + picked.height).toBeLessThanOrEqual(offered.y);
+      await expect(form(page).locator("[data-slot=button][data-variant=default]")).toHaveCount(1);
     });
 
     test("the phone's Back asks before a half-filled mani is lost, and closes an empty form (#1017)", async ({ page }) => {
@@ -322,9 +344,10 @@ for (const [size, use] of Object.entries({
       await expect(cards(page)).toHaveCount(2);
       const card = (notes: string) => cards(page).filter({ hasText: notes });
 
+      // By touch, as on this phone: a mouse left on the button would keep the toast that lands there.
       // Deleted there, deleted again here: gone once, and no Undo that would bring it back.
       await api.delete(`${API}/manicures/${first.id}`);
-      await card("First").getByRole("button", { name: /^Delete the mani/ }).click();
+      await card("First").getByRole("button", { name: /^Delete the mani/ }).tap();
       await expect(page.getByText("That mani was already deleted")).toBeVisible();
       await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
       await expect(cards(page)).toHaveCount(1);
@@ -332,7 +355,7 @@ for (const [size, use] of Object.entries({
 
       // Edited there: not deleted, and shown as it is now.
       await api.patch(`${API}/manicures/${second.id}`, { data: { notes: "Edited there" } });
-      await card("Second").getByRole("button", { name: /^Delete the mani/ }).click();
+      await card("Second").getByRole("button", { name: /^Delete the mani/ }).tap();
       await expect(page.getByText(/It was changed somewhere else\. Look at how it is now/)).toBeVisible();
       await expect(card("Edited there")).toHaveCount(1);
       expect(await listManis()).toHaveLength(1);
@@ -1114,7 +1137,7 @@ test("a mani with a polish archived in another tab is asked about, not deleted w
   await api.put(`${API}/polishes/${blue.id}`, { data: { status: "archived" } });
   try {
     await page.getByRole("button", { name: /^Delete the mani/ }).click();
-    const question = page.getByRole("dialog", { name: "Delete the mani from Today?" });
+    const question = page.getByRole("dialog", { name: "Delete today's mani?" });
     await expect(question).toContainText("It can't be brought back as it was.");
     expect(await listManis()).toHaveLength(1);
     await question.getByRole("button", { name: "Delete" }).click();
@@ -1195,7 +1218,7 @@ test("a mani saved without its photo, then changed or deleted in another tab (#1
 
 test("every control is at least 44 px by touch, and the page fits a phone", async ({ page }) => {
   await logMani({ wornOn: today(), notes: "A note", polishes: [{ shadeId: red.id }, { shadeId: blue.id, role: "topper" }] });
-  for (const width of [375, 360]) {
+  for (const width of [375, 360, 320]) {
     await page.setViewportSize({ width, height: 780 });
     await openLog(page, `?shade=${red.id}`);
     await expect(cards(page)).toHaveCount(1);

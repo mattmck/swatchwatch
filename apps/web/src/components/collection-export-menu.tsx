@@ -27,7 +27,7 @@ export function useCollectionExport() {
       saveBlobAsFile(blob, filename);
       toast.success(`Exported your collection as ${format.toUpperCase()}`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Export failed");
+      toast.error("Your polishes could not be exported", { description: loadErrorMessage(error, "Try again.") });
     } finally {
       setPending(null);
     }

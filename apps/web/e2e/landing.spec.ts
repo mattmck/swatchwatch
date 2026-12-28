@@ -77,3 +77,21 @@ test("picking a polish shows the ones that go with it", async ({ page }) => {
   await expect(picks.nth(4)).toHaveAttribute("aria-pressed", "true");
   expect(await matches()).not.toEqual(first);
 });
+
+test("the legal pages are not fetched ahead, and their links are 44 px (#1042)", async ({ page }) => {
+  const ahead: string[] = [];
+  page.on("request", (request) => {
+    if (/\/(privacy|terms)\//.test(request.url())) ahead.push(request.url());
+  });
+  await page.goto("/");
+  const links = page.getByRole("navigation", { name: "Legal" }).getByRole("link");
+  await links.last().scrollIntoViewIfNeeded();
+  await page.waitForLoadState("networkidle");
+  expect(ahead).toEqual([]);
+  for (const link of await links.all()) {
+    const box = (await link.boundingBox())!;
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
+  await links.first().click();
+  await expect(page).toHaveURL(/\/privacy\/?$/);
+});

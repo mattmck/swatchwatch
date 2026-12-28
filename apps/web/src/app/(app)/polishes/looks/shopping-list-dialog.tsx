@@ -52,7 +52,7 @@ export function ShoppingItems({
               <div className="flex items-center gap-3">
                 {item.polish ? <PolishSwatch polish={item.polish} /> : <PolishTip hex={item.hex} />}
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{item.label}</p>
+                  <p className="text-xs text-muted-foreground">{item.label}</p>
                   {item.polish ? (
                     <PolishLink polish={item.polish} returnTo={returnTo} />
                   ) : (
@@ -122,7 +122,7 @@ export function ShoppingListDialog({ look, onOpenChange, onCopy, ...list }: Shop
   const items = look ? shoppingItemsForLook(look) : [];
   return (
     <Dialog open={look !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{look ? `Finish ${look.name}` : "Shopping list"}</DialogTitle>
           <DialogDescription>

@@ -240,7 +240,7 @@ export function HexLabelingTab() {
   return (
     <div className="space-y-4" data-testid="hex-labeling-tab">
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold">Hex Labeling</h2>
+        <h2 className="heading-section">Hex Labeling</h2>
         <p className="text-sm text-muted-foreground">
           Pick each polish&apos;s true color from its product images to build ground truth for the hex-detection
           eval (<code className="text-xs">npm run eval:hex:populate -- --source-type manual</code>). Labels never change a

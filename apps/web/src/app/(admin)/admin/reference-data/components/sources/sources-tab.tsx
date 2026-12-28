@@ -11,6 +11,7 @@ import {
 } from "swatchwatch-shared";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
+import { ViewSwitch } from "@/components/view-switch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { listAdminBrands, listAdminSources } from "@/lib/api";
@@ -52,8 +53,8 @@ function Chips<T extends string>({
           aria-pressed={isOn(o.value)}
           onClick={() => onToggle(o.value)}
           className={cn(
-            "rounded-full border px-2.5 py-0.5 text-xs",
-            isOn(o.value) ? "border-primary bg-primary/15 font-medium" : "hover:bg-muted"
+            "rounded-full border px-2.5 py-0.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+            isOn(o.value) ? "border-primary bg-primary font-medium text-primary-foreground" : "bg-card hover:bg-muted"
           )}
         >
           {o.text}
@@ -173,22 +174,15 @@ export function SourcesTab() {
 
   return (
     <div className="space-y-4">
-      <div className="inline-flex overflow-hidden rounded-lg border text-sm" role="group" aria-label="View">
-        {(["sites", "brands"] as const).map((v) => {
-          const count = v === "sites" ? sources?.length : brands?.length;
-          return (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={state.view === v}
-              onClick={() => setView(v)}
-              className={cn("px-4 py-1.5", state.view === v ? "bg-primary/15 font-semibold" : "hover:bg-muted")}
-            >
-              {v === "sites" ? "Sites" : "Brands"}{count !== undefined ? ` (${count})` : ""}
-            </button>
-          );
-        })}
-      </div>
+      <ViewSwitch
+        label="View"
+        options={[
+          { value: "sites", label: `Sites${sources ? ` (${sources.length})` : ""}` },
+          { value: "brands", label: `Brands${brands ? ` (${brands.length})` : ""}` },
+        ]}
+        value={state.view}
+        onChange={setView}
+      />
 
       <div className="flex flex-wrap items-center gap-3">
         <Input

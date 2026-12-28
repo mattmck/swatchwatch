@@ -35,6 +35,7 @@ import { ColorWheel, type WheelMode, type SnapDot, type HarmonyDot } from "@/com
 import { ColorSearchResults } from "@/components/color-search-results";
 import { RetryNotice } from "@/components/retry-notice";
 import { Button } from "@/components/ui/button";
+import { ViewSwitch } from "@/components/view-switch";
 import { ColorIdeaLinks } from "@/components/color-idea-links";
 import { BrandSpinner } from "@/components/brand-spinner";
 import {
@@ -91,6 +92,16 @@ import {
 import { toast } from "sonner";
 
 type ResultsScope = "all" | "collection";
+
+const RESULTS_SCOPE_OPTIONS: { value: ResultsScope; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "collection", label: "My Collection" },
+];
+const HARMONY_SET_OPTIONS: { value: HarmonyColorSet; label: string }[] = [
+  { value: "any", label: "Any color" },
+  { value: "all", label: "The catalog" },
+  { value: "collection", label: "My polishes" },
+];
 type ColorPolish = Polish & { colorHex: string }; // colorHex is a computed display hex
 type WantedColorStatus = {
   hex: string;
@@ -1273,35 +1284,13 @@ function ColorSearchPageContent() {
 
               <div className="space-y-1">
                 <p id="harmony-set" className="text-xs text-muted-foreground">Build palettes from</p>
-                <div role="group" aria-labelledby="harmony-set" className="flex w-full rounded-lg border bg-muted p-1">
-                  <Button
-                    variant={harmonyColorSet === "any" ? "default" : "ghost"}
-                    aria-pressed={harmonyColorSet === "any"}
-                    size="sm"
-                    className="flex-1 px-2"
-                    onClick={() => setHarmonyColorSet("any")}
-                  >
-                    Any color
-                  </Button>
-                  <Button
-                    variant={harmonyColorSet === "all" ? "default" : "ghost"}
-                    aria-pressed={harmonyColorSet === "all"}
-                    size="sm"
-                    className="flex-1 px-2"
-                    onClick={() => setHarmonyColorSet("all")}
-                  >
-                    The catalog
-                  </Button>
-                  <Button
-                    variant={harmonyColorSet === "collection" ? "default" : "ghost"}
-                    aria-pressed={harmonyColorSet === "collection"}
-                    size="sm"
-                    className="flex-1 px-2"
-                    onClick={() => setHarmonyColorSet("collection")}
-                  >
-                    My polishes
-                  </Button>
-                </div>
+                <ViewSwitch
+                  labelledBy="harmony-set"
+                  fill
+                  options={HARMONY_SET_OPTIONS}
+                  value={harmonyColorSet}
+                  onChange={setHarmonyColorSet}
+                />
               </div>
 
               {(ownedFailure || nearestFailed) && (
@@ -1530,25 +1519,7 @@ function ColorSearchPageContent() {
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div role="group" aria-label="Show" className="flex rounded-lg border bg-muted p-1">
-                <Button
-                  className="pointer-coarse:min-w-11"
-                  aria-pressed={resultsScope === "all"}
-                  variant={resultsScope === "all" ? "default" : "ghost"}
-                  size="sm"
-                  onClick={() => setResultsScope("all")}
-                >
-                  All
-                </Button>
-                <Button
-                  aria-pressed={resultsScope === "collection"}
-                  variant={resultsScope === "collection" ? "default" : "ghost"}
-                  size="sm"
-                  onClick={() => setResultsScope("collection")}
-                >
-                  My Collection
-                </Button>
-              </div>
+              <ViewSwitch label="Show" options={RESULTS_SCOPE_OPTIONS} value={resultsScope} onChange={setResultsScope} />
               <Button
                 type="button"
                 size="sm"

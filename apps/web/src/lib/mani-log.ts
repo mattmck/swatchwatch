@@ -87,7 +87,7 @@ export interface CalendarDay {
   isToday: boolean;
   isFuture: boolean;
   manicures: Manicure[];
-  /** Display hexes of the day's polishes (color/accent first), for the day's swatch dots. */
+  /** Display hexes of the day's polishes (color/accent first), for the tips on the day. */
   hexes: string[];
 }
 
@@ -142,6 +142,18 @@ export async function allPages<T extends { id: string }>(
   }
 }
 
+/** The log in months, in the order it has. */
+export function byMonth(manicures: readonly Manicure[]): { month: string; manicures: Manicure[] }[] {
+  const months: { month: string; manicures: Manicure[] }[] = [];
+  for (const manicure of manicures) {
+    const month = monthOf(manicure.wornOn);
+    const last = months.at(-1);
+    if (last?.month === month) last.manicures.push(manicure);
+    else months.push({ month, manicures: [manicure] });
+  }
+  return months;
+}
+
 /** `manicures` with the just-saved one put in (or replaced), or taken out when `keep` refuses it. */
 export function withSavedManicure(
   manicures: readonly Manicure[],
@@ -185,6 +197,13 @@ export function formatWornOn(isoDate: string, todayIso: string): string {
     year: isoDate.slice(0, 4) === todayIso.slice(0, 4) ? undefined : "numeric",
     timeZone: "UTC",
   });
+}
+
+/** Names one mani by its day in a sentence: "today's mani", "the mani from Mon, Oct 12". */
+export function maniOf(isoDate: string, todayIso: string): string {
+  if (isoDate === todayIso) return "today's mani";
+  if (isoDate === addDays(todayIso, -1)) return "yesterday's mani";
+  return `the mani from ${formatWornOn(isoDate, todayIso)}`;
 }
 
 /** "Thursday, December 24, 2026": a date in words, for screen readers and headings. */
