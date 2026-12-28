@@ -371,6 +371,7 @@ function LooksScreen() {
           />
         ) : tab === "looks" ? (
           <>
+            {includeId && <IncludeNotice included={included} found={!result || looks.length > 0} ownedOnly={vibe.ownedOnly} />}
             <VibePicker vibe={vibe} toppers={toppers} onVibe={changeVibe} onToppers={setToppers} />
             <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
               <Button title="Shuffle" variant="outline" compact onPress={() => setSeed((s) => nextSeed(s))} testID="looks-shuffle" />
@@ -386,7 +387,6 @@ function LooksScreen() {
                 testID="looks-catalog-error"
               />
             )}
-            {includeId && <IncludeNotice included={included} found={!result || looks.length > 0} ownedOnly={vibe.ownedOnly} />}
             {included.status === "loading" && <CenteredState loading title="Mixing your looks…" />}
             {result?.shortfall && !include && (
               <AppText variant="small" muted>

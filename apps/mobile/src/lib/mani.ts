@@ -181,15 +181,18 @@ export function deleteManiQuestion(wornOn: string, why: LostForGood, today: stri
     why.kind === "photo"
       ? "Its photo is deleted with it, so this can't be undone."
       : why.kind === "polish"
-        ? `${notLoggableText(why.polish)} So this can't be undone.`
+        ? `${whatItIs(why.polish)}, so the mani can't be put back: this can't be undone.`
         : "Whether it could be put back couldn't be checked, so you may not be able to undo this.";
   return `${formatWornOn(wornOn, today)}. ${reason}`;
 }
 
 /** "OPI Big Apple Red is archived now, so it can't be logged as worn." An owned one that can't be is an accessory. */
 export function notLoggableText(polish: Pick<Polish, "brand" | "name" | "status">): string {
-  return `${polish.brand} ${polish.name} ${polish.status === "owned" ? "is marked as an accessory" : placeNow(polish.status)}, so it can't be logged as worn.`;
+  return `${whatItIs(polish)}, so it can't be logged as worn.`;
 }
+
+const whatItIs = (polish: Pick<Polish, "brand" | "name" | "status">) =>
+  `${polish.brand} ${polish.name} ${polish.status === "owned" ? "is marked as an accessory" : placeNow(polish.status)}`;
 
 const reasonOf = (error: unknown) => (error instanceof Error && error.message) || "Try again.";
 

@@ -100,7 +100,7 @@ describe("deleting a mani", () => {
   const archived = OWNED.map((p) => (p.id === "2" ? { ...p, status: "archived" as const } : p));
   const asks: [string, Manicure[], Polish[], RegExp][] = [
     ["with a photo", [{ ...MANI, photoImageId: "9" }], OWNED, /Its photo is deleted with it, so this can't be undone\./],
-    ["with a polish that is no longer owned", [MANI], archived, /Brand Shade 2 is archived now, so it can't be logged as worn\. So this can't be undone\./],
+    ["with a polish that is no longer owned", [MANI], archived, /Brand Shade 2 is archived now, so the mani can't be put back: this can't be undone\./],
   ];
   for (const [what, manis, polishes, question] of asks) {
     it(`${what}: asks first, and "no" deletes nothing`, async () => {

@@ -37,7 +37,7 @@ export function LookName({ look, onRename }: { look: SavedLook; onRename: (name:
   }
 
   return (
-    <View style={{ gap: theme.spacing(2) }}>
+    <View style={{ gap: theme.spacing(2), marginBottom: theme.spacing(2) }}>
       <FormInput
         accessibilityLabel={`Name for ${look.name}`}
         autoFocus
