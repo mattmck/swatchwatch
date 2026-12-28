@@ -64,7 +64,8 @@ describe("archive flow (D5c)", () => {
 
   it("builds the reason, undo and rebuy request bodies", () => {
     assert.deepEqual(archiveReasonUpdate("decluttered"), { status: "archived", archiveReason: "decluttered" });
-    assert.deepEqual(undoArchiveUpdate(), { status: "owned", quantity: 1, undoArchive: true });
+    assert.deepEqual(undoArchiveUpdate({ quantity: 0 }), { status: "owned", quantity: 1, undoArchive: true });
+    assert.equal(undoArchiveUpdate({ quantity: 3 }).quantity, 3, "for an archive the API has no record of");
     assert.deepEqual(rebuyUpdate(), { status: "wishlist" });
   });
 

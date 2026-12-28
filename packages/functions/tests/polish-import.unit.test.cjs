@@ -1163,7 +1163,7 @@ describe("POST /api/polish-imports/{id}/commit", () => {
     ]);
     const event = calls.find((c) => /INSERT INTO inventory_event/.test(c.text));
     assert.ok(event, "the archive reason is recorded");
-    assert.deepEqual(event.params, ["inv-103", "decluttered", null]);
+    assert.deepEqual(event.params, ["inv-103", "decluttered", null, null]);
 
     const saved = getSaved().payload.rows;
     assert.deepEqual([saved[0].outcome, saved[0].outcomeMessage], ["skipped", "Quantity 0: choose wishlist or archived"]);

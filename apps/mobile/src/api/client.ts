@@ -41,6 +41,8 @@ import {
   type NailPhotoUploadRequest,
   type Polish,
   type PolishCreateRequest,
+  type PolishDeleteRequest,
+  type PolishDeleteResponse,
   type PolishDupesResponse,
   type PolishFilters,
   type PolishImageMatchRequest,
@@ -258,8 +260,9 @@ export function updatePolish(id: string | number, data: PolishUpdateRequest): Pr
 }
 
 /** Remove the caller's inventory row (used to take a polish off the wishlist). */
-export function deletePolish(id: string | number): Promise<{ message: string; id: number }> {
-  return apiRequest(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE" });
+/** Takes a polish off the user's list; for the wishlist see `lib/off-wishlist.ts`. */
+export function deletePolish(id: string | number, body: PolishDeleteRequest): Promise<PolishDeleteResponse> {
+  return apiRequest(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE", body });
 }
 
 /** Owned near-dupes of a shade (#265). */

@@ -25,7 +25,9 @@ The package is automatically linked via npm workspaces — no publishing require
 | `resolveShownFinishes(polish)` | What to show: `{ finishes, guessed }`, the polish's own finishes, else `detectedFinishes` (read from the photo by the AI) with `guessed: true`. Forms keep using `resolvePolishFinishes`, so a guess is never saved |
 | `polishHasFinish(polish, finish)` | Case-insensitive membership check over `resolveShownFinishes` |
 | `PolishCreateRequest` | Required + optional fields for creating a polish (no id/userId/timestamps); accepts `finishes` (replace) and legacy `finish`, plus inventory `status`, `triedAt`, `purchasePrice`, `purchaseCurrency` (`null` clears the last three), `rating` and `purchaseDate` (`null` clears them on update), and create-only `barcode` / `barcodeFormat` (a Rapid Add scan remembered on the shade for the caller, #21) and optional `captureId` (the capture session this save came from, also on update; must be the caller's own; its outcome is recorded from the saved status) |
-| `PolishUpdateRequest` | `Partial<PolishCreateRequest>` (the id is the route param); `rating` / `purchaseDate` `null` clears the value |
+| `PolishUpdateRequest` | `Partial<PolishCreateRequest>` (the id is the route param); `rating` / `purchaseDate` `null` clears the value; `expected` (`PolishExpectation`) writes only while the polish is as it was read |
+| `PolishDeleteRequest` / `PolishDeleteResponse` | The optional body of `DELETE /api/polishes/{id}` (`offWishlist`, `confirmed`, `expected`) and its answer (`polish` with `offWishlist`: as it is now) |
+| `PolishChangedResponse` / `PolishHasDetailsResponse` | 409 of `PUT` / `DELETE /api/polishes/{id}`: `polish_changed` with the polish as it is, `polish_has_details` with what the row holds (`POLISH_DETAIL_KINDS` / `PolishDetailKind`) |
 | `ShadeIdentityTakenResponse` | `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private shade (`Polish.ownSubmitted`) to a brand + name another visible shade already has (`error`, `code: "shade_identity_taken"`, `existingShadeId`); nothing was changed |
 | `PolishListResponse` | Paginated list: `{ polishes, total, page, pageSize }` |
 | `PolishFilters` | Query params: brand/finish/finishes/color/tags/search plus scope/availability/tone, `status` (`PolishStatus[]`), `untried`, `families` (`?family=`, any-of color families), `nearHex` (rank by OKLAB distance to the nearest of up to 24 hexes, replaces sort), sort, and pagination |
@@ -74,6 +76,7 @@ Inventory status model (#261). Every `user_inventory_item` row has one status; "
 | `isPolishStatus(value)` | Exact (case-sensitive) type guard |
 | `isOwnedStatus(status)` | `status === "owned"` — the single definition of "in the collection" (filters, dashboard, gaps, photo matching) |
 | `isUntriedInventory({ status, triedAt })` | Owned and never tried; mirrors the SQL behind `Polish.isUntried` |
+| `PolishExpectation` / `expectationOf(polish)` | How a polish was when the client read it (`status`, `quantity?`, `updatedAt?`), sent as `expected` with a change made from that |
 | `ARCHIVE_REASONS` / `ArchiveReason` / `ARCHIVE_REASON_LABELS` / `isArchiveReason(value)` | Why a polish was archived (D5c): `used_up` ("Used up") or `decluttered` ("Gave away"); sent as `archiveReason` and stored as the `inventory_event.event_type` |
 
 ### `types/manicure.ts`

@@ -53,7 +53,7 @@ export function statusChangePatch(
 
 /**
  * Status actions offered for a polish. Archived → wishlist only through an explicit Rebuy
- * (D5); taking a wishlist row off the wishlist deletes the row (`remove`).
+ * (D5); `remove` takes a polish off the wishlist, back to where it was before (`off-wishlist.ts`).
  */
 export type StatusAction =
   | { kind: "status"; status: PolishStatus; label: string }
