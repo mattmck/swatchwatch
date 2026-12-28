@@ -35,7 +35,7 @@ function server(held: Partial<Polish> | null = null) {
       ? { ...before, quantity: adds ? before.quantity! + bottles : before.quantity }
       : { ...(before ?? polish("41", body.vendorHex ?? "#D4A0A0", { brand: body.brand, name: body.name, ownSubmitted: true })), status: body.status, quantity: body.status === "owned" ? bottles : 0 };
     if (how === "lost") offline();
-    return { ...row, saved: { as: before ? "catalog" : "private", alreadyHeld: before !== null, ...(adds ? { anotherBottle: true } : {}) } };
+    return { ...row, saved: { as: before ? "catalog" : "private", alreadyHeld: before !== null, ...(adds ? { anotherBottle: true } : {}), ...(before?.status && before.status !== row!.status ? { movedFrom: before.status } : {}) } };
   };
   const api: Api = {
     ...BASE,
@@ -122,12 +122,34 @@ describe("adding by hand", () => {
     assert.match(asked[0], /Open it to move it to another list\./);
   });
 
-  it("from the wishlist to the collection: moved, with its first bottle, not \"another\"", async () => {
+  for (const [from, title] of [["wishlist", "wishlist"], ["archived", "archive"], ["destash", "destash list"]] as const) {
+    it(`from the ${title} to the collection: says from where it was moved, and its bottle is not "another"`, async () => {
+      const { api } = server({ status: from, quantity: 0 });
+      const screen = await open(api);
+      await screen.press("Add to collection");
+      assert.match(screen.text(), new RegExp(`Moved from your ${title}`));
+      assert.match(screen.text(), /Mooncat Teddy Girl is in your collection\. You have 1 bottle of it\./);
+      assert.doesNotMatch(screen.text(), /nother bottle|Nothing was added|one of your lists/);
+    });
+  }
+
+  it("from the archive to the wishlist: moved, and no bottles are claimed", async () => {
+    const { api } = server({ status: "archived", quantity: 2 });
+    const screen = await open(api);
+    await screen.press("Wishlist");
+    await screen.press("Add to wishlist");
+    assert.match(screen.text(), /Moved from your archive/);
+    assert.match(screen.text(), /Mooncat Teddy Girl is on your wishlist\./);
+    assert.doesNotMatch(screen.text(), /You have/);
+  });
+
+  it("on the wishlist already: not moved, nothing added twice", async () => {
     const { api } = server({ status: "wishlist", quantity: 0 });
     const screen = await open(api);
-    await screen.press("Add to collection");
-    assert.match(screen.text(), /Added to your collection/);
-    assert.match(screen.text(), /was on one of your lists\. It is in your collection now with 1 bottle\./);
+    await screen.press("Wishlist");
+    await screen.press("Add to wishlist");
+    assert.match(screen.text(), /You had this polish already/);
+    assert.doesNotMatch(screen.text(), /Moved/);
   });
 
   describe("again, after an answer that was lost", () => {
@@ -215,8 +237,8 @@ describe("a scan finished by hand, tried again under a corrected name", () => {
   });
 
   it("the first try never arrived: the corrected polish is saved like any other", async () => {
-    const wished = await correct({ ...typo, name: "Teddy Girl", ownSubmitted: false, saved: { as: "catalog", alreadyHeld: true } });
-    assert.match(wished.text(), /Added to your collection/);
+    const wished = await correct({ ...typo, name: "Teddy Girl", ownSubmitted: false, saved: { as: "catalog", alreadyHeld: true, movedFrom: "wishlist" } });
+    assert.match(wished.text(), /Moved from your wishlist/);
     const fresh = await correct({ ...typo, name: "Teddy Girl", saved: { as: "private", alreadyHeld: false } });
     assert.match(fresh.text(), /Saved as your own polish/);
   });
@@ -255,6 +277,66 @@ describe("the create card of a scan, for a bottle the catalog has by that name",
     assert.deepEqual([now()?.status, now()?.quantity], ["owned", 3]);
     assert.match(screen.text(), /You have 3 bottles\. Nothing was added, and it was not moved to your wishlist\./);
     assert.doesNotMatch(screen.text(), /Added to your/);
+  });
+
+  it("on the wishlist: says that it was moved from there", async () => {
+    const { api } = server({ status: "wishlist", quantity: 0 });
+    const screen = await card(api);
+    await screen.press("Add to collection");
+    assert.match(screen.text(), /Moved from your wishlist/);
+    assert.doesNotMatch(screen.text(), /Added to your collection/);
+  });
+
+  describe("tried again under a corrected name, after an answer that was lost", () => {
+    const first = polish("41", "#D4A0A0", { ...TEDDY, ownSubmitted: true });
+    async function correct(second: unknown, button = "Add to collection") {
+      const screen = await card({ ...server().api, "POST /polishes": offline });
+      await screen.press("Add to collection");
+      assert.match(screen.text(), /It may be saved already\. If you try again, it won't be added twice\./);
+      await screen.type("Shade name", "Teddy Bear");
+      answerWith({ "POST /polishes": second });
+      await screen.press(button);
+      assert.deepEqual(posts(screen).map((body) => body.name), ["Teddy Girl", "Teddy Bear"]);
+      return screen;
+    }
+
+    for (const button of ["Add to collection", "Wishlist"]) {
+      it(`${button}: the first try was saved, so it says under which name and that the new one was not`, async () => {
+        const screen = await correct({ ...first, saved: { as: "private", alreadyHeld: true } }, button);
+        assert.match(screen.text(), /Saved earlier/);
+        assert.match(screen.text(), /this scan is saved as Mooncat Teddy Girl\. What you changed since was not saved\. Open the polish to edit it\./);
+        assert.doesNotMatch(screen.text(), /Added to your|Nothing was added/);
+        await screen.press("View polish");
+        assert.deepEqual(route.visited, [{ pathname: "/polishes/[id]", params: { id: "41" } }]);
+      });
+    }
+
+    it("the first try never arrived: the corrected polish was added", async () => {
+      const screen = await correct({ ...first, name: "Teddy Bear", saved: { as: "private", alreadyHeld: false } });
+      assert.match(screen.text(), /Added to your collection/);
+      assert.doesNotMatch(screen.text(), /Saved earlier/);
+    });
+
+    it("the same name again is no correction", async () => {
+      const screen = await card({ ...server().api, "POST /polishes": offline });
+      await screen.press("Add to collection");
+      answerWith({ "POST /polishes": { ...first, name: "Teddy Girl!", saved: { as: "catalog", alreadyHeld: true } } });
+      await screen.press("Add to collection");
+      assert.match(screen.text(), /Added to your collection/);
+      assert.doesNotMatch(screen.text(), /Saved earlier/);
+    });
+
+    it("the next scan knows nothing of it", async () => {
+      const screen = await card({ ...server().api, "POST /polishes": offline });
+      await screen.press("Add to collection");
+      await screen.press("Scan next");
+      await screen.type("Shade hint", "Lullaby");
+      answerWith({ "POST /polishes": { ...first, saved: { as: "catalog", alreadyHeld: true, movedFrom: "wishlist" } } });
+      await screen.press("Check my collection");
+      await screen.type("Shade name", "Lullaby");
+      await screen.press("Add to collection");
+      assert.doesNotMatch(screen.text(), /Saved earlier/);
+    });
   });
 
   it("new: its first bottle is not \"another\"", async () => {

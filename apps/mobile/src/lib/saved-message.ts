@@ -3,11 +3,33 @@
  * was asked (web: `savedMessage` in `lib/manual-add-form.ts`; the add rule: `docs/agents/inventory-and-wear.md`).
  */
 import type { Polish, PolishCreateResponse, PolishSaved, PolishStatus } from "swatchwatch-shared";
+import { namedPolish } from "./manual-add";
+import { heldBottles } from "./status";
 
 /** `saved` of a create's answer. An API from before it had none still says whose the polish is. */
 export function savedOf(created: Polish & Partial<Pick<PolishCreateResponse, "saved">>): PolishSaved {
   return created.saved ?? { as: created.ownSubmitted ? "private" : "catalog", alreadyHeld: false };
 }
+
+/**
+ * A scan saves one polish: when an earlier try got through and its answer was lost, the API answers the next
+ * try with that polish, whatever is sent now. True when this try named another one, which was not saved.
+ * `unanswered`: the polishes the scan's tries named that got no answer (`namedPolish`).
+ */
+export function isEarlierTry(created: PolishCreateResponse, asked: Pick<Polish, "brand" | "name">, unanswered: ReadonlySet<string>): boolean {
+  const { alreadyHeld, anotherBottle, movedFrom } = savedOf(created);
+  const name = namedPolish(asked);
+  return unanswered.size > 0 && !unanswered.has(name) && alreadyHeld && !anotherBottle && !movedFrom && namedPolish(created) !== name;
+}
+
+/** What is said then, under "Saved earlier". */
+export const savedEarlierText = ({ brand, name, ownSubmitted }: Pick<Polish, "brand" | "name" | "ownSubmitted">): string =>
+  `Your first try did get through: this scan is saved as ${brand} ${name}. What you changed since was not saved. ${ownSubmitted ? "Open the polish to edit it." : "Open the polish to see it."}`;
+
+const LIST: Record<PolishStatus, string> = { owned: "collection", wishlist: "wishlist", destash: "destash list", archived: "archive" };
+
+/** "Moved from your wishlist". */
+export const movedTitle = (from: PolishStatus): string => `Moved from your ${LIST[from]}`;
 
 export const bottlesText = (count: number) => `${count} ${count === 1 ? "bottle" : "bottles"}`;
 
@@ -31,9 +53,13 @@ export function savedMessage(
   const label = `${polish.brand} ${polish.name}`;
   const count = polish.quantity ? bottlesText(polish.quantity) : null;
   if (options.savedEarlier) {
+    return { title: "Saved earlier", text: savedEarlierText(polish) };
+  }
+  if (saved.movedFrom) {
+    const held = heldBottles(polish);
     return {
-      title: "Saved earlier",
-      text: `Your first try did get through: this scan is saved as ${label}. What you changed since was not saved. ${polish.ownSubmitted ? "Open the polish to edit it." : "Open the polish to see it."}`,
+      title: movedTitle(saved.movedFrom),
+      text: `${label} ${WHERE[polish.status ?? "owned"]}.${held > 0 ? ` You have ${bottlesText(held)} of it.` : ""}`,
     };
   }
   if (saved.anotherBottle) {
@@ -44,12 +70,12 @@ export function savedMessage(
       // The API never takes a polish out of the collection because it was named again.
       return {
         title: "Already in your collection",
-        text: `${label} stays in your collection${count ? ` with ${count}` : ""}: it was not moved to your ${options.asked === "destash" ? "destash list" : "wishlist"}, and no bottle was added. To move it, open the polish.`,
+        text: `${label} stays in your collection${count ? ` with ${count}` : ""}: it was not moved to your ${LIST[options.asked]}, and no bottle was added. To move it, open the polish.`,
       };
     }
     return options.repeated
       ? { title: "In your collection", text: `${label} is in your collection${count ? ` with ${count}` : ""}. An earlier try may have saved it, so this one added nothing twice.` }
-      : { title: "Added to your collection", text: `${label} was on one of your lists. It is in your collection now${count ? ` with ${count}` : ""}.` };
+      : { title: "You had this polish already", text: `${label} is in your collection${count ? ` with ${count}` : ""}. No bottle was added. If one is missing, open the polish to add it.` };
   }
   const where = `${label} ${WHERE[polish.status ?? "owned"]}.`;
   if (saved.alreadyHeld) return { title: options.repeated ? "Saved" : "You had this polish already", text: `${where} Nothing was added twice.` };

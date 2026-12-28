@@ -28,7 +28,7 @@ import {
   type ManualAddErrors,
   type ManualAddForm,
 } from "@/lib/manual-add";
-import { savedMessage, savedOf } from "@/lib/saved-message";
+import { isEarlierTry, savedMessage, savedOf } from "@/lib/saved-message";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useTheme } from "@/theme/theme";
 
@@ -144,10 +144,7 @@ function NewPolishScreen() {
         if (outcomeUnknown(err)) unanswered.current.add(namedPolish(form));
         throw err;
       }
-      const { alreadyHeld, anotherBottle } = savedOf(polish);
-      // A scan saves one polish: the API answers with that of a try whose answer was lost, whatever is sent now.
-      const savedEarlier =
-        Boolean(request.captureId) && !repeated && unanswered.current.size > 0 && alreadyHeld && !anotherBottle && namedPolish(polish) !== namedPolish(form);
+      const savedEarlier = Boolean(request.captureId) && isEarlierTry(polish, form, unanswered.current);
       if (request.captureId) unanswered.current.clear();
       else unanswered.current.delete(namedPolish(form));
       if (isMounted()) setSaved({ polish, asked: request.status ?? "owned", repeated, savedEarlier, similarCount });

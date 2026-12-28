@@ -17,9 +17,9 @@ import { normalizeHexParam } from "@/lib/color-search";
 import { dupesTitle, similarText } from "@/lib/dupes";
 import { finishLabel } from "@/lib/finishes";
 import { buildFinishOptions } from "@/lib/manual-add";
-import type { CaptureFrameEntry, RapidAddVerdict } from "@/lib/rapid-add";
+import type { AddedVerdict, CaptureFrameEntry, RapidAddVerdict } from "@/lib/rapid-add";
 import { candidateBrandBadge, confidenceLabel } from "@/lib/rapid-add";
-import { bottlesText } from "@/lib/saved-message";
+import { bottlesText, movedTitle } from "@/lib/saved-message";
 import { useTheme } from "@/theme/theme";
 import { DupeList } from "./dupe-list";
 import { FrameStrip } from "./frame-strip";
@@ -210,13 +210,16 @@ export function VerdictCard(props: VerdictCardProps) {
       tone = "done";
       icon = "checkmark-circle";
       eyebrow = verdict.status === "owned" ? "Saved" : "Saved for later";
-      title = verdict.anotherBottle ? "Another bottle added" : verdict.status === "owned" ? "Added to your collection" : "Added to your wishlist";
-      body =
-        verdict.quantity && verdict.quantity > 1 ? (
-          <AppText variant="small" muted>
-            You {verdict.anotherBottle ? "now have" : "have"} {bottlesText(verdict.quantity)}.
-          </AppText>
-        ) : null;
+      title = addedTitle(verdict);
+      body = verdict.savedEarlier ? (
+        <AppText variant="small" muted>
+          {verdict.savedEarlier}
+        </AppText>
+      ) : verdict.quantity && verdict.quantity > 1 ? (
+        <AppText variant="small" muted>
+          You {verdict.anotherBottle ? "now have" : "have"} {bottlesText(verdict.quantity)}.
+        </AppText>
+      ) : null;
       actions = Boolean(verdict.candidate.shadeId) ? <Button title="View polish" variant="outline" compact onPress={() => openPolish(verdict.candidate.shadeId)} /> : null;
       break;
   }
@@ -237,6 +240,13 @@ export function VerdictCard(props: VerdictCardProps) {
 }
 
 const noop = () => undefined;
+
+function addedTitle({ status, anotherBottle, movedFrom, savedEarlier }: AddedVerdict): string {
+  if (savedEarlier) return "Saved earlier";
+  if (movedFrom) return movedTitle(movedFrom);
+  if (anotherBottle) return "Another bottle added";
+  return status === "owned" ? "Added to your collection" : "Added to your wishlist";
+}
 
 /** The card frame shared by every verdict: icon, headline, body, and the action row after Scan next. */
 function VerdictShell({

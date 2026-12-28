@@ -75,7 +75,8 @@ import {
   type ScannedBarcode,
 } from "@/lib/rapid-add";
 import { manualAddRoute } from "@/lib/manual-add";
-import { savedOf } from "@/lib/saved-message";
+import { namedPolish } from "@/lib/manual-add";
+import { isEarlierTry, savedEarlierText, savedOf } from "@/lib/saved-message";
 import { readStickyHintsCache, stickyHintsWriter, writeStickyHintsCache } from "@/lib/sticky-hints";
 import {
   EMPTY_SHELF,
@@ -170,6 +171,8 @@ export default function RapidAddScreen() {
   const hintsRef = useRef({ brand: "", shadeName: "" });
   /** Bottle counts "I bought another" asked for without an answer, by shade id (`shelfWrite`). */
   const unansweredCounts = useRef(new Map<string, number>());
+  /** The polishes this scan's create card named without getting an answer (`namedPolish`): one may be saved. */
+  const unansweredCreates = useRef(new Set<string>());
 
   // Bottle sequence (BOTTLE_CAPTURE_ENABLED): prompts from the server, a remembered brand for
   // "going through one brand", and the create card. All unused while the flag is off.
@@ -510,22 +513,29 @@ export default function RapidAddScreen() {
   async function createFromCard(card: CreateCardModel, edits: CreateCardEdits, status: "owned" | "wishlist") {
     const generation = scanGeneration.current;
     const current = () => generation === scanGeneration.current;
+    const asked = { brand: edits.brand, name: edits.shadeName };
     setVerdictBusy(status);
     setError(null);
     try {
       const created = await createPolish(createPolishRequestFromCard(card, edits, status));
-      // A repeat of a try that failed on the way back gets the polish that try saved.
       const saved = created.status === "wishlist" ? "wishlist" : "owned";
       if (!current()) return;
+      // A repeat of a try that failed on the way back gets the polish that try saved, also under a corrected name.
+      const savedEarlier = isEarlierTry(created, asked, unansweredCreates.current) ? savedEarlierText(created) : undefined;
+      unansweredCreates.current.clear();
+      const { anotherBottle, movedFrom } = savedOf(created);
       const quantity = saved === "owned" ? (created.quantity ?? 1) : undefined;
       const candidate = createdCandidate(created, saved, resolveDisplayHex(created) ?? edits.hex);
       // The catalog had it by that name and the user owns it: ♡ does not take it out of the collection.
-      if (status === "wishlist" && saved === "owned") setVerdict({ kind: "owned", candidate, quantity: quantity ?? 1, keptFromWishlist: true });
-      else setVerdict({ kind: "added", candidate, status: saved, quantity, anotherBottle: savedOf(created).anotherBottle });
+      if (status === "wishlist" && saved === "owned" && !savedEarlier) setVerdict({ kind: "owned", candidate, quantity: quantity ?? 1, keptFromWishlist: true });
+      else setVerdict({ kind: "added", candidate, status: saved, quantity, anotherBottle, movedFrom, savedEarlier });
       markActed(saved === "owned" ? "added" : "wishlisted", quantity);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     } catch (err) {
-      if (current()) setError(errorMessage(err, "Couldn't add it. Try again."));
+      if (!current()) return;
+      const lost = outcomeUnknown(err);
+      if (lost) unansweredCreates.current.add(namedPolish(asked));
+      setError(`${errorMessage(err, "Couldn't add it. Try again.")}${lost ? " It may be saved already. If you try again, it won't be added twice." : ""}`);
     } finally {
       if (current()) setVerdictBusy(null);
     }
@@ -711,6 +721,7 @@ export default function RapidAddScreen() {
     // The server keeps an add or wishlist over this. Best effort: an open session is closed after a day.
     void sessionPromise.current?.then(dismissCapture).catch(() => undefined);
     scanGeneration.current += 1;
+    unansweredCreates.current.clear();
     shelfKeyRef.current = null;
     dispatchShelf({ type: "scan_ended" });
     frameCount.current = 0;

@@ -18,6 +18,7 @@ import type {
   CreateCardModel,
   NormalizedBarcode,
   PolishDupesResponse,
+  PolishStatus,
   StickyHints,
 } from "swatchwatch-shared";
 import {
@@ -356,6 +357,10 @@ export interface AddedVerdict {
   quantity?: number;
   /** The count went up on a polish that was owned already. */
   anotherBottle?: boolean;
+  /** The list the save took it from. */
+  movedFrom?: PolishStatus;
+  /** An earlier try of the scan was saved, under another name; what this one asked for was not. In words. */
+  savedEarlier?: string;
 }
 
 export type RapidAddVerdict =
