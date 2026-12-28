@@ -12,6 +12,7 @@ const label: HexLabel = {
   note: null,
   method: "canvas",
   samplePoint: null,
+  extraColor: null,
   labeledByUserId: "1",
   labeledAt: "2026-10-19T00:00:00.000Z",
 };
@@ -37,6 +38,7 @@ const item: HexLabelQueueItem = {
   vendorHexSource: "vendor",
   promotedLabelId: null,
   vendorHexPrevious: null,
+  extraColor: null,
 };
 
 const promoted: HexLabelQueueItem = {
@@ -80,6 +82,14 @@ describe("vendorHexPromotionState", () => {
   });
 });
 
+it("a label whose second color users do not see yet is stale (#1070)", () => {
+  const extraColor = { hex: "#F4C2C2", role: "warm" as const, imageId: null, method: null, samplePoint: null };
+  const relabeled = { ...promoted, label: { ...label, extraColor } };
+  assert.equal(vendorHexPromotionState(relabeled).kind, "stale");
+  const shown = { hex: "#F4C2C2", role: "warm" as const, setAt: "", checkedAt: null, checkedBy: null };
+  assert.equal(vendorHexPromotionState({ ...relabeled, extraColor: shown }).kind, "promoted");
+});
+
 describe("applyPromotionResponse", () => {
   it("merges the new vendor hex state and clears the stale agreement", () => {
     const next = applyPromotionResponse(item, {
@@ -88,6 +98,7 @@ describe("applyPromotionResponse", () => {
       vendorHexSource: "manual_label",
       promotedLabelId: "9",
       vendorHexPrevious: "#111111",
+      extraColor: null,
       changed: true,
     });
     assert.equal(vendorHexPromotionState(next).kind, "promoted");

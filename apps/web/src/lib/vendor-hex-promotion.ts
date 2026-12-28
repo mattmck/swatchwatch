@@ -6,8 +6,8 @@ import type { HexLabelPromoteResponse, HexLabelQueueItem } from "swatchwatch-sha
  * - `none`: no saved label, or it is flagged unreliable / has no hex. Nothing to promote.
  * - `available`: a saved, approved label that is not promoted.
  * - `promoted`: `vendor_hex` is this label's hex.
- * - `stale`: this label is promoted, but it was re-saved with another hex since (promote again
- *   to update `vendor_hex`).
+ * - `stale`: this label is promoted, but it was re-saved with another hex or another second color
+ *   since (promote again to update both).
  * - `orphaned`: `vendor_hex` is a promoted manual label whose label row was deleted (or another
  *   label); only Undo is offered.
  */
@@ -25,7 +25,9 @@ export function vendorHexPromotionState(item: HexLabelQueueItem): VendorHexPromo
   if (item.vendorHexSource === "manual_label") {
     const previous = item.vendorHexPrevious;
     if (label && item.promotedLabelId === label.trainingSampleId) {
-      if (promotable && promotable.hex === item.vendorHex) return { kind: "promoted", ...promotable, previous };
+      const sameExtra =
+        label.extraColor?.hex === item.extraColor?.hex && label.extraColor?.role === item.extraColor?.role;
+      if (promotable && promotable.hex === item.vendorHex && (sameExtra || !label.extraColor)) return { kind: "promoted", ...promotable, previous };
       if (promotable) return { kind: "stale", ...promotable, promotedHex: item.vendorHex, previous };
     }
     return { kind: "orphaned", promotedHex: item.vendorHex, previous };
@@ -42,6 +44,7 @@ export function applyPromotionResponse(item: HexLabelQueueItem, response: HexLab
     vendorHexSource: response.vendorHexSource,
     promotedLabelId: response.promotedLabelId,
     vendorHexPrevious: response.vendorHexPrevious,
+    extraColor: response.extraColor,
     // hex_agreement is recomputed by Postgres; the next load brings the new value.
     hexAgreement: response.changed ? null : item.hexAgreement,
     flagged: response.changed ? false : item.flagged,

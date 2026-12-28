@@ -17,6 +17,7 @@ import { advancePastShade, applyQueueItemChange } from "@/lib/shade-classificati
 import { ToggleChip } from "@/components/toggle-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ThermalLabeling } from "./thermals/thermal-labeling";
 
 const PAGE_SIZE = 20;
 /** Prefetch the next page when this many shades are left in the loaded queue. */
@@ -51,8 +52,26 @@ function filtersKey(filters: FilterState): string {
  * product images with a canvas eyedropper. Saves ground-truth labels for the hex-detection eval
  * (`color_training_sample`, source_type `manual`); never changes the shade's vendor/detected hex,
  * except through the explicit, confirmed "Promote to vendor hex" action on a saved label (#321).
+ * "Thermals" beside it picks the two colors of a thermal polish (#1070).
  */
 export function HexLabelingTab() {
+  const [thermals, setThermals] = useState(false);
+  return (
+    <div className="space-y-4">
+      <div role="group" aria-label="What to label" className="flex flex-wrap gap-2">
+        <ToggleChip pressed={!thermals} onPressedChange={() => setThermals(false)}>
+          All shades
+        </ToggleChip>
+        <ToggleChip pressed={thermals} onPressedChange={() => setThermals(true)}>
+          Thermals, two colors
+        </ToggleChip>
+      </div>
+      {thermals ? <ThermalLabeling /> : <ShadeQueue />}
+    </div>
+  );
+}
+
+function ShadeQueue() {
   const [filters, setFilters] = useState<FilterState>({
     brand: "",
     disagreeOnly: false,

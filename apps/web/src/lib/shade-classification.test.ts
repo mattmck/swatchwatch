@@ -33,6 +33,7 @@ const item: HexLabelQueueItem = {
   vendorHexSource: null,
   promotedLabelId: null,
   vendorHexPrevious: null,
+  extraColor: null,
 };
 
 describe("toggleFinish", () => {

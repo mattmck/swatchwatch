@@ -114,6 +114,10 @@ import type {
   HexLabelQueueResponse,
   HexLabelRequest,
   HexLabelSaveResponse,
+  ShadeExtraColor,
+  ThermalCheckRequest,
+  ThermalLabelListResponse,
+  ThermalLabelState,
   Manicure,
   ManicureCreateRequest,
   ManicureDeleteResponse,
@@ -1536,6 +1540,35 @@ export async function undoVendorHexPromotion(shadeId: string): Promise<HexLabelP
     { method: "DELETE", headers: await getAuthHeaders({ admin: true }) }
   );
   return handleResponse<HexLabelPromoteResponse>(response);
+}
+
+/** One list of thermals, with the counts of all three (`GET /api/hex-labels-admin/thermals`, #1070). */
+export async function getThermalLabels(state: ThermalLabelState, search = ""): Promise<ThermalLabelListResponse> {
+  const params = new URLSearchParams({ state });
+  if (search.trim()) params.set("search", search.trim());
+  const response = await fetch(`${API_BASE_URL}/hex-labels-admin/thermals?${params}`, {
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<ThermalLabelListResponse>(response);
+}
+
+/** Record that both colors of a thermal were looked at and are right; 409 when they changed since. */
+export async function checkThermalLabel(shadeId: string, seen: ThermalCheckRequest): Promise<{ extraColor: ShadeExtraColor }> {
+  const response = await fetch(`${API_BASE_URL}/hex-labels-admin/shades/${encodeURIComponent(shadeId)}/checked`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(await getAuthHeaders({ admin: true })) },
+    body: JSON.stringify(seen),
+  });
+  return handleResponse<{ extraColor: ShadeExtraColor }>(response);
+}
+
+/** Say that no picture of a thermal shows both states, or take that back. */
+export async function setThermalNoPicture(shadeId: string, marked: boolean): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/hex-labels-admin/shades/${encodeURIComponent(shadeId)}/no-picture`, {
+    method: marked ? "POST" : "DELETE",
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  await handleResponse<unknown>(response);
 }
 
 // ── Bottle eval samples (admin) ─────────────────────────────────────────────

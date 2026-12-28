@@ -214,6 +214,7 @@ describe("undo planning and progress", () => {
     note: null,
     method: "canvas",
     samplePoint: { x: 0.5, y: 0.5, size: 5, imageWidth: 10, imageHeight: 10 },
+    extraColor: null,
     labeledByUserId: "2",
     labeledAt: "2026-10-17T00:00:00.000Z",
     ...overrides,
@@ -236,6 +237,7 @@ describe("undo planning and progress", () => {
       note: "old",
       method: "eyedropper",
       samplePoint: null,
+      extraColor: null,
     });
   });
 
