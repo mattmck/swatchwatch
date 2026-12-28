@@ -74,8 +74,7 @@ import {
   type RapidAddVerdict,
   type ScannedBarcode,
 } from "@/lib/rapid-add";
-import { manualAddRoute } from "@/lib/manual-add";
-import { namedPolish } from "@/lib/manual-add";
+import { manualAddRoute, namedPolish } from "@/lib/manual-add";
 import { isEarlierTry, savedEarlierText, savedOf } from "@/lib/saved-message";
 import { readStickyHintsCache, stickyHintsWriter, writeStickyHintsCache } from "@/lib/sticky-hints";
 import {

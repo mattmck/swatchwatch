@@ -43,6 +43,14 @@ describe("collectionWrite", () => {
     assert.deepEqual(steps, []);
   });
 
+  it("refused because the polish is not as it was read: the copies are old, and the screens get it as it is", async () => {
+    const { steps, changes, write } = setup();
+    const polish = { id: "7", status: "owned" } as Polish;
+    const refused = Object.assign(failure(409), { body: { error: "changed", code: "polish_changed", polish } });
+    await assert.rejects(write(Promise.reject(refused)), /no/);
+    assert.deepEqual([steps, changes], [["invalidate", "notify"], [{ manis: false, polish }]]);
+  });
+
   it("after a failure that may have been carried out the screens ask again, the saved copies stay, and it still fails", async () => {
     for (const status of [undefined, 0, 500, 503]) {
       const { steps, write } = setup();
