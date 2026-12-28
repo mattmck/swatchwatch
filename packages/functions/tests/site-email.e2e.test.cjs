@@ -225,3 +225,162 @@ test("merge: with both welcomes pending only the target's is left", (t) =>
     assert.deepEqual(await messagesOf(client, target), ["welcome:pending"]);
     assert.deepEqual(await messagesOf(client, source), []);
   }));
+
+/**
+ * Runs `body` with a pool whose email and account tables are empty copies in a schema of their own:
+ * the sender takes any due row and needs committed rows and two connections, so on the real tables it
+ * would take other suites' rows.
+ */
+async function ownTables(t, body) {
+  let Pool;
+  try {
+    ({ Pool } = require("pg"));
+  } catch {
+    return skipOrFail(t, "the pg module is not installed");
+  }
+  const schema = `site_email_test_${process.pid}_${Date.now()}`;
+  const pool = new Pool({ ...pgConfig(), max: 4, options: `-c search_path=${schema}` });
+  try {
+    try {
+      await pool.query("SELECT 1");
+    } catch (error) {
+      return skipOrFail(t, `Postgres is not reachable (${error.message})`);
+    }
+    try {
+      await pool.query(`CREATE SCHEMA ${schema}`);
+      for (const table of ["app_user", "user_email_preference", "email_message"]) {
+        await pool.query(`CREATE TABLE ${schema}.${table} (LIKE public.${table} INCLUDING ALL)`);
+      }
+      await body(pool);
+    } finally {
+      await pool.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    }
+  } finally {
+    await pool.end();
+  }
+}
+
+/** An account that said yes, with a welcome waiting. Returns the email row's id. */
+async function queueWelcome(pool, name) {
+  const { rows } = await pool.query(
+    `INSERT INTO app_user (email, display_name) VALUES ($1, $1) RETURNING user_id AS id`,
+    [name]
+  );
+  await addPreference(pool, rows[0].id, true);
+  await addMessage(pool, rows[0].id, "welcome", "pending");
+  return messageId(pool, rows[0].id);
+}
+
+const messageRow = async (pool, id) =>
+  (await pool.query(`SELECT * FROM email_message WHERE email_message_id = $1`, [id])).rows[0];
+
+const senderDeps = (query, send) => ({
+  query,
+  send,
+  now: () => new Date(),
+  config: {
+    from: "SwatchWatch <hello@example.test>",
+    webUrl: "https://web.test",
+    apiUrl: "https://api.test",
+    environment: "test",
+    subjectPrefix: "",
+  },
+});
+
+test("sender: two runs at once send each row once", (t) =>
+  ownTables(t, async (pool) => {
+    const { runEmailSender } = require("../dist/lib/email/sender");
+    const ids = [];
+    for (let i = 0; i < 5; i += 1) ids.push(await queueWelcome(pool, `person-${i}`));
+    const query = (text, params) => pool.query(text, params);
+    const keys = [];
+    const send = async (message) => {
+      keys.push(message.idempotencyKey);
+      return { outcome: "sent", providerId: "re_1" };
+    };
+    const runs = await Promise.all([runEmailSender(senderDeps(query, send)), runEmailSender(senderDeps(query, send))]);
+    assert.deepEqual(keys.sort(), ids.map((id) => `test/welcome/${id}`).sort());
+    assert.equal(runs[0].sent + runs[1].sent, 5);
+
+    // A run that starts while another is still talking to Resend finds nothing to do.
+    const late = await queueWelcome(pool, "late");
+    let during;
+    await runEmailSender(
+      senderDeps(query, async () => {
+        during = await runEmailSender(senderDeps(query, () => assert.fail("sent twice")));
+        return { outcome: "sent", providerId: "re_2" };
+      })
+    );
+    assert.deepEqual(during, { sent: 0, cancelled: 0, failed: 0, waiting: 0, problems: [] });
+    const row = await messageRow(pool, late);
+    assert.deepEqual([row.status, row.provider_id, row.attempts], ["sent", "re_2", 1]);
+    assert.ok(row.finished_at);
+  }));
+
+test("sender: when recording a send fails, the next run uses the same key and still knows when it began", (t) =>
+  ownTables(t, async (pool) => {
+    const { runEmailSender } = require("../dist/lib/email/sender");
+    const id = await queueWelcome(pool, "ann");
+    const keys = [];
+    const send = async (message) => {
+      keys.push(message.idempotencyKey);
+      return { outcome: "sent", providerId: "re_1" };
+    };
+    const failing = async (text, params) => {
+      if (params?.includes("sent")) throw new Error("connection lost");
+      return pool.query(text, params);
+    };
+    const first = await runEmailSender(senderDeps(failing, send));
+    assert.equal(first.sent, 0);
+    assert.equal(first.problems.length, 1);
+    const between = await messageRow(pool, id);
+    assert.equal(between.status, "pending");
+    assert.ok(between.first_unclear_at, "so it is never sent again once Resend forgets the key");
+    assert.ok(between.next_attempt_at > new Date(Date.now() + 9 * 60_000), "held for 10 minutes");
+
+    await pool.query(`UPDATE email_message SET next_attempt_at = now()`);
+    const second = await runEmailSender(senderDeps((text, params) => pool.query(text, params), send));
+    assert.equal(second.sent, 1);
+    assert.deepEqual(keys, [`test/welcome/${id}`, `test/welcome/${id}`]);
+    assert.equal((await messageRow(pool, id)).status, "sent");
+  }));
+
+test("sender: takes at most 20 due rows, and records unclear, over-limit and refused answers", (t) =>
+  ownTables(t, async (pool) => {
+    const { runEmailSender } = require("../dist/lib/email/sender");
+    const query = (text, params) => pool.query(text, params);
+    const once = async (result) => {
+      const id = await queueWelcome(pool, "ann");
+      await runEmailSender(senderDeps(query, async () => result));
+      return messageRow(pool, id);
+    };
+    const minutesAhead = (row) => Math.round((row.next_attempt_at - Date.now()) / 60_000);
+
+    const unclear = await once({ outcome: "unclear", code: "timeout" });
+    assert.deepEqual([unclear.status, unclear.error_code, minutesAhead(unclear)], ["pending", "timeout", 5]);
+    assert.ok(unclear.first_unclear_at);
+    const limited = await once({ outcome: "over_limit", code: "http_429" });
+    assert.deepEqual([limited.status, limited.first_unclear_at, minutesAhead(limited)], ["pending", null, 60]);
+    const refused = await once({ outcome: "refused", code: "http_422" });
+    assert.deepEqual([refused.status, refused.error_code], ["failed", "http_422"]);
+
+    for (let i = 0; i < 21; i += 1) await queueWelcome(pool, `person-${i}`);
+    const { sent } = await runEmailSender(senderDeps(query, async () => ({ outcome: "sent", providerId: null })));
+    assert.equal(sent, 20);
+  }));
+
+test("sender: an outcome never overwrites a row that changed during the send", (t) =>
+  ownTables(t, async (pool) => {
+    const { runEmailSender } = require("../dist/lib/email/sender");
+    const id = await queueWelcome(pool, "ann");
+    await runEmailSender(
+      senderDeps(
+        (text, params) => pool.query(text, params),
+        async () => {
+          await pool.query(`UPDATE email_message SET status = 'cancelled' WHERE email_message_id = $1`, [id]);
+          return { outcome: "unclear", code: "timeout" };
+        }
+      )
+    );
+    assert.equal((await messageRow(pool, id)).status, "cancelled");
+  }));

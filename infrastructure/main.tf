@@ -1162,7 +1162,7 @@ resource "azurerm_monitor_metric_alert" "availability" {
 locals {
   # Timers and queue consumers in packages/functions/src/functions. On Flex each one scales on its
   # own instances. background-functions.unit.test.cjs checks the number.
-  background_function_count = 8
+  background_function_count = 9
 
   flex_enabled         = var.function_app_flex_enabled
   flex_runs_background = var.function_app_flex_enabled && var.function_app_flex_background_enabled

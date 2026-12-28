@@ -55,3 +55,4 @@ export * from './functions/wishlist-share';
 export * from './functions/looks';
 export * from './functions/look-share';
 export * from './functions/account';
+export * from './functions/email-sender';
