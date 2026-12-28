@@ -12,18 +12,20 @@ import {
   hasEditErrors,
   MAX_QUANTITY,
   nextEditRating,
+  startsWithOneBottle,
   validateEditForm,
   type PolishEditErrors,
   type PolishEditForm,
 } from "@/lib/polish-edit";
-import { isOwnedPolish, localIsoDate } from "@/lib/status";
+import { holdsBottles, localIsoDate, POLISH_STATUS_LABELS, statusChoicesFor } from "@/lib/status";
 import { useTheme } from "@/theme/theme";
 import { ColorField, Field, FinishField, FormInput, QuantityStepper, StarRating } from "./polish-form-fields";
 import { AppText, Button, Card, Chip, ErrorBanner } from "./ui";
 
 /**
  * "Edit details" sheet on the polish detail screen (web: the edit mode of `/polishes/new`):
- * rating, notes, bottles (owned only), purchase price + currency + date. Brand, shade name,
+ * status and bottles (a polish that comes back from the wishlist or the archive starts at one, and the
+ * sheet says so), rating, notes, purchase price + currency + date. Brand, shade name,
  * finishes and color belong to the shared catalog row, so they are shown read-only, except for
  * the caller's own private shade (`polish.ownSubmitted`), which its creator may keep correcting
  * (catalog write rule, #224). A saved rating or purchase date can be cleared.
@@ -54,7 +56,6 @@ function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSav
   const [form, setForm] = useState<PolishEditForm>(initialForm);
   const [errors, setErrors] = useState<PolishEditErrors>(initialErrors ?? {});
   const finishes = resolvePolishFinishes(polish);
-  const owned = isOwnedPolish(polish);
   const ownShade = Boolean(polish.ownSubmitted);
   const [finishTypes, setFinishTypes] = useState<FinishType[] | null>(null);
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
@@ -160,8 +161,26 @@ function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSav
             </View>
           </Field>
 
-          {owned && (
-            <Field label="Bottles" error={errors.quantity} hint="Out of this polish? Use “Archive (used up)” on the detail screen.">
+          {polish.status && (
+            <Field label="Status">
+              <View accessibilityRole="radiogroup" accessibilityLabel="Status" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(2) }}>
+                {statusChoicesFor(polish.status).map((status) => (
+                  <Chip key={status} label={POLISH_STATUS_LABELS[status]} role="radio" selected={form.status === status} onPress={() => update("status", status)} />
+                ))}
+              </View>
+            </Field>
+          )}
+
+          {holdsBottles(form.status) && (
+            <Field
+              label="Bottles"
+              error={errors.quantity}
+              hint={
+                startsWithOneBottle(polish, form)
+                  ? "This polish held no bottles. Starting at 1; change it if you have more."
+                  : "Out of this polish? Set its status to Archived."
+              }
+            >
               <QuantityStepper value={form.quantity} max={MAX_QUANTITY} onChange={(next) => update("quantity", clampQuantity(next))} />
             </Field>
           )}

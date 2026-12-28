@@ -93,6 +93,11 @@ export function statusActionsFor(status: PolishStatus | null | undefined): Statu
   }
 }
 
+/** The status itself and those its buttons offer: what the "Edit details" sheet lets one choose. */
+export function statusChoicesFor(status: PolishStatus): PolishStatus[] {
+  return [status, ...statusActionsFor(status).flatMap((action) => (action.kind === "status" ? [action.status] : []))];
+}
+
 /** Role for a one-tap mani log (web: `defaultRoleFor`): toppers log as `topper`. */
 export function quickLogRole(finishes: readonly string[]): "topper" | "color" {
   return finishes.some((f) => f.toLowerCase() === "topper") ? "topper" : "color";

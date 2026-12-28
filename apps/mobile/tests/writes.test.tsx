@@ -100,6 +100,71 @@ describe("the bottle count on Edit details", () => {
   });
 });
 
+describe("the status on Edit details", () => {
+  const NOTE = /This polish held no bottles\. Starting at 1; change it if you have more\./;
+
+  it("from the archive to the collection: starts at one bottle, says so, and saves what is shown", async () => {
+    const { api, now } = open({ status: "archived", quantity: 3 });
+    const screen = await start(api);
+    assert.equal(screen.button("One more bottle"), undefined, "archived holds no bottles");
+    await screen.press("Owned");
+    assert.match(screen.text(), NOTE);
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity], ["owned", 1]);
+    assert.match(screen.text(), /Details saved\. In your collection, 1 bottle\./);
+  });
+
+  it("the very count it kept, typed, is saved as typed", async () => {
+    const { api, now } = open({ status: "wishlist", quantity: 2 });
+    const screen = await start(api);
+    await screen.press("Owned");
+    await screen.press("One more bottle");
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity], ["owned", 2]);
+    assert.equal(screen.bodies("PUT /polishes/1")[0].quantityTyped, true);
+  });
+
+  it("from Destash to the collection keeps its bottles, without the note", async () => {
+    const { api, now } = open({ status: "destash", quantity: 3 });
+    const screen = await start(api);
+    await screen.press("Owned");
+    assert.doesNotMatch(screen.text(), NOTE);
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity], ["owned", 3]);
+  });
+
+  it("does not offer the wishlist for an owned polish, as its buttons do not", async () => {
+    const screen = await start(open({}).api);
+    assert.ok(screen.button("Archived"));
+    assert.equal(screen.button("Wishlist"), undefined);
+  });
+
+  it("bought elsewhere while Rebuy was chosen here: it is not moved, now or on the next Save", async () => {
+    const { api, now, become } = open({ status: "archived", quantity: 0 });
+    const screen = await start(api);
+    await screen.press("Wishlist");
+    become({ status: "owned", quantity: 2 });
+    await screen.press("Save");
+    assert.match(screen.text(), /You have 2 bottles now: it was changed somewhere else, so nothing was saved\./);
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity, puts(screen).length], ["owned", 2, 0]);
+  });
+
+  it("saved without an answer: the next Save goes on from it", async () => {
+    const { api, now } = open({ status: "archived", quantity: 3 });
+    const screen = await start(api);
+    await screen.press("Owned");
+    losesAnswers(api, now);
+    await screen.press("Save");
+    assert.match(screen.text(), /Can't reach SwatchWatch/);
+    answerWith(api);
+    await screen.press("One more bottle");
+    await screen.press("Save");
+    assert.deepEqual([now().status, now().quantity], ["owned", 2]);
+    assert.doesNotMatch(screen.text(), /somewhere else/);
+  });
+});
+
 describe("I own it", () => {
   it("on a polish that was archived with three bottles and wanted again is one bottle", async () => {
     const { api, now } = open({ status: "archived", quantity: 3 });
@@ -107,7 +172,7 @@ describe("I own it", () => {
     await screen.press("Rebuy (wishlist)");
     await screen.press("I own it");
     assert.deepEqual([now().status, now().quantity], ["owned", 1]);
-    assert.match(screen.text(), /1 bottle/);
+    assert.match(screen.text(), /In your collection, 1 bottle\./, "says what was saved");
   });
 
   it("\"Own it again\" on an archived one too; Keep on one for destash keeps its bottles", async () => {

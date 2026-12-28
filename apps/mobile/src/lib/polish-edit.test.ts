@@ -6,6 +6,7 @@ import {
   buildEditPatch,
   currencyOptions,
   defaultCurrency,
+  draftFor,
   formatPurchaseLine,
   initialEditForm,
   isShadeIdentityTaken,
@@ -13,6 +14,7 @@ import {
   nextEditRating,
   parsePriceInput,
   priceToInput,
+  startsWithOneBottle,
   validateEditForm,
 } from "./polish-edit";
 
@@ -95,7 +97,7 @@ describe("edit form", () => {
       "USD",
     );
     assert.deepEqual(form, {
-      rating: 4, notes: "nice", quantity: 2, price: "12.00", currency: "USD", purchaseDate: "2026-03-04",
+      rating: 4, notes: "nice", status: "owned", quantity: 2, price: "12.00", currency: "USD", purchaseDate: "2026-03-04",
       brand: "Holo Taco", name: "Scattered", colorName: "Pink", hex: "", finishes: [],
     });
     assert.equal(priceToInput(null), "");
@@ -136,6 +138,33 @@ describe("edit form", () => {
     const form = initialEditForm(wish, "USD");
     assert.deepEqual(validateEditForm({ ...form, quantity: 0 }, wish, "2026-10-23"), {});
     assert.equal(buildEditPatch({ ...form, notes: "x" }, wish)?.quantity, undefined);
+  });
+
+  it("a polish that comes back starts at one bottle, whatever count it kept, and says that the number was on screen", () => {
+    for (const status of ["wishlist", "archived"] as const) {
+      const kept = polish({ status, quantity: 3 });
+      const form = { ...initialEditForm(kept, "USD"), status: "owned" as const };
+      assert.equal(startsWithOneBottle(kept, form), true);
+      const { status: to, quantity, quantityTyped } = buildEditPatch(form, kept)!;
+      assert.deepEqual([to, quantity, quantityTyped], ["owned", 1, true]);
+      assert.equal(buildEditPatch({ ...form, quantity: 3 }, kept)?.quantity, 3, "typed, it is meant");
+    }
+    const destash = polish({ status: "destash", quantity: 3 });
+    const kept = { ...initialEditForm(destash, "USD"), status: "owned" as const };
+    assert.deepEqual([startsWithOneBottle(destash, kept), buildEditPatch(kept, destash)?.quantity], [false, 3]);
+  });
+
+  it("goes on from what the polish is now, and never offers a move its buttons do not", () => {
+    const owned = polish();
+    const archived = polish({ status: "archived", quantity: 3 });
+    const typed = { ...initialEditForm(owned, "USD"), notes: "x", quantity: 4 };
+    assert.deepEqual(draftFor(typed, owned, archived), { ...typed, status: "archived" });
+    const rebuy = { ...initialEditForm(archived, "USD"), status: "wishlist" as const };
+    const bought = draftFor(rebuy, archived, polish({ quantity: 2 }));
+    assert.deepEqual([bought.status, bought.quantity], ["owned", 2], "bought meanwhile: not to the wishlist, and with its bottles");
+    const back = { ...rebuy, status: "owned" as const };
+    const destash = draftFor(back, archived, polish({ status: "destash", quantity: 2 }));
+    assert.deepEqual([destash.status, destash.quantity], ["owned", 2], "still what the user chose, with the bottles there are");
   });
 });
 
