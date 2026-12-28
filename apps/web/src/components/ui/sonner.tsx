@@ -21,7 +21,9 @@ const BASE_CLASSNAMES: NonNullable<ToasterProps["toastOptions"]>["classNames"] =
   actionButton:
     "h-8! rounded-md! bg-primary! px-3! text-sm! font-semibold! text-primary-foreground! pointer-coarse:h-11! pointer-coarse:px-4!",
   cancelButton: "h-8! rounded-md! bg-secondary! px-3! text-sm! text-secondary-foreground! pointer-coarse:h-11!",
-  closeButton: "border-border! bg-card! text-muted-foreground!",
+  // 20 px to see and 44 px to tap.
+  closeButton:
+    "border-border! bg-card! text-muted-foreground! after:absolute after:-inset-3 after:content-[''] pointer-fine:after:hidden",
   // The icon says how it went, by its shape too; the words stay readable.
   success: "[&_[data-icon]]:text-emerald-700 dark:[&_[data-icon]]:text-emerald-300",
   warning: "[&_[data-icon]]:text-amber-700 dark:[&_[data-icon]]:text-amber-300",
@@ -30,7 +32,7 @@ const BASE_CLASSNAMES: NonNullable<ToasterProps["toastOptions"]>["classNames"] =
 
 /**
  * Bottom right, which on a phone is the whole width just above the navigation bar: there a toast
- * covers no navigation and no dialog's title or close button. Rapid Add and the open "More" sheet
+ * covers no navigation. An open dialog keeps clear of it (`use-room-for-toasts.ts`). Rapid Add and the open "More" sheet
  * use the bottom of a phone themselves, so `globals.css` moves the toasts to the top meanwhile. That
  * is CSS and not the `position` prop, which would start a toast anew: its time and what is read out.
  */

@@ -10,7 +10,9 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
   let pending = 0;
   let listener = () => {};
   let addressChanged: (before: string) => void = () => {};
+  let entryAdded = () => {};
   const deferred: (() => void)[] = [];
+  const later: (() => void)[] = [];
   const steps = createBackSteps(() => ({
     history: {
       get state() {
@@ -31,13 +33,15 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
     address: () => entries[at].path,
     onBack: (next) => (listener = next),
     onAddressChange: (next) => (addressChanged = next),
+    onNewEntry: (next) => (entryAdded = next),
     defer: (task) => void deferred.push(task),
+    later: (task) => void later.push(task),
   }));
   function goBack() {
     at -= 1;
-    // The router writes the entry's own address again before anybody else hears of it.
-    addressChanged(entries[at].path);
     listener();
+    // The router hears of it next, and writes the entry's address again.
+    addressChanged(entries[at].path);
   }
   return {
     steps,
@@ -52,9 +56,14 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
       entries[at] = { path: `${before.split("?")[0]}?${query}`, state: null };
       addressChanged(before);
     },
+    /** Half a second passes. */
+    wait() {
+      for (const task of later.splice(0)) task();
+    },
     goTo(path: string) {
       entries.splice(at + 1, Infinity, { path, state: null });
       at += 1;
+      entryAdded();
     },
     /** `meanwhile` runs after `back()` was called and before it has arrived. */
     settle(meanwhile = () => {}) {
@@ -187,6 +196,57 @@ describe("backSteps", () => {
     assert.equal(browser.depth(), 3);
     browser.goBack();
     assert.deepEqual([closed, browser.depth()], [true, 2]);
+  });
+
+  it("a link to the same page with another query is not undone either", () => {
+    const browser = fakeBrowser("/polishes");
+    const closed = browser.steps.open(() => true);
+    browser.goTo("/polishes?status=owned");
+    closed();
+    browser.settle();
+    assert.deepEqual([browser.path(), browser.depth()], ["/polishes?status=owned", 4]);
+  });
+
+  it("a link that closes what it is in, before the new page is there, is not called off", () => {
+    const browser = fakeBrowser();
+    const closed = browser.steps.open(() => true);
+    browser.steps.linkFollowed();
+    closed();
+    browser.settle();
+    assert.equal(browser.depth(), 3, "nothing goes back while the page is on its way");
+    browser.goTo("/polishes");
+    browser.wait();
+    browser.goBack();
+    browser.settle();
+    assert.deepEqual([browser.path(), browser.depth()], ["/manis", 2]);
+  });
+
+  it("an answer to a question over a form is given with the form still open", () => {
+    const browser = fakeBrowser();
+    browser.steps.open(() => true);
+    const answered = browser.steps.open(() => true);
+    let told = false;
+    browser.steps.whenClosed(() => (told = true));
+    answered();
+    browser.settle();
+    assert.deepEqual([told, browser.depth()], [true, 3]);
+  });
+
+  it("what stays open although it said that it closes is found by the next Back", () => {
+    const browser = fakeBrowser();
+    let asked = 0;
+    const closed = browser.steps.open(() => {
+      asked += 1;
+      return true;
+    });
+    browser.goBack();
+    browser.wait();
+    assert.equal(browser.depth(), 3);
+    browser.goBack();
+    closed();
+    browser.settle();
+    browser.wait();
+    assert.deepEqual([asked, browser.path(), browser.depth()], [2, "/manis", 2], "and nothing is added once it has closed");
   });
 
   it("the topmost one closes first", () => {

@@ -192,15 +192,17 @@ test.describe("the bar and the page", () => {
     await expect(nav(page)).toBeVisible();
   });
 
-  test("Back closes the More sheet, and it opens on its first place", async ({ page }) => {
+  test("Back closes the More sheet and stays on the page, and it opens on its first place", async ({ page }) => {
     await page.goto("/dashboard/");
     await nav(page).getByRole("link", { name: "Looks", exact: true }).tap();
     await expect(page).toHaveURL(/looks/);
     await moreButton(page).tap();
     await expect(sheet(page).getByRole("link", { name: "Color Search" })).toBeFocused();
     await page.goBack();
-    await expect(page).toHaveURL(/dashboard/);
     await expect(sheet(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/looks/);
+    await page.goBack();
+    await expect(page).toHaveURL(/dashboard/);
     // And it stays closed on the way back to the page it was opened on.
     await page.goForward();
     await expect(page).toHaveURL(/looks/);

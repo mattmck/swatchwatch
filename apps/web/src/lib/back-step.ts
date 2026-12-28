@@ -1,5 +1,6 @@
 /**
- * A phone's Back closes what is open on top of the page instead of leaving the page with it (#1017).
+ * A phone's Back closes what is open on top of the page instead of leaving the page with it (#1017). Every
+ * dialog and sheet takes part (#1042, `components/ui/dialog.tsx`); of several, the topmost closes.
  * While something is open there is one history step more, with the same address; Back takes that one.
  * Closing it any other way removes the step again, so the next Back leaves the page as before.
  *
@@ -23,8 +24,12 @@ interface Browser {
   onBack: (listener: () => void) => void;
   /** Calls `listener` after the current entry was given an address, with the one it had. */
   onAddressChange: (listener: (before: string) => void) => void;
+  /** Calls `listener` after somebody else added an entry: a link was followed. */
+  onNewEntry: (listener: () => void) => void;
   /** Runs `task` a moment later: React closes and opens again in one go (Strict Mode, a changed key). */
   defer: (task: () => void) => void;
+  /** Runs `task` when what a Back closed has surely closed, also what closes by a change of the address. */
+  later: (task: () => void) => void;
 }
 
 export function createBackSteps(browser: () => Browser) {
@@ -35,17 +40,24 @@ export function createBackSteps(browser: () => Browser) {
   let address = "";
   /** `history.back()` was called here, and has not arrived yet. */
   let leaving = false;
+  /** A link was just followed, which may close what it is in before the router gets to the new page. */
+  let following = false;
   let listening = false;
   let queue: (() => void)[] = [];
 
   function listen() {
     if (listening) return;
     listening = true;
-    const { onBack, onAddressChange } = browser();
+    const { onBack, onAddressChange, onNewEntry } = browser();
     onBack(arrived);
+    onNewEntry(() => {
+      if (step === null) return;
+      // Also a link to this page with another query: the step lies behind the new entry, to be passed over.
+      forgetStep();
+      browser().later(() => handlers.length > 0 && add());
+    });
     onAddressChange((before) => {
       const now = browser().address();
-      // After Back the router writes to the page's own entry before `arrived` runs; that one is older.
       if ((step === null && !leaving) || before !== address || now === address) return;
       address = now;
       // The router's write took the mark away, which a reload needs.
@@ -82,6 +94,8 @@ export function createBackSteps(browser: () => Browser) {
     address = "";
     if (!wasOurs && wasOpen) {
       if (handlers.at(-1)?.() === false) add();
+      // It said that it closes, and did not (a dialog that is busy): the next Back must find it again.
+      else browser().later(() => handlers.length > 0 && add());
     } else if (handlers.length > 0) {
       // Something was opened while the step was on its way out.
       add();
@@ -103,19 +117,26 @@ export function createBackSteps(browser: () => Browser) {
     for (const task of due) task();
   }
 
+  /** The step is not the current entry any more, so what waited for its end must not run. */
+  function forgetStep() {
+    step = null;
+    address = "";
+    queue = [];
+  }
+
   function closedOne() {
     if (handlers.length > 0) {
       // Back closed the topmost: the one under it needs a step too.
       add();
+      if (!leaving) flush();
       return;
     }
-    if (step === null) return;
+    // Going back now would call the new page off; the step stays, behind it.
+    if (step === null || following) return;
     const { history, page } = browser();
     if (step !== page()) {
       // A link in it led to another page: the step is behind that one now, and so is what waited for it.
-      step = null;
-      address = "";
-      queue = [];
+      forgetStep();
       return;
     }
     leaving = true;
@@ -137,7 +158,15 @@ export function createBackSteps(browser: () => Browser) {
     pageShown() {
       browser().defer(dropLeftover);
     },
-    /** Runs `task` once the extra step is gone: before that a change of the address would be lost with it. */
+    /** A link inside something open was followed: call it in the click, before that closes. */
+    linkFollowed() {
+      following = true;
+      browser().later(() => (following = false));
+    },
+    /**
+     * Runs `task` once what is being closed has closed and its step is gone: before that a change of the
+     * address would be lost with it, and a new page called off.
+     */
     whenClosed(task: () => void) {
       if (step === null && !leaving) task();
       else queue.push(task);
@@ -151,7 +180,9 @@ export const backSteps = createBackSteps(() => ({
   history: window.history,
   page: () => window.location.pathname,
   address: addressNow,
-  onBack: (listener) => window.addEventListener("popstate", listener),
+  // Before the router hears of it: React draws the page it returns to at once, and a dialog that the address
+  // opens there would be taken for the one that Back is to close.
+  onBack: (listener) => window.addEventListener("popstate", listener, { capture: true }),
   // There is no event for it, so `replaceState` is wrapped, as the router does itself: it writes through it too.
   onAddressChange: (listener) => {
     const { history } = window;
@@ -162,5 +193,14 @@ export const backSteps = createBackSteps(() => ({
       listener(before);
     };
   },
+  onNewEntry: (listener) => {
+    const { history } = window;
+    const pushState = history.pushState;
+    history.pushState = (...args: Parameters<History["pushState"]>) => {
+      pushState.apply(history, args);
+      if (!(args[0] as Record<string, unknown> | null)?.[MARK]) listener();
+    };
+  },
   defer: (task) => void setTimeout(task, 0),
+  later: (task) => void setTimeout(task, 500),
 }));

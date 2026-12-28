@@ -542,7 +542,11 @@ for (const { name, phone, use } of [
       await mockApp(page, { shareableLooks: true });
       await page.route("**/api/look-share", (route) => route.fulfill(answer));
       const question = page.getByRole("dialog");
-      const keepIt = () => question.getByRole("button", { name: "Cancel" }).click();
+      const keepIt = async () => {
+        await question.getByRole("button", { name: "Cancel" }).click();
+        // A dialog takes its history step back as it closes (#1042); a reload in that moment is called off.
+        await expect(question).toHaveCount(0);
+      };
       const remove = page.getByRole("button", { name: /^Remove Berry Gradient/ });
       const loaded = () => page.waitForResponse("**/api/look-share");
 

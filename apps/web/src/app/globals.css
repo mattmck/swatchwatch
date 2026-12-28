@@ -222,6 +222,11 @@ html:has([data-toasts-on-top]) [data-sonner-toaster] {
     bottom: auto;
   }
 }
+/* A dialog covers the navigation bar, so toasts go down to the edge of the screen: the dialog gives up
+   less room for them (`use-room-for-toasts.ts`). */
+html:has([data-slot="dialog-content"]) [data-sonner-toaster] {
+  --bottom-covered: var(--safe-bottom);
+}
 /* A menu or a list that was opened lies above a toast, which would cover its last choices. */
 html:has(:is([data-slot="dropdown-menu-content"], [data-slot="select-content"])) [data-sonner-toaster] {
   z-index: 40;
