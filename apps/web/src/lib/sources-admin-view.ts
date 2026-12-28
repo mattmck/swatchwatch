@@ -53,6 +53,9 @@ function sortByKey<T>(items: T[], dir: Dir, key: (it: T) => Key, name: (it: T) =
   });
 }
 
+/** Sorts before every date: never-run sources lead "oldest first" and trail "newest first". */
+const NEVER = Number.NEGATIVE_INFINITY;
+
 function time(iso: string | null | undefined): number | null {
   if (!iso) return null;
   const t = Date.parse(iso);
@@ -67,7 +70,7 @@ export function sortSites(items: AdminSourceListItem[], sort: SiteSortKey, dir: 
       case "connector": return sourceTypeLabel(it);
       case "enabled": return it.enabled ? 0 : 1;
       case "permission": return SOURCE_PERMISSION_STATUSES.indexOf(it.permission.status);
-      case "lastJob": return time(it.lastJob?.startedAt);
+      case "lastJob": return time(it.lastJob?.startedAt) ?? NEVER;
       case "listings": return it.liveListings;
       case "shades": return it.shades;
     }
@@ -83,7 +86,7 @@ export function sortBrands(items: AdminBrandListItem[], sort: BrandSortKey, dir:
       case "ownStore": return it.ownStores.length;
       case "retailers": return it.retailers.length;
       case "blocker": return it.profile?.blocker?.toLowerCase() ?? null;
-      case "latestIngest": return time(it.latestIngestAt);
+      case "latestIngest": return time(it.latestIngestAt) ?? NEVER;
     }
   };
   if (sort !== "ownStore") return sortByKey(items, dir, key, (it) => it.name.toLowerCase());
