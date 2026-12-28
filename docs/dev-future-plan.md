@@ -240,6 +240,28 @@ the PR what changes for those callers.
 
 ## 7. For the owner
 
+**Owner decisions, 2026-12-28** (answers to the lists below; where a row says otherwise, this wins)
+
+- **Prod is the invited beta: every new feature off there. `dev` may show every new feature.**
+  The join happens after a good release to prod, with features off, and the owner then looks at
+  them one by one. The draft order is `docs/dev-future-join-plan.md`.
+- **Sources:** keep ingesting OPI, ILNP and Picture Polish, and bring in Clionadh. The owner knows
+  what their terms say (`docs/designs/brand-source-research.md`). Enabling Clionadh and recording
+  any permission stay the owner's steps in `/admin?tab=sources`; this track enables no source.
+- **Share links: off in the beta.** The owner sets `SHAREABLE_WISHLIST_ENABLED` and
+  `SHAREABLE_LOOKS_ENABLED` in the `prod` GitHub environment.
+- **Migration order at the join:** re-stamp, as recommended (okayed).
+- **`dev`'s header-based share routes:** remove after the join.
+- **The landing page's line about the Gap Map:** leave it for now.
+- **Permission emails:** the owner sends them. The list is in `brand-source-research.md`,
+  "Recommendation": groups 1 and 2 first (ILNP, KBShimmer; then Orly, Cracked Polish, Bee's Knees,
+  Lights Lacquer, Starrily, Rogue Lacquer, Swamp Gloss, China Glaze, Holo Taco).
+- **CI:** split the browser suite across runners (#1056, running).
+- **An iOS build:** the owner tests on a phone on 2026-12-28.
+- Still open: item 0 below (the data-loss fixes and the beta); the bottom bar on the beta path;
+  inventory mode, voice and sharing learned barcodes (explained to the owner, no answer needed
+  yet); which of the four designs to build.
+
 **Now**
 
 0. **Open, and yours: do the data-loss fixes go to the beta (`dev`) before the join?** The third
@@ -334,7 +356,7 @@ its PR; say so to change one)
 | 43 | Merge (#1032): typing a polish you own by brand and name adds bottles and keeps its details (`dev`'s rule); adding it by id, or naming it for the wishlist or destash list, leaves it alone and says so; "Add another bottle" adds one; a retry adds nothing unless it carries a scan that saved nothing | As merged |
 | 44 | Merge (#1032): Rapid Add has one undo story from three (`dev`'s saved-line undo, the automatic add's undo, the review's take-back): whichever comes first closes the others; none deletes a row with the user's notes, rating, price or photo | As merged |
 | 45 | Merge (#1032): `dev`'s look is the visual language; this line's bottom bar, safe areas, toasts at the bottom right and dialog focus are kept on every page, the beta's included; "star average" in words; `dev`'s footer on shared pages | As merged |
-| 46 | Merge (#1032): the landing page's "Not in the beta yet" list names the Gap Map, which is built on this line | Left; change at the join |
+| 46 | Merge (#1032): the landing page's "Not in the beta yet" list names the Gap Map, which is built on this line | **Owner, 2026-12-28: leave it for now** |
 | 47 | Writes (#1047): a polish that was owned before it was wishlisted goes back to owned with its stored count when the heart goes off, even months later (the toast names the count); a time limit is the alternative | As built |
 | 48 | Writes (#1047): a wishlist or archived polish that becomes owned starts at 1 bottle, whatever count it kept; the edit form shows 1 with a note, and a number typed there is taken as typed | As built |
 | 49 | Writes (#1047): a color a user picked is said to be "picked by you" (to others, "picked by a user"), never "from the brand", and a feed's color replaces it. The migration marks the colors of private polishes and of users' polishes now in the catalog whose color has no recorded source; a few of those an admin may have typed | As built |
