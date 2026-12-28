@@ -19,7 +19,7 @@ import {
 import { isOwnedPolish, localIsoDate } from "@/lib/status";
 import { useTheme } from "@/theme/theme";
 import { ColorField, Field, FinishField, FormInput, QuantityStepper, StarRating } from "./polish-form-fields";
-import { AppText, Button, Card, Chip } from "./ui";
+import { AppText, Button, Card, Chip, ErrorBanner } from "./ui";
 
 /**
  * "Edit details" sheet on the polish detail screen (web: the edit mode of `/polishes/new`):
@@ -35,6 +35,8 @@ export function EditDetailsSheet(props: {
   initialForm: PolishEditForm;
   /** Field errors to show on opening (e.g. the shade name of a rename the API refused). */
   initialErrors?: PolishEditErrors;
+  /** Why the last save of this draft did not work. */
+  failure?: string | null;
   onClose: () => void;
   /** Called with the validated patch; the screen saves it optimistically. */
   onSave: (patch: PolishUpdateRequest, form: PolishEditForm) => void;
@@ -47,7 +49,7 @@ export function EditDetailsSheet(props: {
   );
 }
 
-function SheetBody({ polish, initialForm, initialErrors, onClose, onSave }: Parameters<typeof EditDetailsSheet>[0]) {
+function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSave }: Parameters<typeof EditDetailsSheet>[0]) {
   const theme = useTheme();
   const [form, setForm] = useState<PolishEditForm>(initialForm);
   const [errors, setErrors] = useState<PolishEditErrors>(initialErrors ?? {});
@@ -108,6 +110,7 @@ function SheetBody({ polish, initialForm, initialErrors, onClose, onSave }: Para
           <Button title="Save" variant="brand" compact onPress={save} testID="edit-details-save" />
         </View>
         <ScrollView contentContainerStyle={{ padding: theme.spacing(4), gap: theme.spacing(4) }} keyboardShouldPersistTaps="handled">
+          {failure && <ErrorBanner message={failure} testID="edit-failure" />}
           {ownShade ? (
             <>
               <AppText variant="small" muted>

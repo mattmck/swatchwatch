@@ -18,7 +18,9 @@ import {
   type ManicureWearStat,
   type Polish,
 } from "swatchwatch-shared";
+import type { LostForGood, ManiDelete } from "./fresh-mani";
 import { localIsoDate } from "./status";
+import { placeNow } from "./status-change";
 
 export interface ManiEntry {
   shadeId: string;
@@ -173,6 +175,48 @@ export function maniUndoneText(stat: Pick<ManicureWearStat, "wearCount" | "tried
   return stat?.triedAt && !stat.wearCount && countsForWear(category) ? "Mani log undone. This polish still counts as tried." : "Mani log undone.";
 }
 
+/** The question before a mani that could not come back as it was is deleted. */
+export function deleteManiQuestion(wornOn: string, why: LostForGood, today: string = localIsoDate()): string {
+  const reason =
+    why.kind === "photo"
+      ? "Its photo is deleted with it, so this can't be undone."
+      : why.kind === "polish"
+        ? `${whatItIs(why.polish)}, so the mani can't be put back: this can't be undone.`
+        : "Whether it could be put back couldn't be checked, so you may not be able to undo this.";
+  return `${formatWornOn(wornOn, today)}. ${reason}`;
+}
+
+/** "OPI Big Apple Red is archived now, so it can't be logged as worn." An owned one that can't be is an accessory. */
+export function notLoggableText(polish: Pick<Polish, "brand" | "name" | "status">): string {
+  return `${whatItIs(polish)}, so it can't be logged as worn.`;
+}
+
+const whatItIs = (polish: Pick<Polish, "brand" | "name" | "status">) =>
+  `${polish.brand} ${polish.name} ${polish.status === "owned" ? "is marked as an accessory" : placeNow(polish.status)}`;
+
+const reasonOf = (error: unknown) => (error instanceof Error && error.message) || "Try again.";
+
+/** What the log says when a mani was not (or maybe not) deleted. */
+export function maniNotDeletedText(result: Extract<ManiDelete, { kind: "changed" | "kept" | "unclear" }>): string {
+  switch (result.kind) {
+    case "changed":
+      return "The mani wasn't deleted: it was changed somewhere else. Look at how it is now, then delete it if you still want to.";
+    case "kept":
+      return `The mani wasn't deleted. ${reasonOf(result.error)}`;
+    case "unclear":
+      return `The mani may not be deleted. ${reasonOf(result.error)}`;
+  }
+}
+
+/** An Undo that came too late: somebody, or another screen, had deleted the mani. */
+export const MANI_ALREADY_REMOVED = "That mani was already removed.";
+
+/** The same for the Undo of a one-tap log. */
+export function maniNotUndoneText(result: Extract<ManiDelete, { kind: "changed" | "kept" | "unclear" }>): string {
+  if (result.kind === "changed") return "That mani was changed since, so it wasn't undone. You can delete it in the mani log.";
+  return `The mani ${result.kind === "kept" ? "wasn't" : "may not be"} undone. ${reasonOf(result.error)}`;
+}
+
 /** The polish with the wear stats a mani write answered; without one for it, as it was. */
 export function withWearStat(polish: Polish, stats: readonly ManicureWearStat[]): Polish {
   const stat = stats.find((s) => s.shadeId === polish.id);
@@ -181,11 +225,18 @@ export function withWearStat(polish: Polish, stats: readonly ManicureWearStat[])
   return { ...next, isUntried: isUntriedInventory(next) };
 }
 
+/** A day inside a sentence: "today", "Fri, Oct 2", and with its year when that is another one. */
+function dayInWords(value: string, today: string): string {
+  const day = formatWornOn(value, today);
+  if (day === "Today" || day === "Yesterday") return day.toLowerCase();
+  return value.slice(0, 4) === today.slice(0, 4) ? day : `${day}, ${value.slice(0, 4)}`;
+}
+
 /** The polish screen's wear line. Only a polish that can be untried (not a coat or treatment) says so. */
 export function wearLine(polish: Pick<Polish, "status" | "wearCount" | "lastWornAt" | "triedAt" | "productCategory">, today: string = localIsoDate()): string {
   return [
     polish.wearCount ? `Worn ${polish.wearCount}×` : "Not worn yet",
-    ...(polish.lastWornAt ? [`last worn ${formatWornOn(polish.lastWornAt.slice(0, 10), today)}`] : []),
-    ...(polish.triedAt ? [`tried ${polish.triedAt.slice(0, 10)}`] : isUntriedInventory(polish) ? ["untried"] : []),
+    ...(polish.lastWornAt ? [`last worn ${dayInWords(polish.lastWornAt.slice(0, 10), today)}`] : []),
+    ...(polish.triedAt ? [`tried ${dayInWords(polish.triedAt.slice(0, 10), today)}`] : isUntriedInventory(polish) ? ["untried"] : []),
   ].join(" · ");
 }

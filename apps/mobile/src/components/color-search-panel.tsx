@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, SectionList, StyleSheet, View } from "react-native";
-import { COLOR_FAMILIES, COLOR_FAMILY_LABELS, describeHexColor, type ColorFamily, type Polish } from "swatchwatch-shared";
+import { COLOR_FAMILIES, COLOR_FAMILY_LABELS, type ColorFamily, type Polish } from "swatchwatch-shared";
 import { errorMessage, listColorPolishes, listOwnedColorPolishes } from "@/api/client";
 import {
   catalogColorQuery,
@@ -9,11 +9,13 @@ import {
   gradeLabel,
   HUE_STOPS,
   LIGHTNESS_STEPS,
+  matchesInOrder,
   pickerHex,
   rankByColor,
   toggleFamily,
   type ColorMatch,
 } from "@/lib/color-search";
+import { colorTitle, colorWords } from "@/lib/color-words";
 import { useRowChanges } from "@/lib/row-changes";
 import { keepShownExtras, replaceRow } from "@/lib/status-change";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
@@ -29,7 +31,7 @@ type HueChoice = number | "neutral";
 /** Mid-lightness names in wheel order ("coral", "teal"); two neighbors with one name get a number. */
 function hueName(choice: HueChoice): string {
   if (choice === "neutral") return "Neutral";
-  const names = HUE_STOPS.map((stop) => describeHexColor(pickerHex(stop, DEFAULT_LIGHTNESS_INDEX)));
+  const names = HUE_STOPS.map((stop) => colorWords(pickerHex(stop, DEFAULT_LIGHTNESS_INDEX)));
   const same = names.flatMap((name, i) => (name === names[choice] ? [i] : []));
   return same.length > 1 ? `${names[choice]} ${same.indexOf(choice) + 1}` : names[choice];
 }
@@ -58,11 +60,13 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
   const [families, setFamilies] = useState<ColorFamily[]>([]);
   const [scope, setScope] = useState<Scope>("collection");
   const [owned, setOwned] = useState<Polish[] | null>(null);
-  const [catalog, setCatalog] = useState<Polish[] | null>(null);
+  /** What the API ranked for `query` (color and families); rows for another query are not shown. */
+  const [catalogAnswer, setCatalogAnswer] = useState<{ query: string; rows: Polish[] } | null>(null);
   /** Request keys whose fetch has settled; loading = the current key has not settled yet. */
   const [ownedSettledKey, setOwnedSettledKey] = useState<string | null>(null);
   const [catalogSettledKey, setCatalogSettledKey] = useState<string | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [ownedError, setOwnedError] = useState<string | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
@@ -78,10 +82,8 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
     [seedHex, hue, lightness],
   );
 
-  const pickedName = describeHexColor(pickedHex);
-
   const applyChange = useCallback((id: string, next: Polish) => {
-    setCatalog((rows) => rows && replaceRow(rows, id, next));
+    setCatalogAnswer((now) => now && { ...now, rows: replaceRow(now.rows, id, next) });
     setOwned((rows) => {
       if (!rows) return rows;
       const shown = rows.find((r) => r.id === id);
@@ -100,10 +102,10 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
     load(listOwnedColorPolishes(fams), (rows) => {
       if (cancelled) return false;
       setOwned(rows);
-      setLoadError(null);
+      setOwnedError(null);
     })
       .catch((err: unknown) => {
-        if (!cancelled) setLoadError(errorMessage(err, "Couldn't load your collection."));
+        if (!cancelled) setOwnedError(errorMessage(err, "Couldn't load your collection."));
       })
       .finally(() => {
         if (!cancelled) setOwnedSettledKey(ownedRequestKey);
@@ -115,7 +117,9 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
 
   const ownedFallback = owned !== null && owned.length < COLLECTION_FALLBACK_MIN;
   const wantCatalog = scope === "catalog" || ownedFallback;
-  const catalogRequestKey = `${pickedHex}|${familyKey}#${reloadToken}`;
+  const catalogQuery = `${pickedHex}|${familyKey}`;
+  const catalogRequestKey = `${catalogQuery}#${reloadToken}`;
+  const catalog = catalogAnswer?.query === catalogQuery ? catalogAnswer.rows : null;
 
   // The catalog color polishes nearest the picked color, in the selected families if any
   // (debounced: tapping through hues should not fire a query per tap).
@@ -126,11 +130,11 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
       const fams = familyKey ? (familyKey.split(",") as ColorFamily[]) : [];
       load(listColorPolishes(catalogColorQuery(pickedHex, fams)), (res) => {
         if (cancelled) return false;
-        setCatalog(res.polishes);
-        setLoadError(null);
+        setCatalogAnswer({ query: catalogQuery, rows: res.polishes });
+        setCatalogError(null);
       })
         .catch((err: unknown) => {
-          if (!cancelled) setLoadError(errorMessage(err, "Couldn't load catalog shades."));
+          if (!cancelled) setCatalogError(errorMessage(err, "Couldn't load catalog shades."));
         })
         .finally(() => {
           if (!cancelled) setCatalogSettledKey(catalogRequestKey);
@@ -140,10 +144,11 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [wantCatalog, pickedHex, familyKey, catalogRequestKey, load]);
+  }, [wantCatalog, pickedHex, familyKey, catalogQuery, catalogRequestKey, load]);
 
   const loadingOwned = ownedSettledKey !== ownedRequestKey;
   const loadingCatalog = catalogSettledKey !== catalogRequestKey;
+  const loadError = ownedError ?? (wantCatalog ? catalogError : null);
   const error = actionError ?? loadError;
 
   const { pending, setStatus } = useSetPolishStatus(replace, setActionError);
@@ -152,12 +157,12 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
   const sections = useMemo<Section[]>(() => {
     const ownedMatches = owned ? rankByColor(owned, pickedHex) : [];
     if (scope === "catalog") {
-      return [{ key: "catalog", title: null, data: catalog ? rankByColor(catalog, pickedHex) : [] }];
+      return [{ key: "catalog", title: null, data: catalog ? matchesInOrder(catalog, pickedHex) : [] }];
     }
     const out: Section[] = [{ key: "collection", title: ownedFallback ? "My collection" : null, data: ownedMatches }];
     if (ownedFallback && catalog) {
       const ownedIds = new Set(ownedMatches.map((m) => m.polish.id));
-      const extra = rankByColor(
+      const extra = matchesInOrder(
         catalog.filter((p) => !ownedIds.has(p.id) && p.status !== "owned"),
         pickedHex,
       );
@@ -184,7 +189,7 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
         />
         <View style={{ flex: 1 }}>
           <AppText style={{ fontWeight: "600" }}>
-            {pickedName[0].toUpperCase() + pickedName.slice(1)}
+            {colorTitle(pickedHex)}
           </AppText>
           <AppText variant="tiny" muted>
             {seedHex ? "From a link · tap a color to change it" : "Pick a hue, then a shade"}
@@ -311,7 +316,8 @@ export function ColorSearchPanel({ initialHex }: { initialHex: string | null }) 
       )}
       ItemSeparatorComponent={() => <View style={{ height: 1, marginLeft: 84, backgroundColor: theme.colors.border }} />}
       ListEmptyComponent={
-        loading ? undefined : (
+        // After a failed load nobody knows whether there are any; the header says so, with Retry.
+        loading || loadError ? undefined : (
           <AppText muted style={{ padding: theme.spacing(4) }}>
             {families.length > 0 ? "Nothing in these color families yet." : "No color polishes to match yet."}
           </AppText>

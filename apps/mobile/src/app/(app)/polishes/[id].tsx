@@ -1,13 +1,14 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 import {
+  canBeInLook,
   canLogAsWorn,
   countsForWear,
-  describeHexColor,
   resolveDisplayHex,
   resolvePolishFinishes,
   resolveShownFinishes,
+  type Manicure,
   type Polish,
   type PolishUpdateRequest,
   type PolishDupesResponse,
@@ -17,7 +18,6 @@ import {
   errorMessage,
   getPolish,
   getPolishDupes,
-  undoManicure,
   updatePolish,
 } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
@@ -29,14 +29,18 @@ import { ColorDot, Swatch } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, Notice } from "@/components/ui";
 import { cacheWriter, readCache } from "@/lib/api-cache";
 import { formatBuyPriceLine } from "@/lib/buy-price";
-import { logWithOneTap } from "@/lib/quick-log";
+import { outcomeUnknown } from "@/lib/collection-writes";
+import { colorTitle } from "@/lib/color-words";
+import { logWithOneTap, undoLog } from "@/lib/quick-log";
 import { finishLabel } from "@/lib/finishes";
-import { maniUndoneText, wearLine, withWearStat } from "@/lib/mani";
+import { MANI_ALREADY_REMOVED, maniNotUndoneText, maniUndoneText, wearLine, withWearStat } from "@/lib/mani";
 import {
   applyEditPatch,
+  bottlesChangedMessage,
   defaultCurrency,
   formatPurchaseLine,
   initialEditForm,
+  isPatchSaved,
   isShadeIdentityTaken,
   SHADE_IDENTITY_TAKEN_MESSAGE,
   type PolishEditErrors,
@@ -50,10 +54,13 @@ import {
   statusActionsFor,
   type StatusAction,
 } from "@/lib/status";
+import { removalWarning } from "@/lib/off-wishlist";
+import { confirmDestructive } from "@/lib/pick-photo";
 import { useRowChanges } from "@/lib/row-changes";
 import { keepShownExtras } from "@/lib/status-change";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
-import { changeStatus } from "@/lib/use-polish-status";
+import { useIsMounted } from "@/lib/use-is-mounted";
+import { changePolish, changeStatus, takeOffWishlist } from "@/lib/use-polish-status";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -72,13 +79,18 @@ export default function PolishDetailScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   /** The mani the button logged, while it can be undone here. */
-  const [loggedMani, setLoggedMani] = useState<{ id: string; text: string } | null>(null);
+  const [loggedMani, setLoggedMani] = useState<{ mani: Manicure; text: string; undoable: boolean } | null>(null);
   const [dupes, setDupes] = useState<PolishDupesResponse | null>(null);
   const { user } = useAuth();
   const scope = user ? String(user.userId) : null;
   const show = useEntryPoints();
+  const isMounted = useIsMounted();
   const [editForm, setEditForm] = useState<PolishEditForm | null>(null);
   const [editErrors, setEditErrors] = useState<PolishEditErrors | undefined>(undefined);
+  /** Why the last save did not work, said in the reopened sheet: the page behind it is not seen. */
+  const [editFailure, setEditFailure] = useState<string | null>(null);
+  /** Bottle counts this screen sent without an answer: they may be saved. */
+  const unansweredCounts = useRef(new Set<number>());
 
   const { replace, load: loadRow } = useRowChanges(
     useCallback((changedId: string, next: Polish) => setPolish((now) => (now?.id === changedId ? keepShownExtras(next, now) : now)), []),
@@ -145,10 +157,14 @@ export default function PolishDetailScreen() {
     setActionError(null);
     setNotice(null);
     try {
-      const change = await changeStatus(polish, action.kind === "remove" ? null : action.status);
+      const change =
+        action.kind === "remove"
+          ? await takeOffWishlist(polish.id, (now, details) => confirmDestructive(`Remove ${now.name} from your wishlist?`, removalWarning(details), "Remove"))
+          : await changeStatus(polish, action.status);
       if (change.kind === "cancelled") return;
       replace(polish.id, change.polish);
       if (change.kind === "outdated") setActionError(change.message);
+      else if (change.kind === "archived") setNotice("Off your wishlist. It is in Archived, with everything on it.");
       else setNotice(action.kind === "remove" ? "Removed from your wishlist." : statusNotice(action.status));
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't update this polish."));
@@ -162,6 +178,8 @@ export default function PolishDetailScreen() {
     if (!polish) return;
     const lastUsed = scope ? (await readCache<string>(scope, LAST_CURRENCY_KEY))?.data : null;
     const locale = Intl.DateTimeFormat().resolvedOptions().locale;
+    setEditErrors(undefined);
+    setEditFailure(null);
     setEditForm(initialEditForm(polish, defaultCurrency({ existing: polish.purchaseCurrency, lastUsed, locale })));
   }
 
@@ -173,11 +191,29 @@ export default function PolishDetailScreen() {
     setBusy("edit");
     setEditForm(null);
     setEditErrors(undefined);
+    setEditFailure(null);
     setPolish(applyEditPatch(before, patch));
     setActionError(null);
     setNotice(null);
-    updatePolish(before.id, patch)
-      .then((updated) => {
+    const { quantity } = patch;
+    let bottlesChanged = false;
+    changePolish(before.id, (now) => {
+      if (now.status === before.status && isPatchSaved(now, patch)) return { kind: "nothing" };
+      const count = now.quantity ?? 1;
+      // The count typed here was meant to replace the one on screen, or one that an earlier try of this
+      // form saved without an answer; not one set elsewhere since.
+      const known = count === (before.quantity ?? 1) || count === quantity || unansweredCounts.current.has(count);
+      bottlesChanged = quantity !== undefined && (now.status !== before.status || !known);
+      return bottlesChanged ? { kind: "nothing" } : { kind: "write", patch };
+    })
+      .then(({ polish: updated }) => {
+        if (bottlesChanged) {
+          setPolish(keepShownExtras(updated, before));
+          setEditFailure(bottlesChangedMessage(updated));
+          setEditForm(form);
+          return;
+        }
+        unansweredCounts.current.clear();
         setPolish(updated.id === before.id ? keepShownExtras(updated, before) : updated);
         setNotice("Details saved.");
         // Renaming a private shade resolves it by its new identity, which can be another shade.
@@ -185,12 +221,13 @@ export default function PolishDetailScreen() {
         if (patch.purchaseCurrency && scope) void save(scope, LAST_CURRENCY_KEY, patch.purchaseCurrency);
       })
       .catch((err: unknown) => {
+        if (quantity !== undefined && outcomeUnknown(err)) unansweredCounts.current.add(quantity);
         setPolish(before);
         if (isShadeIdentityTaken(err)) {
           // The rename collides with another shade: keep the draft and flag the name.
           setEditErrors({ name: SHADE_IDENTITY_TAKEN_MESSAGE });
         } else {
-          setActionError(errorMessage(err, "Couldn't save your changes."));
+          setEditFailure(errorMessage(err, "Couldn't save your changes."));
         }
         setEditForm(form);
       })
@@ -216,7 +253,7 @@ export default function PolishDetailScreen() {
     setBusy("mani");
     setActionError(null);
     try {
-      const { logged, isRepeat } = await logWithOneTap({
+      const { logged, isRepeat, undoable } = await logWithOneTap({
         wornOn: localIsoDate(),
         polishes: [{ shadeId: polish.id, role: quickLogRole(finishes) }],
       });
@@ -224,7 +261,8 @@ export default function PolishDetailScreen() {
       replace(polish.id, withWearStat(polish, logged.wearStats));
       setNotice(null);
       setLoggedMani({
-        id: logged.id,
+        mani: logged,
+        undoable,
         text: `${isRepeat ? "Already in today's log" : "Logged today's mani"}${stat ? ` · worn ${stat.wearCount}×` : ""}.`,
       });
     } catch (err) {
@@ -238,16 +276,18 @@ export default function PolishDetailScreen() {
     if (!loggedMani) return;
     setBusy("undo");
     setActionError(null);
-    try {
-      const undone = await undoManicure(loggedMani.id);
+    const result = await undoLog(loggedMani.mani);
+    if (!isMounted()) return;
+    if (result.kind === "deleted" || result.kind === "gone") {
+      const stats = result.kind === "deleted" ? (result.wearStats ?? []) : [];
       setLoggedMani(null);
-      setNotice(maniUndoneText(undone?.wearStats.find((s) => s.shadeId === polish?.id), polish?.productCategory));
+      setNotice(result.kind === "gone" ? MANI_ALREADY_REMOVED : maniUndoneText(stats.find((s) => s.shadeId === polish?.id), polish?.productCategory));
       await load();
-    } catch (err) {
-      setActionError(errorMessage(err, "Couldn't undo the log."));
-    } finally {
-      setBusy(null);
+    } else if (result.kind !== "cancelled") {
+      setActionError(maniNotUndoneText(result));
+      if (result.kind === "changed") setLoggedMani({ ...loggedMani, undoable: false });
     }
+    setBusy(null);
   }
 
   return (
@@ -294,7 +334,9 @@ export default function PolishDetailScreen() {
                 <View style={{ flex: 1 }}>
                   <Notice message={loggedMani.text} testID="mani-logged" />
                 </View>
-                <Button title="Undo" accessibilityLabel="Undo logging today's mani" variant="outline" compact loading={busy === "undo"} disabled={busy !== null} onPress={() => void undoTodaysMani()} />
+                {loggedMani.undoable && (
+                  <Button title="Undo" accessibilityLabel="Undo logging today's mani" variant="outline" compact loading={busy === "undo"} disabled={busy !== null} onPress={() => void undoTodaysMani()} />
+                )}
               </View>
             ) : (
               <Button title="Log today's mani" variant="brand" loading={busy === "mani"} disabled={busy !== null} onPress={() => void logTodaysMani()} />
@@ -382,6 +424,10 @@ export default function PolishDetailScreen() {
 
         <GoesWith polish={polish} />
 
+        {show.polishLooks && canBeInLook(polish) && (
+          <Button title="Looks with this polish" variant="outline" onPress={() => router.push({ pathname: "/looks", params: { with: polish.id } })} testID="polish-looks" />
+        )}
+
         <Card>
           <AppText variant="label" muted>
             Finishes
@@ -405,9 +451,9 @@ export default function PolishDetailScreen() {
           <AppText variant="label" muted>
             Color
           </AppText>
-          <HexRow label="Vendor" hex={polish.vendorHex} />
-          <HexRow label="AI detected" hex={polish.detectedHex} />
-          <HexRow label="From name" hex={polish.nameHex} />
+          <HexRow source={polish.ownSubmitted ? "picked by you" : "from the brand"} hex={polish.vendorHex} />
+          <HexRow source="read from a picture" hex={polish.detectedHex} />
+          <HexRow source="guessed from the name" hex={polish.nameHex} />
         </Card>
 
         {Boolean(polish.buyUrl) && (
@@ -421,7 +467,7 @@ export default function PolishDetailScreen() {
           </View>
         )}
       </ScrollView>
-      {editForm && <EditDetailsSheet visible polish={polish} initialForm={editForm} initialErrors={editErrors} onClose={() => setEditForm(null)} onSave={saveEdit} />}
+      {editForm && <EditDetailsSheet visible polish={polish} initialForm={editForm} initialErrors={editErrors} failure={editFailure} onClose={() => setEditForm(null)} onSave={saveEdit} />}
     </>
   );
 }
@@ -439,14 +485,15 @@ function statusNotice(status: PolishStatus): string {
   }
 }
 
-function HexRow({ label, hex }: { label: string; hex?: string }) {
+/** "Dark blue, from the brand": the color in words and where it comes from, as on the web. */
+function HexRow({ source, hex }: { source: string; hex?: string }) {
   const theme = useTheme();
   if (!hex) return null;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
       <ColorDot hex={hex} size={18} />
       <AppText variant="small" style={{ flex: 1 }}>
-        {label}: {describeHexColor(hex)}
+        {colorTitle(hex)}, {source}
       </AppText>
       <AppText variant="small" muted selectable style={{ fontVariant: ["tabular-nums"] }}>
         {hex.toUpperCase()}

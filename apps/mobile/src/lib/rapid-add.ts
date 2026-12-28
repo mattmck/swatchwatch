@@ -300,6 +300,8 @@ export interface OwnedVerdict {
   kind: "owned";
   candidate: CaptureCheckCandidate;
   quantity: number;
+  /** ♡ was tapped on it: it was not moved there. */
+  keptFromWishlist?: boolean;
 }
 
 /** It's on your wishlist: offer "I bought it". */
@@ -349,6 +351,8 @@ export interface AddedVerdict {
   status: "owned" | "wishlist";
   /** Bottles owned after the action (owned only). */
   quantity?: number;
+  /** The count went up on a polish that was owned already. */
+  anotherBottle?: boolean;
 }
 
 export type RapidAddVerdict =

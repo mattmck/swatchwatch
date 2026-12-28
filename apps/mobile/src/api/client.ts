@@ -30,6 +30,7 @@ import {
   type FeatureFlagsResponse,
   type FinishTypeListResponse,
   type GapSquaresResponse,
+  type Manicure,
   type ManicureCreateRequest,
   type ManicureDeleteResponse,
   type ManicureFilters,
@@ -41,6 +42,7 @@ import {
   type NailPhotoUploadRequest,
   type Polish,
   type PolishCreateRequest,
+  type PolishCreateResponse,
   type PolishDupesResponse,
   type PolishFilters,
   type PolishImageMatchRequest,
@@ -50,6 +52,7 @@ import {
   type PolishUpdateRequest,
   type SavedLook,
   type SavedLookInput,
+  type SavedLookRenameRequest,
   type LookShareListResponse,
   type SavedLookListResponse,
 } from "swatchwatch-shared";
@@ -239,10 +242,11 @@ export function getPolish(id: string | number): Promise<Polish> {
 
 /**
  * `POST /api/polishes`: the manual add form. Creates (or matches by brand + name) the shade and
- * the caller's inventory row; a `barcode` is remembered for the caller only (#21).
+ * the caller's inventory row; a `barcode` is remembered for the caller only (#21). `saved` says what
+ * was done: read it with `savedOf` before saying anything about bottles.
  */
-export function createPolish(data: PolishCreateRequest): Promise<Polish> {
-  return collectionWrite(apiRequest<Polish>("/polishes", { method: "POST", body: data }), { polish: (p) => p });
+export function createPolish(data: PolishCreateRequest): Promise<PolishCreateResponse> {
+  return collectionWrite(apiRequest<PolishCreateResponse>("/polishes", { method: "POST", body: data }), { polish: (p) => p });
 }
 
 /** Server feature flags (`GET /api/config/flags`, anonymous: no auth header). */
@@ -275,9 +279,13 @@ export function updatePolish(id: string | number, data: PolishUpdateRequest): Pr
   });
 }
 
-/** Remove the caller's inventory row (used to take a polish off the wishlist). */
-export function deletePolish(id: string | number): Promise<{ message: string; id: number }> {
-  return collectionWrite(apiRequest(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE" }));
+/**
+ * Remove the caller's inventory row, with everything on it. Only `takeOffWishlist`
+ * (`lib/use-polish-status.ts`) calls it. `how` is for the API of #1039, which then keeps what is the
+ * user's own unless they `confirmed`; an API before it ignores the body.
+ */
+export function deletePolish(id: string | number, how?: { offWishlist: true } | { confirmed: true }): Promise<{ message: string; id: number }> {
+  return collectionWrite(apiRequest(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE", body: how }));
 }
 
 /** Owned near-dupes of a shade (#265). */
@@ -314,6 +322,11 @@ export function listManicures(filters: ManicureFilters = {}): Promise<ManicureLi
   );
 }
 
+/** One mani as it is now (`GET /api/manicures/{id}`). */
+export function getManicure(id: string | number): Promise<Manicure> {
+  return apiRequest<Manicure>(`/manicures/${encodeURIComponent(String(id))}`);
+}
+
 /** Log a mani. Screens go through `lib/log-mani.ts`, which keeps the `clientRequestId` across retries. */
 export function createManicure(data: ManicureCreateRequest): Promise<ManicureMutationResponse> {
   return collectionWrite(apiRequest<ManicureMutationResponse>("/manicures", { method: "POST", body: data }), { manis: true });
@@ -326,16 +339,7 @@ export function updateManicure(id: string | number, data: ManicureUpdateRequest)
   });
 }
 
-/** Delete a mani; one that is already gone (an earlier try whose answer was lost) resolves to null. */
-export async function undoManicure(id: string | number): Promise<ManicureDeleteResponse | null> {
-  try {
-    return await deleteManicure(id);
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return null;
-    throw error;
-  }
-}
-
+/** Delete a mani. Screens go through `lib/quick-log.ts`, which reads it first and says what can be undone. */
 export function deleteManicure(id: string | number): Promise<ManicureDeleteResponse> {
   return collectionWrite(apiRequest<ManicureDeleteResponse>(`/manicures/${encodeURIComponent(String(id))}`, { method: "DELETE" }), {
     manis: true,
@@ -355,6 +359,11 @@ export function saveLook(look: SavedLookInput): Promise<SavedLook> {
     method: "POST",
     body: { id: look.id, templateId: look.templateId, name: look.name, vibe: look.vibe, steps: look.steps },
   });
+}
+
+/** Name a saved look (`PATCH /api/looks`). Its key, and so its share link, stays; the name is never on the public page. */
+export function renameSavedLook(id: string, name: string): Promise<SavedLook> {
+  return apiRequest<SavedLook>("/looks", { method: "PATCH", body: { id, name } satisfies SavedLookRenameRequest });
 }
 
 /** Delete a saved look by its look key (`DELETE /api/looks?key=`). A 404 (already gone) resolves. */
