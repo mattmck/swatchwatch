@@ -1,0 +1,110 @@
+/**
+ * Shops found readable in the December 2026 survey (docs/source-survey-2026-12.md): what each filter
+ * and name parser makes of the shop's own products (trimmed fixtures), and that every row is
+ * registered disabled and pending. A product maps to "name | stored category", or to null when dropped.
+ */
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { resolve } = require("node:path");
+
+const { gateShopifyProduct, resolveBrandStoreVendor, SHOPIFY_SOURCES_PENDING_APPROVAL, SHOPIFY_SOURCE_BASE_URLS } = require("../dist/lib/connectors/shopify-generic");
+const { shopifyStoreShadeName } = require("../dist/lib/connectors/shopify-title");
+const { CONNECTOR_SOURCES_PENDING_APPROVAL, protocolOf } = require("../dist/lib/connectors/registry");
+const { buildWooStoreRecord, gateWooStoreProduct } = require("../dist/lib/connectors/woocommerce-store");
+const { classifyProductCategory } = require("../dist/lib/product-category");
+const { readSourceSettings } = require("../dist/lib/source-settings");
+
+const read = (path) => readFileSync(resolve(__dirname, path), "utf8");
+const SEED = read("../../../docs/seed_data_sources.sql");
+
+const SHOPS = {
+  PiColorsShopify: {
+    brand: "PI Colors",
+    fixture: "pi-colors-products.json",
+    migration: "20261228211000000_add-pi-colors-source.sql",
+    products: {
+      "Yeeted Love.000": "Yeeted Love.000 | color",
+      "Wulfenite.400": "Wulfenite.400 | topper",
+      "Fête.500": "Fête.500 | color",
+      "Moonstone Blue": "Moonstone Blue | color",
+      "Ionosphere.064 White Nail Polish": "Ionosphere.064 | color",
+      "ToW.001 Taupe Nail Polish": "ToW.001 | color",
+      "Diamond Blast.401 Silver Holographic Glitter Nail Polish Topper": "Diamond Blast.401 | topper",
+      "It Was Agatha All Along Purple Nail Polish": "It Was Agatha All Along | color",
+      "Cu(II).000 Green Nail Polish": "Cu(II).000 | color",
+      "Tenrai": "Tenrai | color",
+      "Cuticle Oil Unscented": "Cuticle Oil Unscented | treatment",
+      "Peach Blossom Whipped Sugar Scrub": null,
+      "Aurora Dust Artisan Soap Bar": null,
+      "Mystery Polish - 1 Bottle": null,
+      "Strawberry Puff Bubble Scoops": null,
+      "Gift Card": null,
+    },
+  },
+};
+
+function rowOf(sql, source) {
+  const start = sql.indexOf(`'${source}',`);
+  assert.notEqual(start, -1, `${source} missing`);
+  const row = sql.slice(start, sql.indexOf("::jsonb", start));
+  return { row, metadata: JSON.parse(row.slice(row.indexOf("'{") + 1, row.lastIndexOf("}'") + 1).replaceAll("''", "'")) };
+}
+
+/** The shade name and the category materialization stores for it, or null when the gate drops the product. */
+function readProduct(source, product, settings) {
+  if (protocolOf(source) === "WooCommerce") {
+    const gate = gateWooStoreProduct(product, source, settings);
+    if (!gate.accept) return null;
+    const { name, rawTitle, productType, tags } = buildWooStoreRecord(gate.gated, settings).normalized;
+    return `${name} | ${classifyProductCategory({ shadeName: name, products: [{ title: rawTitle, productType, tags }] }).category}`;
+  }
+  if (!gateShopifyProduct(product, source, settings).accept) return null;
+  const name = shopifyStoreShadeName(source, product) ?? product.title;
+  const listing = { title: product.title, productType: product.product_type, tags: product.tags };
+  return `${name} | ${classifyProductCategory({ shadeName: name, products: [listing] }).category}`;
+}
+
+for (const [source, shop] of Object.entries(SHOPS)) {
+  describe(source, () => {
+    const { row, metadata } = rowOf(SEED, source);
+    const { products } = JSON.parse(read(`fixtures/${shop.fixture}`));
+
+    it("keeps single polishes under their own name and drops the rest", () => {
+      const settings = readSourceSettings(metadata, source);
+      const actual = products.map((product) => [product.title ?? product.name, readProduct(source, product, settings)]);
+      assert.deepEqual(Object.fromEntries(actual), shop.products);
+    });
+
+    it("files every kept product under one brand", () => {
+      if (protocolOf(source) === "WooCommerce") return assert.equal(metadata.brand, shop.brand);
+      for (const { vendor, title } of products) {
+        if (shop.products[title] === null) continue;
+        assert.equal(resolveBrandStoreVendor(vendor, metadata.vendorAliases, "wrong"), shop.brand, title);
+      }
+    });
+
+    it("is registered disabled and pending, without a store OK, the same in the seed and the migration", () => {
+      const woo = protocolOf(source) === "WooCommerce";
+      assert.equal((woo ? CONNECTOR_SOURCES_PENDING_APPROVAL : SHOPIFY_SOURCES_PENDING_APPROVAL).has(source), true);
+      if (!woo) assert.ok(row.includes(`'${SHOPIFY_SOURCE_BASE_URLS[source]}'`));
+      assert.match(row, /,\s*false,\s*'\{/);
+      assert.equal(metadata.pendingApproval, true);
+      for (const key of ["permission", "imagesPermitted", "blocked"]) assert.equal(key in metadata, false, key);
+      const [up, down] = read(`../migrations/${shop.migration}`).split("-- Down Migration");
+      const id = shop.migration.split("_")[0];
+      assert.doesNotMatch(up, /enabled\s*=\s*true|DO UPDATE/);
+      if (shop.updatesRow) {
+        const note = /\|\| '( Update (?:[^']|'')*)'/.exec(up)[1].replaceAll("''", "'");
+        assert.ok(metadata.notes.endsWith(note));
+        assert.match(up, /AND NOT enabled;/);
+      } else {
+        const { insertedByMigration, ...inserted } = rowOf(up, source).metadata;
+        assert.equal(insertedByMigration, id);
+        assert.deepEqual(inserted, metadata);
+        assert.match(up, /ON CONFLICT \(name\) DO NOTHING/);
+      }
+      assert.ok(down.includes(`'${id}'`), "the Down touches only this migration's row");
+    });
+  });
+}

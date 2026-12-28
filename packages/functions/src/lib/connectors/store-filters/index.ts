@@ -25,6 +25,7 @@ import { isPotionPolishPolish } from "./potion-polish.js";
 import { isStellaChromaPolish } from "./stella-chroma.js";
 import { isSweetAndSourPolish } from "./sweet-and-sour.js";
 import { isSwampGlossPolish } from "./swamp-gloss.js";
+import { isPiColorsPolish } from "./pi-colors.js";
 import { UNTYPED_SHOP_FILTERS } from "./untyped-shops.js";
 import { isWetNWildPolish } from "./wet-n-wild.js";
 import type { SourceSettings } from "../../source-settings.js";
@@ -78,6 +79,7 @@ export const SHOPIFY_STORE_PRODUCT_FILTERS: Readonly<Record<string, StoreProduct
   GlamPolishShopify: isGlamPolishPolish,
   // Eight stores with untyped polishes (Loud Babbs, Lights Lacquer, Moon Shine Mani, …).
   ...UNTYPED_SHOP_FILTERS,
+  PiColorsShopify: isPiColorsPolish,
 };
 
 /** The store filter's verdict for `product`, or null when `source` has none. */

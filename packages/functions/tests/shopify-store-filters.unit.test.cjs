@@ -425,6 +425,7 @@ describe("store-filters — shopifyStoreProductVerdict", () => {
       "PahlishShopify",
       "PaintedPolishBigCartel",
       "PenelopeLuzShopify",
+      "PiColorsShopify",
       "PicturePolishWooCommerce",
       "PiggyPaintShopify",
       "PolishPickupShopify",
