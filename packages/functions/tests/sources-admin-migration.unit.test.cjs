@@ -16,7 +16,7 @@ const UP = MIGRATION.split("-- Down Migration")[0];
 const MIGRATIONS = path.join(__dirname, "../migrations");
 const upOf = (file) => fs.readFileSync(path.join(MIGRATIONS, file), "utf8").split("-- Down Migration")[0];
 // `dev` and `dev-future` each rewrote the audit CHECK; this one puts their lists together (#1100).
-const AUDIT_UNION = "20261228221000000_audit-actions-union.sql";
+const AUDIT_UNION = "20261228224500000_audit-actions-union.sql";
 const SCHEMA = fs.readFileSync(path.join(__dirname, "../../../docs/schema.sql"), "utf8");
 
 /** Quoted strings inside `CHECK (<column> IN (...))` of the named constraint or column. */

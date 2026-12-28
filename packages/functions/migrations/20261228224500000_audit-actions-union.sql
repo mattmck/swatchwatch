@@ -1,6 +1,6 @@
 -- Up Migration
 
--- 20261228221000000_audit-actions-union.sql
+-- 20261228224500000_audit-actions-union.sql
 -- One list of admin_audit_event actions for the `dev` and `dev-future` lines (#1100).
 --
 -- Both lines rewrote admin_audit_event_action_check from the same 15 actions and neither knew of the

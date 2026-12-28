@@ -1,6 +1,6 @@
 # `dev` merged into `dev-future`, the second time
 
-- ✅ Merge of `origin/dev` up to `398ef2ae` into `dev-future` (#1100, PR #1103, 2026-12-28). 22 commits, in three merges because `dev` moved twice: the port of the data-loss fixes (#1086), the admin Settings tab (#1093, #1096), accounts only on request (#1087), new catalog sources and blocked marks, sortable job runs and bulk source actions, deploy credentials read from Azure, the browser suite split across runners (#1098). 42 files conflicted, and 6 more in the last merge. The first merge: `1030-merge-dev.md`.
+- ✅ Merge of `origin/dev` up to `7cb3f014` into `dev-future` (#1100, PR #1103, 2026-12-28). 24 commits, in four merges because `dev` kept moving: the port of the data-loss fixes (#1086), the admin Settings tab (#1093, #1096), accounts only on request (#1087), new catalog sources and blocked marks, sortable job runs and bulk source actions, deploy credentials read from Azure, the browser suite split across runners (#1098). 42 files conflicted, and 6 more with #1098. The first merge: `1030-merge-dev.md`.
 
 ## What both lines had changed, and the one rule now
 
@@ -16,7 +16,7 @@
 
 **2. The Settings tab** stands after Configuration; Barcodes, Features and Trends stay.
 
-- **Audit actions:** migration `20261228221000000_audit-actions-union.sql`, see below.
+- **Audit actions:** migration `20261228224500000_audit-actions-union.sql`, see below.
 - **The `FEATURE_*_ENABLED` force flags are not on the Settings tab** (test `settings-admin.unit.test.cjs`). A feature has one switch, on the Features tab, with an audience. A second one would beat it and could not switch the feature off.
 - **Queries:** `withCors` reads the setting overrides at most every 30 s per instance, and only in the running app; the feature rows are read by the flags route alone, at most every 10 s. No request reads both twice.
 
@@ -38,12 +38,12 @@ Deploys still start from `dev` and `main` only.
 
 ## Migrations
 
-`20261228221000000_audit-actions-union.sql` sets `admin_audit_event_action_check` to all 22 actions. Each line had rewritten the same list without the other's: after the merged chain without it, a switch on the Features tab or a barcode correction could not be recorded. It is stamped after everything on both lines on that day and has to stay after the three that rewrite the list. Its Down goes back to the 17 of `dev` and deletes the rows of `dev-future`'s actions, as that line's own Down sections do.
+`20261228224500000_audit-actions-union.sql` sets `admin_audit_event_action_check` to all 22 actions. Each line had rewritten the same list without the other's: after the merged chain without it, a switch on the Features tab or a barcode correction could not be recorded. It is stamped after everything on both lines and before #1083 (23:00), and has to stay after the three that rewrite the list. Its Down goes back to the 17 of `dev` and deletes the rows of `dev-future`'s actions, as that line's own Down sections do. Going down further, past `dev`'s, leaves the 15 from before both lines: there the Features tab and barcode corrections cannot be recorded until the chain has run up again.
 
 | Database | What happens |
 |---|---|
-| Empty | The chain of 112 runs up, down 15 and up again; the schema is the same after it |
-| `dev-future`'s chain, no admin changes recorded | `npm run migrate` runs the twelve new ones in order. Nothing is out of order |
+| Empty | The chain of 114 runs up, down 15 and up again; the schema is the same after it |
+| `dev-future`'s chain, no admin changes recorded | `npm run migrate` runs the fourteen new ones in order. Nothing is out of order |
 | `dev-future`'s chain, **with `feature_flag.update` or `barcode.*` rows** | **Stops** at `20261228220000000_runtime-setting-overrides`: "check constraint … is violated by some row". No later migration can help. Make a new database, or use the lines below |
 | `setting.*` rows while the union migration runs | Runs, and all 22 actions can be written after it |
 
@@ -72,7 +72,7 @@ Merge this before the multi-color thermals (#1083): its two migrations are stamp
 
 ## Verified
 
-- Type check, lint, the build; unit tests of all packages (shared 456, functions 5,185 before the last three sources, web 1,674, mobile 650); the API suites, 288 passed and one skipped as before, on a database built from the merged chain, with CI's placeholder AI settings and `AI_REPLAY_MODE=replay`.
+- Type check, lint, the build; unit tests of all packages (shared 456, functions 5,210, web 1,674, mobile 650); the API suites, 288 passed and one skipped as before, on a database built from the merged chain, with CI's placeholder AI settings and `AI_REPLAY_MODE=replay`.
 - The whole browser suite on the static export: 714 passed, 8 skipped (cases for one screen size), 2 failed: the double message in Photo Match, which was the app, and the + after a failed Add, which was the test. Both pass now.
 - By hand at 375 × 812 and 1280 × 800, each row read back: a polish with 3 bottles, a note and a rating archived and undone (owned, 3, no event left); archived, ♡ on, ♡ off (archived, 3, note and rating); an old row's ♡ off on a polish bought elsewhere (nothing written, and said); an old write (409); a plain `DELETE` with and without details (409, both texts).
 - All 13 admin tabs as an admin, without a failed request or sideways scroll; as a plain user the page says that it is for admins. A limit changed on the Settings tab and put back; two sources ticked, the bulk question closed with Back, nothing run. One page of each hidden feature.

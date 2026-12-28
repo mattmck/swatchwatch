@@ -35,6 +35,11 @@
  * (`metadata.redirectedOutOfScope`, one log line per URL); a destination robots.txt disallows
  * is handled like a disallowed page; one more hop than allowed is a failed attempt. The page's
  * content is stored under its original (sitemap) URL.
+ *
+ * A source with a page parser (`page-parsers/`, keyed by source name) reads its pages with that
+ * instead of the first JSON-LD `Product`. A parser may return several shades per page (Revlon lists
+ * a whole line on one page); each becomes its own record, identified by the shop's number for it, and
+ * a shade that several pages list is kept once.
  */
 
 import { XMLParser } from "fast-xml-parser";
@@ -47,6 +52,7 @@ import { isPathDisallowed } from "../robots.js";
 import { readTextCapped, SOURCE_FEED_MAX_BYTES, SOURCE_PAGE_MAX_BYTES } from "../source-fetch.js";
 import type { SourceSettings } from "../source-settings.js";
 import { isRetailerSetSegment, parseConnectorTitle, type RetailerTitle } from "./retailer-title.js";
+import { pageParserFor, type PageParser, type PageShade } from "./page-parsers/index.js";
 import { resolveConnectorBrand } from "./shopify-generic.js";
 import {
   ConnectorCatalogCache,
@@ -147,8 +153,11 @@ export interface SitemapCrawlCheckpoint {
   };
   /** Product page URLs matching a prefix, deduped, in sitemap order. */
   urls: Array<{ url: string; lastmod: string | null }>;
-  /** Fetched pages: the page's JSON-LD Product, or null (gone, or no Product on it). */
-  pages: Record<string, JsonLdProduct | null>;
+  /**
+   * Fetched pages: the page's JSON-LD Product (a list of shades from a page parser), or null (gone,
+   * or nothing for sale on it).
+   */
+  pages: Record<string, JsonLdProduct | PageShade[] | null>;
   /** Pulls in which a page was tried and not answered (cleared once it is answered or fails). */
   attempts: Record<string, number>;
   /**
@@ -219,7 +228,7 @@ export function readCrawlCheckpoint(value: unknown): SitemapCrawlCheckpoint {
         ? [{ url: entry.url, lastmod: typeof entry.lastmod === "string" ? entry.lastmod : null }]
         : []
     ),
-    pages: value.pages as Record<string, JsonLdProduct | null>,
+    pages: value.pages as SitemapCrawlCheckpoint["pages"],
     attempts: isRecord(value.attempts)
       ? Object.fromEntries(
           Object.entries(value.attempts).filter((entry): entry is [string, number] => typeof entry[1] === "number")
@@ -407,6 +416,8 @@ interface GatedPage {
   shadeName: string;
   productLine: string | null;
   listing: RetailerTitle | null;
+  /** Set when a page parser read the shade. */
+  shade?: PageShade;
 }
 
 type GateOutcome = { accept: true; gated: GatedPage } | { accept: false; vendorless?: true };
@@ -419,7 +430,7 @@ type GateOutcome = { accept: true; gated: GatedPage } | { accept: false; vendorl
  * drops a title ending in a set word or one `parseRetailerTitle` reads as a set).
  */
 export function gateCrawledPage(
-  page: { url: string; lastmod: string | null; product: JsonLdProduct },
+  page: { url: string; lastmod: string | null; product: JsonLdProduct; shade?: PageShade },
   settings: SourceSettings,
   prefixes: readonly string[]
 ): GateOutcome {
@@ -431,7 +442,10 @@ export function gateCrawledPage(
   // Enterprise titles may carry the line ("OPI Nail Lacquer - Big Apple Red"): the parser strips
   // the brand and line in brand mode too, when the title starts with the brand or a line word
   // (`parseBrandStoreTitle`). Without one, the matching URL prefix names the line.
-  const listing = parseConnectorTitle(title, brand, settings.kind, brandOf(page.product));
+  // A page parser has already told name, line and number apart.
+  const listing: RetailerTitle | null = page.shade
+    ? { shadeName: page.shade.name, productLine: page.shade.productLine, vendorCode: page.shade.vendorCode, isSet: false }
+    : parseConnectorTitle(title, brand, settings.kind, brandOf(page.product));
   const prefix = prefixes.find((candidate) => page.url.startsWith(candidate));
   const productLine = listing?.productLine ?? (prefix ? lineFromPrefix(prefix) : null);
   // Every crawled URL matched a configured product prefix, and the prefixes name polish lines
@@ -463,8 +477,8 @@ export interface CrawledRecordResult {
 
 /** The connector record for a page `gateCrawledPage` accepted. */
 export function buildCrawledRecord(gated: GatedPage, settings: SourceSettings): CrawledRecordResult {
-  const { product, url, title, brand, category, shadeName, productLine, listing } = gated;
-  const externalId = urlPath(url);
+  const { product, url, title, brand, category, shadeName, productLine, listing, shade } = gated;
+  const externalId = shade?.id ?? urlPath(url);
   const gtinRaw = product.gtin ?? product.gtin13 ?? product.gtin12 ?? product.gtin14;
   const gtin = normalizeGtin(typeof gtinRaw === "number" ? String(gtinRaw) : gtinRaw);
   const imageUrls = jsonLdImageUrls(product.image);
@@ -493,17 +507,19 @@ export function buildCrawledRecord(gated: GatedPage, settings: SourceSettings): 
         tags: [],
         finishes: [],
         collections: [],
-        descriptors: normalizeDescriptors([productLine]),
+        descriptors: normalizeDescriptors([productLine, ...(shade?.descriptors ?? [])]),
         descriptionText: htmlToPlainText(text(product.description), PRODUCT_DESCRIPTION_MAX_CHARS),
         imageUrls,
         primaryImageUrl: imageUrls[0] ?? null,
         // The crawled URL: it matched a configured prefix on the sitemap's origin; the JSON-LD
-        // `url` is page content and is not trusted as a link.
-        productUrl: url,
+        // `url` is page content and is not trusted as a link. A page parser's address is used only
+        // when it is on the same shop.
+        productUrl: shade?.url && originOf(shade.url) === originOf(url) ? shade.url : url,
         price: price && currency ? price : null,
         currency: price && currency ? currency : null,
         available: parseJsonLdAvailability(offer?.availability),
         kind: settings.kind,
+        ...(shade?.hex ? { vendorHex: shade.hex } : {}),
         ...(settings.kind !== "brand" ? { listingTitle: title } : {}),
       },
     },
@@ -610,6 +626,7 @@ export class SitemapJsonLdConnector implements ProductConnector {
   private readonly maxPagesPerRun: number;
   private readonly saveMarginMs: number;
   private readonly pageDelayMs: number;
+  private readonly parsePage: PageParser | null;
   /** Start of the last request to the store, across the pulls of this invocation (pacing). */
   private lastRequestAt: number | null = null;
 
@@ -632,6 +649,7 @@ export class SitemapJsonLdConnector implements ProductConnector {
     this.maxPagesPerRun = options.maxPagesPerRun ?? resolveSitemapMaxPagesPerRun();
     this.saveMarginMs = options.saveMarginMs ?? resolveSitemapSaveMarginMs();
     this.pageDelayMs = options.pageDelayMs ?? resolveSitemapPageDelayMs();
+    this.parsePage = pageParserFor(source);
   }
 
   /**
@@ -726,6 +744,13 @@ export class SitemapJsonLdConnector implements ProductConnector {
     let vendorlessSkipped = 0;
     let pagesWithoutProduct = 0;
     const disallowed = new Set(state.robotsDisallowed);
+    const shadeIds = new Set<string>();
+    /** Gates one product and keeps it, or counts why not. */
+    const gate = (page: Parameters<typeof gateCrawledPage>[0]) => {
+      const outcome = gateCrawledPage(page, this.settings, this.prefixes);
+      if (outcome.accept) gated.push(outcome.gated);
+      else if (outcome.vendorless) vendorlessSkipped += 1;
+    };
     for (const { url, lastmod } of state.urls) {
       if (failed.has(url) || disallowed.has(url)) continue;
       const product = state.pages[url];
@@ -733,9 +758,15 @@ export class SitemapJsonLdConnector implements ProductConnector {
         pagesWithoutProduct += 1;
         continue;
       }
-      const outcome = gateCrawledPage({ url, lastmod, product }, this.settings, this.prefixes);
-      if (outcome.accept) gated.push(outcome.gated);
-      else if (outcome.vendorless) vendorlessSkipped += 1;
+      if (!Array.isArray(product)) {
+        gate({ url, lastmod, product });
+        continue;
+      }
+      for (const shade of product) {
+        if (shadeIds.has(shade.id)) continue;
+        shadeIds.add(shade.id);
+        gate({ url, lastmod, product: shade.product, shade });
+      }
     }
 
     const term = options.searchTerm.trim().toLowerCase();
@@ -759,7 +790,11 @@ export class SitemapJsonLdConnector implements ProductConnector {
     // delisted product lingering in a lagging sitemap gets missing_since.
     // A page robots.txt disallows is left out too (never fetched, so never confirmed).
     const gone = new Set([...state.gone, ...state.robotsDisallowed]);
-    const externalIds = [...new Set(state.urls.filter(({ url }) => !gone.has(url)).map(({ url }) => urlPath(url)))];
+    const externalIds = this.parsePage
+      ? [...shadeIds]
+      : [...new Set(state.urls.filter(({ url }) => !gone.has(url)).map(({ url }) => urlPath(url)))];
+    // A failed page's shades are unknown to a page parser, so nothing may be marked missing for it.
+    const shadesUnknown = this.parsePage !== null && state.failed.length > 0;
 
     return {
       source: this.source,
@@ -771,7 +806,7 @@ export class SitemapJsonLdConnector implements ProductConnector {
       // skips listing freshness rather than marking them missing.
       catalog: {
         externalIds,
-        complete: externalIds.length > 0 && state.robotsDisallowed.length === 0 && state.discovery.foreignSkipped === 0,
+        complete: externalIds.length > 0 && !shadesUnknown && state.robotsDisallowed.length === 0 && state.discovery.foreignSkipped === 0,
       },
       metadata: {
         ...crawlMetadata,
@@ -1002,13 +1037,20 @@ export class SitemapJsonLdConnector implements ProductConnector {
         state.gone.push(url);
         state.pages[url] = null;
       } else {
-        state.pages[url] = extractJsonLdProduct(outcome.body);
+        state.pages[url] = this.readPage(outcome.body, url);
       }
       consecutiveFailures = 0;
       delete state.attempts[url];
     }
     if (!pendingRetry) state.complete = true;
     return { pages, requests };
+  }
+
+  /** What a product page sells: the page parser's shades (null for none), else its first JSON-LD `Product`. */
+  private readPage(html: string, url: string): JsonLdProduct | PageShade[] | null {
+    if (!this.parsePage) return extractJsonLdProduct(html);
+    const shades = this.parsePage(html, url);
+    return shades.length > 0 ? shades : null;
   }
 
   /**

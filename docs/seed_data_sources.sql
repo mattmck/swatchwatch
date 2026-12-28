@@ -782,6 +782,24 @@ VALUES
     '{"displayName":"Ethereal Lacquer","currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "notes": "Ethereal Lacquer Shopify store (US, USD). Verified 2026-11-08: /products.json returns 200 with Shopify products (9 on page 1; types empty on all 9). robots.txt does not disallow products.json. Terms: own clause (no \"any robot, spider, scraping, data gathering and extraction\" tool) — registered disabled, pending the owner''s email (spec §7); enable per README ''Enabling a pending store''.", "verification": {"checkedAt": "2026-11-08", "productsJson": true, "firstPageProducts": 9, "robotsTxt": "products-json-not-disallowed", "termsScrapingClause": true}}'::jsonb
   ),
   (
+    'RevlonSitemap',
+    'api',
+    'https://www.revlon.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://www.revlon.com/en/us/pages/terms-of-use',
+    false,
+    '{"displayName": "Revlon", "brand": "Revlon", "sitemapUrl": "https://www.revlon.com/sitemap.xml", "productUrlPrefixes": ["https://www.revlon.com/en/us/products/revlon-super-lustrous-nail-enamel-", "https://www.revlon.com/en/us/products/ultra-hd-snap-nail-polish-"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Revlon brand store (USD), checked 2026-12-28. Two product pages, each listing its line as JSON-LD variants with shade number, barcode, price and picture. Replaces RevlonShopify, which stays blocked: the site left Shopify. THE STORE''S TERMS DO NOT ALLOW THIS. Terms of use, section 5 \"Prohibited Activities\" (effective 2022-02-03): no robot, spider, page-scrape or other automatic device, nor an equivalent manual process. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
+    'SallyHansenSitemap',
+    'api',
+    'https://www.sallyhansen.com',
+    'Terms forbid automated reading; read by the owner''s decision',
+    'https://www.sallyhansen.com/en-us/terms-of-use',
+    false,
+    '{"displayName": "Sally Hansen", "brand": "Sally Hansen", "sitemapUrl": "https://www.sallyhansen.com/en-us/sitemap.xml", "productUrlPrefixes": ["https://www.sallyhansen.com/en-us/nail-color/"], "currency": "USD", "priority": "medium", "mvp": "no", "pendingApproval": true, "imagesPermitted": true, "notes": "Sally Hansen brand store (USD), checked 2026-12-28. One page per line, with every shade in the data the page streams to the browser: barcode, the shop''s own color, finish and pictures, but no price. The lamp-cured Salon Gel line and press-on nails are left out. THE STORE''S TERMS DO NOT ALLOW THIS. Terms of use: any extraction or other use of the content is prohibited, text and data mining included. Read by the owner''s decision of 2026-12-28, without a store OK; the owner carries the risk. Registered disabled: it runs only where the owner turns it on. robots.txt is obeyed and a bot check ends the run. Pictures are stored by the same decision.", "verification": {"checkedAt": "2026-12-28", "robotsTxt": "products-not-disallowed", "termsScrapingClause": true}}'::jsonb
+  ),
+  (
     'OpiSitemap',
     'api',
     'https://www.opi.com',

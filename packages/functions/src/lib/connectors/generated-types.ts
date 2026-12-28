@@ -88,8 +88,10 @@ export type SupportedConnectorSource =
   | "RakutenAdvertising"
   | "RedEyedLacquerShopify"
   | "RevlonShopify"
+  | "RevlonSitemap"
   | "RogueLacquerShopify"
   | "RoylaleeShopify"
+  | "SallyHansenSitemap"
   | "SassysaucePolishShopify"
   | "StarrilyShopify"
   | "StaticNailsShopify"
@@ -188,8 +190,10 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   RakutenAdvertising: "Custom",
   RedEyedLacquerShopify: "Shopify",
   RevlonShopify: "Shopify",
+  RevlonSitemap: "SitemapJsonLd",
   RogueLacquerShopify: "Shopify",
   RoylaleeShopify: "Shopify",
+  SallyHansenSitemap: "SitemapJsonLd",
   SassysaucePolishShopify: "Shopify",
   StarrilyShopify: "Shopify",
   StaticNailsShopify: "Shopify",
@@ -289,8 +293,10 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "RakutenAdvertising",
   "RedEyedLacquerShopify",
   "RevlonShopify",
+  "RevlonSitemap",
   "RogueLacquerShopify",
   "RoylaleeShopify",
+  "SallyHansenSitemap",
   "SassysaucePolishShopify",
   "StarrilyShopify",
   "StaticNailsShopify",
