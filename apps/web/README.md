@@ -14,7 +14,7 @@ npm run test:e2e --workspace=apps/web   # Browser smoke test (below)
 
 ### Browser smoke test
 
-`e2e/rapid-add.spec.ts` (Playwright, config in `playwright.config.ts`, #534) drives Rapid Add in Chromium at 375 px. CI's "API E2E" job runs it on every PR. Two tests, both ending with "Add to collection", the shelf entry still there after a reload, and the polish as Owned under My Collection on `/polishes`:
+`e2e/rapid-add.spec.ts` (Playwright, config in `playwright.config.ts`, #534) drives Rapid Add in Chromium at 375 px. CI runs it, with every other spec in `e2e/`, on every PR: the suite is split over three runners and the check "API E2E" is their verdict (#1097; how it is cut, how to read a failure and how to run one shard: `docs/agents/dev-commands.md`, The E2E runners in CI). Two tests, both ending with "Add to collection", the shelf entry still there after a reload, and the polish as Owned under My Collection on `/polishes`:
 
 - **Camera refused:** the "Camera access is blocked" copy shows, and two uploaded photos get a `matched` verdict.
 - **Camera allowed:** Chromium's fake camera shows the barcode photo; zxing reads it live (`BarcodeDetector` is removed, as on Linux Chromium) and the verdict is `matched`.

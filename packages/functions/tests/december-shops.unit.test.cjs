@@ -173,6 +173,27 @@ const SHOPS = {
       "Arcana Lacquer Gift Card": null,
     },
   },
+  LumenShopify: {
+    brand: "Lumen",
+    fixture: "lumen-products.json",
+    migration: "20261228220400000_add-lumen-source.sql",
+    products: {
+      "Last Kiss Of Light": "Last Kiss Of Light | color",
+      "13th Floor": "13th Floor | color",
+      "Fire": "Fire | color",
+      "Fire Quick dry scented top coat": "Fire Quick dry scented top coat | top_coat",
+      "Starwoven Viel Quick dry Scented Topcaot": "Starwoven Viel Quick dry Scented Topcoat | top_coat",
+      "Prism Seal": "Prism Seal Top Coat | top_coat",
+      "Illume Lift": "Illume Lift Base Coat | base_coat",
+      "Lunar Canvas": "Lunar Canvas Base Coat | base_coat",
+      "Tidal Bloom": "Tidal Bloom | top_coat",
+      "Over pour Mystery": null,
+      "The Complete Garden + Exclusive scented  topcoat+ free shipping": null,
+      "LŪMEN latte collection bundle": null,
+      "Fire Shimmer Powder": null,
+      "Holographic LŪMEN collectors bottle sticker": null,
+    },
+  },
 };
 
 function rowOf(sql, source) {

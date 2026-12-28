@@ -866,6 +866,7 @@ export const SHOPIFY_SOURCE_BASE_URLS: Record<string, string> = {
   JenAndBerriesShopify: "https://jandberries.com",
   BcbLacquersShopify: "https://bcblacquers.com",
   ArcanaLacquerShopify: "https://arcanalacquer.com",
+  LumenShopify: "https://lumennails.com",
   HoloTacoShopify: "https://www.holotaco.com",
 };
 
@@ -922,6 +923,7 @@ export const SHOPIFY_SOURCES_PENDING_APPROVAL: ReadonlySet<string> = new Set([
   "BcbLacquersShopify",
   "ClionadhShopify",
   "ArcanaLacquerShopify",
+  "LumenShopify",
 ]);
 
 /** Retailer sources (listings attach to brand shades as extra buy links; never override brand-store data). */

@@ -55,6 +55,7 @@ export type SupportedConnectorSource =
   | "LightsLacquerShopify"
   | "LondontownShopify"
   | "LoudBabbsShopify"
+  | "LumenShopify"
   | "LuridLacquerShopify"
   | "MakeupAPI"
   | "ManucuristShopify"
@@ -154,6 +155,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   LightsLacquerShopify: "Shopify",
   LondontownShopify: "Shopify",
   LoudBabbsShopify: "Shopify",
+  LumenShopify: "Shopify",
   LuridLacquerShopify: "Shopify",
   MakeupAPI: "MakeupAPI",
   ManucuristShopify: "Shopify",
@@ -254,6 +256,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "LightsLacquerShopify",
   "LondontownShopify",
   "LoudBabbsShopify",
+  "LumenShopify",
   "LuridLacquerShopify",
   "MakeupAPI",
   "ManucuristShopify",
