@@ -199,13 +199,14 @@ PGDATABASE=swatchwatch npm run test:e2e --workspace=swatchwatch-functions  # E2E
   remembered), exact matches first in the review queue, and the batch job, whose dry run changes nothing
   and says what the real run does. The catalog shade is compared before and after. It asks the job for
   its own shades only. `tests/private-matches.unit.test.cjs` covers the rule, the bodies and the skips.
-- **CI** (`.github/workflows/ci.yml`, job "API E2E"): every non-docs PR runs `npm run test:e2e`
+- **CI** (`.github/workflows/ci.yml`, job "E2E (API and browser 4 of 4)", part of the check "API E2E"): every
+  non-docs PR runs `npm run test:e2e`
   against a host it starts itself: `pgvector/pgvector:pg17` service + `npm run migrate` (dev seed),
   Azurite for `AzureWebJobsStorage` and for private photos (`AZURE_STORAGE_CONNECTION`, #326), Core Tools v4 on Node 22,
   `AUTH_DEV_BYPASS=true`, `BOTTLE_CAPTURE_ENABLED=true`, `AI_REPLAY_MODE=replay` with placeholder
   Azure settings on `ai-replay.invalid`. It sets `E2E_REQUIRE_HOST=true`, which makes the
   access-control, account-deletion, mani log, capture and inventory mode suites fail instead of skipping when the host or a
-  setting (for the mani log, blob storage) is missing, and uploads the host log as the `func-host-log` artifact when it fails.
+  setting (for the mani log, blob storage) is missing, and uploads the host log as the `func-host-log-browser-4` artifact when it fails.
 
 - **Hex-detection eval** (`npm run eval:hex -- --strategy <name>`): not a test — a ground-truth
   harness that scores detection strategies against a fixture (see
@@ -545,7 +546,7 @@ One private on-nail photo per inventory item, linked by `inventory_nail_photo` (
 
 - **Ownership:** every statement joins `user_inventory_item` with `ui.user_id = <caller>`. Another user's item (or a nonexistent one) is `404` before the body is read, any image is decoded, or storage is touched. Admins get no bypass.
 - **Upload (`PUT`):** JSON body `{ "image": "data:image/jpeg;base64,…" }` (`NailPhotoUploadRequest`). Accepted declared types: `image/jpeg`, `image/png`, `image/webp`, `image/heic`, `image/heif` (`415` otherwise); decoded size ≤ `NAIL_PHOTO_MAX_UPLOAD_BYTES` (8 MB, `413`). A `Content-Length` is required (`411` without one, e.g. chunked uploads; `400` if malformed) and must be within the limit, and the body read itself stops at the limit (`413`) even if the stream is longer than declared; the base64 length is checked again before decoding. `src/lib/nail-photo-image.ts` (sharp, already a dependency) sniffs the real format (JPEG/PNG/WebP/HEIF only, `415` for anything else, including GIF/TIFF/SVG and HEIC variants the bundled libvips cannot decode), caps decoded pixels at 36 MP (`NAIL_PHOTO_MAX_INPUT_PIXELS`, ~108 MB decoded RGB; checked from the image header before decoding, `413`), runs at most 2 decodes at once per instance (`NAIL_PHOTO_MAX_CONCURRENT_DECODES`, others queue), applies the EXIF orientation to the pixels, downscales to ≤ 2048 px on the longest edge, flattens alpha onto white and re-encodes as sRGB JPEG (q85, mozjpeg). Nothing but pixels survives: no EXIF (GPS, camera, timestamps), XMP, IPTC or ICC; the output is re-checked and refused if any metadata remains (fail closed, unlike the capture-frame `stripImageMetadata`).
-- **Storage:** blob `<userId>/<inventoryItemId>/<uuid>.jpg` in `USER_MEDIA_CONTAINER` (default `nail-photos`), an `image_asset` row (`owner_type 'user'`, `owner_id` = caller, `copyright_status 'user_uploaded'`), then the link is upserted under a `FOR UPDATE` lock on the inventory row. Replacing deletes the previous `image_asset` row and blob; a failed DB write deletes the just-uploaded blob. `503` when `AZURE_STORAGE_CONNECTION` is unset. `201` for a first upload, `200` for a replacement.
+- **Storage:** blob `<userId>/<inventoryItemId>/<uuid>.jpg` in `USER_MEDIA_CONTAINER` (default `nail-photos`), an `image_asset` row (`owner_type 'user'`, `owner_id` = caller, `copyright_status 'user_uploaded'`), then the link is upserted under a `FOR UPDATE` lock on the inventory row. Replacing deletes the previous `image_asset` row and blob. An upload, a replacement and a delete also set the item's `updated_at` in the same transaction (#1051) and drop the caller's cached polish: a polish's `updatedAt` covers its photo, so a `DELETE /api/polishes/{id}` confirmed with the `expected` from before is 409 `polish_changed`. A failed DB write deletes the just-uploaded blob. `503` when `AZURE_STORAGE_CONNECTION` is unset. `201` for a first upload, `200` for a replacement.
 - **Responses:** `NailPhotoResponse` with `imageUrl` as an owner-scoped `v3` proxy URL only (never a raw blob URL or `v2` id; `null` if it cannot be signed), `Cache-Control: private, no-store`. Fetch the image with the bearer token (web: `PrivateImage`).
 - **Delete:** `DELETE` removes the link, the `image_asset` row and the blob (`204`, also when there was no photo). `DELETE /api/polishes/{id}` locks the inventory row (`FOR UPDATE`), deletes the photo's `image_asset` rows and the item in one transaction, and deletes the blobs only after commit (a failed delete leaves photo and blob untouched; a concurrent upload waits on the lock). Blob deletes are best-effort after the DB commit (`nail_photo.blob_delete_failed` telemetry); a photo without its row can no longer be minted a URL.
 - **Telemetry:** `nail_photo.uploaded`, `nail_photo.rejected` (status), `nail_photo.deleted`, `nail_photo.blob_delete_failed`.
@@ -1601,7 +1602,7 @@ AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT=https://ai-replay.invalid AZURE_DOCUMENT_IN
 PGDATABASE=swatchwatch npm run test:e2e --workspace=swatchwatch-functions   # the host's database
 ```
 
-With the endpoints pointing at `ai-replay.invalid` (a reserved name that never resolves) any call that is not answered from a fixture fails, which proves a replay run makes no network calls. CI's "API E2E" job starts the host the same way (see Testing).
+With the endpoints pointing at `ai-replay.invalid` (a reserved name that never resolves) any call that is not answered from a fixture fails, which proves a replay run makes no network calls. CI's "E2E" jobs start the host the same way (see Testing).
 
 ## Migrations
 

@@ -133,7 +133,7 @@ describe("the main button is what is possible now", () => {
     assert.match(screen.text(), /Alpine Snow/);
     assert.match(screen.text(), /Subtotal \(brand list prices\): \$12\.00/);
     await screen.press("Add Alpine Snow to wishlist");
-    assert.deepEqual(screen.bodies("PUT /polishes/77"), [{ status: "wishlist" }]);
+    assert.deepEqual(screen.bodies("PUT /polishes/77"), [{ status: "wishlist", expected: { status: null } }]);
     assert.match(screen.text(), /Alpine Snow is on your wishlist\./);
   });
 
