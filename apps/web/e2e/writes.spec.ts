@@ -166,9 +166,9 @@ test.describe("on the list, the polish's page and Color Search", () => {
     await expect.poll(place).toBe("owned, 6");
   });
 
-  test("a + tapped while the Add is failing does not say that someone else changed the polish", async ({ page, request }) => {
-    // On the list: in Color Search the + waits for the change that is on its way.
-    await elsewhere(request, { status: "wishlist" });
+  test("a ♡ tapped while the − before it is failing does not say that someone else changed the polish", async ({ page, request }) => {
+    // After an Add the + waits for it, here and in Color Search. After the − on the last bottle the ♡ does not.
+    await elsewhere(request, { status: "owned", quantity: 1 });
     const card = await openCard(page);
     let failed = false;
     await page.route(/\/polishes\/\d+$/, async (route) => {
@@ -177,12 +177,12 @@ test.describe("on the list, the polish's page and Color Search", () => {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       return route.fulfill({ status: 500, json: { error: "down" } });
     });
-    await card.getByRole("button", { name: /^Add to collection/ }).click();
-    await card.getByRole("button", { name: /^Increase/ }).click();
+    await card.getByRole("button", { name: /^Remove last bottle/ }).click();
+    await card.getByRole("button", { name: /^Add .* to wishlist/ }).click();
     await expect(toastText(page).filter({ hasText: "The change before this one did not go through" })).toBeVisible();
     await expect(toastText(page).filter({ hasText: "somewhere else" })).toHaveCount(0);
-    expect(await place()).toBe("wishlist, 0");
-    await expect(card.getByRole("button", { name: /^Add to collection/ })).toBeVisible();
+    expect(await place()).toBe("owned, 1");
+    await expect(card.getByText("Owned", { exact: true })).toBeVisible();
   });
 
   test("♡ off: a yes is about what was asked, and the page asks again when that changed", async ({ page, request }) => {

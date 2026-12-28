@@ -1,0 +1,86 @@
+# `dev` merged into `dev-future`, the second time
+
+- ✅ Merge of `origin/dev` up to `398ef2ae` into `dev-future` (#1100, PR #1103, 2026-12-28). 22 commits, in three merges because `dev` moved twice: the port of the data-loss fixes (#1086), the admin Settings tab (#1093, #1096), accounts only on request (#1087), new catalog sources and blocked marks, sortable job runs and bulk source actions, deploy credentials read from Azure, the browser suite split across runners (#1098). 42 files conflicted, and 6 more in the last merge. The first merge: `1030-merge-dev.md`.
+
+## What both lines had changed, and the one rule now
+
+**1. The data-loss fixes.** `dev`'s port (#1086) was written from `dev-future` (#1047, #1053), so `dev-future`'s code stays, with what is newer on `dev`:
+
+- An emptied note, size or tag is no detail (`hasText` in `lib/inventory-guard.ts`).
+- **The stricter refusal is taken.** A plain `DELETE` of a wishlist polish that was somewhere before is 409 `polish_has_details` with `details: []` and a text of its own. It does not touch the `offWishlist` flow, which decides before it, and no client of this line sends a plain `DELETE`: the web and the Expo app send `offWishlist` or `confirmed`. So it only stops pages and apps from before #1047.
+- After a failed change of the user's own, the next tap says so (`EarlierChangeFailedError`, `notWrittenMessage`). `dev` had it on four pages; here the Gap Map, Looks and both toasts say it too.
+- `changeFreshPolish` has both options: `untouched` for the Undo of an add (with its look at the nail photo), `untouchedSince` for a removal the user said yes to. "Remove" on a polish's page now stops when the polish changed while it asked.
+- `finalize` and the answers to a capture question pass the shade to `invalidatePolishCachesForUser`. A SKU's shade comes from the save itself (`saveScanMatch`).
+- Photo Match records the status that was really written when the ♡ is switched off (it recorded "on no list"). Both lines had added the message of where the polish went; pasted together it showed twice, so one is left.
+- `apps/mobile/tests/off-wishlist.test.tsx` is gone: each of its five cases is in `writes.test.tsx`, which also checks `expected`.
+
+**2. The Settings tab** stands after Configuration; Barcodes, Features and Trends stay.
+
+- **Audit actions:** migration `20261228221000000_audit-actions-union.sql`, see below.
+- **The `FEATURE_*_ENABLED` force flags are not on the Settings tab** (test `settings-admin.unit.test.cjs`). A feature has one switch, on the Features tab, with an audience. A second one would beat it and could not switch the feature off.
+- **Queries:** `withCors` reads the setting overrides at most every 30 s per instance, and only in the running app; the feature rows are read by the flags route alone, at most every 10 s. No request reads both twice.
+
+**3. Accounts only on request.** Every route of this line goes through `withAuth` or `withAdmin`, so a sign-in without an account gets 401 `no_account` from all of them; a test in `account-start.e2e.test.cjs` asks every signed-in route. `GET /api/config/flags` answers what everyone sees. When the Expo app finds at its start that the account was deleted elsewhere, it now forgets the same as at sign-out (features, one-tap manis, unanswered writes, temporary photos), which `dev` had no reason to do.
+
+**4. Ingestion.** `dev` changed connectors, store filters and source rows only. The code that respects retired and moved barcodes, a user's color and merged looks (`ingestion-repo.ts`, `vendor-hex.ts`, `mergeShadeInto`) is untouched. The bulk panel's dialog closes and goes nowhere, so it needs neither `whenClosed` nor `onBack`; the side panels are not dialogs.
+
+**5. CI and infrastructure.** `dev`'s deploy workflow, `load-database-url.sh` and Terraform changes as they are. Both lines now have the split browser suite, and `ci.yml` is put together from both:
+
+| From `dev-future` | From `dev` | The same on both |
+|---|---|---|
+| The push trigger, the concurrency group, the change detection; five parts with the inventory-mode runner and the `files` patterns; the API suites on the last shard; the test host's share flags, `BARCODE_PROMOTION_MIN_USERS` and `AZURE_STORAGE_CONNECTION` | Three tries around the Core Tools install; the note that "Unit Tests" and "API E2E" are required on `dev` and `main` | The `api-e2e` job, step by step; the action pins; the blob reporter; `.gitignore` |
+
+Deploys still start from `dev` and `main` only.
+
+**6. Docs.** `docs/agents/inventory-and-wear.md` has one section "Writes that lose nothing". `CLAUDE.md`: 19,739 characters.
+
+**7. Flags.** The rows of `feature_flag` are untouched, and nothing reads `SHOW_NON_BETA_FEATURES`.
+
+## Migrations
+
+`20261228221000000_audit-actions-union.sql` sets `admin_audit_event_action_check` to all 22 actions. Each line had rewritten the same list without the other's: after the merged chain without it, a switch on the Features tab or a barcode correction could not be recorded. It is stamped after everything on both lines on that day and has to stay after the three that rewrite the list. Its Down goes back to the 17 of `dev` and deletes the rows of `dev-future`'s actions, as that line's own Down sections do.
+
+| Database | What happens |
+|---|---|
+| Empty | The chain of 112 runs up, down 15 and up again; the schema is the same after it |
+| `dev-future`'s chain, no admin changes recorded | `npm run migrate` runs the twelve new ones in order. Nothing is out of order |
+| `dev-future`'s chain, **with `feature_flag.update` or `barcode.*` rows** | **Stops** at `20261228220000000_runtime-setting-overrides`: "check constraint … is violated by some row". No later migration can help. Make a new database, or use the lines below |
+| `setting.*` rows while the union migration runs | Runs, and all 22 actions can be written after it |
+
+```sql
+-- before `npm run migrate`
+CREATE TABLE audit_aside AS SELECT * FROM admin_audit_event WHERE action = 'feature_flag.update' OR action LIKE 'barcode.%';
+DELETE FROM admin_audit_event WHERE admin_audit_event_id IN (SELECT admin_audit_event_id FROM audit_aside);
+-- after it
+INSERT INTO admin_audit_event SELECT * FROM audit_aside;
+DROP TABLE audit_aside;
+```
+
+**For the join into `dev`, two things are new since the first merge:**
+
+- **All nine migrations of `dev-future` now sort before migrations that `dev` has run,** not only the first. Each has to be re-stamped, and the union migration after them.
+- **The two that rewrite the audit list** (`…_feature-flags`, `…_barcode-corrections`) **fail on a database where somebody has used the Settings tab,** because their lists lack `setting.*`. Their re-stamped copies need the two actions. Tried on a scratch database at `dev`'s head with one `setting.override` row: as they are, the run stops; with the two actions added it completes, with the same schema.
+
+Merge this before the multi-color thermals (#1083): its two migrations are stamped 23:00 and 23:01, so a database that has run them would refuse the union migration as out of order.
+
+## Tests that changed, and why
+
+- `e2e/writes.spec.ts`: `dev`'s newer cases came in. "A + tapped while the Add is failing" became a ♡ tapped while the − before it is failing: on this line the + waits for an Add that is on its way, on the list and in Color Search.
+- `user-features.unit.test.cjs`: `withCors` first waits for the settings, so the test lets that pass before it moves its clock.
+- `sources-admin-migration.unit.test.cjs` reads the last migration that sets the audit list (22 actions) and checks that the union holds both lines' lists. `settings-admin.unit.test.cjs` leaves the force flags out.
+- `account-start.e2e.test.cjs`: new, every signed-in route without an account.
+
+## Verified
+
+- Type check, lint, the build; unit tests of all packages (shared 456, functions 5,185 before the last three sources, web 1,674, mobile 650); the API suites, 288 passed and one skipped as before, on a database built from the merged chain, with CI's placeholder AI settings and `AI_REPLAY_MODE=replay`.
+- The whole browser suite on the static export: 714 passed, 8 skipped (cases for one screen size), 2 failed: the double message in Photo Match, which was the app, and the + after a failed Add, which was the test. Both pass now.
+- By hand at 375 × 812 and 1280 × 800, each row read back: a polish with 3 bottles, a note and a rating archived and undone (owned, 3, no event left); archived, ♡ on, ♡ off (archived, 3, note and rating); an old row's ♡ off on a polish bought elsewhere (nothing written, and said); an old write (409); a plain `DELETE` with and without details (409, both texts).
+- All 13 admin tabs as an admin, without a failed request or sideways scroll; as a plain user the page says that it is for admins. A limit changed on the Settings tab and put back; two sources ticked, the bulk question closed with Back, nothing run. One page of each hidden feature.
+
+**Not verified:** a real phone, a real sign-in (the no-account screens show only with one; their rules have unit tests, and the API was tested with signed tokens), the Expo app beyond its tests, type check and CI's export, anything in Azure.
+
+## For the owner
+
+- **The force flags are not on the Settings tab.** The tab has a card called "Features" for the share links and timers, beside a tab called "Features" for Looks and the others. Rename the card if that confuses.
+- **`BARCODE_PROMOTION_MIN_USERS` still needs a deploy to change.** It is read when it is used, so it could join the Settings tab.
+- **The join plan** needs the two points under "Migrations".
