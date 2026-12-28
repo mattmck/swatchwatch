@@ -1,20 +1,27 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, RefreshControl, View } from "react-native";
-import { canLogAsWorn, type Manicure, type Polish } from "swatchwatch-shared";
+import { canLogAsWorn, type Manicure, type ManicureCreateRequest, type Polish } from "swatchwatch-shared";
 import { useAuth } from "@/auth/auth-provider";
 import { cacheWriter, MANIS_CACHE_KEY, readCache } from "@/lib/api-cache";
-import { errorMessage, getPolish, listManicures, undoManicure } from "@/api/client";
+import { ApiError, errorMessage, getPolish, listManicures } from "@/api/client";
 import { FeatureGate } from "@/components/feature-gate";
 import { LogManiSheet } from "@/components/log-mani-sheet";
+import { LookLine } from "@/components/look-line";
 import { PrivateImage } from "@/components/private-image";
+import { ResultBar, type Result } from "@/components/result-bar";
 import { ColorDot } from "@/components/swatch";
 import { EmptyState } from "@/components/empty-state";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, Notice } from "@/components/ui";
-import { entryFromManicurePolish, formatWornOn, maniLoggedText, ROLE_LABELS } from "@/lib/mani";
+import { newClientRequestId } from "@/lib/client-request-id";
+import { lookAtManisAgain, outcomeUnknown } from "@/lib/collection-writes";
+import { findNotLoggable } from "@/lib/fresh-mani";
+import { deleteManiQuestion, entryFromManicurePolish, formatWornOn, maniLoggedText, maniNotDeletedText, notLoggableText, ROLE_LABELS } from "@/lib/mani";
 import { emptyManiList, isManiListLoading, MANI_PAGE_SIZE, maniListFor, maniListReducer, reloadPages } from "@/lib/mani-list";
 import { confirmDestructive } from "@/lib/pick-photo";
+import { deleteMani, restoreMani } from "@/lib/quick-log";
 import { useRefreshOnCollectionChange } from "@/lib/use-collection-changes";
+import { useIsMounted } from "@/lib/use-is-mounted";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -40,8 +47,12 @@ function ManisScreen() {
   const loading = isManiListLoading(list);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  /** A delete that failed; the list itself keeps its own error. */
-  const [actionError, setActionError] = useState<string | null>(null);
+  /** What came of the last delete or its Undo; the list itself keeps its own error. */
+  const [result, setResult] = useState<Result | null>(null);
+  /** Manis being deleted. */
+  const [deleting, setDeleting] = useState<ReadonlySet<string>>(() => new Set());
+  const [restoring, setRestoring] = useState(false);
+  const isMounted = useIsMounted();
   /** A "Log a mani with this" link that did not work; `id` when trying again can help. */
   const [linkError, setLinkError] = useState<{ id: string | null; message: string } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -121,16 +132,53 @@ function ManisScreen() {
   }, [log]);
 
   async function remove(mani: Manicure) {
-    if (!(await confirmDestructive("Delete this mani?", `${formatWornOn(mani.wornOn)}. Wear counts are recalculated.`, "Delete"))) return;
     setNotice(null);
-    setActionError(null);
-    try {
-      await undoManicure(mani.id);
-      // The write already asked for the list again; offline that fails, and the row still has to go.
+    setResult(null);
+    setDeleting((now) => new Set(now).add(mani.id));
+    const outcome = await deleteMani(mani, (why) => confirmDestructive("Delete this mani?", deleteManiQuestion(mani.wornOn, why), "Delete"));
+    if (!isMounted()) return;
+    setDeleting((now) => new Set([...now].filter((id) => id !== mani.id)));
+    if (outcome.kind === "cancelled") return;
+    if (outcome.kind === "deleted" || outcome.kind === "gone") {
+      // Not left to the reload: when that fails, the row still has to go.
       dispatch({ type: "removed", id: mani.id });
-      setNotice("Deleted.");
+      const restore = outcome.kind === "deleted" ? outcome.restore : null;
+      // One id for this mani, however often its Undo is tried.
+      const request = restore && { ...restore, clientRequestId: newClientRequestId() };
+      setResult({
+        tone: "success",
+        message: outcome.kind === "deleted" ? "Mani deleted." : "That mani was already deleted.",
+        action: request ? { title: "Undo", accessibilityLabel: `Undo deleting the mani from ${formatWornOn(mani.wornOn)}`, run: () => void putBack(mani.id, request) } : undefined,
+      });
+    } else {
+      setResult({
+        tone: "error",
+        message: maniNotDeletedText(outcome),
+        action: outcome.kind === "changed" ? undefined : { title: "Try again", run: () => void remove(mani) },
+      });
+    }
+    // The screens heard of a delete that was answered; of nothing else.
+    if (outcome.kind !== "deleted" || !outcome.wearStats) lookAtManisAgain();
+  }
+
+  async function putBack(deletedId: string, request: ManicureCreateRequest & { clientRequestId: string }) {
+    setRestoring(true);
+    try {
+      await restoreMani(deletedId, request);
+      if (isMounted()) setResult({ tone: "success", message: "The mani is back in your log." });
     } catch (err) {
-      setActionError(errorMessage(err, "Couldn't delete that mani."));
+      const refused = err instanceof ApiError && !outcomeUnknown(err);
+      const polish = refused ? await findNotLoggable(request.polishes.map((p) => String(p.shadeId)), getPolish).catch(() => null) : null;
+      if (!isMounted()) return;
+      setResult({
+        tone: "error",
+        message: polish
+          ? `The mani wasn't put back. ${notLoggableText(polish)}`
+          : `The mani ${refused ? "wasn't put back" : "may not be back yet"}. ${errorMessage(err, "Try again.")}`,
+        action: polish ? undefined : { title: "Try again", run: () => void putBack(deletedId, request) },
+      });
+    } finally {
+      if (isMounted()) setRestoring(false);
     }
   }
 
@@ -165,6 +213,7 @@ function ManisScreen() {
               onPress={() => {
                 setPreselected(null);
                 setNotice(null);
+                setResult(null);
                 setSheetOpen(true);
               }}
               testID="log-mani-open"
@@ -185,7 +234,6 @@ function ManisScreen() {
                 testID="manis-link-error"
               />
             )}
-            {actionError && <ErrorBanner message={actionError} onDismiss={() => setActionError(null)} />}
             {list.error && (
               <ErrorBanner
                 message={list.saved ? `${list.error} Showing your last saved manis.` : list.error}
@@ -195,7 +243,7 @@ function ManisScreen() {
             )}
           </View>
         }
-        renderItem={({ item }) => <ManiCard mani={item} onDelete={() => void remove(item)} onPhotoRetry={() => void load(1, loadedPages)} />}
+        renderItem={({ item }) => <ManiCard mani={item} deleting={deleting.has(item.id)} disabled={restoring} onDelete={() => void remove(item)} onPhotoRetry={() => void load(1, loadedPages)} />}
         ListFooterComponent={loadingMore ? <ActivityIndicator color={theme.colors.primary} /> : undefined}
         ListEmptyComponent={
           loading ? (
@@ -217,6 +265,7 @@ function ManisScreen() {
           )
         }
       />
+      <ResultBar result={result} busy={restoring} onDismiss={() => setResult(null)} testID="manis-result" />
       <LogManiSheet
         visible={sheetOpen}
         initialPolish={preselected}
@@ -230,13 +279,13 @@ function ManisScreen() {
   );
 }
 
-function ManiCard({ mani, onDelete, onPhotoRetry }: { mani: Manicure; onDelete: () => void; onPhotoRetry: () => void }) {
+function ManiCard({ mani, deleting, disabled, onDelete, onPhotoRetry }: { mani: Manicure; deleting: boolean; disabled: boolean; onDelete: () => void; onPhotoRetry: () => void }) {
   const theme = useTheme();
   return (
     <Card testID="mani-card">
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <AppText variant="heading">{formatWornOn(mani.wornOn)}</AppText>
-        <Button title="Delete" variant="ghost" compact onPress={onDelete} accessibilityLabel={`Delete the mani from ${formatWornOn(mani.wornOn)}`} />
+        <Button title="Delete" variant="ghost" compact loading={deleting} disabled={disabled} onPress={onDelete} accessibilityLabel={`Delete the mani from ${formatWornOn(mani.wornOn)}`} />
       </View>
       {mani.photoUrl ? (
         <PrivateImage url={mani.photoUrl} compact style={{ width: 96, height: 96 }} accessibilityLabel={`Your mani photo from ${formatWornOn(mani.wornOn)}`} onRetry={onPhotoRetry} />
@@ -250,6 +299,7 @@ function ManiCard({ mani, onDelete, onPhotoRetry }: { mani: Manicure; onDelete: 
           {polish.role !== "color" && <Chip label={ROLE_LABELS[polish.role]} />}
         </View>
       ))}
+      {mani.look && <LookLine look={mani.look} />}
       {mani.notes ? (
         <AppText variant="small" muted>
           {mani.notes}

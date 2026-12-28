@@ -453,8 +453,8 @@ function CostPerWearPanel({ stats, currency }: { stats: CollectionStatsResponse 
         />
       ) : group ? (
         <>
-          <CostList title="Best value" entries={group.best} currency={group.currency} />
-          {group.worst.length > 0 && <CostList title="Worst value" entries={group.worst} currency={group.currency} />}
+          <CostList title="Lowest per wear" entries={group.best} currency={group.currency} />
+          {group.worst.length > 0 && <CostList title="Highest per wear" entries={group.worst} currency={group.currency} />}
           {group.pricedUnwornCount > 0 ? (
             <AppText variant="tiny" muted>
               {polishCount(group.pricedUnwornCount)} with a price not worn yet.

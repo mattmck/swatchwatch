@@ -18,7 +18,20 @@ for (const name of ["HTMLElement", "HTMLInputElement", "HTMLIFrameElement", "Ele
 Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true });
 
 /** Route params of the screen under test, and where it went. */
-export const route = { params: {} as Record<string, string | undefined>, visited: [] as unknown[] };
+export const route = {
+  params: {} as Record<string, string | undefined>,
+  visited: [] as unknown[],
+  listeners: new Set<() => void>(),
+  /** As the router's: the screen is drawn again with the new ones. */
+  setParams(params: Record<string, string | undefined>) {
+    route.params = { ...route.params, ...params };
+    for (const listener of [...route.listeners]) listener();
+  },
+};
+const watchRoute = (listener: () => void) => {
+  route.listeners.add(listener);
+  return () => void route.listeners.delete(listener);
+};
 const go = (to: unknown) => void route.visited.push(to);
 
 /** Whether the screen under test is in front, or behind another one (it stays mounted). */
@@ -39,14 +52,17 @@ function useFocusEffect(effect: () => void | (() => void)) {
   useEffect(() => (inFront ? effect() : undefined), [effect, inFront]);
 }
 
+/** What was copied, in order. */
+export const clipboard: string[] = [];
+
 const nothing = () => null;
 const Screen = ({ options }: { options?: { headerRight?: () => ReactNode } }) => options?.headerRight?.() ?? null;
 const Stack = Object.assign(({ children }: { children?: ReactNode }) => children, { Screen });
 
 const STAND_INS: Record<string, unknown> = {
   "expo-router": {
-    router: { push: go, navigate: go, replace: go, dismissTo: go, back: nothing, setParams: (params: object) => Object.assign(route.params, params) },
-    useLocalSearchParams: () => route.params,
+    router: { push: go, navigate: go, replace: go, dismissTo: go, back: nothing, setParams: route.setParams },
+    useLocalSearchParams: () => useSyncExternalStore(watchRoute, () => route.params),
     useFocusEffect,
     Stack,
   },
@@ -56,7 +72,7 @@ const STAND_INS: Record<string, unknown> = {
   "@/auth/auth-provider": { useAuth: () => ({ user: { userId: 1, name: "Test", role: "user" }, signOut: nothing }) },
   "expo-auth-session": { TokenError: class extends Error {} },
   "expo-secure-store": {},
-  "expo-clipboard": { setStringAsync: async () => true },
+  "expo-clipboard": { setStringAsync: async (text: string) => (clipboard.push(text), true) },
   // Rapid Add on the web preview: no camera, a hint or a chosen photo starts a scan.
   "expo-camera": { CameraView: nothing, useCameraPermissions: () => [{ granted: false, canAskAgain: true }, nothing] },
   "expo-haptics": { notificationAsync: async () => undefined, impactAsync: async () => undefined, NotificationFeedbackType: {}, ImpactFeedbackStyle: {} },

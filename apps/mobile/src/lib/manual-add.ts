@@ -212,6 +212,11 @@ export function buildCreateRequest(form: ManualAddForm, prefill: ManualAddPrefil
   return request;
 }
 
+/** The polish a form names, for telling a repeat of the same add from another one. */
+export function namedPolish(form: Pick<ManualAddForm, "brand" | "name">): string {
+  return JSON.stringify([normalizeName(form.brand), normalizeName(form.name)]);
+}
+
 /** "Wishlist instead" from the add guard: the same polish, as a wishlist row. */
 export function asWishlistRequest(request: PolishCreateRequest): PolishCreateRequest {
   const { quantity: _quantity, ...rest } = request;
@@ -253,8 +258,8 @@ function normalizeName(value: string | null | undefined): string {
 
 /**
  * The caller's owned polish with the same brand and shade name (case and spacing ignored), or
- * null. Saving the form then would match that shade and write its status and details over the inventory
- * row (never the bottle count, #1017) through the create upsert, so the form asks first instead.
+ * null. Saving the form then adds the typed bottles to it and keeps what is written on it (#1043,
+ * `docs/agents/inventory-and-wear.md`), so the form asks first.
  */
 export function findOwnedSameShade(shade: { brand: string; name: string }, owned: readonly Polish[]): Polish | null {
   const brand = normalizeName(shade.brand);

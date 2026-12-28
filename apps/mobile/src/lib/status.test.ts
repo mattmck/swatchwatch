@@ -10,9 +10,12 @@ describe("status helpers", () => {
   });
 
   it("owned/destash keep at least one bottle; wishlist/archived leave quantity alone", () => {
-    assert.deepEqual(statusChangePatch({ quantity: 0 }, "owned"), { status: "owned", quantity: 1 });
-    assert.deepEqual(statusChangePatch({ quantity: 3 }, "destash"), { status: "destash", quantity: 3 });
-    assert.deepEqual(statusChangePatch({ quantity: 3 }, "wishlist"), { status: "wishlist" });
+    assert.deepEqual(statusChangePatch({ status: null, quantity: 0 }, "owned"), { status: "owned", quantity: 1 });
+    assert.deepEqual(statusChangePatch({ status: "owned", quantity: 3 }, "destash"), { status: "destash", quantity: 3 });
+    for (const status of ["wishlist", "archived"] as const) {
+      assert.deepEqual(statusChangePatch({ status, quantity: 3 }, "owned"), { status: "owned", quantity: 1 }, "it holds no bottles");
+    }
+    assert.deepEqual(statusChangePatch({ status: "owned", quantity: 3 }, "wishlist"), { status: "wishlist" });
   });
 
   it("only an archived polish can be rebought onto the wishlist (D5)", () => {

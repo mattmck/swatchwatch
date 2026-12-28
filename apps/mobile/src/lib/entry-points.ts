@@ -24,6 +24,8 @@ const NEEDS = {
   /** Polish screen: log buttons, "Mark tried", worn / tried line and wear history. */
   polishWear: ["maniLog"],
   polishNailPhoto: ["maniLog"],
+  /** Polish screen: "Looks with this polish". */
+  polishLooks: ["looks"],
   /** Looks: "Wear this" opens the mani log form. */
   looksWear: ["maniLog"],
   /** Insights: worn vs waiting, cost per wear, most worn. */
