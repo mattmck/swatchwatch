@@ -3,15 +3,16 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Shuffle, WandSparkles } from "lucide-react";
+import { Shuffle } from "lucide-react";
 import type { LookShareStatus, ManicureLook, ManicurePolishRole, Polish } from "swatchwatch-shared";
 import { TREND_MAX_DISTANCE, lookFillQueries, trendLookTemplates } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
 import { ManiLogForm } from "@/components/mani-log-form";
+import { NoColorNote } from "@/components/no-color-note";
 import { Button } from "@/components/ui/button";
-import { ToggleChip } from "@/components/toggle-chip";
+import { ViewSwitch } from "@/components/view-switch";
 import { getCurrentUserId, getPolishDupes, listAllPolishes, listLookShares, updatePolish } from "@/lib/api";
 import { readStoredSkinTone, writeStoredSkinTone } from "@/lib/looks-skin-tone";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
@@ -20,7 +21,7 @@ import { useAddGuard } from "@/hooks/use-add-guard";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
 import { shadeGuardKey, wishlistInsteadUpdate } from "@/lib/add-guard";
 import { copyText } from "@/lib/clipboard";
-import { lookShareText, shoppingListText, skinToneBackdropFor, type ShoppingItem } from "@/lib/looks-detail";
+import { lookShareText, skinToneBackdropFor, type ShoppingItem } from "@/lib/looks-detail";
 import { isOwnedPolish } from "@/lib/inventory-status";
 import {
   DEFAULT_VIBE,
@@ -35,7 +36,7 @@ import {
   type Vibe,
 } from "@/lib/looks";
 import { toSavedLook, type SavedLook } from "@/lib/looks-saved";
-import { lookShareTitle } from "@/lib/look-share";
+import { copiedShoppingList, lookShareTitle } from "@/lib/look-share";
 import { applyLookSwaps, wearEntries, withLookSwap } from "@/lib/looks-swaps";
 import {
   buildLooksPageQuery,
@@ -49,6 +50,7 @@ import {
   type LooksState,
 } from "@/lib/looks-url";
 import { toLocalIsoDate } from "@/lib/mani-log";
+import { hasNoColor } from "@/lib/no-color";
 import {
   trackLooksColorLabOpened,
   trackLooksGenerated,
@@ -86,6 +88,12 @@ interface Wear {
   entries: { shadeId: string; role: ManicurePolishRole }[];
   look: ManicureLook;
 }
+
+const VIEW_INTROS: Record<LooksPlace["view"], string> = {
+  vibe: "Pick a vibe. See three looks built around the polishes you own.",
+  trending: "Colors for the season, the holidays and what is new, in looks built around the polishes you own.",
+  saved: "The looks you kept, to wear, share or finish.",
+};
 
 const shareTargetOf = (look: SavedLook): LookShareTarget => ({ lookKey: look.id, name: look.name, shareTitle: lookShareTitle(look) });
 
@@ -268,7 +276,9 @@ function LooksPageContent() {
   );
 
   const ask = useMemo((): LooksAsk | null => {
-    if (view !== "trending") {
+    // The Saved tab shows no recommendation, so nothing is looked up for one.
+    if (view === "saved") return null;
+    if (view === "vibe") {
       // Without the polish the looks would be other ones: wait for it, or say that it is not there.
       if (included.status === "loading" || included.status === "error") return null;
       return { key: stateKey, vibe: state.vibe, seed: state.seed, toppers: state.toppers, ...(include ? { include } : {}) };
@@ -419,8 +429,8 @@ function LooksPageContent() {
     else toast.error("Couldn't copy", { description: "Your browser blocked clipboard access." });
   }
 
-  async function copyShoppingList(look: Pick<Look, "name" | "steps">) {
-    const ok = await copyText(shoppingListText(look));
+  async function copyShoppingList(look: Pick<Look, "templateId" | "steps">) {
+    const ok = await copyText(copiedShoppingList(look));
     if (ok) toast.success("Shopping list copied");
     else toast.error("Couldn't copy", { description: "Your browser blocked clipboard access." });
   }
@@ -618,6 +628,17 @@ function LooksPageContent() {
       >
         Couldn&apos;t load the polish these looks are for.
       </Notice>
+    ) : include && looks.length === 0 && hasNoColor(include) ? (
+      <Notice
+        actions={
+          <div className="space-y-2">
+            <NoColorNote polish={include} returnTo={looksReturnTo} />
+            {anyPolishButton}
+          </div>
+        }
+      >
+        Looks are put together by color, so {include.name} by {include.brand} can&apos;t be in one before it has a color.
+      </Notice>
     ) : include ? (
       <Notice actions={anyPolishButton}>
         {!result || looks.length > 0
@@ -673,7 +694,7 @@ function LooksPageContent() {
       ) : !result ? (
         <BrandSpinner label="Mixing your looks…" />
       ) : (
-        <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 @5xl:grid-cols-3">
           {looks.map((look, index) => {
             const entry = savedCopy(look);
             return (
@@ -732,39 +753,30 @@ function LooksPageContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="heading-page flex items-center gap-2">
-            <WandSparkles className="size-6 text-brand-purple" aria-hidden />
-            Looks
-          </h1>
-          <p className="text-muted-foreground">
-            {view === "trending"
-              ? "Colors for the season, the holidays and what is new, in looks built around the polishes you own."
-              : "Pick a vibe. See three looks built around the polishes you own."}
-          </p>
+      <div>
+        <div className="flex min-h-9 items-center justify-between gap-3">
+          <h1 className="heading-page">Looks</h1>
+          {view === "vibe" && (
+            <Button type="button" variant="outline" onClick={shuffle} disabled={!result}>
+              <Shuffle aria-hidden />
+              Shuffle
+            </Button>
+          )}
         </div>
-        {view === "vibe" && (
-          <Button type="button" variant="outline" onClick={shuffle} disabled={!result}>
-            <Shuffle className="size-4" aria-hidden />
-            Shuffle
-          </Button>
-        )}
+        <p className="text-muted-foreground">{VIEW_INTROS[view]}</p>
       </div>
 
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
-        <ToggleChip pressed={view === "vibe"} onPressedChange={() => setPlace({ view: "vibe" })} className="rounded-full border border-border">
-          For your vibe
-        </ToggleChip>
-        {trendingLooks && (
-          <ToggleChip pressed={view === "trending"} onPressedChange={() => setPlace({ view: "trending" })} className="rounded-full border border-border">
-            Trending now
-          </ToggleChip>
-        )}
-        <ToggleChip pressed={view === "saved"} onPressedChange={() => setPlace({ view: "saved" })} className="rounded-full border border-border">
-          Saved{saved.looks.length > 0 ? ` (${saved.looks.length})` : ""}
-        </ToggleChip>
-      </div>
+      <ViewSwitch
+        label="Show"
+        options={[
+          { value: "vibe", label: "For your vibe" },
+          ...(trendingLooks ? [{ value: "trending" as const, label: "Trending now" }] : []),
+          { value: "saved", label: `Saved${saved.looks.length > 0 ? ` (${saved.looks.length})` : ""}` },
+        ]}
+        value={view}
+        onChange={(next) => setPlace({ view: next })}
+        className="max-sm:w-full max-sm:[&>button]:flex-auto"
+      />
 
       {/* The only live region for the looks: one short sentence per change, never the cards themselves. */}
       <p role="status" className="sr-only">
@@ -781,6 +793,7 @@ function LooksPageContent() {
             onRetry={() => tryAgain(saved.retry)}
             shares={shares}
             onOpen={(look) => setPlace({ openLook: look.id })}
+            onFindLooks={() => setPlace({ view: "vibe" })}
             onWear={maniLog ? wearSaved : undefined}
             onRename={renameLook}
             onUpload={(look) => void saveLook(look)}

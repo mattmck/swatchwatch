@@ -29,7 +29,6 @@ import { ConfirmDialog, type ConfirmQuestion } from "@/components/confirm-dialog
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
 import { PrivateImage } from "@/components/private-image";
 import { RetryNotice } from "@/components/retry-notice";
-import { useBackToClose } from "@/hooks/use-back-to-close";
 import { ApiError, createManicure, deleteManicurePhoto, getManicure, updateManicure, uploadManicurePhoto } from "@/lib/api";
 import { ManiChangedError, ManiGoneError, findNotLoggable, notLoggableText, readForUpdate } from "@/lib/fresh-mani";
 import { trackManiLogged } from "@/lib/metrics-events";
@@ -191,11 +190,9 @@ export function ManiLogForm(props: ManiLogFormProps) {
     return false;
   }
 
-  useBackToClose(open, requestClose);
-
   return (
     <>
-      <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())}>
+      <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())} onBack={requestClose}>
         <DialogContent>
           {/* Remount per open so the fields start from the current props. */}
           {open && (
@@ -585,34 +582,8 @@ function ManiLogFormBody({
         {entries.length >= MAX_MANICURE_POLISHES && (
           <p className="text-sm text-muted-foreground">That is the most one mani can hold.</p>
         )}
-        {!search.trim() && quick.length > 0 && (
-          <div role="group" aria-label="Pick without typing" className="space-y-2">
-            {quick.map(({ title, polishes }, index) => (
-              <div key={title}>
-                <p id={`mani-quick-${index}`} className="text-xs text-muted-foreground">
-                  {title}
-                </p>
-                <ul aria-labelledby={`mani-quick-${index}`} className="mt-1 flex flex-wrap gap-1.5">
-                  {polishes.map((polish) => (
-                    <li key={polish.id} className="max-w-full">
-                      <button
-                        type="button"
-                        onClick={() => addPolish(polish)}
-                        aria-label={`Add ${polish.brand} ${polish.name}`}
-                        className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-left text-sm outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-                      >
-                        <PolishSwatch polish={polish} size="xs" decorative />
-                        <span className="min-w-0 truncate">{polish.name}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        )}
         {search.trim() && (
-          <div className="rounded-lg border">
+          <div className="rounded-lg border bg-card">
             <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
               {matches.length === 0
                 ? "No polish you own matches."
@@ -632,7 +603,7 @@ function ManiLogFormBody({
                         disabled={picked}
                         className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm outline-none hover:bg-muted/60 focus-visible:bg-muted pointer-coarse:min-h-11"
                       >
-                        <PolishSwatch polish={polish} size="xs" decorative />
+                        <PolishSwatch polish={polish} size="sm" decorative />
                         <span className="min-w-0 flex-1 break-words">
                           <span className="font-medium">{polish.brand}</span> {polish.name}
                         </span>
@@ -652,22 +623,24 @@ function ManiLogFormBody({
             )}
           </div>
         )}
-
-        {entries.length === 0 ? (
-          pickable.length > 0 && <p className="text-sm text-muted-foreground">No polishes picked yet.</p>
-        ) : (
-          <ol className="space-y-1.5">
+        {/* What is chosen comes before what could be: a look's polishes are on the first screen of a phone. */}
+        {entries.length > 0 && (
+          <ol className="divide-y divide-border/60 rounded-lg border bg-card">
             {entries.map((entry, index) => (
               <li
                 key={`${entry.shadeId}-${entry.role}-${index}`}
-                className="flex flex-wrap items-center justify-end gap-x-2 rounded-lg border px-2.5 py-1.5"
+                className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-1.5 pl-3 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]"
               >
                 <EntryTip entry={entry} polish={collection.find((polish) => polish.id === entry.shadeId)} />
-                <span className="min-w-40 flex-1 break-words text-sm">
-                  <span className="font-medium">{entry.brand}</span> {entry.name}
+                <span className="min-w-0 text-sm">
+                  <span className="block break-words text-muted-foreground">{entry.brand}</span>{" "}
+                  <span className="block break-words font-semibold">{entry.name}</span>
                 </span>
                 <Select value={entry.role} onValueChange={(value) => setRole(index, value as ManicurePolishRole)}>
-                  <SelectTrigger className="h-8 w-28" aria-label={`Role for ${entry.brand} ${entry.name}`}>
+                  <SelectTrigger
+                    className="h-8 w-28 max-sm:col-start-2 max-sm:row-start-2"
+                    aria-label={`Role for ${entry.brand} ${entry.name}`}
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -691,6 +664,33 @@ function ManiLogFormBody({
             ))}
           </ol>
         )}
+        {entries.length === 0 && pickable.length > 0 && <p className="text-sm text-muted-foreground">No polishes picked yet.</p>}
+        {!search.trim() && quick.length > 0 && (
+          <div role="group" aria-label="Pick without typing" className="space-y-2">
+            {quick.map(({ title, polishes }, index) => (
+              <div key={title}>
+                <p id={`mani-quick-${index}`} className="text-xs text-muted-foreground">
+                  {title}
+                </p>
+                <ul aria-labelledby={`mani-quick-${index}`} className="mt-1 flex flex-wrap gap-1.5">
+                  {polishes.map((polish) => (
+                    <li key={polish.id} className="max-w-full">
+                      <button
+                        type="button"
+                        onClick={() => addPolish(polish)}
+                        aria-label={`Add ${polish.brand} ${polish.name}`}
+                        className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-foreground/25 bg-card px-2.5 py-1 text-left text-sm outline-none transition-colors hover:border-foreground/50 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+                      >
+                        <PolishSwatch polish={polish} size="xs" decorative />
+                        <span className="min-w-0 truncate">{polish.name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="space-y-1.5">
@@ -704,7 +704,7 @@ function ManiLogFormBody({
           maxLength={MAX_MANICURE_NOTES_LENGTH}
           rows={3}
           placeholder="Wear time, chips, layering…"
-          className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="w-full rounded-md border border-input bg-card px-3 py-2 text-base outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm"
         />
       </div>
 
@@ -713,7 +713,7 @@ function ManiLogFormBody({
           Photo <span className="font-normal text-muted-foreground">(optional)</span>
         </p>
         {(photo.kind === "pending" || photo.kind === "saved") && (
-          <div className="size-28 overflow-hidden rounded-lg border shadow-sm">
+          <div className="size-28 overflow-hidden rounded-lg border">
             {photo.kind === "pending" ? (
               // A local, already re-encoded data URL; nothing to optimize or authorize.
               // eslint-disable-next-line @next/next/no-img-element
@@ -801,7 +801,7 @@ function ManiLogFormBody({
 
 /** A picked polish, with its finish while it is still in the collection; the log keeps only its color. */
 function EntryTip({ entry, polish }: { entry: ManiFormEntry; polish?: Polish }) {
-  return polish ? <PolishSwatch polish={polish} size="xs" decorative /> : <PolishTip hex={entry.hex} size="xs" />;
+  return polish ? <PolishSwatch polish={polish} decorative /> : <PolishTip hex={entry.hex} />;
 }
 
 function PhotoUnavailable() {

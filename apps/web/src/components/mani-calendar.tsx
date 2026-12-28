@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { PolishTip } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
 import {
   EARLIEST_CALENDAR_MONTH,
@@ -41,8 +42,8 @@ function dayLabel(day: CalendarDay, loaded: boolean): string {
 
 /**
  * One month of the mani log as a Monday-first grid (issue #269), with buttons for the month before
- * and after (#990). Each day shows up to three swatch dots for the polishes worn; days with a mani
- * are highlighted. Future days are inert.
+ * and after (#990). A day with a mani shows the tips of up to three polishes worn, which is all that marks
+ * it; the chosen day is filled and today has a frame. Future days are inert.
  */
 export function ManiCalendar({
   month,
@@ -67,7 +68,7 @@ export function ManiCalendar({
         >
           <ChevronLeft />
         </Button>
-        <h2 className="flex-1 text-center font-semibold" aria-live="polite">
+        <h2 className="heading-card flex-1 text-center" aria-live="polite">
           {name}
         </h2>
         <Button
@@ -104,30 +105,27 @@ export function ManiCalendar({
                   disabled={day.isFuture}
                   onClick={() => onSelectDay(day)}
                   className={cn(
-                    "flex h-12 flex-col items-center justify-between rounded-lg border px-1 py-1.5 text-xs transition-colors",
+                    "flex h-12 flex-col items-center justify-between rounded-lg border-2 border-transparent px-0.5 py-1 text-sm transition-colors sm:h-14",
                     "outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40",
-                    worn
-                      ? "border-brand-purple/25 bg-brand-pink-light/40 dark:bg-brand-purple/25"
-                      : "border-border/60 hover:bg-muted/50",
-                    !day.inMonth && "border-dashed",
-                    day.isToday && "border-2 border-brand-purple",
-                    selected && "border-brand-purple bg-brand-pink-light/80 dark:bg-brand-purple/45"
+                    day.isToday && "border-foreground/70",
+                    selected ? "border-primary bg-accent text-accent-foreground" : "hover:bg-muted"
                   )}
                 >
-                  <span className={cn("leading-none", worn || day.isToday ? "font-semibold" : "text-muted-foreground")}>
+                  <span
+                    className={cn(
+                      "leading-none",
+                      (worn || day.isToday) && "font-semibold",
+                      !day.inMonth && !selected && "text-muted-foreground"
+                    )}
+                  >
                     {Number(day.date.slice(8, 10))}
                   </span>
-                  <span className="flex h-3 items-center gap-0.5" aria-hidden="true">
+                  <span className="flex h-4 items-end gap-0.5 sm:h-5" aria-hidden="true">
                     {day.hexes.slice(0, 3).map((hex) => (
-                      <span
-                        key={hex}
-                        className="inline-block size-2.5 rounded-full border border-black/10"
-                        style={{ backgroundColor: hex }}
-                      />
+                      <PolishTip key={hex} hex={hex} size="xs" className="w-[11px] sm:w-[13px]" />
                     ))}
-                    {worn && day.hexes.length === 0 && (
-                      <span className="inline-block size-2.5 rounded-full bg-brand-purple/50" />
-                    )}
+                    {/* Worn, but nobody knows its color. */}
+                    {worn && day.hexes.length === 0 && <PolishTip size="xs" className="w-[11px] sm:w-[13px]" />}
                   </span>
                 </button>
               );

@@ -1,6 +1,6 @@
 import { describeLook, stepColorWord, type PublicLookResponse, type PublicLookStep } from "swatchwatch-shared";
-import { templateOfLook, LOOK_FINISH_LABELS, LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS } from "./looks";
-import type { DetailStep } from "./looks-detail";
+import { templateOfLook, LOOK_FINISH_LABELS, LOOK_MOOD_LABELS, LOOK_OCCASION_LABELS, type Look } from "./looks";
+import { shoppingListText, type DetailStep } from "./looks-detail";
 
 /**
  * Pure helpers for shareable looks: the owner's Share link dialog on `/polishes/looks` and the
@@ -29,6 +29,14 @@ export function publicLookName(templateId: string, steps: ShownSteps = []): stri
 export function lookShareTitle(look: { templateId: string; steps: ShownSteps }): string {
   const title = templateOfLook(look.templateId, look.steps)?.name;
   return title ? `${title}, a nail look` : "A nail look";
+}
+
+/**
+ * "Copy list": what is still to add, to paste into a message. Under the look's own title, never the
+ * owner's name for it, like everything that leaves the app.
+ */
+export function copiedShoppingList(look: Pick<Look, "templateId" | "steps">): string {
+  return shoppingListText({ name: publicLookName(look.templateId, look.steps), steps: look.steps });
 }
 
 /** The look in words, from the colors on the page; empty without a base. */

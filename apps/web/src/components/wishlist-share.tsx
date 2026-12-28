@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { WishlistShareStatus } from "swatchwatch-shared";
-import { ChevronDown, Link2, Loader2, Share2 } from "lucide-react";
+import { Link2, Loader2, Share2 } from "lucide-react";
 import { RetryNotice } from "@/components/retry-notice";
-import { ShareLinkPanel } from "@/components/share-link-panel";
+import { ShareLinkPanel, SharePrivacyNote } from "@/components/share-link-panel";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -13,7 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
 import {
   enableWishlistShare,
@@ -75,10 +74,6 @@ export function WishlistShare({ empty }: { empty: boolean }) {
   const status = value && value !== "failed" ? value.status : null;
   // Nothing is drawn while the feature may be off, or when the answer is that it is.
   const hidden = off || (value === undefined ? !flags.shareableWishlist : value !== "failed" && !status);
-  useBackToClose(open && !hidden, () => {
-    setOpen(false);
-    return true;
-  });
   if (hidden) return null;
   const failure = <RetryNotice message="We couldn't check whether your wishlist is shared." onRetry={retry} busy={loading} />;
   if (value === "failed" && !open) return failure;
@@ -120,8 +115,8 @@ export function WishlistShare({ empty }: { empty: boolean }) {
             (event.currentTarget as HTMLElement).focus();
           }}
         >
-          <DialogHeader>
-            <DialogTitle>Share your wishlist</DialogTitle>
+          <DialogHeader className="text-left">
+            <DialogTitle className="pr-10">Share your wishlist</DialogTitle>
             <DialogDescription>
               {status && !status.enabled ? privacyNote : "Anyone with the link can see your wishlist, without signing in."}
             </DialogDescription>
@@ -162,13 +157,7 @@ export function WishlistShare({ empty }: { empty: boolean }) {
           )}
           {/* Read before sharing; afterwards the link and its buttons come first. */}
           {status?.enabled && (
-            <details className="group rounded-lg border px-3 text-sm">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 font-medium [&::-webkit-details-marker]:hidden">
-                What people can see
-                <ChevronDown aria-hidden className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" />
-              </summary>
-              <p className="pb-3 text-muted-foreground">{privacyNote}</p>
-            </details>
+            <SharePrivacyNote>{privacyNote}</SharePrivacyNote>
           )}
         </DialogContent>
       </Dialog>

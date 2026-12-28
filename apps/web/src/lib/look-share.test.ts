@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { PublicLookResponse } from "swatchwatch-shared";
 import {
   LOOK_SHARE_PRIVACY_NOTE,
+  copiedShoppingList,
   lookShareTitle,
   publicLookDescription,
   publicLookDetailSteps,
@@ -12,7 +13,7 @@ import {
   publicStepLabel,
 } from "./look-share";
 import { applicationOrder, finishNotes } from "./looks-detail";
-import { LOOK_TEMPLATES } from "./looks";
+import { LOOK_TEMPLATES, type LookStep } from "./looks";
 
 const TEMPLATE = LOOK_TEMPLATES[0];
 
@@ -85,6 +86,16 @@ describe("owner share link", () => {
     const renamed = { ...LOOK, name: "Zoe's private party" };
     assert.equal(lookShareTitle(renamed), `${TEMPLATE.name}, a nail look`);
     assert.equal(lookShareTitle({ ...renamed, templateId: "retired" }), "A nail look");
+  });
+
+  it("copies the list of what to add under that title too, also for a retired template", () => {
+    const steps = [{ role: "accent", label: "Tip", hex: "#FFFFFF", targetHex: "#FFFFFF", polish: null, source: "template", distance: null, alternatives: [] }] as const;
+    const renamed = { templateId: TEMPLATE.id, name: "Zoe's private party", steps: [...steps] as unknown as LookStep[] };
+    for (const templateId of [TEMPLATE.id, "retired"]) {
+      const text = copiedShoppingList({ ...renamed, templateId });
+      assert.doesNotMatch(text, /Zoe/);
+      assert.match(text, templateId === "retired" ? /^Shopping list for A nail look\nTip: any white shade/ : /^Shopping list for /);
+    }
   });
 
   it("tells the owner what is and isn't shared", () => {

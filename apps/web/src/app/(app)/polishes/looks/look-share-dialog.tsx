@@ -3,7 +3,7 @@
 import type { LookShareStatus } from "swatchwatch-shared";
 import { Loader2 } from "lucide-react";
 import { RetryNotice } from "@/components/retry-notice";
-import { ShareLinkPanel } from "@/components/share-link-panel";
+import { ShareLinkPanel, SharePrivacyNote } from "@/components/share-link-panel";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { createLookShare, renameLookShare, revokeLookShare } from "@/lib/api";
 import { LOOK_SHARE_PRIVACY_NOTE } from "@/lib/look-share";
@@ -42,10 +42,21 @@ export function LookShareDialog({ target, status, links, onReload, onOpenChange,
   };
   return (
     <Dialog open={target !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{target ? `Share ${target.name}` : "Share look"}</DialogTitle>
-          <DialogDescription>{LOOK_SHARE_PRIVACY_NOTE}</DialogDescription>
+      <DialogContent
+        className="sm:max-w-md"
+        onOpenAutoFocus={(event) => {
+          // The dialog itself: focus in the name field would bring up a phone's keyboard over the rest.
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
+      >
+        <DialogHeader className="text-left">
+          <DialogTitle className="pr-10">{target ? `Share ${target.name}` : "Share look"}</DialogTitle>
+          <DialogDescription>
+            {links === "ready" && !status?.enabled
+              ? LOOK_SHARE_PRIVACY_NOTE
+              : "Anyone with the link can see this look, without signing in."}
+          </DialogDescription>
         </DialogHeader>
 
         {links === "failed" ? (
@@ -70,6 +81,7 @@ export function LookShareDialog({ target, status, links, onReload, onOpenChange,
             onStale={onReload}
           />
         )}
+        {links === "ready" && status?.enabled && <SharePrivacyNote>{LOOK_SHARE_PRIVACY_NOTE}</SharePrivacyNote>}
       </DialogContent>
     </Dialog>
   );

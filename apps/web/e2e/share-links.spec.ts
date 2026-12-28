@@ -480,6 +480,11 @@ for (const { name, phone, use } of [
       failing = false;
       await dialog.getByRole("button", { name: "Try again" }).click();
       await expect(dialog.getByRole("link", { name: /See what others see/ })).toHaveAttribute("href", new RegExp(`/l/\\?token=${TOKEN}$`));
+      // With a link, what people can see is folded away below it (#1042), as in the wishlist's dialog.
+      const note = dialog.getByText("They can't see your email");
+      await expect(note).toBeHidden();
+      await dialog.getByText("What people can see").click();
+      await expect(note).toBeVisible();
       await dialog.getByRole("button", { name: "Turn off link" }).click();
       const question = dialog.getByRole("group", { name: "Turn off link" });
       await expect(question).toContainText("If you share this look again later, it gets a new link.");

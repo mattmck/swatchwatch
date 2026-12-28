@@ -21,16 +21,17 @@ import {
 import { notifyManisChanged, onManisChanged } from "@/lib/mani-changes";
 import {
   MANICURE_ROLE_LABELS,
-  addDays,
   allPages,
   applyWearStats,
   buildCalendarMonth,
+  byMonth,
   calendarMonthRange,
   canLogPolish,
   formatDateInWords,
   formatMonth,
   formatWornOn,
   maniErrorMessage,
+  maniOf,
   manicurePolishHex,
   monthOf,
   newClientRequestId,
@@ -51,7 +52,6 @@ import { ManiCalendar } from "@/components/mani-calendar";
 import { ManiLogForm } from "@/components/mani-log-form";
 import { ManiPhoto } from "@/components/mani-photo";
 import { RetryNotice } from "@/components/retry-notice";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useRefreshable } from "@/hooks/use-refreshable";
@@ -358,8 +358,10 @@ function ManisPageContent() {
       return;
     }
     goTo({ day: day.date });
-    // On a phone the day's manis are below the screen.
-    historyHeading.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    // On a phone the day's manis are below the screen; from `lg` they are beside the calendar.
+    if (!window.matchMedia("(min-width: 64rem)").matches) {
+      historyHeading.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
   }
 
   const linkedPolish = logShadeId && owned ? owned.find((polish) => polish.id === logShadeId) : undefined;
@@ -397,22 +399,19 @@ function ManisPageContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+      <div>
+        <div className="flex items-center justify-between gap-3">
           <h1 className="heading-page">Mani Log</h1>
-          <p className="text-muted-foreground">
-            What you wore and when. Logging a mani marks its polishes as tried and updates how often and how
-            recently you wore them.
-          </p>
+          <Button onClick={() => logOn()}>
+            <CalendarHeart aria-hidden="true" />
+            Log a mani
+          </Button>
         </div>
-        <Button onClick={() => logOn()}>
-          <CalendarHeart className="size-4" />
-          Log a mani
-        </Button>
+        <p className="mt-1 text-muted-foreground">What you wore, and when.</p>
       </div>
 
       {linkBlocked && (
-        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
           <p className="min-w-40 flex-1">
             Only polishes you own can be logged as worn, and that one isn&apos;t in your collection.
           </p>
@@ -459,9 +458,9 @@ function ManisPageContent() {
       ) : logFailed ? (
         <ErrorState title="Your mani log didn't load" message={logFailed} onRetry={refreshLog} />
       ) : (
-        <>
-          <Card>
-            <CardContent className="space-y-3 px-1 sm:px-6">
+        <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start xl:grid-cols-[26rem_minmax(0,1fr)]">
+          <Card className="py-4 lg:sticky lg:top-6">
+            <CardContent className="space-y-3 px-1 sm:px-4">
               <ManiCalendar
                 month={month}
                 currentMonth={monthOf(todayIso)}
@@ -497,13 +496,13 @@ function ManisPageContent() {
             </CardContent>
           </Card>
 
-          <section className="space-y-3" aria-labelledby="mani-history-heading">
+          <section className="min-w-0 space-y-3" aria-labelledby="mani-history-heading">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2
                 id="mani-history-heading"
                 ref={historyHeading}
                 tabIndex={-1}
-                className="text-lg font-semibold outline-none"
+                className="heading-section outline-none"
               >
                 {selectedDate ? formatDateInWords(selectedDate) : "History"}
               </h2>
@@ -521,7 +520,7 @@ function ManisPageContent() {
             </div>
             {selectedDate ? renderDay(selectedDate) : renderHistory()}
           </section>
-        </>
+        </div>
       )}
 
       <ManiLogForm
@@ -546,7 +545,7 @@ function ManisPageContent() {
       <ConfirmDialog
         question={
           askDelete && {
-            title: `Delete the mani from ${formatWornOn(askDelete.wornOn, todayIso)}?`,
+            title: `Delete ${maniOf(askDelete.wornOn, todayIso)}?`,
             text: `${
               askDelete.photoImageId
                 ? "Its photo is deleted too, and neither can be brought back."
@@ -564,19 +563,18 @@ function ManisPageContent() {
 
   function renderManicures(manicures: Manicure[]) {
     return (
-      <ul className="space-y-3">
+      <ul role="list" className="divide-y divide-border/60 rounded-2xl border bg-card">
         {manicures.map((manicure) => (
-          <li key={manicure.id}>
-            <ManicureCard
-              manicure={manicure}
-              todayIso={todayIso}
-              returnTo={here}
-              deleting={deletingId === manicure.id}
-              onEdit={() => setForm({ mode: "edit", manicure })}
-              onDelete={() => void requestDelete(manicure)}
-              onPhotoExpired={refreshLog}
-            />
-          </li>
+          <ManicureRow
+            key={manicure.id}
+            manicure={manicure}
+            todayIso={todayIso}
+            returnTo={here}
+            deleting={deletingId === manicure.id}
+            onEdit={() => setForm({ mode: "edit", manicure })}
+            onDelete={() => void requestDelete(manicure)}
+            onPhotoExpired={refreshLog}
+          />
         ))}
       </ul>
     );
@@ -614,7 +612,12 @@ function ManisPageContent() {
     const older = data.total - data.manicures.length;
     return (
       <>
-        {renderManicures(data.manicures)}
+        {byMonth(data.manicures).map(({ month: shownMonth, manicures }) => (
+          <div key={shownMonth} className="space-y-2">
+            <h3 className="text-sm font-semibold text-muted-foreground">{formatMonth(shownMonth)}</h3>
+            {renderManicures(manicures)}
+          </div>
+        ))}
         {older > 0 && (
           <div className="flex justify-center">
             <Button variant="outline" onClick={() => void loadMore(data)} disabled={loadingMore || busy}>
@@ -668,7 +671,8 @@ function ManisPageContent() {
   }
 }
 
-function ManicureCard({
+/** One mani: its photo at the left, then each polish worn with its painted tip. */
+function ManicureRow({
   manicure,
   todayIso,
   returnTo,
@@ -687,61 +691,50 @@ function ManicureCard({
   onPhotoExpired: () => void;
 }) {
   const date = formatDateInWords(manicure.wornOn);
-  const isRecent = manicure.wornOn >= addDays(todayIso, -1);
   return (
-    <Card className="relative overflow-hidden">
-      <CardContent className="flex gap-3 px-4 sm:gap-4 sm:px-6">
-        {manicure.photoUrl && (
-          <ManiPhoto src={manicure.photoUrl} wornOn={manicure.wornOn} onExpired={onPhotoExpired} />
-        )}
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="font-semibold">{isRecent ? formatWornOn(manicure.wornOn, todayIso) : date}</p>
-              {isRecent && <p className="text-xs text-muted-foreground">{date}</p>}
-            </div>
-            <div className="flex gap-1">
-              <Button size="icon-sm" variant="ghost" onClick={onEdit} aria-label={`Edit the mani from ${date}`}>
-                <Pencil className="size-4" />
-              </Button>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                onClick={onDelete}
-                disabled={deleting}
-                aria-label={`Delete the mani from ${date}`}
-              >
-                <Trash2 className="size-4" />
-              </Button>
-            </div>
+    <li className="flex gap-3 py-3 pl-4 pr-2 sm:gap-4 sm:pl-5 sm:pr-3">
+      {manicure.photoUrl && <ManiPhoto src={manicure.photoUrl} wornOn={manicure.wornOn} onExpired={onPhotoExpired} />}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-semibold">{formatWornOn(manicure.wornOn, todayIso)}</p>
+          <div className="flex text-muted-foreground">
+            <Button size="icon-sm" variant="ghost" onClick={onEdit} aria-label={`Edit the mani from ${date}`}>
+              <Pencil />
+            </Button>
+            <Button size="icon-sm" variant="ghost" onClick={onDelete} disabled={deleting} aria-label={`Delete the mani from ${date}`}>
+              <Trash2 />
+            </Button>
           </div>
-          <ul className="flex flex-wrap gap-1.5">
-            {manicure.polishes.map((polish) => (
-              <li key={`${polish.shadeId}-${polish.role}`} className="min-w-0">
-                <Badge
-                  asChild
-                  variant="outline"
-                  className="max-w-full gap-1.5 whitespace-normal py-1 text-left hover:underline pointer-coarse:min-h-11"
-                >
-                  <Link href={detailHref(polish.shadeId, returnTo)}>
-                    <PolishTip hex={manicurePolishHex(polish)} estimated={isEstimatedDisplayHex(polish)} size="xs" />
-                    <span className="min-w-0 break-words">
-                      {polish.brand} {polish.name}
-                      <span className="text-muted-foreground"> · {MANICURE_ROLE_LABELS[polish.role]}</span>
-                    </span>
-                  </Link>
-                </Badge>
-              </li>
-            ))}
-          </ul>
-          {manicure.look && (
-            <p className="text-sm">
-              Look: <span className="font-medium">{manicure.look.name}</span>
-            </p>
-          )}
-          {manicure.notes && <p className="whitespace-pre-line text-sm text-muted-foreground">{manicure.notes}</p>}
         </div>
-      </CardContent>
-    </Card>
+        <ul role="list" className="flex flex-wrap gap-x-6 gap-y-1">
+          {manicure.polishes.map((polish) => (
+            <li key={`${polish.shadeId}-${polish.role}`} className="min-w-0 max-sm:w-full">
+              <Link
+                href={detailHref(polish.shadeId, returnTo)}
+                className="group flex min-h-12 min-w-0 items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <PolishTip hex={manicurePolishHex(polish)} estimated={isEstimatedDisplayHex(polish)} />
+                <span className="min-w-0 pr-2">
+                  <span className="block break-words text-sm leading-tight text-muted-foreground">
+                    {polish.brand}
+                    {/* Said only where it tells something: most polishes are the color of the mani. */}
+                    {polish.role !== "color" && ` · ${MANICURE_ROLE_LABELS[polish.role]}`}
+                  </span>{" "}
+                  <span className="block break-words font-semibold leading-snug underline decoration-foreground/30 underline-offset-4 group-hover:decoration-foreground">
+                    {polish.name}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        {manicure.look && (
+          <p className="mt-1 text-sm">
+            Look: <span className="font-medium">{manicure.look.name}</span>
+          </p>
+        )}
+        {manicure.notes && <p className="mt-1 whitespace-pre-line pr-2 text-sm text-muted-foreground">{manicure.notes}</p>}
+      </div>
+    </li>
   );
 }

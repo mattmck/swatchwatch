@@ -86,8 +86,9 @@ export function claimOfflineShown(key: string): boolean {
 }
 
 /**
- * Error text for a load that failed: the server's own message, a plain "can't be reached" instead
- * of the browser's "Failed to fetch", else `fallback`.
+ * Error text for a load that failed: the server's own message when it refused the request, a plain "can't
+ * be reached" instead of the browser's "Failed to fetch", else `fallback`: what a server says about a
+ * failure of its own ("Internal server error") helps nobody.
  */
 export function loadErrorMessage(error: unknown, fallback: string, offline: boolean = isBrowserOffline()): string {
   if (isApiUnreachable(error, offline)) {
@@ -95,6 +96,8 @@ export function loadErrorMessage(error: unknown, fallback: string, offline: bool
       ? "You're offline. Connect to the internet and try again."
       : "SwatchWatch can't be reached right now. Try again in a moment.";
   }
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === "number" && status >= 500) return fallback;
   return error instanceof Error && error.message ? error.message : fallback;
 }
 

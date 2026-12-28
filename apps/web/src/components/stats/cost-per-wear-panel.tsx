@@ -1,6 +1,6 @@
 import Link from "next/link";
-import type { CollectionStatsResponse, CostPerWearEntry, Polish } from "swatchwatch-shared";
-import { ColorDot } from "@/components/color-dot";
+import { isEstimatedDisplayHex, type CollectionStatsResponse, type CostPerWearEntry, type Polish } from "swatchwatch-shared";
+import { PolishTip } from "@/components/polish-tip";
 import { COLLECTION_HREF } from "@/lib/app-nav";
 import {
   countPolishes,
@@ -25,15 +25,15 @@ function CostList({
 }) {
   return (
     <section aria-label={title} className="min-w-0 flex-1">
-      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+      <h3 className="mb-1 text-sm text-muted-foreground">{title}</h3>
       <ol className="space-y-1">
         {entries.map((entry) => {
           const body = (
             <>
-              <ColorDot hex={statsDisplayHex(entry)} size="sm" />
+              <PolishTip hex={statsDisplayHex(entry)} estimated={isEstimatedDisplayHex(entry)} size="sm" />
               <span className="min-w-0 flex-1">
-                <span className="block break-words text-sm font-medium">{entry.name}</span>
-                <span className="block break-words text-xs text-muted-foreground">
+                <span className="block break-words font-semibold leading-snug">{entry.name}</span>
+                <span className="block break-words text-sm text-muted-foreground">
                   {entry.brand} · {formatMoney(entry.price, currency)} · {entry.wearCount} {entry.wearCount === 1 ? "wear" : "wears"}
                 </span>
               </span>
@@ -49,12 +49,12 @@ function CostList({
               {entry.shadeId ? (
                 <Link
                   href={detailHref(entry.shadeId)}
-                  className="flex items-center gap-2 rounded-md p-1.5 transition-colors hover:bg-muted"
+                  className="-mx-2 flex items-center gap-3 rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {body}
                 </Link>
               ) : (
-                <div className="flex items-center gap-2 p-1.5">{body}</div>
+                <div className="flex items-center gap-3 py-1.5">{body}</div>
               )}
             </li>
           );

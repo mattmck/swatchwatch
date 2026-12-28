@@ -60,7 +60,7 @@ export function CodeLookup({
   return (
     <section aria-labelledby="barcode-lookup-heading" className="space-y-3">
       <div>
-        <h3 id="barcode-lookup-heading" className="scroll-mt-20 font-semibold">
+        <h3 id="barcode-lookup-heading" className="scroll-mt-20 heading-card">
           Find a code
         </h3>
         <p className="text-sm text-muted-foreground">The digits under the barcode, with or without leading zeros.</p>
@@ -116,7 +116,7 @@ function CodeCard({
   }
 
   return (
-    <article aria-label={`Code ${item.gtin}`} className="space-y-3 rounded-xl border border-border p-4 text-sm">
+    <article aria-label={`Code ${item.gtin}`} className="space-y-3 rounded-2xl border bg-card p-4 text-sm">
       <div>
         <p className="break-all text-base font-semibold tabular-nums">{item.gtin}</p>
         {printed && <p className="text-muted-foreground">Printed as {printed}</p>}

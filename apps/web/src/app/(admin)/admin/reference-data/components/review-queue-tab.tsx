@@ -22,6 +22,8 @@ import {
 import { useConfirm } from "@/components/confirm-dialog";
 import { FinishBadges } from "@/components/finish-badges";
 import { ProductCategorySelect } from "./product-category-panel";
+import { PolishTip } from "@/components/polish-tip";
+import { ViewSwitch } from "@/components/view-switch";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
 import { ToggleChip } from "@/components/toggle-chip";
 import { Badge } from "@/components/ui/badge";
@@ -301,21 +303,12 @@ export async function runReviewAction(params: {
 // UI
 // ---------------------------------------------------------------------------
 
-function Swatch({ hex, size = "md", className }: { hex: string | null; size?: "sm" | "md" | "lg"; className?: string }) {
-  const sizes = { sm: "h-6 w-6", md: "h-10 w-10", lg: "h-20 w-20" };
+/** A shade under review, drawn as everywhere: the user's own and the catalog's look alike, so they compare. */
+function Swatch({ hex, size = "md" }: { hex: string | null; size?: "sm" | "md" | "xl" }) {
   return (
-    <span
-      className={cn(
-        "inline-block shrink-0 rounded-md border",
-        hex ? "border-border" : "border-dashed border-muted-foreground/50 bg-muted",
-        sizes[size],
-        className
-      )}
-      style={hex ? { backgroundColor: hex } : undefined}
-      title={hex ?? "No hex"}
-      aria-label={hex ? `Color ${hex}` : "No color"}
-      role="img"
-    />
+    <span className="inline-block" title={hex ?? "No color"}>
+      <PolishTip hex={hex} size={size} label={hex ? `Color ${hex}` : "No color"} />
+    </span>
   );
 }
 
@@ -545,12 +538,15 @@ export function ReviewQueueTab() {
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
-        <ToggleChip pressed={queueState === "pending"} onPressedChange={() => changeQueueState("pending")}>
-          Pending
-        </ToggleChip>
-        <ToggleChip pressed={queueState === "rejected"} onPressedChange={() => changeQueueState("rejected")}>
-          Rejected
-        </ToggleChip>
+        <ViewSwitch
+          label="Show"
+          options={[
+            { value: "pending", label: "Pending" },
+            { value: "rejected", label: "Rejected" },
+          ]}
+          value={queueState}
+          onChange={changeQueueState}
+        />
         <form
           className="flex min-w-[220px] flex-1 items-center gap-2"
           onSubmit={(event) => {
@@ -680,10 +676,10 @@ export function ReviewQueueTab() {
 
         {/* Detail */}
         {selected ? (
-          <div ref={detailRef} className="scroll-mt-4 space-y-4 rounded-md border p-4">
+          <div ref={detailRef} className="scroll-mt-20 space-y-4 rounded-2xl border bg-card p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h3 className="text-lg font-semibold">
+                <h3 className="heading-card">
                   {selected.brand} — {selected.name}
                 </h3>
                 <p className="text-xs text-muted-foreground">
@@ -705,7 +701,7 @@ export function ReviewQueueTab() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2 rounded-md border bg-muted/20 p-3">
                 <p className="text-xs font-semibold uppercase text-muted-foreground">Submission</p>
-                <Swatch hex={selected.displayHex} size="lg" className="block" />
+                <Swatch hex={selected.displayHex} size="xl" />
                 <FinishBadges polish={selected} finishTypes={finishTypes} empty={<span className="text-xs text-muted-foreground">No finish</span>} />
                 <ProductCategorySelect
                   key={selected.shadeId}
@@ -731,7 +727,7 @@ export function ReviewQueueTab() {
                 {selectedCandidate && (
                   <>
                     <div className="flex items-center gap-2">
-                      <Swatch hex={selectedCandidate.displayHex} size="lg" />
+                      <Swatch hex={selectedCandidate.displayHex} size="xl" />
                       {selectedCandidate.swatchImageUrl && (
                         // Public catalog swatch served through the signed image proxy.
                         <SwatchThumbnail

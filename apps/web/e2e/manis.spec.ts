@@ -119,8 +119,6 @@ async function pick(page: Page, polish: Polish) {
 }
 
 async function submit(page: Page, name = "Log mani") {
-  // A toast is over the end of the form while it shows, and a mouse left where it appeared keeps it there.
-  await page.mouse.move(0, 0);
   await form(page).getByRole("button", { name, exact: true }).click();
 }
 
@@ -197,7 +195,7 @@ for (const [size, use] of Object.entries({
       await addPhoto(mani.id);
       await openLog(page);
       const bin = page.getByRole("button", { name: /^Delete the mani/ });
-      const question = page.getByRole("dialog", { name: "Delete the mani from Today?" });
+      const question = page.getByRole("dialog", { name: "Delete today's mani?" });
       await bin.click();
       await expect(question).toContainText("Its photo is deleted too, and neither can be brought back.");
       await expect(question.getByRole("button", { name: "Keep it" })).toBeFocused();
@@ -215,6 +213,21 @@ for (const [size, use] of Object.entries({
       await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
       await expect(page.getByText("No manis yet")).toBeVisible();
       expect(await listManis()).toEqual([]);
+    });
+
+    test("the form shows what is picked before what could be, and one filled button (#1042)", async ({ page }) => {
+      await logMani({ wornOn: today(), polishes: [{ shadeId: blue.id }] });
+      await openLog(page);
+      // The day is marked by the tip of what was worn, which has an edge of its own in either theme.
+      const day = page.getByRole("group", { name: /^Mani calendar/ }).getByRole("button", { name: /: 1 mani$/ });
+      await expect(day.locator(".polish-tip")).toHaveCount(1);
+      expect(await day.locator(".polish-tip").evaluate((tip) => getComputedStyle(tip, "::after").boxShadow)).not.toBe("none");
+      await openForm(page);
+      await pick(page, red);
+      const picked = (await form(page).getByRole("button", { name: `Remove ${nameOf(red)}` }).boundingBox())!;
+      const offered = (await form(page).getByRole("group", { name: "Pick without typing" }).boundingBox())!;
+      expect(picked.y + picked.height).toBeLessThanOrEqual(offered.y);
+      await expect(form(page).locator("[data-slot=button][data-variant=default]")).toHaveCount(1);
     });
 
     test("the phone's Back asks before a half-filled mani is lost, and closes an empty form (#1017)", async ({ page }) => {
@@ -1114,7 +1127,7 @@ test("a mani with a polish archived in another tab is asked about, not deleted w
   await api.put(`${API}/polishes/${blue.id}`, { data: { status: "archived" } });
   try {
     await page.getByRole("button", { name: /^Delete the mani/ }).click();
-    const question = page.getByRole("dialog", { name: "Delete the mani from Today?" });
+    const question = page.getByRole("dialog", { name: "Delete today's mani?" });
     await expect(question).toContainText("It can't be brought back as it was.");
     expect(await listManis()).toHaveLength(1);
     await question.getByRole("button", { name: "Delete" }).click();

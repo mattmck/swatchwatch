@@ -555,6 +555,7 @@ for (const device of [
       await page.goto("/polishes/match/");
       await choose(page);
       await page.getByRole("button", { name: "Whole catalog" }).click();
+      await page.getByRole("button", { name: "Filters" }).click();
       await page.getByRole("button", { name: "All matches" }).click();
       await expect(page.getByText(/^Top 2 of 2 catalog polishes: close matches first/)).toBeVisible();
       await page.reload();

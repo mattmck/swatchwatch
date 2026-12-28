@@ -15,6 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useUserFeatures } from "@/lib/use-user-features";
 import { ToggleChip } from "@/components/toggle-chip";
+import { ViewSwitch } from "@/components/view-switch";
 import { POLISH_STATUS_LABELS, POLISH_STATUS_OPTIONS } from "@/lib/inventory-status";
 import {
   statusFilterSummary,
@@ -24,7 +25,7 @@ import {
   type StatusPreset,
 } from "@/lib/polish-list-url";
 
-const PRESETS: Array<{ value: Exclude<StatusPreset, "custom">; label: string }> = [
+const PRESETS: { value: Exclude<StatusPreset, "custom">; label: string }[] = [
   { value: "all", label: "All" },
   { value: "collection", label: "My Collection" },
   { value: "wishlist", label: "Wishlist" },
@@ -44,21 +45,13 @@ interface StatusFilterProps {
 export function StatusPresets({ statuses, onStatusesChange, className }: StatusFilterProps & { className?: string }) {
   const preset = statusPresetFor(statuses);
   return (
-    <div role="group" aria-label="Show" className={cn("flex rounded-lg border bg-muted p-1", className)}>
-      {PRESETS.map((option) => (
-        <Button
-          key={option.value}
-          type="button"
-          variant={preset === option.value ? "default" : "ghost"}
-          size="sm"
-          className="max-md:flex-1"
-          aria-pressed={preset === option.value}
-          onClick={() => onStatusesChange(statusesForPreset(option.value))}
-        >
-          {option.label}
-        </Button>
-      ))}
-    </div>
+    <ViewSwitch
+      label="Show"
+      options={PRESETS}
+      value={preset === "custom" ? null : preset}
+      onChange={(next) => onStatusesChange(statusesForPreset(next))}
+      className={cn("max-md:[&>button]:flex-1", className)}
+    />
   );
 }
 

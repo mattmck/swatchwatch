@@ -10,7 +10,7 @@ import type {
   PolishImageMatchResponse,
   PolishMatch,
 } from "swatchwatch-shared";
-import { ChevronDown, ImageUp, Palette, X } from "lucide-react";
+import { ImageUp, Palette, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { getPolishDupes, matchPolishesToImage } from "@/lib/api";
 import { showAddedToast } from "@/lib/added-toast";
@@ -87,8 +87,7 @@ import { CollectionQuickActions, type QuickActionSource } from "@/components/col
 import { EmptyState } from "@/components/empty-state";
 import { ErrorState } from "@/components/error-state";
 import { useOwnedCount } from "@/hooks/use-owned-count";
-import { ToggleChip } from "@/components/toggle-chip";
-import { cn } from "@/lib/utils";
+import { ViewSwitch } from "@/components/view-switch";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -120,7 +119,7 @@ const SCOPE_TITLES: Record<MatchScope, string> = {
 
 /** A text button inside a sentence or list: small to look at, 44 px to touch. */
 const INLINE_BUTTON_CLASS =
-  "inline-flex items-center font-medium text-brand-purple underline-offset-4 hover:underline pointer-coarse:min-h-11 dark:text-brand-lilac";
+  "inline-flex items-center font-medium text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary pointer-coarse:min-h-11";
 
 /** The PUT response carries no `buyUrl` and may omit the swatch; keep what the row had. */
 function keepRowExtras(updated: Polish, previous: Polish): Polish {
@@ -815,22 +814,6 @@ function PolishImageMatchContent() {
                         anyDefaultHidden={anyDefaultHidden}
                         onShowAll={(showAll) => setPalette((prev) => ({ ...prev, showAll }))}
                       />
-                      {active.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <Button asChild variant="outline" size="sm">
-                            <Link href={colorSearch}>
-                              <Palette aria-hidden="true" />
-                              {active.length === 1 ? "Open this color in Color Search" : "Open these colors in Color Search"}
-                            </Link>
-                          </Button>
-                          {active.length > 1 && (
-                            <p className="text-xs text-muted-foreground">
-                              Starts with {(names.get(active[0].hex.toUpperCase()) ?? colorName(active[0].hex)).toLowerCase()}. The
-                              others are in your palette there, under Harmonies.
-                            </p>
-                          )}
-                        </div>
-                      )}
                     </div>
                   )}
 
@@ -852,6 +835,22 @@ function PolishImageMatchContent() {
                     onScope={setScope}
                     onResetPalette={() => setPalette(() => DEFAULT_PALETTE_SELECTION)}
                   />
+                  {palette.length > 0 && active.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-4">
+                      <Button asChild variant="outline" size="sm">
+                        <Link href={colorSearch}>
+                          <Palette aria-hidden="true" />
+                          {active.length === 1 ? "Open this color in Color Search" : "Open these colors in Color Search"}
+                        </Link>
+                      </Button>
+                      {active.length > 1 && (
+                        <p className="text-xs text-muted-foreground">
+                          Starts with {(names.get(active[0].hex.toUpperCase()) ?? colorName(active[0].hex)).toLowerCase()}. The
+                          others are in your palette there, under Harmonies.
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </>
               )}
             </CardContent>
@@ -866,6 +865,12 @@ function PolishImageMatchContent() {
 
 // ── Filters ──────────────────────────────────────────────────────────────────
 
+const VIEW_OPTIONS: { value: MatchView; label: string }[] = [
+  { value: "colors", label: "Per color" },
+  { value: "list", label: "All matches" },
+];
+
+/** Where to look, and behind one button what narrows the matches down and how they are listed. */
 function MatchFilters({
   state,
   finishOptions,
@@ -883,22 +888,38 @@ function MatchFilters({
   onView: (view: MatchView) => void;
   onClear?: () => void;
 }) {
+  const filterCount = (state.finish === "all" ? 0 : 1) + state.families.length;
+  const [open, setOpen] = useState(false);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="Match against" className="flex flex-wrap gap-1.5">
-          {MATCH_SCOPE_OPTIONS.map((option) => (
-            <ToggleChip
-              key={option.value}
-              pressed={state.scope === option.value}
-              onPressedChange={() => onScope(option.value)}
-              className="h-8 px-3 text-xs"
-            >
-              {option.label}
-            </ToggleChip>
-          ))}
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <ViewSwitch
+          label="Match against"
+          options={MATCH_SCOPE_OPTIONS}
+          value={state.scope}
+          onChange={onScope}
+          className="max-sm:w-full max-sm:[&>button]:flex-auto"
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant={filterCount > 0 ? "secondary" : "outline"}
+          aria-expanded={open}
+          aria-controls="match-filters"
+          onClick={() => setOpen((current) => !current)}
+        >
+          <SlidersHorizontal aria-hidden="true" />
+          Filters
+          {filterCount > 0 && <span>({filterCount})</span>}
+        </Button>
+        {onClear && (
+          <Button type="button" size="sm" variant="ghost" onClick={onClear}>
+            Clear filters
+          </Button>
+        )}
+      </div>
+      <div id="match-filters" hidden={!open} className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
           <Select value={state.finish} onValueChange={onFinish}>
             <SelectTrigger size="sm" className="w-[150px]" aria-label="Finish">
               <SelectValue placeholder="Finish" />
@@ -912,29 +933,9 @@ function MatchFilters({
               ))}
             </SelectContent>
           </Select>
-          <div role="group" aria-label="Results view" className="flex gap-1">
-            <ToggleChip pressed={state.view === "colors"} onPressedChange={() => onView("colors")} className="h-8 px-3 text-xs">
-              Per color
-            </ToggleChip>
-            <ToggleChip pressed={state.view === "list"} onPressedChange={() => onView("list")} className="h-8 px-3 text-xs">
-              All matches
-            </ToggleChip>
-          </div>
+          <ViewSwitch label="Results view" options={VIEW_OPTIONS} value={state.view} onChange={onView} />
         </div>
-      </div>
-      <div className="flex flex-wrap items-start gap-x-4">
-        <details className="min-w-0 flex-1" open={state.families.length > 0 || undefined}>
-          <summary className="flex w-fit cursor-pointer items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden [[open]>&_svg]:rotate-180">
-            Color family{state.families.length > 0 ? ` (${state.families.length})` : ""}
-            <ChevronDown className="size-4 transition-transform" aria-hidden="true" />
-          </summary>
-          <ColorFamilyChips value={state.families} onChange={onFamilies} className="mt-2" />
-        </details>
-        {onClear && (
-          <button type="button" className={cn(INLINE_BUTTON_CLASS, "text-xs")} onClick={onClear}>
-            Clear filters
-          </button>
-        )}
+        <ColorFamilyChips value={state.families} onChange={onFamilies} />
       </div>
     </div>
   );
@@ -1085,15 +1086,15 @@ function MatchResultsBody({
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2">
-        <ConfidenceLegend counts={counts} />
-        <p className="text-xs text-muted-foreground">
+      <div>
+        <p className="text-sm text-muted-foreground">
           In each pair of colors, the left half is your photo and the right half is the polish.
         </p>
+        <ConfidenceLegend counts={counts} />
       </div>
 
       {reason === "only-loose" && (
-        <div className="space-y-2 rounded-lg border border-dashed border-amber-300 bg-amber-50/60 px-3 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+        <div className="space-y-2 rounded-lg border bg-muted px-3 py-3 text-sm">
           <p className="font-medium">
             {scope === "owned"
               ? "Nothing you own is close to these colors."
@@ -1180,8 +1181,8 @@ function ColorGroupSection({
     <section id={matchPlaceId(group.hex)} aria-label={`Matches for ${name}`} className="scroll-mt-24 space-y-1">
       <header className="flex items-center gap-2">
         <ColorDot hex={group.hex} size="md" />
-        <h3 className="text-sm font-semibold">{name}</h3>
-        <span className="text-xs text-muted-foreground">{formatFraction(fraction)} of the photo</span>
+        <h3 className="font-semibold">{name}</h3>
+        <span className="text-sm text-muted-foreground">{formatFraction(fraction)} of the photo</span>
       </header>
       {group.matches.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">No polishes to compare with this color.</p>

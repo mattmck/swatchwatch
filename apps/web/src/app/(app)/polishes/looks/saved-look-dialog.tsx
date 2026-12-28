@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { lookReadiness, type Polish } from "swatchwatch-shared";
 import { Copy, Loader2, Paintbrush, Share2 } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
+import { LookHand } from "@/components/look-hand";
 import { PolishSwatch } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,7 +19,7 @@ import { ApiError, getPolish } from "@/lib/api";
 import { finishNotes, shoppingItemsForLook } from "@/lib/looks-detail";
 import type { SavedLook } from "@/lib/looks-saved";
 import { openSavedLook, savedLookFacts, savedLookOrder, unknownShadeIds, type OpenedLook } from "@/lib/saved-look-view";
-import { LookColorSearchLink, LookSwatchStrip, OwnershipPill, PolishLink } from "./look-card";
+import { LookColorSearchLink, OwnershipPill, PolishLink } from "./look-card";
 import { LookInstructions } from "./look-drawer";
 import { TryAgainButton } from "./notice";
 import { ShoppingItems, type ShoppingListProps } from "./shopping-list-dialog";
@@ -43,7 +44,7 @@ interface SavedLookDialogProps extends ShoppingListProps {
 export function SavedLookDialog({ look, onOpenChange, ...rest }: SavedLookDialogProps) {
   return (
     <Dialog open={look !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         {look && <SavedLookBody key={look.id} look={look} {...rest} />}
       </DialogContent>
     </Dialog>
@@ -113,7 +114,7 @@ function SavedLookBody({
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-6">
-        <LookSwatchStrip steps={opened.steps} className="h-10" />
+        <LookHand steps={opened.steps} size="md" />
 
         <section aria-labelledby="saved-look-steps">
           <h3 id="saved-look-steps" className="text-sm font-semibold">
@@ -124,13 +125,13 @@ function SavedLookBody({
               <li key={`${step.role}-${step.label}`} className="flex items-center gap-3 py-2">
                 {step.polish ? <PolishSwatch polish={step.polish} decorative /> : <ColorDot hex={step.hex} size="lg" className="shrink-0" />}
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{step.label}</p>
+                  <p className="text-xs text-muted-foreground">{step.label}</p>
                   {step.polish ? (
                     <PolishLink polish={step.polish} returnTo={list.returnTo} />
                   ) : step.savedAs ? (
                     <>
-                      <p className="truncate text-sm font-medium">{step.savedAs.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">
+                      <p className="truncate font-semibold">{step.savedAs.name}</p>
+                      <p className="truncate text-sm text-muted-foreground">
                         {step.savedAs.brand}
                         {ready && " · no longer in the catalog"}
                       </p>

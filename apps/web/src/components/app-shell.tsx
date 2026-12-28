@@ -13,7 +13,7 @@ import { UserCard } from "@/components/user-card";
 import { useAuth, useDevAuth, useUnconfiguredAuth, type AuthUser } from "@/hooks/use-auth";
 import { RAPID_ADD_HREF, activeNavHref, appNavItems } from "@/lib/app-nav";
 import { buildMsalConfig } from "@/lib/msal-config";
-import { useUserFeatures } from "@/lib/use-user-features";
+import { useUserFeaturesState } from "@/lib/use-user-features";
 
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
 const HAS_B2C_CONFIG = buildMsalConfig() !== null;
@@ -64,9 +64,10 @@ function AppShellLayout({
   onSignOut?: () => void;
 }) {
   const pathname = usePathname();
-  const navItems = appNavItems(isAdmin, useUserFeatures());
+  const { features, known, failed } = useUserFeaturesState();
+  const navItems = appNavItems(isAdmin, features);
   const activeHref = activeNavHref(navItems, pathname);
-  const phoneNav = <PhoneNav items={navItems} />;
+  const phoneNav = <PhoneNav items={navItems} pending={!known && !failed} />;
   const phoneNavInHeader = phoneNavPlace(pathname) === "header";
 
   function isActive(href: string) {

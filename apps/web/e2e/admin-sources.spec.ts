@@ -85,3 +85,30 @@ test("Admin Jobs picks by brand and sends the stored source names", async ({ pag
   await expect(page.getByRole("group", { name: "Brand stores" }).getByRole("option")).toHaveCount(5);
   await expect(page.getByRole("group", { name: "Other sources" }).getByRole("option")).toHaveCount(2);
 });
+
+test("a tab asks for the sources once, and another tab only when it needs them (#1042)", async ({ page }) => {
+  for (const [tab, times] of [["sources", 1], ["job-runs", 1], ["admin-jobs", 1], ["features", 0]] as const) {
+    let asked = 0;
+    const count = (request: { url: () => string }) => void (asked += Number(/\/api\/sources-admin$/.test(request.url())));
+    page.on("request", count);
+    await openAdmin(page, tab);
+    await expect(page.getByRole("tab", { selected: true })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(asked, tab).toBe(times);
+    page.off("request", count);
+  }
+});
+
+test.describe("by touch", () => {
+  test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+
+  test("the tabs and the source filters are at least 44 px (#1042)", async ({ page }) => {
+    await openAdmin(page, "sources");
+    const filters = page.getByRole("group", { name: "Permission" }).getByRole("button");
+    await expect(filters.first()).toBeVisible();
+    for (const control of [...(await page.getByRole("tab").all()), ...(await filters.all())]) {
+      const box = (await control.boundingBox())!;
+      expect(Math.min(box.width, box.height), await control.innerText()).toBeGreaterThanOrEqual(44);
+    }
+  });
+});

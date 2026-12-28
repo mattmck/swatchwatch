@@ -53,7 +53,7 @@ export function SpendByMonthPanel({
       {group && hasMonthly && (
         <>
           <p className="mb-3 text-sm text-muted-foreground">
-            <span className="text-2xl font-semibold text-foreground">{formatMoney(windowTotal, group.currency)}</span>{" "}
+            <span className="text-2xl font-bold text-foreground font-stretch-expanded">{formatMoney(windowTotal, group.currency)}</span>{" "}
             in the last 12 months
           </p>
           <ol role="list" aria-label={`Spend by month, ${label}`} className="grid grid-cols-12 pt-5">
@@ -66,7 +66,7 @@ export function SpendByMonthPanel({
                   <span aria-hidden className="flex h-36 items-end justify-center border-b border-border px-px">
                     <span
                       data-testid="bar"
-                      className={cn("relative w-full max-w-6 rounded-t-[4px] bg-brand-purple", m.total > 0 && "min-h-0.5")}
+                      className={cn("relative w-full max-w-6 rounded-t-[4px] bg-foreground/70", m.total > 0 && "min-h-0.5")}
                       style={{ height: `${barPercent(m.total, max)}%` }}
                     >
                       {labelled.has(m.month) && (

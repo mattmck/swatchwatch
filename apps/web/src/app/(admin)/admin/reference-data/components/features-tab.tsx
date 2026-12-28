@@ -57,6 +57,7 @@ export function FeaturesTab() {
   if (error) {
     return (
       <ErrorState
+        title="The features didn't load"
         message={error}
         onRetry={() => {
           setError(null);
@@ -70,7 +71,7 @@ export function FeaturesTab() {
   return (
     <section aria-labelledby="features-heading" className="space-y-4">
       <div>
-        <h2 id="features-heading" className="text-lg font-semibold">
+        <h2 id="features-heading" className="heading-section">
           Features
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -78,7 +79,7 @@ export function FeaturesTab() {
           page says it isn&apos;t available yet.
         </p>
       </div>
-      <ul className="divide-y divide-border rounded-xl border border-border">
+      <ul className="divide-y divide-border/60 rounded-2xl border bg-card">
         {features.map((feature) => (
           <FeatureRow key={feature.name} feature={feature} onSaved={handleSaved} />
         ))}
@@ -109,7 +110,7 @@ function FeatureRow({ feature, onSaved }: { feature: AdminFeatureFlag; onSaved: 
     <li className="space-y-3 p-4" data-testid={id}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 id={`${id}-label`} className="font-medium">
+          <h3 id={`${id}-label`} className="font-semibold">
             {label}
           </h3>
           <p id={`${id}-description`} className="text-sm text-muted-foreground">
@@ -208,7 +209,7 @@ function FeaturePeople({
   }
 
   return (
-    <div className="space-y-3 rounded-lg bg-muted/50 p-3">
+    <div className="space-y-3 rounded-lg bg-muted p-3">
       {users.length > 0 && (
         <ul aria-label={`People who see ${label}`} className="space-y-1">
           {users.map((user) => (

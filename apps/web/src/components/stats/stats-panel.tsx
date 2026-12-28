@@ -56,7 +56,7 @@ export function StatsSkeleton({ rows = 5 }: { rows?: number }) {
 /** Compact empty state for one panel: what is missing and the next step. */
 export function StatsEmpty({ message, action }: { message: string; action?: { label: string; href: string } }) {
   return (
-    <div className="flex min-h-[140px] flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-4 py-6 text-center">
+    <div className="flex min-h-[140px] flex-col items-center justify-center gap-3 px-4 py-6 text-center">
       <p className="text-sm text-muted-foreground">{message}</p>
       {action && (
         // A polish name can be long: the button wraps instead of leaving the card.

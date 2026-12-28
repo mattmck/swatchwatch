@@ -241,7 +241,9 @@ test("someone who is no admin sees no tab and asks the API for nothing", async (
   await page.addInitScript(() => localStorage.setItem("swatchwatch:dev-role", "user"));
   let asked = 0;
   await openTab(page, { intercept: async () => { asked += 1; return false; } });
-  await expect(page.getByText("Admin Access Required")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Admin" })).toBeVisible();
+  await expect(page.getByText("This page is for admins")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to the dashboard" })).toHaveAttribute("href", /^\/dashboard/);
   await expect(page.getByRole("tab")).toHaveCount(0);
   expect(asked).toBe(0);
 });

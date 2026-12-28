@@ -352,3 +352,16 @@ test("a color that is not for me is not suggested again, until I say so", async 
   await expect(suggestions).toHaveCount(2);
   await expect(page.getByText("Not suggested on this device:")).toHaveCount(0);
 });
+
+test("a polish had before is offered as that, and nothing stands where no color is chosen (#1042)", async ({ page }) => {
+  const mock = await mockApi(page);
+  Object.assign(mock.catalog[1], { status: "archived" });
+  await page.goto("/polishes/gaps/");
+  await expect(page.getByRole("heading", { name: "What to add next" })).toBeVisible();
+  await expect(page.getByText("No color chosen")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Blues\/Teals, light/ }).click();
+  const row = page.getByRole("listitem").filter({ hasText: "Cloud Nine" });
+  await expect(row).toContainText("Had before");
+  // On a phone the details are below the map: the tap brings them into view.
+  await expect(page.getByRole("heading", { name: /Light blues/ })).toBeInViewport();
+});

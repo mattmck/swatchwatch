@@ -32,7 +32,8 @@ export function PhotoPickerButtons({ onFile, disabled, chooseLabel, children }: 
 
   return (
     <div className="flex flex-wrap gap-2">
-      <Button type="button" size="sm" disabled={disabled} onClick={() => fileInputRef.current?.click()}>
+      {/* Outlines both: the page's or the form's own action is the filled one. */}
+      <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => fileInputRef.current?.click()}>
         <Upload aria-hidden="true" />
         {chooseLabel}
       </Button>

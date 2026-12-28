@@ -251,3 +251,24 @@ test("the desktop has the sidebar and no bar", async ({ browser }) => {
   await expect(page.getByRole("button", { name: /^More/ })).toHaveCount(0);
   await context.close();
 });
+
+test("no place turns into another one while the features are not known yet (#1042)", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/config/flags", async (route) => {
+    await held;
+    await route.fulfill({ json: { features: allUserFeatures(true) } });
+  });
+  await page.goto("/dashboard/");
+  const links = nav(page).getByRole("link");
+  await expect(links).toHaveText(["Dashboard", "Polishes", "Rapid Add"]);
+  await expect(moreButton(page)).toHaveCount(0);
+  const before = await links.evaluateAll((all) => all.map((link) => Math.round(link.getBoundingClientRect().x)));
+  answer();
+  await expect(links).toHaveText(["Dashboard", "Polishes", "Rapid Add", "Looks"]);
+  const after = await links.evaluateAll((all) => all.map((link) => Math.round(link.getBoundingClientRect().x)));
+  for (const [index, x] of before.entries()) expect(Math.abs(after[index] - x)).toBeLessThanOrEqual(6);
+  // Known from now on: another visit shows them at once.
+  await page.reload();
+  await expect(links).toHaveText(["Dashboard", "Polishes", "Rapid Add", "Looks"]);
+});

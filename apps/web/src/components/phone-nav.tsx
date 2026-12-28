@@ -7,7 +7,7 @@ import { Menu } from "lucide-react";
 import { NavIcon } from "@/components/nav-icon";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
-import { RAPID_ADD_HREF, activeNavHref, splitPhoneNav, type AppNavItem } from "@/lib/app-nav";
+import { PHONE_BAR_PLACES, RAPID_ADD_HREF, activeNavHref, splitPhoneNav, type AppNavItem } from "@/lib/app-nav";
 import { cn } from "@/lib/utils";
 
 /**
@@ -15,6 +15,9 @@ import { cn } from "@/lib/utils";
  * same places in the header. Rapid Add always has them in the header.
  */
 export const PHONE_NAV_PLACE: "bottom" | "header" = "bottom";
+
+/** Dashboard, Polishes and Rapid Add are in the bar whatever is switched on. */
+const PLACES_FOR_EVERYBODY = 3;
 
 const isRapidAdd = (pathname: string) => pathname.startsWith(RAPID_ADD_HREF);
 
@@ -31,10 +34,12 @@ const activeClass = (active: boolean) =>
 /**
  * The phone's navigation: up to five places (`splitPhoneNav`), the current one marked, and a "More"
  * sheet with the rest when they do not all fit. `More` is marked while a page behind it is open.
+ * While the features are not known yet (`pending`, a first visit), the places that depend on them stay
+ * empty, so that no place turns into another one under a finger.
  */
-export function PhoneNav({ items }: { items: readonly AppNavItem[] }) {
+export function PhoneNav({ items, pending = false }: { items: readonly AppNavItem[]; pending?: boolean }) {
   const pathname = usePathname();
-  const { bar, more } = splitPhoneNav(items);
+  const { bar, more } = pending ? { bar: items.slice(0, PLACES_FOR_EVERYBODY), more: [] } : splitPhoneNav(items);
   const activeHref = activeNavHref([...bar, ...more], pathname);
   const activeBehindMore = more.find((item) => item.href === activeHref);
   /** The page the sheet was opened on: going anywhere else, also with Back, closes it. */
@@ -49,6 +54,12 @@ export function PhoneNav({ items }: { items: readonly AppNavItem[] }) {
       {bar.map((item) => (
         <PhoneNavLink key={item.id} item={item} active={item.href === activeHref} />
       ))}
+      {pending &&
+        Array.from({ length: PHONE_BAR_PLACES - bar.length }, (_, place) => (
+          <span key={place} aria-hidden className={cn(PLACE_CLASS, "pointer-events-none")}>
+            <span className="h-8 w-10 animate-pulse rounded-lg bg-muted" />
+          </span>
+        ))}
       {more.length > 0 && (
         <button
           type="button"
@@ -118,8 +129,8 @@ export function PhoneNav({ items }: { items: readonly AppNavItem[] }) {
                       className={cn(
                         "flex h-20 flex-col items-center justify-center gap-2 rounded-xl border text-center text-sm font-medium leading-none outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                         active
-                          ? "border-brand-purple/25 bg-accent text-accent-foreground"
-                          : "border-border/70 hover:bg-accent/50"
+                          ? "border-transparent bg-accent text-accent-foreground"
+                          : "bg-card hover:bg-muted"
                       )}
                     >
                       <NavIcon id={item.id} className="size-5" />

@@ -4,10 +4,15 @@ import { useEffect, useRef } from "react";
 import { trendStopHex, type Hemisphere, type TrendSet } from "swatchwatch-shared";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ColorDot } from "@/components/color-dot";
-import { ToggleChip } from "@/components/toggle-chip";
+import { ViewSwitch } from "@/components/view-switch";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Notice, TryAgainButton } from "./notice";
+
+const HEMISPHERES: { value: Hemisphere; label: string }[] = [
+  { value: "north", label: "Northern" },
+  { value: "south", label: "Southern" },
+];
 
 interface TrendingSetsProps {
   sets: readonly TrendSet[];
@@ -58,18 +63,7 @@ export function TrendingSets({
         <p id="trends-hemisphere" className="text-sm text-muted-foreground">
           Hemisphere
         </p>
-        <div role="group" aria-labelledby="trends-hemisphere" className="flex gap-1.5">
-          {(["north", "south"] as const).map((side) => (
-            <ToggleChip
-              key={side}
-              pressed={hemisphere === side}
-              onPressedChange={() => onHemisphere(side)}
-              className="rounded-full border border-border"
-            >
-              {side === "north" ? "Northern" : "Southern"}
-            </ToggleChip>
-          ))}
-        </div>
+        <ViewSwitch labelledBy="trends-hemisphere" options={HEMISPHERES} value={hemisphere} onChange={onHemisphere} />
       </div>
 
       {arrivals === "error" && (
@@ -105,11 +99,11 @@ export function TrendingSets({
       {sets.map((set) => {
         const isOpen = set.id === open?.id;
         return (
-          // On a phone the open set gives its frame up, so its cards are as wide as on the other tab.
+          // The open set gives its frame up: no card in a card, and its cards are as wide as on the other tab.
           <section
             key={set.id}
             aria-labelledby={`trend-${set.id}`}
-            className={cn("space-y-3 rounded-xl border border-border p-4", isOpen && "max-sm:border-0 max-sm:px-0 max-sm:py-2")}
+            className={cn("space-y-3 rounded-2xl border bg-card p-4 sm:p-6", isOpen && "border-0 bg-transparent px-0 py-2 sm:px-0 sm:py-2")}
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1 basis-60">

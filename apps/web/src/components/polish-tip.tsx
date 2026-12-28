@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import {
   classifyColorFamily,
   COLOR_FAMILY_LABELS,
@@ -37,13 +38,15 @@ interface PolishTipProps extends TipLook {
   estimated?: boolean;
   /** What a screen reader says for it; without one it is decorative. */
   label?: string;
+  /** Painted on the color and under the shine, as a CSS background (`nail-art.ts`). */
+  art?: CSSProperties;
 }
 
 /**
  * A polish, painted on a nail tip: its own color, with the finish as light on top. The one shape in
  * the app that is only ever used for a polish. For a whole polish use `PolishSwatch`.
  */
-export function PolishTip({ hex, finishes = [], paint, topper = false, estimated = false, label, size = "md", className }: PolishTipProps) {
+export function PolishTip({ hex, finishes = [], paint, topper = false, estimated = false, label, art, size = "md", className }: PolishTipProps) {
   const color = topper ? null : hex;
   const look: Paint = topper ? "glitter" : (paint ?? paintFor(finishes));
   return (
@@ -52,7 +55,7 @@ export function PolishTip({ hex, finishes = [], paint, topper = false, estimated
       data-paint={topper || color ? look : undefined}
       data-estimated={color && estimated ? "" : undefined}
       className={cn("polish-tip block aspect-[5/7] shrink-0", SIZES[size], (color || topper) && "polish-paint", className)}
-      style={color ? paintStyle(color, look) : undefined}
+      style={color ? { ...art, ...paintStyle(color, look) } : undefined}
     />
   );
 }

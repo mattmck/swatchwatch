@@ -273,7 +273,7 @@ export function BottleEvalTab() {
     <div className="space-y-6">
       {confirmDialog}
       <div>
-        <h2 className="text-lg font-semibold">Bottle Eval</h2>
+        <h2 className="heading-section">Bottle Eval</h2>
         <p className="text-sm text-muted-foreground">
           Label a bottle, then photograph its front, bottom, glass and box. Photos are private eval samples for
           bottle recognition and never touch the catalog.

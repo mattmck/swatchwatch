@@ -48,7 +48,7 @@ export function TrendsTab() {
   return (
     <section aria-labelledby="trends-heading" className="space-y-6">
       <div>
-        <h2 id="trends-heading" className="text-lg font-semibold">
+        <h2 id="trends-heading" className="heading-section">
           Trends
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -80,7 +80,7 @@ export function TrendsTab() {
         />
       ) : (
         <div className="space-y-2">
-          <h3 className="font-medium">From new arrivals, for your own account</h3>
+          <h3 className="font-semibold">From new arrivals, for your own account</h3>
           {answer ? (
             <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
               Couldn&apos;t load the computed sets.
@@ -103,14 +103,14 @@ export function TrendsTab() {
 function TrendList({ title, sets, empty }: { title: string; sets: readonly TrendSet[]; empty: string }) {
   return (
     <div className="space-y-2">
-      <h3 className="font-medium">{title}</h3>
+      <h3 className="font-semibold">{title}</h3>
       {sets.length === 0 ? (
         <p className="text-sm text-muted-foreground">{empty}</p>
       ) : (
-        <ul aria-label={title} className="divide-y divide-border rounded-xl border border-border">
+        <ul aria-label={title} className="divide-y divide-border/60 rounded-2xl border bg-card">
           {sets.map((set) => (
-            <li key={set.id} className="space-y-1.5 p-3 text-sm">
-              <p className="font-medium">{set.title}</p>
+            <li key={set.id} className="space-y-1.5 p-4 text-sm">
+              <p className="text-base font-semibold">{set.title}</p>
               <p className="text-muted-foreground">{set.whyNow}</p>
               <ul aria-label={`Colors of ${set.title}`} className="flex flex-wrap gap-x-3 gap-y-1">
                 {set.stops.map((stop) => (
