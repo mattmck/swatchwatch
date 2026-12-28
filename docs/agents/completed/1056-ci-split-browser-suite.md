@@ -1,6 +1,6 @@
 # The browser suite runs on five runners
 
-- ✅ CI checks a PR in 7 to 9 minutes instead of 23 to 26 (#1056, 2026-12-28, on `dev-future`). No application code, test or test setting changed.
+- ✅ CI checks a PR in 7 to 9 minutes instead of 23 to 26 (#1056, 2026-12-28, on `dev-future`). No application code or test changed; in `playwright.config.ts` only the CI reporter did (blob, so the runners' results can be merged).
 
 ## Before and after
 
