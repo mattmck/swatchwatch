@@ -1,7 +1,8 @@
 # Email sent by SwatchWatch, starting with a welcome email: design
 
-Status: approved by the owner on 2026-12-28. Nothing is built. Points marked **(my call)** were
-not discussed with the owner and can be changed.
+Status: approved by the owner on 2026-12-28. Built (#1081) and off everywhere; the privacy page change is
+held until email is switched on in production. Points marked **(my call)** were not discussed with the
+owner and can be changed.
 
 ## Why
 
@@ -148,7 +149,8 @@ call)**: a queue message can be lost between saving the choice and queueing it.
 - `GET /api/account` also returns `emailPreferences`: absent while email is off, null when no choice was
   made, otherwise the two choices. The web needs nothing else to know what to show.
 - `PATCH /api/account` accepts a name, email choices, or both. It accepts the two choices separately;
-  the web sends the same value for both. The first choice with welcome on adds the `welcome` row in the
+  the web sends the same value for both. While email is off it still applies a no to a stored choice, and
+  nothing else. The first choice with welcome on adds the `welcome` row in the
   same transaction, but only when it comes from the first sign-in screen and the account is at most 7
   days old **(my call)**. Someone who signed up while email was off is asked, but does not get "add your
   first bottles" weeks later.
@@ -166,8 +168,9 @@ call)**: a queue message can be lost between saving the choice and queueing it.
 - Just before each send it reads the account again. It cancels the row if the account is suspended, has
   no email, or has since turned that kind off.
 - It calls Resend's `POST /emails` with `fetch` **(my call: no new package for one call)**, a 10 s
-  limit, and `Idempotency-Key: <environment>/<kind>/<email_message id>`. Resend remembers a key for 24
-  hours, so an unclear result (timeout, server error) is retried with growing gaps for at most 20
+  limit, and `Idempotency-Key: <environment>/<kind>/<email_message id>/<created_at in ms>`. The key is
+  the same for every try of one row, and differs for another row that gets the same id after a database
+  restore. Resend remembers a key for 24 hours, so an unclear result (timeout, server error) is retried with growing gaps for at most 20
   hours after the first attempt, then marked `failed`. An unclear send is never retried past that.
 - A clear "over quota" answer (429) sent nothing: the row waits, and expires as `failed` after 3 days,
   because a late welcome is worse than none. A refused

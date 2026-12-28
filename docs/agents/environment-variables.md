@@ -78,7 +78,7 @@ Every flag below is read through `isFeatureEnabled()` in `src/lib/feature-flags.
 
 ## Functions: site email
 
-- `EMAIL_ENABLED` (#1081, default `false`, internal: never in `GET /api/config/flags`) — can be overridden from the admin Settings tab, so email can be stopped without a deploy; only while this is on does the `email-sender` timer send, and `/api/account` return, store and ask for email choices (`emailPreferences`, `emailChoiceFor`) and queue the welcome. Terraform-managed (`email_enabled`, from the `EMAIL_ENABLED` GitHub variable).
+- `EMAIL_ENABLED` (#1081, default `false`, internal: never in `GET /api/config/flags`) — can be overridden from the admin Settings tab, so email can be stopped without a deploy, but an instance that cannot load the overrides can miss that "off" once, so for a lasting off set the deployed value to `false` too; only while this is on does the `email-sender` timer send, and `/api/account` return, store and ask for email choices (`emailPreferences`, `emailChoiceFor`) and queue the welcome (while it is off, a `PATCH` still turns a stored choice off). Terraform-managed (`email_enabled`, from the `EMAIL_ENABLED` GitHub variable).
 - `RESEND_API_KEY` — Resend sending-only key, one per environment. A Key Vault reference, created by Terraform (`resend_api_key`, from the `RESEND_API_KEY` GitHub secret); no secret and an empty setting while that is empty.
 - `EMAIL_FROM` — the sender, `address@domain` or `Name <address@domain>`; anything else ends the timer run as failed. Terraform-managed (`email_from`, default `SwatchWatch <hello@swatchwatch.app>`).
 - `PUBLIC_WEB_URL` — web origin that links in emails start with. Terraform sets the environment's web address.

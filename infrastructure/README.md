@@ -407,6 +407,24 @@ Nothing is geo-redundant (intentional). Redis (cache), App Insights (logs), and 
   pg_restore --no-owner --section=data -d "$NEW_DB" dump
   pg_restore --no-owner --section=post-data -d "$NEW_DB" dump
   ```
+- **Site email after either Postgres restore** (#1081; skip it where email was never on). The restored database can hold welcomes that were already sent, and yeses that people have since taken back. Before the app uses it:
+  1. Set the GitHub variable `EMAIL_ENABLED=false` and run Deploy Infra. The admin Settings tab is not enough: its override is a row in the same database, so the restore can bring back an older one. An override wins over the deployed value, so step 2 removes it.
+  2. In the restored database, drop the override and cancel the waiting emails:
+     ```sql
+     DELETE FROM app_settings WHERE setting_key = 'runtime:EMAIL_ENABLED';
+     UPDATE email_message SET status = 'cancelled', error_code = 'restored', finished_at = now()
+     WHERE status = 'pending';
+     ```
+  3. If the old server can still be read, run this there with the restore time filled in, then run the statements it prints in the restored database. They only turn choices off:
+     ```sql
+     SELECT format(
+       'UPDATE user_email_preference SET welcome_opt_in = welcome_opt_in AND %L, newsletter_opt_in = newsletter_opt_in AND %L, source = %L, wording_version = %L, updated_at = %L WHERE unsubscribe_token = %L;',
+       welcome_opt_in, newsletter_opt_in, source, wording_version, updated_at, unsubscribe_token)
+     FROM user_email_preference
+     WHERE updated_at >= '2026-10-18T13:00:00Z' AND NOT (welcome_opt_in AND newsletter_opt_in);
+     ```
+     If it cannot be read, those opt-outs are lost: people who opted out after the restore point count as yes again.
+  4. Point the app at the restored database, then set `EMAIL_ENABLED=true` and run Deploy Infra again.
 - **A deleted or overwritten blob** (nail photo, swatch): Portal → container → *Show deleted blobs* → Undelete, or the blob → *Versions* → make a previous version current. CLI: `az storage blob undelete --account-name <acct> -c nail-photos -n <blob> --auth-mode login`.
 - **A deleted container**: `az storage container restore --account-name <acct> --name nail-photos --deleted-version <version>` (find it with `az storage container list --include-deleted`).
 - **Nail photos from the vault** (account gone or past 30 days; only exists when `nail_photo_vault_backup_enabled` is on): Portal → Backup vault → Backup instances → nail photos → Restore, to the same or another storage account.

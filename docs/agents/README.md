@@ -34,6 +34,8 @@ Documentation files listed here instead of in `CLAUDE.md` to keep it short (plan
 - `docs/brand-sources-evaluation-2026-11.md` — November 2026 evaluation of the brands not ingested yet (majors, boutique indies, the Polish Pickup maker roster, multi-brand retailers, affiliate feeds, open data) with a 113-domain storefront probe, measured retailer catalogs (Beyond Polish, Harlow & Co, Hypnotic Polish) and the ingestion strategies S1–S8, recommended order and owner decisions
 - `docs/source-survey-2026-12.md` — 2026-12-28 survey of every source and wanted brand we cannot read (Revlon, Essie, Zoya, KBShimmer, small makers): what blocks each and what it would take
 - `docs/superpowers/specs/2026-11-10-admin-sources-brands-design.md` — admin Sources tab design (store permission record, brand ingest profiles, `/api/sources-admin`, `/api/brands-admin`)
+- `docs/superpowers/specs/2026-12-28-site-email-design.md` — site email design (#1081): the two groups of email, what people are asked, sending, unsubscribe, settings, privacy; built and off everywhere
+- `docs/superpowers/plans/2026-12-28-site-email.md` — the implementation plan for that design, task by task
 - `docs/overnight-2026-10-18-release-runbook.md` — release runbook for the 2026-10-18 overnight batch (#370–#383): merge order, migrations, post-deploy steps
 - `docs/overnight-2026-10-19-release-runbook.md` — release runbook for the 2026-10-19 overnight batch (#388–#399): release steps, open PRs, decisions taken, issues to close by hand
 - `docs/overnight-2026-10-23-plan.md` — plan for the 2026-10-23 overnight batch (six parallel sessions, incl. the #274 docs sweep)

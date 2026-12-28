@@ -330,7 +330,7 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `ACCOUNT_DELETE_CONFIRMATION` | `"DELETE"`: the value the request body must carry and the web page asks the user to type |
 | `AccountCreateRequest` | `POST /api/account` body: `displayName`, and optionally `emailPreferences` with `emailWordingVersion` (#1081; the source is always `first_sign_in`) |
 | `AccountProfile` | `GET` / `POST` / `PATCH /api/account` body: `userId`, `email` (only a proven address, else null), `displayName` (null until stored), `emailPreferences` (null until a choice is made; left out while site email is off) |
-| `AccountProfileUpdateRequest` | `PATCH /api/account` body: `displayName`, `emailPreferences` (with `emailChoiceSource`, and optionally `emailWordingVersion`), or both |
+| `AccountProfileUpdateRequest` | `PATCH /api/account` body: `displayName`, `emailPreferences` (with `emailChoiceSource`, and optionally `emailWordingVersion`), or both. While site email is off only a no to a stored yes counts |
 | `EmailPreferences`, `EmailChoiceSource` | The choices about optional email, `{ welcome, newsletter }` (#1081), and where one was made: `"first_sign_in"` \| `"account_page"` |
 | `EMAIL_WORDING_VERSION` | Which text about email the screens show, stored with each choice. Change it when that text changes |
 | `normalizeDisplayName`, `DISPLAY_NAME_MAX_LENGTH` | The tidied name, or null when it is not one (empty, over 60 characters, no letter or digit, control or direction-override characters, an email address, or "unknown"). The API and the web use the same rule |
