@@ -92,7 +92,8 @@ export function redactImageProxyIds(value: string): string {
 }
 
 // Shareable-wishlist (#268) and shared-look tokens are read capabilities too: the API paths
-// `/api/wishlist/{token}` and `/api/look/{token}`, and the public pages' `?token=` query parameter.
+// `/api/wishlist/{token}` and `/api/look/{token}`, and the public pages' `?token=` query parameter
+// (`/unsubscribe/?token=` too).
 const WISHLIST_API_TOKEN = /(\/api\/(?:wishlist|look)\/)[^/?#\s"']+/g;
 const TOKEN_QUERY_PARAM = /([?&]token=)[^&#\s"']+/g;
 

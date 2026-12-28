@@ -11,6 +11,7 @@ import {
   redactImageProxyIds,
   redactImageUrlsInitializer,
   redactWishlistTokens,
+  redactCapabilities,
   setUser,
   trackEvent,
   trackException,
@@ -189,5 +190,17 @@ describe("wishlist share token redaction", () => {
     for (const url of ["https://api.example.com/api/looks", "https://api.example.com/api/look-share?key=glazed-donut:1,-"]) {
       assert.equal(redactWishlistTokens(url), url);
     }
+  });
+
+  it("redacts the unsubscribe token on the public page and in the one-click address", () => {
+    const unsubscribe = "0123456789abcdef0123456789abcdef";
+    assert.equal(
+      redactCapabilities(`https://app.example.com/unsubscribe/?token=${unsubscribe}`),
+      "https://app.example.com/unsubscribe/?token=[redacted]",
+    );
+    assert.equal(
+      redactCapabilities(`POST /api/email/unsubscribe?token=${unsubscribe}`),
+      "POST /api/email/unsubscribe?token=[redacted]",
+    );
   });
 });

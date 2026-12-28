@@ -1676,6 +1676,23 @@ export async function getPublicWishlist(token: string): Promise<PublicWishlistRe
   return handleResponse<PublicWishlistResponse>(response);
 }
 
+// ── Email ───────────────────────────────────────────────────────────────────
+
+/**
+ * Turns optional email off for the person an email's unsubscribe link was made for (#1081). Anonymous,
+ * with the token in a header as for share links. Throws `ApiError` (404 for an unknown token).
+ */
+export async function unsubscribeFromEmail(token: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/email/unsubscribe`, {
+    method: "POST",
+    headers: { Authorization: `Share ${encodeURIComponent(token)}` },
+    cache: "no-store",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
+  await handleResponse<{ unsubscribed: true }>(response);
+}
+
 // ── Shareable looks ─────────────────────────────────────────────────────────
 // Behind the server-side SHAREABLE_LOOKS_ENABLED flag, with the same `feature_disabled` 404 as the
 // wishlist while it is off.
