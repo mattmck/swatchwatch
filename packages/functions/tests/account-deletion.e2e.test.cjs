@@ -771,9 +771,9 @@ test("account deletion e2e: one user's delete removes their data and nobody else
     await wear(kept, "2026-11-02", both);
     // Worn, then removed from the collection: the mani stays, the row with its count goes.
     await wear(duplicate, "2026-11-03", onlyKeptHolds);
-    await send(duplicate, "DELETE", `/polishes/${onlyKeptHolds}`, undefined, 200);
+    await send(duplicate, "DELETE", `/polishes/${onlyKeptHolds}`, { confirmed: true }, 200);
     await wear(kept, "2026-11-04", onlyDuplicateHolds);
-    await send(kept, "DELETE", `/polishes/${onlyDuplicateHolds}`, undefined, 200);
+    await send(kept, "DELETE", `/polishes/${onlyDuplicateHolds}`, { confirmed: true }, 200);
 
     const merged = await api("/users-admin/merge", {
       method: "POST",

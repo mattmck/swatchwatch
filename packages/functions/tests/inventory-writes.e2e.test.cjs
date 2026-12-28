@@ -1,0 +1,505 @@
+/**
+ * Changes of a polish that must not lose a bottle, a status or the user's own details (#1071), on a real
+ * Postgres through the compiled handlers, like `capture-undo.e2e.test.cjs`. Uses users and shades of its own.
+ *
+ * Skipped when the database cannot be reached; with E2E_REQUIRE_HOST=true (CI) it fails instead.
+ */
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const Module = require("node:module");
+const { Client } = require("pg");
+const { pgConfig, createTestShade, deleteTestShades } = require("./helpers/catalog-barcode.cjs");
+
+const BRAND = "__TEST__WRITES__";
+const RUN_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const routes = {};
+const originalLoad = Module._load;
+const users = {};
+const shades = [];
+let db;
+let closePool = async () => {};
+let unavailable = null;
+let sequence = 0;
+
+before(async () => {
+  db = new Client(pgConfig());
+  db.on("error", () => {});
+  try {
+    await db.connect();
+  } catch (error) {
+    unavailable = `cannot reach Postgres (${error.message}); set PG* or DATABASE_URL`;
+    return;
+  }
+  Object.assign(process.env, {
+    PGHOST: db.host,
+    PGPORT: String(db.port),
+    PGDATABASE: db.database,
+    PGUSER: db.user,
+    ...(db.password ? { PGPASSWORD: db.password } : {}),
+    AUTH_DEV_BYPASS: "true",
+  });
+  for (const name of ["REDIS_URL", "REDIS_KEY", "AZURE_STORAGE_CONNECTION"]) delete process.env[name];
+  Module._load = function (request, ...rest) {
+    if (request !== "@azure/functions") return originalLoad.call(this, request, ...rest);
+    return {
+      app: { http: (name, options) => (routes[name] = options), storageQueue: () => {}, timer: () => {} },
+      output: { storageQueue: (options) => options },
+    };
+  };
+  require("../dist/functions/polishes");
+  require("../dist/functions/nail-photos");
+  ({ closePool } = require("../dist/lib/db"));
+  Module._load = originalLoad;
+  for (const name of ["owner", "other"]) {
+    const { rows } = await db.query(`INSERT INTO app_user (external_id) VALUES ($1) RETURNING user_id AS id`, [`writes-${name}-${RUN_ID}`]);
+    users[name] = Number(rows[0].id);
+  }
+});
+
+after(async () => {
+  Module._load = originalLoad;
+  if (!unavailable) {
+    const ids = Object.values(users);
+    const own = await db.query(`SELECT shade_id AS id FROM shade WHERE created_by_user_id = ANY($1::bigint[])`, [ids]);
+    await db.query(`DELETE FROM app_user WHERE user_id = ANY($1::bigint[])`, [ids]);
+    await deleteTestShades(db, [...shades, ...own.rows.map((row) => Number(row.id))]);
+    await closePool();
+  }
+  await db.end().catch(() => {});
+});
+
+function dbTest(name, run) {
+  test(name, async (t) => {
+    if (unavailable) {
+      if (process.env.E2E_REQUIRE_HOST === "true") assert.fail(unavailable);
+      t.skip(unavailable);
+      return;
+    }
+    await run(t);
+  });
+}
+
+async function call(route, { user = "owner", method = "POST", params = {}, body } = {}) {
+  const response = await routes[route].handler(
+    {
+      method,
+      url: "http://localhost:7071/api/x",
+      headers: new Headers({
+        authorization: `Bearer dev:${users[user]}`,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      }),
+      params,
+      json: async () => body,
+      text: async () => JSON.stringify(body ?? null),
+    },
+    { log: () => {}, warn: () => {}, error: () => {}, extraOutputs: { set: () => {}, get: () => undefined } }
+  );
+  return { status: response.status, body: response.jsonBody };
+}
+
+async function catalogShade() {
+  const id = Number(await createTestShade(db, { brand: BRAND, name: `Writes ${RUN_ID} ${++sequence}` }));
+  shades.push(id);
+  return id;
+}
+const put = (shadeId, body, user) => call("polishes-mutate", { user, method: "PUT", params: { id: String(shadeId) }, body });
+/** Without a `body` as clients from before #1071 send it. */
+const remove = (shadeId, body, user = "owner") =>
+  call("polishes-mutate", { user, method: "DELETE", params: { id: String(shadeId) }, body });
+const read = async (shadeId, user) => (await call("polishes-list", { user, method: "GET", params: { id: String(shadeId) } })).body;
+/** The condition a client makes from what it read. */
+const asRead = ({ status, quantity, updatedAt }) => {
+  const at = new Date(updatedAt).toISOString();
+  return status ? { status, quantity, updatedAt: at } : { status: null };
+};
+async function row(shadeId, user = "owner") {
+  const { rows } = await db.query(
+    `SELECT status, quantity, notes, rating, tags, size_display AS size FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`,
+    [users[user], shadeId]
+  );
+  return rows[0] ?? null;
+}
+async function place(shadeId, user) {
+  const now = await row(shadeId, user);
+  return now && `${now.status}, ${now.quantity}`;
+}
+async function events(shadeId) {
+  const { rows } = await db.query(
+    `SELECT event_type AS type FROM inventory_event WHERE user_id = $1 AND shade_id = $2 ORDER BY inventory_event_id`,
+    [users.owner, shadeId]
+  );
+  return rows.map(({ type }) => type);
+}
+
+dbTest("of two writers that read the same polish, one writes and the other is told", async () => {
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "owned", quantity: 1 });
+  const expected = asRead(await read(shadeId));
+  const answers = await Promise.all([
+    put(shadeId, { status: "owned", quantity: 2, expected }),
+    put(shadeId, { status: "archived", expected }),
+  ]);
+  assert.deepEqual(answers.map(({ status }) => status).sort(), [200, 409]);
+  const refused = answers.find(({ status }) => status === 409);
+  assert.equal(refused.body.code, "polish_changed");
+  // The answer carries the polish as the other writer left it, enough to try again from.
+  assert.equal(`${refused.body.polish.status}, ${refused.body.polish.quantity}`, await place(shadeId));
+  const again = await put(shadeId, { status: "owned", quantity: 7, expected: asRead(refused.body.polish) });
+  assert.equal(again.status, 200);
+  assert.equal(await place(shadeId), "owned, 7");
+});
+
+dbTest("of two first adds, one makes the row and the other is told", async () => {
+  for (let round = 0; round < 5; round += 1) {
+    const shadeId = await catalogShade();
+    const expected = asRead(await read(shadeId));
+    assert.deepEqual(expected, { status: null });
+    const answers = await Promise.all([
+      put(shadeId, { status: "owned", quantity: 3, expected }),
+      put(shadeId, { status: "wishlist", expected }),
+    ]);
+    assert.deepEqual(answers.map(({ status }) => status).sort(), [200, 409]);
+    const won = answers.findIndex(({ status }) => status === 200);
+    assert.equal(await place(shadeId), won === 0 ? "owned, 3" : "wishlist, 0");
+  }
+});
+
+dbTest("each part of the condition holds by itself, for a delete too", async () => {
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "owned", quantity: 2 });
+  const before = asRead(await read(shadeId));
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await put(shadeId, { notes: "from Angela" });
+  for (const expected of [
+    before,
+    { status: "wishlist" },
+    { status: null },
+    { status: "owned", quantity: 1 },
+    { status: "owned", updatedAt: before.updatedAt },
+  ]) {
+    assert.equal((await put(shadeId, { quantity: 9, expected })).status, 409, JSON.stringify(expected));
+    const refused = await remove(shadeId, { confirmed: true, expected });
+    assert.deepEqual([refused.status, refused.body.code, refused.body.polish.notes], [409, "polish_changed", "from Angela"]);
+  }
+  assert.equal(await place(shadeId), "owned, 2");
+  // What holds is written; without a condition it is as before.
+  assert.equal((await put(shadeId, { quantity: 3, expected: { status: "owned", quantity: 2 } })).status, 200);
+  assert.equal((await put(shadeId, { quantity: 4 })).status, 200);
+  assert.equal(await place(shadeId), "owned, 4");
+});
+
+dbTest("a condition that is not one is refused, and another user's polish is not told", async () => {
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "owned", quantity: 2, notes: "mine" });
+  for (const expected of ["owned", [], {}, { quantity: 1 }, { status: "gone" }, { status: "owned", quantity: -1 }, { status: "owned", updatedAt: "yesterday" }]) {
+    assert.equal((await put(shadeId, { quantity: 1, expected })).status, 400, JSON.stringify(expected));
+  }
+  for (const body of [{ expected: { quantity: 1 } }, { expected: { status: "owned", quantity: "x" } }, { confirmed: "maybe" }]) {
+    assert.equal((await remove(shadeId, body)).status, 400, JSON.stringify(body));
+  }
+  const refused = await put(shadeId, { status: "wishlist", expected: { status: "owned", quantity: 2 } }, "other");
+  assert.equal(refused.status, 409);
+  assert.deepEqual([refused.body.polish.status, refused.body.polish.notes], [null, null]);
+  assert.equal((await remove(shadeId, { confirmed: true }, "other")).status, 404);
+  assert.equal(await place(shadeId), "owned, 2");
+});
+
+dbTest("a condition that does not hold tells nothing about another user's private polish", async () => {
+  const name = `Secret ${RUN_ID}`;
+  const secret = Number(await createTestShade(db, { brand: BRAND, name, status: "user_submitted", createdByUserId: users.other }));
+  shades.push(secret);
+  const expected = { status: "owned" };
+  for (const answer of [
+    await remove(secret, { expected }),
+    await remove(secret, { offWishlist: true, expected }),
+    await put(secret, { status: "owned", expected }),
+    await put(secret, { status: "owned", brand: BRAND, name: `Mine ${RUN_ID}`, expected }),
+  ]) {
+    assert.equal(answer.status, 404);
+    assert.ok(!JSON.stringify(answer.body).includes(name));
+  }
+});
+
+dbTest("Undo of an archive puts back every bottle and leaves no event, once", async () => {
+  const shadeId = await catalogShade();
+  for (const [from, archive] of [
+    [{ status: "owned", quantity: 3 }, { status: "archived" }],
+    [{ status: "owned", quantity: 1 }, { status: "archived", quantity: 0 }],
+    [{ status: "owned", quantity: 4 }, { status: "archived", quantity: 0, archiveReason: "decluttered" }],
+    [{ status: "destash", quantity: 2 }, { status: "archived" }],
+  ]) {
+    const there = `${from.status}, ${from.quantity}`;
+    await put(shadeId, from);
+    await put(shadeId, archive);
+    // The other reason, tapped in the toast first.
+    await put(shadeId, { status: "archived", archiveReason: "decluttered" });
+    assert.deepEqual(await events(shadeId), ["decluttered"]);
+    // What pages from before this rule send; the server knows better.
+    const undone = await put(shadeId, { status: "owned", quantity: 1, undoArchive: true });
+    assert.equal(`${undone.body.status}, ${undone.body.quantity}`, there);
+    assert.equal(await place(shadeId), there);
+    assert.deepEqual(await events(shadeId), []);
+    // Its answer was lost, and the count was changed since.
+    await put(shadeId, { quantity: 9 });
+    assert.equal((await put(shadeId, { status: "owned", quantity: 1, undoArchive: true })).status, 200);
+    assert.equal(await place(shadeId), `${from.status}, 9`);
+  }
+  await remove(shadeId);
+  assert.equal((await put(shadeId, { status: "owned", quantity: 1, undoArchive: true })).status, 404);
+  assert.equal(await row(shadeId), null);
+});
+
+const OWN = { notes: "Wedding polish", rating: 5, tags: ["fave"], size: "15 ml" };
+
+dbTest("off the wishlist, a polish is where it was before, with everything on it", async () => {
+  for (const [status, quantity] of [["archived", 3], ["destash", 2], ["owned", 4]]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status, quantity, ...OWN });
+    const before = await events(shadeId);
+    await put(shadeId, { status: "wishlist" });
+    const off = await remove(shadeId, { offWishlist: true, expected: { status: "wishlist" } });
+    assert.equal(off.status, 200);
+    assert.deepEqual([off.body.polish.status, off.body.polish.quantity, off.body.polish.notes], [status, quantity, OWN.notes]);
+    assert.deepEqual(await row(shadeId), { status, quantity, ...OWN });
+    assert.deepEqual(await events(shadeId), before);
+    // Sent again after a lost answer: it is not on the wishlist, so nothing more happens.
+    assert.equal((await remove(shadeId, { offWishlist: true })).status, 409);
+    assert.equal(await place(shadeId), `${status}, ${quantity}`);
+  }
+});
+
+/** The caller's photo through the real route; only the blob storage is a stand-in. */
+async function photo(method, shadeId, user = "owner") {
+  const sharp = require("sharp");
+  const blobs = require("../dist/lib/blob-storage");
+  const real = { ...blobs };
+  const connection = process.env.AZURE_STORAGE_CONNECTION;
+  blobs.uploadBytesToBlob = async ({ containerName, blobName }) => `https://blob.invalid/${containerName}/${blobName}`;
+  blobs.deleteBlobFromStorageUrl = async () => true;
+  process.env.AZURE_STORAGE_CONNECTION = "stand-in";
+  try {
+    const { rows } = await db.query(`SELECT inventory_item_id AS id FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId]);
+    const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#c81e5a" } }).jpeg().toBuffer();
+    const bytes = Buffer.from(JSON.stringify({ image: `data:image/jpeg;base64,${jpeg.toString("base64")}` }));
+    const response = await routes["inventory-nail-photo"].handler(
+      {
+        method,
+        url: "http://localhost:7071/api/x",
+        headers: new Headers({ authorization: `Bearer dev:${users[user]}`, "content-type": "application/json", "content-length": String(bytes.length) }),
+        params: { inventoryItemId: String(rows[0].id) },
+        body: new Blob([bytes]).stream(),
+      },
+      { log: () => {}, warn: () => {}, error: () => {} }
+    );
+    return response.status;
+  } finally {
+    blobs.uploadBytesToBlob = real.uploadBytesToBlob;
+    blobs.deleteBlobFromStorageUrl = real.deleteBlobFromStorageUrl;
+    if (connection === undefined) delete process.env.AZURE_STORAGE_CONNECTION;
+    else process.env.AZURE_STORAGE_CONNECTION = connection;
+  }
+}
+const photoOf = async (shadeId) =>
+  (
+    await db.query(
+      `SELECT p.image_id::text AS id FROM inventory_nail_photo p JOIN user_inventory_item ui USING (inventory_item_id)
+       JOIN image_asset ia ON ia.image_id = p.image_id WHERE ui.user_id = $1 AND ui.shade_id = $2`,
+      [users.owner, shadeId]
+    )
+  ).rows[0]?.id;
+
+dbTest("a yes to deleting a photo is no yes to the one that replaced it, was added or removed since", async () => {
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "wishlist", notes: "x" });
+  const confirm = async (expected) => {
+    const answer = await remove(shadeId, { offWishlist: true, confirmed: true, expected });
+    return [answer.status, answer.body.code];
+  };
+  for (const [what, method, status] of [
+    ["added", "PUT", 201],
+    ["replaced", "PUT", 200],
+    ["removed", "DELETE", 204],
+  ]) {
+    const asked = asRead(await read(shadeId));
+    assert.equal((await remove(shadeId, { offWishlist: true, expected: asked })).body.code, "polish_has_details");
+    const before = await photoOf(shadeId);
+    assert.equal(await photo(method, shadeId, "other"), 404);
+    assert.deepEqual(asRead(await read(shadeId)), asked, "another user's try changes nothing");
+    assert.equal(await photo(method, shadeId), status);
+    const after = await photoOf(shadeId);
+    assert.notEqual(after, before);
+    assert.deepEqual(await confirm(asked), [409, "polish_changed"], what);
+    assert.equal(await photoOf(shadeId), after, "the photo is as the other request left it");
+    assert.equal(await place(shadeId), "wishlist, 0");
+  }
+  // A row written at the very moment the photo's transaction began, or after it: the photo still makes it later.
+  await db.query(`UPDATE user_inventory_item SET updated_at = now() + interval '1 minute' WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId]);
+  const ahead = asRead(await read(shadeId));
+  await photo("PUT", shadeId);
+  assert.equal(Date.parse(asRead(await read(shadeId)).updatedAt) - Date.parse(ahead.updatedAt), 1);
+  assert.deepEqual(await confirm(ahead), [409, "polish_changed"]);
+  // Asked again, about what is there now.
+  assert.deepEqual(await confirm(asRead(await read(shadeId))), [200, undefined]);
+  assert.equal(await row(shadeId), null);
+});
+
+dbTest("off the wishlist, a polish that was nowhere before goes only after a question that names what is on it", async () => {
+  for (const [own, details] of [
+    [OWN, ["rating", "notes", "tags", "size"]],
+    [{ purchasePrice: 9, purchaseDate: "2026-02-01" }, ["price", "dates"]],
+    [{ triedAt: "2026-02-01" }, ["tried"]],
+  ]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status: "wishlist", ...own });
+    const asks = await remove(shadeId, { offWishlist: true });
+    assert.deepEqual([asks.status, asks.body.code, asks.body.details], [409, "polish_has_details", details]);
+    assert.equal(await place(shadeId), "wishlist, 0");
+    const off = await remove(shadeId, { offWishlist: true, confirmed: true });
+    assert.deepEqual([off.status, off.body.polish.status], [200, null]);
+    assert.equal(await row(shadeId), null);
+  }
+  // A nail photo, which the page cannot see on the row, and a wear.
+  const seen = await catalogShade();
+  await put(seen, { status: "wishlist" });
+  const { rows } = await db.query(`SELECT inventory_item_id AS id FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`, [users.owner, seen]);
+  const image = await db.query(
+    `INSERT INTO image_asset (owner_type, owner_id, storage_url, checksum_sha256) VALUES ('user', $1, $2, $3) RETURNING image_id AS id`,
+    [users.owner, `https://blob.invalid/nail-photos/${RUN_ID}.jpg`, RUN_ID]
+  );
+  await db.query(`INSERT INTO inventory_nail_photo (inventory_item_id, image_id, content_type) VALUES ($1, $2, 'image/jpeg')`, [rows[0].id, image.rows[0].id]);
+  await db.query(
+    `INSERT INTO inventory_event (inventory_item_id, user_id, shade_id, event_type) VALUES ($1, $2, $3, 'used')`,
+    [rows[0].id, users.owner, seen]
+  );
+  assert.deepEqual((await remove(seen, { offWishlist: true })).body.details, ["photo", "worn"]);
+  await db.query(`DELETE FROM image_asset WHERE image_id = $1`, [image.rows[0].id]);
+
+  // One that went on the wishlist before this was recorded, and was used up earlier.
+  const usedUp = await catalogShade();
+  await put(usedUp, { status: "owned", quantity: 1 });
+  await put(usedUp, { status: "archived" });
+  await put(usedUp, { status: "wishlist" });
+  await db.query(`DELETE FROM inventory_event WHERE event_type = 'wishlisted' AND shade_id = $1`, [usedUp]);
+  await remove(usedUp, { offWishlist: true });
+  assert.equal(await place(usedUp), "archived, 1", "its archive record says where it was");
+
+  // One the user had once, removed, and only wished for since: its old history stays without a row.
+  await remove(usedUp, { confirmed: true });
+  await put(usedUp, { status: "wishlist" });
+  await remove(usedUp, { offWishlist: true });
+  assert.equal(await row(usedUp), null);
+  assert.deepEqual(await events(usedUp), ["used_up"]);
+  // Nor does the wishlist of a removed polish say where a new one came from.
+  await put(usedUp, { status: "owned", quantity: 2 });
+  await put(usedUp, { status: "wishlist" });
+  await remove(usedUp, { confirmed: true });
+  await put(usedUp, { status: "wishlist" });
+  await remove(usedUp, { offWishlist: true });
+  assert.equal(await row(usedUp), null);
+
+  const bare = await catalogShade();
+  await put(bare, { status: "wishlist" });
+  const off = await remove(bare, { offWishlist: true });
+  assert.deepEqual([off.status, off.body.polish.status], [200, null]);
+  assert.equal(await row(bare), null);
+});
+
+dbTest("the Undo of an archive from the wishlist is not where the polish came from", async () => {
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "wishlist" });
+  await put(shadeId, { status: "archived", archiveReason: "decluttered" });
+  await put(shadeId, { status: "owned", quantity: 1, undoArchive: true });
+  assert.equal(await place(shadeId), "wishlist, 0");
+  assert.deepEqual(await events(shadeId), []);
+  assert.equal((await remove(shadeId, { offWishlist: true })).body.polish.status, null);
+  assert.equal(await row(shadeId), null, "it was never the user's");
+});
+
+dbTest("archived with no bottles and nothing written, then wishlisted elsewhere: the ♡ off keeps the archive record", async () => {
+  // It looks bare: only the API knows that it was archived. With what the move to the wishlist records, and without.
+  for (const recorded of [true, false]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status: "owned", quantity: 1 });
+    await put(shadeId, { status: "archived", quantity: 0 });
+    await put(shadeId, { status: "wishlist" });
+    if (!recorded) await db.query(`DELETE FROM inventory_event WHERE event_type = 'wishlisted' AND shade_id = $1`, [shadeId]);
+    // The body of the Expo app.
+    const off = await remove(shadeId, { offWishlist: true });
+    assert.deepEqual([off.status, off.body.polish.status], [200, "archived"]);
+    assert.equal(await place(shadeId), "archived, 0");
+    assert.deepEqual(await events(shadeId), ["used_up"]);
+  }
+});
+
+dbTest("a delete takes the user's details only when it says that they were asked", async () => {
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "wishlist", ...OWN });
+  const refused = await remove(shadeId);
+  assert.deepEqual([refused.status, refused.body.code], [409, "polish_has_details"]);
+  assert.deepEqual(await row(shadeId), { status: "wishlist", quantity: 0, ...OWN });
+  // The caller's own details only: to another user the polish is just not on their list.
+  assert.equal((await remove(shadeId, undefined, "other")).status, 404);
+  assert.equal((await remove(shadeId, { offWishlist: true }, "other")).status, 404);
+  assert.equal((await remove(shadeId, { confirmed: true })).status, 200);
+  assert.equal(await row(shadeId), null);
+  // One with nothing on it goes without a question, as before.
+  await put(shadeId, { status: "owned", quantity: 2 });
+  assert.equal((await remove(shadeId)).status, 200);
+  assert.equal(await row(shadeId), null);
+});
+
+dbTest("a delete without a body takes no wishlist polish that was somewhere before", async () => {
+  // How a page or app from before #1071 switches the ♡ off.
+  for (const [status, quantity] of [["archived", 0], ["owned", 3], ["destash", 1]]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status, quantity, ...(status === "archived" ? { archiveReason: "used_up" } : {}) });
+    await put(shadeId, { status: "wishlist" });
+    const refused = await remove(shadeId);
+    assert.deepEqual([refused.status, refused.body.code, refused.body.details], [409, "polish_has_details", []], status);
+    assert.equal(await place(shadeId), `wishlist, ${quantity}`);
+    assert.equal((await remove(shadeId, { offWishlist: true })).status, 200);
+    assert.equal(await place(shadeId), `${status}, ${quantity}`);
+  }
+});
+
+dbTest("an emptied text is no detail: nothing is asked about, and the polish goes", async () => {
+  // How the Expo app clears a note.
+  for (const emptied of [{ notes: "" }, { notes: " \n\t " }, { size: "" }, { purchaseCurrency: "USD" }]) {
+    for (const body of [undefined, { offWishlist: true }]) {
+      const shadeId = await catalogShade();
+      await put(shadeId, { status: "wishlist", notes: "for spring", size: "15 ml" });
+      await put(shadeId, { notes: null, size: null });
+      await put(shadeId, emptied);
+      const off = await remove(shadeId, body);
+      assert.equal(off.status, 200, `${JSON.stringify(emptied)} ${JSON.stringify(off.body)}`);
+      assert.equal(await row(shadeId), null);
+    }
+  }
+  for (const tags of [[], [""], ["  "]]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status: "wishlist" });
+    await db.query(`UPDATE user_inventory_item SET tags = $3 WHERE user_id = $1 AND shade_id = $2`, [users.owner, shadeId, tags]);
+    assert.equal((await remove(shadeId, { offWishlist: true })).status, 200, JSON.stringify(tags));
+  }
+  // One text among empty ones still counts.
+  const shadeId = await catalogShade();
+  await put(shadeId, { status: "wishlist", notes: "", tags: ["", "fave"] });
+  assert.deepEqual((await remove(shadeId, { offWishlist: true })).body.details, ["tags"]);
+});
+
+dbTest("the refusal of a plain delete is true, and says what to do", async () => {
+  const OWN_DETAILS = "This polish has your own notes, rating or other details on it, so it was not removed.";
+  const noted = await catalogShade();
+  await put(noted, { status: "wishlist", notes: "for spring" });
+  assert.equal((await remove(noted)).body.error, OWN_DETAILS);
+  const bare = await catalogShade();
+  await put(bare, { status: "owned", quantity: 1 });
+  await put(bare, { status: "wishlist" });
+  const refused = await remove(bare);
+  assert.deepEqual([refused.status, refused.body.details], [409, []]);
+  assert.match(refused.body.error, /^This polish was in your collection, Destash or archive before it went on the wishlist, so it was not deleted\./);
+  assert.match(refused.body.error, /take it off the wishlist to put it back where it was\.$/);
+  // With something on it as well, that is the reason.
+  await put(bare, { rating: 4 });
+  assert.equal((await remove(bare)).body.error, OWN_DETAILS);
+});

@@ -29,6 +29,7 @@ import { isPiColorsPolish } from "./pi-colors.js";
 import { isLuridLacquerPolish } from "./lurid-lacquer.js";
 import { isJenAndBerriesPolish } from "./jen-and-berries.js";
 import { isJessicaPolish } from "./jessica.js";
+import { isBcbLacquersPolish } from "./bcb-lacquers.js";
 import { UNTYPED_SHOP_FILTERS } from "./untyped-shops.js";
 import { isWetNWildPolish } from "./wet-n-wild.js";
 import type { SourceSettings } from "../../source-settings.js";
@@ -82,6 +83,7 @@ export const SHOPIFY_STORE_PRODUCT_FILTERS: Readonly<Record<string, StoreProduct
   GlamPolishShopify: isGlamPolishPolish,
   // Eight stores with untyped polishes (Loud Babbs, Lights Lacquer, Moon Shine Mani, …).
   ...UNTYPED_SHOP_FILTERS,
+  BcbLacquersShopify: isBcbLacquersPolish,
   JessicaWooCommerce: isJessicaPolish,
   JenAndBerriesShopify: isJenAndBerriesPolish,
   LuridLacquerShopify: isLuridLacquerPolish,

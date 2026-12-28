@@ -110,4 +110,27 @@ async function deleteTestShades(client, shadeIds) {
   await client.query("DELETE FROM shade WHERE shade_id = ANY($1::bigint[])", [shadeIds]);
 }
 
-module.exports = { pgConfig, linkCatalogBarcode, seedCatalogShade, createTestShade, deleteTestShades };
+/**
+ * One user's inventory row for a shade, read from the database itself (not from an answer of the API),
+ * with its events since it was made; null when there is none.
+ */
+async function readInventoryRow(shadeId, userId) {
+  const { Client } = require("pg");
+  const client = new Client(pgConfig());
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      `SELECT ui.status, ui.quantity, ui.notes, ui.rating, ui.tags, ui.size_display AS size,
+              ARRAY(SELECT ie.event_type FROM inventory_event ie
+                    WHERE ie.inventory_item_id = ui.inventory_item_id AND ie.created_at >= ui.created_at ORDER BY ie.inventory_event_id) AS events
+       FROM user_inventory_item ui
+       WHERE ui.shade_id = $1 AND ui.user_id = $2`,
+      [shadeId, userId]
+    );
+    return rows[0] ?? null;
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+module.exports = { readInventoryRow, pgConfig, linkCatalogBarcode, seedCatalogShade, createTestShade, deleteTestShades };

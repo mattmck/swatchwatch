@@ -586,13 +586,17 @@ describe("functions/polishes — create/update inventory fields", () => {
   });
 
   /** Transaction where the caller's row currently has `previous` (null = no row). */
-  function archiveTransaction(previous, { updatedEvents = 1 } = {}) {
+  function archiveTransaction(previous, { updatedEvents = 1, event = null } = {}) {
     const calls = [];
     transactionMock = async (cb) =>
       cb({
         query: async (text, params) => {
           calls.push({ text: String(text), params });
-          if (/SELECT status FROM user_inventory_item/.test(text)) return { rows: previous ? [{ status: previous }] : [] };
+          if (/SELECT [^;]*status, quantity\s+FROM user_inventory_item/.test(text)) {
+            return { rows: previous ? [{ inventoryItemId: "42", status: previous, quantity: 3 }] : [] };
+          }
+          if (/SELECT 1 FROM user_inventory_item/.test(text)) return { rows: previous ? [{}] : [] };
+          if (/SELECT event_payload/.test(text)) return { rows: event ? [event] : [] };
           if (/INSERT INTO user_inventory_item/.test(text)) {
             const sent = params[9] ?? previous ?? params[14];
             return { rows: [{ inventoryItemId: "42", status: sent }] };
@@ -622,7 +626,7 @@ describe("functions/polishes — create/update inventory fields", () => {
   it("PUT status=archived on an owned polish locks the caller's row and records used_up", async () => {
     const { res, tx } = await putArchive({ quantity: 0, status: "archived" }, "owned");
     assert.equal(res.status, 200);
-    const lock = tx.find((c) => /SELECT status FROM user_inventory_item/.test(c.text));
+    const lock = tx.find((c) => /status, quantity\s+FROM user_inventory_item/.test(c.text));
     assert.match(lock.text, /WHERE user_id = \$1 AND shade_id = \$2 FOR UPDATE/);
     assert.deepEqual(lock.params, [1, 9]);
     const events = eventCalls(tx);
@@ -632,7 +636,7 @@ describe("functions/polishes — create/update inventory fields", () => {
     assert.match(events[0].text, /\(inventory_item_id, user_id, shade_id, event_type, event_payload\)/);
     assert.match(events[0].text, /SELECT ui\.inventory_item_id, ui\.user_id, ui\.shade_id/);
     assert.match(events[0].text, /WHERE ui\.inventory_item_id = \$1::bigint/);
-    assert.deepEqual(events[0].params, ["42", "used_up", "owned"]);
+    assert.deepEqual(events[0].params, ["42", "used_up", "owned", 3]);
   });
 
   it("PUT archiveReason=decluttered while archived corrects the current archive's reason", async () => {
@@ -650,26 +654,56 @@ describe("functions/polishes — create/update inventory fields", () => {
     const events = eventCalls(tx);
     assert.equal(events.length, 2);
     assert.match(events[1].text, /INSERT INTO inventory_event/);
-    assert.deepEqual(events[1].params, ["42", "used_up", "archived"]);
+    assert.deepEqual(events[1].params, ["42", "used_up", "archived", 3]);
   });
 
   it("PUT undoArchive restores owned and deletes only the caller's latest archive reason", async () => {
     const { res, tx } = await putArchive({ status: "owned", quantity: 1, undoArchive: true }, "archived");
     assert.equal(res.status, 200);
     assert.equal(param(upsertCall(tx), 10), "owned");
-    const events = eventCalls(tx);
+    const events = eventCalls(tx).filter((c) => !/SELECT event_payload/.test(c.text));
     assert.equal(events.length, 1);
     assert.match(events[0].text, /DELETE FROM inventory_event/);
     assert.match(events[0].text, /LIMIT 1/);
     assert.deepEqual(events[0].params, ["42", ["used_up", "decluttered"], 24]);
   });
 
-  it("PUT status=wishlist (Rebuy) and ordinary edits write no inventory events", async () => {
-    for (const body of [{ status: "wishlist" }, { quantity: 2 }, { status: "owned", quantity: 1 }]) {
+  it("PUT undoArchive puts back the status and the count the archive recorded, whatever is sent (#1071)", async () => {
+    const undo = { status: "owned", quantity: 1, undoArchive: true };
+    const { tx } = await putArchive(undo, "archived", { event: { status: "destash", quantity: 4 } });
+    assert.deepEqual([param(upsertCall(tx), 10), param(upsertCall(tx), 3)], ["destash", 4]);
+    // An event written when only the reason was corrected does not know where the polish was.
+    const later = await putArchive(undo, "archived", { event: { status: "archived", quantity: 4 } });
+    assert.deepEqual([param(upsertCall(later.tx), 10), param(upsertCall(later.tx), 3)], ["owned", 1]);
+  });
+
+  it("PUT undoArchive sent again changes nothing, and brings back no removed polish (#1071)", async () => {
+    const undo = { status: "owned", quantity: 1, undoArchive: true };
+    for (const [previous, status] of [["owned", 200], ["wishlist", 200], [null, 404]]) {
+      const { res, tx } = await putArchive(undo, previous);
+      assert.equal(res.status, status);
+      assert.ok(!tx.some((c) => /INSERT INTO user_inventory_item/.test(c.text)));
+      assert.equal(eventCalls(tx).length, 0);
+    }
+  });
+
+  it("a move to the wishlist remembers where the polish was (#1071)", async () => {
+    const { tx } = await putArchive({ status: "wishlist" }, "archived");
+    const [event, ...more] = eventCalls(tx);
+    assert.equal(more.length, 0);
+    assert.match(event.text, /INSERT INTO inventory_event[\s\S]*'wishlisted'/);
+    assert.deepEqual(event.params, ["42", "archived", 3]);
+    for (const previous of ["wishlist", null]) {
+      assert.equal(eventCalls((await putArchive({ status: "wishlist" }, previous)).tx).length, 0);
+    }
+  });
+
+  it("ordinary edits write no inventory events", async () => {
+    for (const body of [{ quantity: 2 }, { status: "owned", quantity: 1 }]) {
       const { res, tx } = await put(body);
       assert.equal(res.status, 200);
       assert.equal(eventCalls(tx).length, 0, JSON.stringify(body));
-      assert.ok(!tx.some((c) => /SELECT status FROM user_inventory_item/.test(c.text)), "no extra lock query");
+      assert.ok(!tx.some((c) => /status, quantity\s+FROM user_inventory_item/.test(c.text)), "no extra lock query");
     }
   });
 

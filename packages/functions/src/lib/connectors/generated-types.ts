@@ -9,6 +9,7 @@ export type SupportedConnectorSource =
   | "AlchemyLacquersShopify"
   | "AnchorAndHeartShopify"
   | "BarryMShopify"
+  | "BcbLacquersShopify"
   | "BeesKneesLacquerShopify"
   | "BeyondPolishShopify"
   | "ButterLondonShopify"
@@ -106,6 +107,7 @@ export const SOURCE_PROTOCOL_MAP: Record<SupportedConnectorSource, ConnectorProt
   AlchemyLacquersShopify: "Shopify",
   AnchorAndHeartShopify: "Shopify",
   BarryMShopify: "Shopify",
+  BcbLacquersShopify: "Shopify",
   BeesKneesLacquerShopify: "Shopify",
   BeyondPolishShopify: "Shopify",
   ButterLondonShopify: "Shopify",
@@ -204,6 +206,7 @@ export const SUPPORTED_SOURCES: SupportedConnectorSource[] = [
   "AlchemyLacquersShopify",
   "AnchorAndHeartShopify",
   "BarryMShopify",
+  "BcbLacquersShopify",
   "BeesKneesLacquerShopify",
   "BeyondPolishShopify",
   "ButterLondonShopify",
