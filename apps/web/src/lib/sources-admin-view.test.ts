@@ -62,14 +62,14 @@ describe("filterBrands", () => {
 });
 
 describe("sortSites", () => {
-  it("puts never-run sources last in both directions", () => {
+  it("puts never-run sources first when oldest first, last when newest first", () => {
     const items = [
       site(1, { lastJob: null }),
       site(2, { lastJob: job("2026-11-01T00:00:00Z") }),
       site(3, { lastJob: job("2026-11-05T00:00:00Z") }),
     ];
     assert.deepEqual(sortSites(items, "lastJob", "desc").map((i) => i.dataSourceId), [3, 2, 1]);
-    assert.deepEqual(sortSites(items, "lastJob", "asc").map((i) => i.dataSourceId), [2, 3, 1]);
+    assert.deepEqual(sortSites(items, "lastJob", "asc").map((i) => i.dataSourceId), [1, 2, 3]);
   });
 
   it("sorts permission by status order and enabled on first", () => {

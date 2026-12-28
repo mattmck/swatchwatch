@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isStoreClosedIngestionJob, type AdminSourceListItem, type IngestionJob } from "swatchwatch-shared";
-import { JOB_RUNS_PAGE_SIZE, jobRunsPageCount } from "@/lib/admin-jobs";
+import { JOB_RUNS_PAGE_SIZE, jobRunsPageCount, nextJobRunSort, sortJobRuns, type JobRunSort, type JobRunSortKey } from "@/lib/admin-jobs";
 import { listAdminJobs, listAdminSources } from "@/lib/api";
 import { bringIntoView } from "@/lib/bring-into-view";
 import { ingestionJobStatusLabel, STORE_CLOSED_BADGE_CLASS, STORE_CLOSED_TITLE } from "@/lib/ingestion-job-status";
@@ -25,6 +25,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { SortableHead } from "./sources/sites-table";
+
+const SORT_COLUMNS: Array<{ key: JobRunSortKey; label: string; numeric?: boolean }> = [
+  { key: "source", label: "Data source" },
+  { key: "jobType", label: "Job type" },
+  { key: "status", label: "Status" },
+  { key: "started", label: "Started" },
+  { key: "completed", label: "Completed" },
+  { key: "records", label: "Records processed", numeric: true },
+];
 
 type JobStatusFilter = "all" | IngestionJob["status"];
 
@@ -81,6 +91,8 @@ export function JobsTab() {
   const [jobTypeFilter, setJobTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState<JobStatusFilter>("all");
   const [page, setPage] = useState(1);
+  // Orders the loaded page only; null is the API order (newest first).
+  const [sort, setSort] = useState<JobRunSort | null>(null);
 
   // Names only: without the admin list the table shows the stored source name.
   const [sources, setSources] = useState<ReadonlyMap<string, AdminSourceListItem>>(new Map());
@@ -132,7 +144,7 @@ export function JobsTab() {
     const normalizedSource = sourceFilter.trim().toLowerCase();
     const normalizedJobType = jobTypeFilter.trim().toLowerCase();
 
-    return jobs.filter((job) => {
+    const filtered = jobs.filter((job) => {
       if (normalizedSource.length > 0) {
         const sourceText = `${sourceSearchText(job, sources)} ${job.dataSourceId}`.toLowerCase();
         if (!sourceText.includes(normalizedSource)) return false;
@@ -161,7 +173,14 @@ export function JobsTab() {
 
       return true;
     });
-  }, [jobs, query, sourceFilter, jobTypeFilter, sources]);
+    return sortJobRuns(filtered, sort, {
+      source: (job) => {
+        const source = job.dataSourceName ? sources.get(job.dataSourceName) : undefined;
+        return source ? sourceLabel(source) : (job.dataSourceName ?? `Source ${job.dataSourceId}`);
+      },
+      status: ingestionJobStatusLabel,
+    });
+  }, [jobs, query, sourceFilter, jobTypeFilter, sources, sort]);
 
   const pageCount = jobRunsPageCount(total);
 
@@ -178,7 +197,7 @@ export function JobsTab() {
 
       {pageCount > 1 && (
         <p className="text-sm text-muted-foreground">
-          The status filter covers every run. The three text filters look only at the {jobs.length} runs on this page.
+          The status filter covers every run. The three text filters and the column sort look only at the {jobs.length} runs on this page.
         </p>
       )}
       <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
@@ -229,12 +248,16 @@ export function JobsTab() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Data source</TableHead>
-              <TableHead>Job type</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Started</TableHead>
-              <TableHead>Completed</TableHead>
-              <TableHead className="text-right">Records processed</TableHead>
+              {SORT_COLUMNS.map((c) => (
+                <SortableHead
+                  key={c.key}
+                  label={c.label}
+                  numeric={c.numeric}
+                  active={sort?.key === c.key}
+                  dir={sort?.dir ?? "desc"}
+                  onClick={() => setSort(nextJobRunSort(sort, c.key))}
+                />
+              ))}
               <TableHead className="w-28">Details</TableHead>
             </TableRow>
           </TableHeader>
