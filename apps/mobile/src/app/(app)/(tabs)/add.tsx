@@ -35,9 +35,7 @@ import {
   dismissCapture,
   errorMessage,
   finalizeCapture,
-  getPolish,
   startCapture,
-  updatePolish,
 } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
 import { BatchBrandBar, BottlePrompt } from "@/components/bottle-prompt";
@@ -47,7 +45,7 @@ import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/co
 import { ShelfList } from "@/components/shelf-list";
 import { VerdictCard, type VerdictBusy } from "@/components/verdict-card";
 import { fetchOwnedDupes } from "@/lib/add-guard";
-import { currentSession, readCache, writeCache } from "@/lib/api-cache";
+import { readCache, writeCache } from "@/lib/api-cache";
 import { outcomeUnknown } from "@/lib/collection-writes";
 import { useFeatureFlags } from "@/lib/feature-flags";
 import { guideOutlineRect, nativeGuideRegion } from "@/lib/guide-outline";
@@ -77,6 +75,7 @@ import {
   type ScannedBarcode,
 } from "@/lib/rapid-add";
 import { manualAddRoute } from "@/lib/manual-add";
+import { savedOf } from "@/lib/saved-message";
 import { readStickyHintsCache, stickyHintsWriter, writeStickyHintsCache } from "@/lib/sticky-hints";
 import {
   EMPTY_SHELF,
@@ -89,8 +88,10 @@ import {
   type ShelfActed,
   type ShelfEntry,
   type ShelfQuickAction,
+  type ShelfWrite,
 } from "@/lib/shelf";
-import { outdatedMessage, SIGNED_OUT } from "@/lib/status-change";
+import { outdatedMessage } from "@/lib/status-change";
+import { changePolish } from "@/lib/use-polish-status";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
@@ -517,7 +518,10 @@ export default function RapidAddScreen() {
       const saved = created.status === "wishlist" ? "wishlist" : "owned";
       if (!current()) return;
       const quantity = saved === "owned" ? (created.quantity ?? 1) : undefined;
-      setVerdict({ kind: "added", candidate: createdCandidate(created, saved, resolveDisplayHex(created) ?? edits.hex), status: saved, quantity });
+      const candidate = createdCandidate(created, saved, resolveDisplayHex(created) ?? edits.hex);
+      // The catalog had it by that name and the user owns it: ♡ does not take it out of the collection.
+      if (status === "wishlist" && saved === "owned") setVerdict({ kind: "owned", candidate, quantity: quantity ?? 1, keptFromWishlist: true });
+      else setVerdict({ kind: "added", candidate, status: saved, quantity, anotherBottle: savedOf(created).anotherBottle });
       markActed(saved === "owned" ? "added" : "wishlisted", quantity);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     } catch (err) {
@@ -584,20 +588,22 @@ export default function RapidAddScreen() {
    * owned although ♡ was tapped, or nothing had to be added.
    */
   async function writeNow(shadeId: string, action: ShelfQuickAction, captureId?: string) {
-    const sameSession = currentSession();
-    const now = await getPolish(shadeId);
-    if (!sameSession()) throw new Error(SIGNED_OUT);
-    const plan = shelfWrite(action, now, unansweredCounts.current.get(shadeId));
+    const planned: { write?: ShelfWrite } = {};
     let updated: Polish | null = null;
-    if (plan.patch) {
-      try {
-        updated = await updatePolish(shadeId, { ...plan.patch, captureId });
-      } catch (err) {
-        if (action === "bought_another" && outcomeUnknown(err)) unansweredCounts.current.set(shadeId, plan.patch.quantity ?? 1);
-        throw err;
-      }
+    try {
+      const { polish, wrote } = await changePolish(shadeId, (now) => {
+        const write = shelfWrite(action, now, unansweredCounts.current.get(shadeId));
+        planned.write = write;
+        return write.patch ? { kind: "write", patch: { ...write.patch, captureId } } : { kind: "nothing" };
+      });
+      if (wrote) updated = polish;
+    } catch (err) {
+      const count = planned.write?.patch?.quantity;
+      if (action === "bought_another" && count && outcomeUnknown(err)) unansweredCounts.current.set(shadeId, count);
+      throw err;
     }
     unansweredCounts.current.delete(shadeId);
+    const plan = planned.write!;
     // The API answers a scan's ♡ with the owned polish when an Add got there in between.
     if (action === "wishlist" && updated?.status === "owned") {
       return { acted: "added" as const, quantity: updated.quantity ?? 1, message: outdatedMessage(updated), alreadyOwned: true };
@@ -641,7 +647,7 @@ export default function RapidAddScreen() {
           return;
         }
         // "You own this … Nothing was added" is what happened when the bottle was there already.
-        if (done.alreadyOwned) setVerdict({ kind: "owned", candidate, quantity: done.quantity ?? 1 });
+        if (done.alreadyOwned) setVerdict({ kind: "owned", candidate, quantity: done.quantity ?? 1, keptFromWishlist: status === "wishlist" });
         else setVerdict({ kind: "added", candidate, status, quantity: done.quantity });
         markActed(done.acted, done.acted === "wishlisted" ? undefined : done.quantity);
       } else if (status === "owned" && captureIdRef.current) {
@@ -676,7 +682,7 @@ export default function RapidAddScreen() {
     try {
       const { quantity } = await writeNow(candidate.shadeId, "bought_another", captureIdRef.current ?? undefined);
       if (current()) {
-        setVerdict({ kind: "added", candidate, status: "owned", quantity });
+        setVerdict({ kind: "added", candidate, status: "owned", quantity, anotherBottle: true });
         markActed("bought_another", quantity);
       }
     } catch (err) {

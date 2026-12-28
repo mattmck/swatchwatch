@@ -15,7 +15,7 @@ const ON = allUserFeatures(true);
 
 /** What disappears when only this feature is off. Change it together with the app. */
 const HIDDEN_BY: Partial<Record<UserFeatureName, EntryPoint[]>> = {
-  looks: ["homeLooks"],
+  looks: ["homeLooks", "polishLooks"],
   photoMatch: ["searchPhotoMatch", "addPhotoMatch"],
   gapMap: ["homeGaps"],
   maniLog: [

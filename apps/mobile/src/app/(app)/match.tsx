@@ -8,6 +8,7 @@ import { FeatureGate } from "@/components/feature-gate";
 import { PhotoErrorBanner } from "@/components/photo-error";
 import { ColorDot } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
+import { colorTitle, colorWords } from "@/lib/color-words";
 import {
   activeColorGroups,
   activePaletteColors,
@@ -22,7 +23,6 @@ import {
   PALETTE_KIND_LABELS,
   paletteChipState,
   paletteColorKind,
-  photoColorName,
   replaceMatchedPolish,
   togglePaletteColor,
   type PaletteSelection,
@@ -211,7 +211,7 @@ function MatchScreen() {
                   <Pressable
                     key={color.hex}
                     accessibilityRole="button"
-                    accessibilityLabel={`${state === "active" ? "Leave out" : "Use"} ${photoColorName(color.hex).toLowerCase()}, ${formatFraction(color.fraction)} of the photo${kind !== "color" ? ` (${PALETTE_KIND_LABELS[kind]})` : ""}`}
+                    accessibilityLabel={`${state === "active" ? "Leave out" : "Use"} ${colorWords(color.hex)}, ${formatFraction(color.fraction)} of the photo${kind !== "color" ? ` (${PALETTE_KIND_LABELS[kind]})` : ""}`}
                     accessibilityState={{ selected: state === "active" }}
                     onPress={() => setSelection((s) => togglePaletteColor(color.hex, palette, s))}
                     style={{
@@ -306,13 +306,13 @@ function ColorGroup({
       <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
         <ColorDot hex={group.hex} size={24} />
         <AppText style={{ fontWeight: "600", flex: 1 }}>
-          {photoColorName(group.hex)} · {formatFraction(fraction)} of the photo
+          {colorTitle(group.hex)} · {formatFraction(fraction)} of the photo
         </AppText>
         <Button
           title="Search"
           variant="ghost"
           compact
-          accessibilityLabel={`Search ${photoColorName(group.hex).toLowerCase()} polishes`}
+          accessibilityLabel={`Search ${colorWords(group.hex)} polishes`}
           // `at` makes a second tap a new link: Search may show something else by now.
           onPress={() => router.navigate({ pathname: "/search", params: { hex: hexRouteParam(group.hex), at: String(Date.now()) } })}
         />

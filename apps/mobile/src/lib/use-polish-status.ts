@@ -1,12 +1,27 @@
 import { useCallback, useState } from "react";
 import type { Polish, PolishStatus } from "swatchwatch-shared";
-import { deletePolish, errorMessage, getPolish, updatePolish } from "@/api/client";
+import { deletePolish, errorMessage, getNailPhoto, getPolish, updatePolish } from "@/api/client";
 import { confirmAddWithDupes } from "./add-guard";
 import { currentSession } from "./api-cache";
+import { createOffWishlist } from "./off-wishlist";
+import { createPolishWrites, type PolishWriteApi } from "./polish-write";
 import { createStatusChange } from "./status-change";
 
+const api: PolishWriteApi = {
+  read: getPolish,
+  write: updatePolish,
+  remove: (id, _now, confirmed) => deletePolish(id, confirmed ? { confirmed } : { offWishlist: true }),
+  session: currentSession,
+};
+
+/** Every status or bottle count this app writes goes through here; see `polish-write.ts` for the rule. */
+export const changePolish = createPolishWrites(api);
+
 /** Move a polish to another status; see `status-change.ts` for the rule it follows. */
-export const changeStatus = createStatusChange({ read: getPolish, write: updatePolish, remove: deletePolish, session: currentSession });
+export const changeStatus = createStatusChange(changePolish, currentSession);
+
+/** "Remove from wishlist"; see `off-wishlist.ts` for what it keeps and when it asks. */
+export const takeOffWishlist = createOffWishlist({ changePolish, hasPhoto: async (item) => (await getNailPhoto(item)).photo !== null });
 
 /**
  * Add / ♡ Wishlist on a row, behind the add guard (#266). `replace` puts what the polish is now into

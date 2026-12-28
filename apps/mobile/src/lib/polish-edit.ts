@@ -13,6 +13,8 @@
 import { resolvePolishFinishes, type FinishName, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
 import { normalizeHexParam } from "./color-search";
 import { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity, colorNameFor } from "./manual-add";
+import { bottlesText } from "./saved-message";
+import { outdatedMessage } from "./status-change";
 
 export { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity };
 
@@ -283,6 +285,25 @@ function buildCatalogPatch(form: PolishEditForm, polish: Polish): PolishUpdateRe
     if (form.finishes.length > 0) patch.finish = form.finishes[0];
   }
   return patch;
+}
+
+/** The polish has everything `patch` says already: an earlier try whose answer was lost got through. */
+export function isPatchSaved(now: Polish, patch: PolishUpdateRequest): boolean {
+  const saved = applyEditPatch(now, patch);
+  const text = (value: string | null | undefined) => (value ?? "").trim();
+  return (
+    (["brand", "name", "color", "vendorHex", "notes", "purchaseCurrency"] as const).every((key) => text(saved[key]) === text(now[key])) &&
+    (["rating", "quantity", "purchasePrice"] as const).every((key) => (saved[key] ?? null) === (now[key] ?? null)) &&
+    text(saved.purchaseDate).slice(0, 10) === text(now.purchaseDate).slice(0, 10) &&
+    sameList(resolvePolishFinishes(saved), resolvePolishFinishes(now))
+  );
+}
+
+/** When the count was changed on another device since the sheet was opened: nothing was saved. */
+export function bottlesChangedMessage(now: Pick<Polish, "name" | "status" | "quantity">): string {
+  return now.status === "owned"
+    ? `You have ${bottlesText(now.quantity ?? 1)} now: it was changed somewhere else, so nothing was saved. Check the number, then save again.`
+    : outdatedMessage(now);
 }
 
 /** The polish as it will look once `patch` is saved (optimistic update). */

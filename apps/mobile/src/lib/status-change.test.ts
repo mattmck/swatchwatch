@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Polish, PolishStatus } from "swatchwatch-shared";
+import { createPolishWrites, type PolishWriteApi } from "./polish-write";
 import { createStatusChange, keepShownExtras } from "./status-change";
+
+const statusChange = (api: PolishWriteApi) => createStatusChange(createPolishWrites(api), api.session);
 
 const polish = (status: PolishStatus | null, extra: Partial<Polish> = {}): Polish =>
   ({ id: "7", name: "Coral", brand: "B", status, quantity: status === "owned" ? 2 : 0, ...extra }) as Polish;
@@ -10,7 +13,7 @@ const polish = (status: PolishStatus | null, extra: Partial<Polish> = {}): Polis
 function collection(status: PolishStatus | null, options: { write?: (sent: unknown) => Promise<never>; session?: () => boolean } = {}) {
   const sent: unknown[] = [];
   const store = { status, quantity: status === "owned" ? 2 : 0 };
-  const change = createStatusChange({
+  const change = statusChange({
     read: async () => polish(store.status, { quantity: store.quantity }),
     write: async (_id, patch) => {
       sent.push(patch);
@@ -19,10 +22,7 @@ function collection(status: PolishStatus | null, options: { write?: (sent: unkno
       return polish(store.status, { quantity: store.quantity });
     },
     session: () => options.session ?? (() => true),
-    remove: async () => {
-      sent.push("remove");
-      store.status = null;
-    },
+    remove: async () => assert.fail("a status change removes nothing"),
   });
   return { sent, store, change };
 }
@@ -43,12 +43,6 @@ describe("changeStatus", () => {
     assert.equal(store.status, "owned");
     assert.equal(result.kind, "outdated");
     assert.equal(result.kind === "outdated" && result.message, "Coral is already in your collection, so nothing was changed.");
-  });
-
-  it("does not remove a polish that was bought since it was on the wishlist", async () => {
-    const { change, sent } = collection("owned");
-    assert.equal((await change(polish("wishlist"), null)).kind, "outdated");
-    assert.deepEqual(sent, []);
   });
 
   it("does not send what is already so, and keeps the bottles that are there", async () => {
@@ -79,10 +73,10 @@ describe("changeStatus", () => {
 
   it("a polish that cannot be read is not written", async () => {
     const sent: unknown[] = [];
-    const change = createStatusChange({
+    const change = statusChange({
       read: () => Promise.reject(new Error("offline")),
       write: async (_id, patch) => (sent.push(patch), polish("owned")),
-      remove: async () => sent.push("remove"),
+      remove: async () => assert.fail("a status change removes nothing"),
       session: () => () => true,
     });
     await assert.rejects(change(polish(null), "owned", add), /offline/);

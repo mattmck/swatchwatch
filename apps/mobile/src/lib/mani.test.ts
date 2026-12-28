@@ -117,7 +117,8 @@ describe("wear stats on a polish", () => {
   it("the line says untried for a color polish, and nothing about it for a coat", () => {
     assert.equal(wearLine(color), "Not worn yet · untried");
     assert.equal(wearLine(coat), "Not worn yet");
-    assert.equal(wearLine({ ...coat, wearCount: 2, lastWornAt: "2026-10-18", triedAt: "2026-10-01T00:00:00Z" }, "2026-10-18"), "Worn 2× · last worn Today · tried 2026-10-01");
+    assert.equal(wearLine({ ...coat, wearCount: 2, lastWornAt: "2026-10-18", triedAt: "2026-10-01T00:00:00Z" }, "2026-10-18"), "Worn 2× · last worn today · tried Thu, Oct 1");
+    assert.equal(wearLine({ ...coat, wearCount: 1, lastWornAt: "2025-11-02", triedAt: "2025-11-02T00:00:00Z" }, "2026-10-18"), "Worn 1× · last worn Sun, Nov 2, 2025 · tried Sun, Nov 2, 2025");
   });
 });
 

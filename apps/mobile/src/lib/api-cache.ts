@@ -1,8 +1,8 @@
 /**
  * Persisted API cache for stale-while-revalidate: a screen shows the last saved response
  * immediately (so the Collection opens instantly, also with a bad connection), then replaces it
- * with the fresh one. Entries are scoped by user id, expire after `MAX_AGE_MS`, and are wiped on
- * sign-out. Only small, first-page style payloads should go here.
+ * with the fresh one. Entries are scoped by user id, expire after `MAX_AGE_MS` (unless read with
+ * `keep`), and are wiped on sign-out. Only small, first-page style payloads should go here.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -48,13 +48,14 @@ export function createApiCache(store: KeyValueStore, clock: () => number = Date.
   }
 
   return {
-    async read<T>(scope: string, key: string): Promise<CacheEntry<T> | null> {
+    /** `keep`: something only this device has, which must not run out like a copy of what the API holds. */
+    async read<T>(scope: string, key: string, options: { keep?: boolean } = {}): Promise<CacheEntry<T> | null> {
       const storageKey = cacheStorageKey(scope, key);
       try {
         const raw = await store.getItem(storageKey);
         if (!raw) return null;
         const entry = JSON.parse(raw) as CacheEntry<T>;
-        if (!entry || typeof entry.savedAt !== "number" || isExpired(entry.savedAt, clock())) {
+        if (!entry || typeof entry.savedAt !== "number" || (!options.keep && isExpired(entry.savedAt, clock()))) {
           await store.removeItem(storageKey);
           return null;
         }
