@@ -18,6 +18,7 @@ import { parsePotionPolishTitle } from "./store-filters/potion-polish.js";
 import { parseStarrilyTitle } from "./store-filters/starrily.js";
 import { parseSwampGlossTitle } from "./store-filters/swamp-gloss.js";
 import { parsePiColorsTitle } from "./store-filters/pi-colors.js";
+import { parseLuridLacquerTitle } from "./store-filters/lurid-lacquer.js";
 import { UNTYPED_SHOP_TITLE_PARSERS } from "./store-filters/untyped-shops.js";
 import type { LineAndShadeTitle } from "./store-filters/brand-store-titles.js";
 import type { OtherSizeTitle, StoreFilterProduct, StoreTitleParser } from "./store-filters/types.js";
@@ -75,6 +76,7 @@ export const SHOPIFY_STORE_TITLE_PARSERS: Readonly<Record<string, StoreTitlePars
   // Limited edition, doorbuster and group custom notes after the shade name.
   GlamPolishShopify: parseGlamPolishTitle,
   ...UNTYPED_SHOP_TITLE_PARSERS,
+  LuridLacquerShopify: parseLuridLacquerTitle,
   PiColorsShopify: parsePiColorsTitle,
 };
 
