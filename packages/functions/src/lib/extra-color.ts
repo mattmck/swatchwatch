@@ -3,7 +3,7 @@ import { EXTRA_COLOR_MIN_DISTANCE, type ExtraColor, type ShadeExtraColor } from 
 import { oklabDistanceSql } from "./near-hex";
 
 /**
- * The extra color of a shade (`shade_extra_color`, migration 20261228221000000_shade-extra-color, #1070):
+ * The extra color of a shade (`shade_extra_color`, migration 20261228230100000_shade-extra-color, #1070):
  * the other state of a thermal polish. Written by an admin's Promote (`lib/vendor-hex.ts`) and carried
  * along by a merge, nowhere else: no ingestion, no user request (#224).
  */

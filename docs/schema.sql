@@ -676,7 +676,7 @@ CREATE TABLE app_settings (
 -- User-facing features switched in the admin page (#969, migration 20261226232106956); names are
 -- USER_FEATURE_NAMES in packages/shared. A name with no row is off. The migrations seed every
 -- feature on (trendingLooks: 20261227063434526) but inventoryMode (20261227104919633) and multiColor
--- (20261228220000000), which start off. user_ids counts only for the 'users' audience, and has no foreign key.
+-- (20261228230000000), which start off. user_ids counts only for the 'users' audience, and has no foreign key.
 CREATE TABLE feature_flag (
   name TEXT PRIMARY KEY,
   enabled BOOLEAN NOT NULL DEFAULT false,
@@ -1381,7 +1381,7 @@ ALTER TABLE shade ADD CONSTRAINT shade_vendor_hex_label_id_fkey
   FOREIGN KEY (vendor_hex_label_id) REFERENCES color_training_sample(training_sample_id) ON DELETE SET NULL;
 CREATE INDEX idx_shade_vendor_hex_label ON shade (vendor_hex_label_id) WHERE vendor_hex_label_id IS NOT NULL;
 
--- The other color of a shade that has two: today a thermal polish (#1070, migration 20261228221000000_shade-extra-color).
+-- The other color of a shade that has two: today a thermal polish (#1070, migration 20261228230100000_shade-extra-color).
 -- Only the extra color; the first stays the shade's display color. role = the state the extra color is, so the
 -- display color is the other state. Position 1 only so far. Written by an admin's Promote and carried by a shade
 -- merge, never by ingestion or a user. checked_* = an admin called both colors right; any change clears them.

@@ -1,6 +1,6 @@
 -- Up Migration
 
--- 20261228220000000_multi-color-feature.sql
+-- 20261228230000000_multi-color-feature.sql
 -- feature_flag gains 'multiColor' (#1070), off: whether users see the second color of a thermal polish
 -- and its mark. An admin can label second colors while it is off, and color search finds a shade by
 -- either color whatever it says. A row that already exists is kept as it is.

@@ -1,4 +1,4 @@
-- ✅ Thermals in two colors (#1070, 2026-12-28; migrations 20261228220000000_multi-color-feature, 20261228221000000_shade-extra-color; feature `multiColor`, **off**)
+- ✅ Thermals in two colors (#1070, 2026-12-28; migrations 20261228230000000_multi-color-feature, 20261228230100000_shade-extra-color; feature `multiColor`, **off**)
 
 A thermal polish has one color when cold and another when warm. The app stored one. Now an admin picks the second by hand, a search by color finds the polish by either, and every page draws both as two flat halves. The rules are in `docs/agents/color.md` (Two colors), labeling in `hexes-and-images.md`, the drawing in `design.md`; the design is `docs/designs/multi-color-shades.md`, option B, first slice.
 

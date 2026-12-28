@@ -1,6 +1,6 @@
 -- Up Migration
 
--- 20261228221000000_shade-extra-color.sql
+-- 20261228230100000_shade-extra-color.sql
 -- The other color of a shade that has two, today a thermal polish (#1070).
 --
 -- * shade_extra_color holds only the extra color; the first one stays the display color of the shade
