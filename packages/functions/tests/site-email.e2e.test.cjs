@@ -88,8 +88,6 @@ test("the owner's yes covers only accounts from before 2026-12-29", (t) =>
 
     const before = await createUser(client, "2026-12-28T23:59:59Z");
     const after = await createUser(client, "2026-12-29T00:00:00Z");
-    const messages = async () => (await client.query(`SELECT count(*)::int AS n FROM email_message`)).rows[0].n;
-    const messagesBefore = await messages();
     await client.query(backfill);
 
     const rows = await client.query(
@@ -101,7 +99,10 @@ test("the owner's yes covers only accounts from before 2026-12-29", (t) =>
     assert.deepEqual(rows.rows, [
       { userId: before, welcome: true, newsletter: true, source: "owner_set", wording: null },
     ]);
-    assert.equal(await messages(), messagesBefore, "the backfill queues no email");
+    const queued = await client.query(`SELECT count(*)::int AS n FROM email_message WHERE user_id = ANY($1::bigint[])`, [
+      [before, after],
+    ]);
+    assert.equal(queued.rows[0].n, 0, "the backfill queues no email");
   }));
 
 /** The statements `mergeUsers` runs on the two email tables, then the source account's delete. */

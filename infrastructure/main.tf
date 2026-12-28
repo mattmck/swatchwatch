@@ -93,6 +93,7 @@ locals {
   static_web_app_validation_method     = var.environment == "prod" ? "dns-txt-token" : "cname-delegation"
   key_vault_name_prefix                = lower(replace("${var.base_name}${var.environment}", "/[^0-9a-z]/", ""))
   key_vault_name                       = "kv${substr(local.key_vault_name_prefix, 0, 14)}${local.unique_suffix}"
+  resend_api_key_set                   = nonsensitive(trimspace(var.resend_api_key) != "") # only whether, never the key
   openai_external_endpoint             = trimspace(var.openai_endpoint)
   openai_external_api_key              = trimspace(var.openai_api_key)
   openai_external_key_vault_secret_uri = trimspace(var.openai_key_vault_secret_uri)
@@ -323,6 +324,18 @@ resource "random_password" "image_proxy_signing_key" {
 resource "azurerm_key_vault_secret" "image_proxy_signing_key" {
   name         = "image-proxy-signing-key"
   value        = random_password.image_proxy_signing_key.result
+  key_vault_id = azurerm_key_vault.main.id
+  depends_on = [
+    azurerm_key_vault_access_policy.deployer,
+    azurerm_key_vault_access_policy.github_actions,
+  ]
+}
+
+# Resend's sending key for site email (#1081); no secret while the variable is empty.
+resource "azurerm_key_vault_secret" "resend_api_key" {
+  count        = local.resend_api_key_set ? 1 : 0
+  name         = "resend-api-key"
+  value        = trimspace(var.resend_api_key)
   key_vault_id = azurerm_key_vault.main.id
   depends_on = [
     azurerm_key_vault_access_policy.deployer,
@@ -993,7 +1006,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "timer_failed" {
   count                = local.alerts_enabled ? 1 : 0
   name                 = "${local.resource_prefix}-alert-timer-${local.unique_suffix}"
   display_name         = "${local.resource_prefix} scheduled job failed"
-  description          = "A scheduled job failed: photo cleanup, nightly catalog refresh, stranded-job sweep or import cleanup. See the exception with the same operation id; the next run tries again."
+  description          = "A scheduled job failed: photo cleanup, nightly catalog refresh, stranded-job sweep, import cleanup or email sending. See the exception with the same operation id; the next run tries again."
   resource_group_name  = azurerm_resource_group.main.name
   location             = azurerm_log_analytics_workspace.main.location
   scopes               = [azurerm_log_analytics_workspace.main.id]
@@ -1005,7 +1018,7 @@ resource "azurerm_monitor_scheduled_query_rules_alert_v2" "timer_failed" {
     query                   = <<-KQL
       AppRequests
       | where AppRoleName in~ (${local.function_app_roles_kql})
-      | where Name in ("capture-frame-sweep", "orphan-media-sweep", "catalog-refresh", "ingestion-stranded-sweep", "polish-import-session-cleanup")
+      | where Name in ("capture-frame-sweep", "orphan-media-sweep", "catalog-refresh", "ingestion-stranded-sweep", "polish-import-session-cleanup", "email-sender")
       | where Success == false
       | project TimeGenerated, Name
     KQL
@@ -1217,6 +1230,11 @@ locals {
     BOTTLE_CAPTURE_ENABLED               = var.bottle_capture_enabled ? "true" : "false"     # guided bottle recognition flow; off until the owner turns it on
     CATALOG_REFRESH_ENABLED              = var.catalog_refresh_enabled ? "true" : "false"    # nightly catalog-refresh timer (#532); off until measured on dev
     INGESTION_STRANDED_SWEEP_ENABLED     = var.ingestion_stranded_sweep_enabled ? "true" : "false"
+    EMAIL_ENABLED                        = var.email_enabled ? "true" : "false" # site email (#1081); off until the owner turns it on
+    RESEND_API_KEY                       = local.resend_api_key_set ? "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.resend_api_key[0].versionless_id})" : ""
+    EMAIL_FROM                           = var.email_from
+    PUBLIC_WEB_URL                       = local.canonical_web_origin # base of links in emails
+    EMAIL_ENVIRONMENT                    = var.environment            # subject prefix and send-once key
     IMAGE_PROXY_SIGNING_KEY              = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.image_proxy_signing_key.versionless_id})"
     CORS_ALLOWED_ORIGINS                 = join(",", local.function_cors_allowed_origins)
     # Entrypoint/import failures hard-fail host startup instead of surfacing as

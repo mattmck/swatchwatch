@@ -394,6 +394,36 @@ describe("email-sender timer", () => {
     }
   });
 
+  it("fails on an EMAIL_FROM that is not a sender address, without repeating it", async () => {
+    const bad = [
+      "SwatchWatch",
+      "hello@",
+      "@example.test",
+      "hello@example.test, other@example.test",
+      "<hello@example.test>",
+      "SwatchWatch hello@example.test",
+      "SwatchWatch <hello@example.test",
+      "SwatchWatch <hello@example.test> extra",
+      "SwatchWatch\n<hello@example.test>",
+      "Swatch\nWatch <hello@example.test>",
+      "Swatch\rWatch <hello@example.test>",
+    ];
+    for (const value of bad) {
+      await assert.rejects(configFor({ ...ENV, EMAIL_FROM: value }), (error) => {
+        assert.match(error.message, /email-sender failed: EMAIL_FROM is not a sender address/);
+        assert.ok(!error.message.includes("example.test"));
+        assert.ok(!error.message.includes("SwatchWatch"));
+        return true;
+      });
+    }
+  });
+
+  it("accepts a bare address and a named one", async () => {
+    for (const value of ["hello@example.test", "SwatchWatch <hello@example.test>", "Swatch Watch <hello@example.test>"]) {
+      assert.equal((await configFor({ ...ENV, EMAIL_FROM: value })).from, value);
+    }
+  });
+
   it("builds the settings for each environment", async () => {
     assert.deepEqual(await configFor(ENV), {
       from: "SwatchWatch <hello@example.test>",

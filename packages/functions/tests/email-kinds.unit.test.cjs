@@ -121,7 +121,9 @@ describe("welcome email", () => {
     assert.ok(html.includes('<html lang="en">'));
     assert.ok(!/<img|<style|<link|<table|class=|url\(/i.test(html));
     // No colors of its own, so light and dark mail apps each use theirs.
-    assert.ok(!/(color|background)\s*:\s*(#|rgb|white|black)/i.test(html));
+    const styles = [...html.matchAll(/style="([^"]*)"/g)].map((match) => match[1]);
+    assert.ok(styles.length > 0);
+    for (const style of styles) assert.ok(!/color\s*:|background/i.test(style), style);
   });
 
   it("builds the same output twice from the same input", () => {
