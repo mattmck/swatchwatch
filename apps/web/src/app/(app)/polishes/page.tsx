@@ -63,6 +63,7 @@ import { StatusMenu, StatusPresets } from "@/components/status-filter";
 import { PolishesPageActions } from "@/components/polishes-page-actions";
 import { isArchivingChange, isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
 import { showArchivedToast } from "@/components/archived-toast";
+import { showStatusToast } from "@/components/status-toast";
 import {
   applyInventoryPatch,
   applyOptimistic,
@@ -73,8 +74,9 @@ import {
   statusChangeEvent,
   type CollectionAction,
 } from "@/lib/collection-actions";
-import { changeFreshPolish, notWrittenMessage, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
 import { notifyPolishChanged, onPolishChanged } from "@/lib/polish-changes";
+import { askBeforeRemoval } from "@/lib/removal-question";
 import {
   buildPolishesListQueryString,
   canFilterByPlace,
@@ -690,8 +692,22 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           return next;
         });
 
-      // From the polish as it is now, not as this row shows it.
-      changeFreshPolish(original, (now) => collectionActionRequest(now, action))
+      // What Undo puts back: the polish as it was right before the write, not as this row shows it.
+      let before = original;
+      let asked = false;
+      changeFreshPolish(
+        original,
+        (now) => {
+          before = now;
+          return collectionActionRequest(now, action);
+        },
+        {
+          ask: (now, details) => {
+            asked = true;
+            return askBeforeRemoval(now, details);
+          },
+        }
+      )
         .then((updated) => {
           settleWrite(original.status, updated.status);
           setPolishes((prev) => commitOptimistic(prev, polishId, optimistic, keepBuyUrl(updated, original)));
@@ -703,13 +719,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           // Asked, and kept on the wishlist.
           if (updated.status === original.status) return;
           trackEvent("collection.status_changed", statusChangeEvent(original.status, updated.status ?? null, source));
-          // Archiving an owned polish from the menu records `used_up`; offer the reason / Undo.
-          if (action.kind === "set-status" && isArchivingChange(original, action)) {
-            showArchivedToast({ polish: updated });
-          }
-          // The ♡ is off, and the polish is back where the user's own notes on it are.
-          const kept = action.kind === "remove-from-wishlist" ? offWishlistMessage(updated) : null;
-          if (kept) toast(kept.title, { description: kept.description });
+          // It may leave this list with the change, so say where it went. Nothing brings back what a yes deleted.
+          const offWishlist = action.kind === "remove-from-wishlist";
+          showStatusToast({ before, polish: updated, offWishlist, canUndo: !asked, source });
         })
         .catch((err: unknown) => {
           if (settleRefused(original, optimistic, err)) return;

@@ -92,6 +92,7 @@ export * from "./inventory/status";
 export * from "./inventory/limits";
 export * from "./inventory/polish-write";
 export * from "./inventory/off-wishlist";
+export * from "./inventory/status-undo";
 export * from "./color/dupe-words";
 export * from "./color/new-shade-dupes";
 export * from "./manual-add/scan-prefill";

@@ -366,8 +366,9 @@ export type PolishUpdateRequest = Partial<PolishCreateRequest> & {
    */
   expected?: PolishExpectation;
   /**
-   * The change is the Undo of an add, so the polish goes back to a list it was on before. With `wishlist`,
-   * the API then does not remember it as a polish that came from the collection.
+   * The change is the Undo of a move out of the wishlist or the archive, so the polish goes back to a list it was
+   * on before. With `wishlist`, the API then does not remember it as a polish that came from the collection; with
+   * `archived` (and no `archiveReason`), it keeps the reason of the archive there was and records no new one.
    */
   undoAdd?: boolean;
   /**

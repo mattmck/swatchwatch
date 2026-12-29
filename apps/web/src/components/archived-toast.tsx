@@ -15,6 +15,8 @@ const ARCHIVED_TOAST_MS = 10_000;
 interface ArchivedToastOptions {
   /** The polish as it was archived. */
   polish: Polish;
+  /** Why it was archived, as the API recorded it: `used_up` out of the collection, `decluttered` out of Destash. */
+  reason?: ArchiveReason;
   /**
    * Called with the polish the API returned after a reason change or an undo. `onPolishChanged` tells the
    * page on screen as well, which may be another one by then.
@@ -32,10 +34,10 @@ function tellChanged(err: PolishChangedError, onUpdated: ArchivedToastOptions["o
 /**
  * "Archived — Used up · Gave away · Undo" (decision D5c). Shown after an owned polish is
  * archived by running out (− on the last bottle, or saving 0 bottles in the edit form) or from the
- * menu. The API already recorded `used_up`; picking Gave away corrects the reason. Undo puts back what
+ * menu, or a Destash one from the menu. The API already recorded the reason; picking the other one corrects it. Undo puts back what
  * the API recorded with it: the status and every bottle there were (#1039).
  */
-export function showArchivedToast({ polish, onUpdated }: ArchivedToastOptions) {
+export function showArchivedToast({ polish, reason, onUpdated }: ArchivedToastOptions) {
   const label = `${polish.brand} ${polish.name}`;
   const told = (now: Polish) => {
     onUpdated?.(now);
@@ -62,14 +64,14 @@ export function showArchivedToast({ polish, onUpdated }: ArchivedToastOptions) {
       });
   }
   return toast.success("Archived", {
-    description: <ArchiveReasonPicker polish={polish} onUpdated={told} />,
+    description: <ArchiveReasonPicker polish={polish} reason={reason} onUpdated={told} />,
     duration: ARCHIVED_TOAST_MS,
     action: { label: "Undo", onClick: undo },
   });
 }
 
-function ArchiveReasonPicker({ polish, onUpdated }: ArchivedToastOptions) {
-  const [reason, setReason] = useState<ArchiveReason>("used_up");
+function ArchiveReasonPicker({ polish, reason: recorded = "used_up", onUpdated }: ArchivedToastOptions) {
+  const [reason, setReason] = useState<ArchiveReason>(recorded);
   const [pending, setPending] = useState(false);
 
   async function choose(next: ArchiveReason) {

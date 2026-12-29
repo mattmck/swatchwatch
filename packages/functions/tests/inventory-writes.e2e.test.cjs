@@ -461,6 +461,28 @@ dbTest("the Undo of an add from the wishlist is not where the polish came from",
   assert.equal((await put(shadeId, { status: "owned", undoAdd: "yes" })).status, 400);
 });
 
+dbTest("the Undo of a move out of the archive keeps the archive there was, its reason and its own Undo (#1133)", async () => {
+  for (const to of ["owned", "destash"]) {
+    const shadeId = await catalogShade();
+    await put(shadeId, { status: "owned", quantity: 3, notes: "mine" });
+    await put(shadeId, { status: "archived", archiveReason: "decluttered" });
+    const moved = (await put(shadeId, { status: to })).body;
+    assert.equal(await place(shadeId), `${to}, 1`);
+    const back = { status: "archived", quantity: 3, undoAdd: true, expected: asRead(moved) };
+    assert.equal((await put(shadeId, back, "other")).status, 409, "somebody else's row is not the one that was read");
+    assert.equal(await place(shadeId), `${to}, 1`);
+    assert.equal(await row(shadeId, "other"), null);
+    assert.equal((await put(shadeId, back)).status, 200);
+    assert.deepEqual([await place(shadeId), await events(shadeId)], ["archived, 3", ["decluttered"]]);
+    assert.equal((await put(shadeId, back)).status, 409, "sent twice");
+    await put(shadeId, { status: "owned", undoArchive: true });
+    assert.deepEqual([await place(shadeId), await events(shadeId)], ["owned, 3", []]);
+    // A reason that is sent is recorded all the same.
+    await put(shadeId, { status: "archived", archiveReason: "used_up", undoAdd: true });
+    assert.deepEqual(await events(shadeId), ["used_up"]);
+  }
+});
+
 dbTest("archived with no bottles and nothing written, then wishlisted elsewhere: the ♡ off keeps the archive record", async () => {
   // It looks bare: only the API knows that it was archived. With what the move to the wishlist records, and without.
   for (const recorded of [true, false]) {
