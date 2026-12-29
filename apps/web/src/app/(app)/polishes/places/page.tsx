@@ -2,15 +2,18 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, ChevronLeft, MoreHorizontal, Package, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowDownAZ, ArrowUp, ArrowUpToLine, ChevronLeft, MoreHorizontal, Package, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   NO_PLACE,
   STORAGE_PLACES_MAX,
+  completeOrder,
   deletePlaceQuestion,
   findPlaceByName,
   moveInOrder,
+  moveToTop,
   placeDeletedMessage,
   polishCount,
+  sortPlacesByName,
   suggestPlaceName,
   type StoragePlace,
   type StoragePlaceDeleteResponse,
@@ -43,9 +46,14 @@ import {
 import { notifyPlacesChanged } from "@/lib/storage-places-store";
 
 const UNDO_TOAST_MS = 8000;
+const SORTED_TOAST = "places-sorted";
 
 /** The polishes that live somewhere: everything the user has there, Destash too, as the counts say. */
 const placeHref = (place: string) => `/polishes?status=owned,destash&place=${place}`;
+
+const rowId = (place: { id: string }) => `place-${place.id}`;
+
+const sameOrder = (a: readonly { id: string }[], b: readonly { id: string }[]) => a.every((place, i) => place.id === b[i]?.id);
 
 /** The user's own places (#1117): what lives where, in their order, with their names. */
 export default function PlacesPage() {
@@ -95,14 +103,36 @@ export default function PlacesPage() {
     setNaming(null);
   }
 
-  function move(place: StoragePlace, direction: "up" | "down") {
+  function move(place: StoragePlace, to: "up" | "down" | "top") {
     if (!places) return;
     const ids = places.map((other) => other.id);
-    const next = moveInOrder(ids, place.id, direction);
+    const next = to === "top" ? moveToTop(ids, place.id) : moveInOrder(ids, place.id, to);
     if (next.indexOf(place.id) === ids.indexOf(place.id)) return;
-    // Shown at once: going through a list of bins is several taps in a row.
-    storagePlaces.put({ places: next.map((id) => places.find((other) => other.id === id)!), withoutPlace });
+    reorder(next);
     setSaid(`${place.name} is now ${next.indexOf(place.id) + 1} of ${next.length}`);
+  }
+
+  function sortByName() {
+    if (!places) return;
+    const before = places.map((place) => place.id);
+    const sorted = sortPlacesByName(places);
+    if (sameOrder(places, sorted)) return;
+    reorder(sorted.map((place) => place.id));
+    // Her own order is gone with one tap, so it can come back with one.
+    toast("Sorted by name", {
+      id: SORTED_TOAST,
+      duration: UNDO_TOAST_MS,
+      action: { label: "Undo", onClick: () => reorder(before) },
+    });
+  }
+
+  /** Shown at once: going through a list of bins is several taps in a row. */
+  function reorder(wanted: readonly string[]) {
+    // As they are now: the Undo of a sort comes later, and a place may be new or gone by then.
+    const { places: now, withoutPlace: nowhere } = storagePlaces.get();
+    if (!now) return;
+    const next = completeOrder(now.map((place) => place.id), wanted);
+    storagePlaces.put({ places: next.map((id) => now.find((place) => place.id === id)!), withoutPlace: nowhere });
     orderRef.current.next = next;
     void saveOrder();
   }
@@ -177,6 +207,7 @@ export default function PlacesPage() {
   }
 
   const full = places.length >= STORAGE_PLACES_MAX;
+  const sorted = sameOrder(places, sortPlacesByName(places));
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       {confirmDialog}
@@ -211,9 +242,17 @@ export default function PlacesPage() {
         </section>
       ) : (
         <>
+          {places.length > 1 && (
+            <div className="flex justify-end">
+              {/* Never `disabled`: it keeps the focus of whoever just used it. */}
+              <Button type="button" variant="outline" size="sm" aria-disabled={sorted} className="aria-disabled:opacity-50" onClick={sortByName}>
+                <ArrowDownAZ aria-hidden="true" /> Sort by name
+              </Button>
+            </div>
+          )}
           <ul className="divide-y divide-border/60 rounded-2xl border bg-card" aria-label="Your places">
             {places.map((place, index) => (
-              <li key={place.id} className="flex items-center gap-1 py-1.5 pr-2 pl-1.5" data-testid="place-row">
+              <li key={place.id} id={rowId(place)} className="flex items-center gap-1 py-1.5 pr-2 pl-1.5" data-testid="place-row">
                 {/* Never `disabled`: at the end of the list the button keeps the focus of whoever got it there. */}
                 {(["up", "down"] as const).map((direction) => {
                   const atEnd = direction === "up" ? index === 0 : index === places.length - 1;
@@ -259,6 +298,17 @@ export default function PlacesPage() {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" collisionPadding={16}>
+                    {index > 0 && (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          move(place, "top");
+                          // The menu gives the focus back to its button, which is up there now.
+                          requestAnimationFrame(() => document.getElementById(rowId(place))?.scrollIntoView({ block: "center" }));
+                        }}
+                      >
+                        <ArrowUpToLine aria-hidden="true" /> Move to top
+                      </DropdownMenuItem>
+                    )}
                     <DropdownMenuItem onSelect={() => setNaming(place)}>
                       <Pencil aria-hidden="true" /> Rename
                     </DropdownMenuItem>

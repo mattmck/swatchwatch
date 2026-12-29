@@ -4,16 +4,22 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Check, Loader2, Package, PackageX, Plus } from "lucide-react";
 import {
+  PLACE_SEARCH_ABOVE,
   STORAGE_PLACES_MAX,
   findPlaceByName,
+  lastUsedFirst,
   polishCount,
+  searchPlaces,
   suggestPlaceName,
   type StoragePlaceRef,
 } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { PlaceNameForm } from "@/components/storage/place-name-form";
 import { useStoragePlaces } from "@/hooks/use-storage-places";
+import { PLACES_HREF } from "@/lib/app-nav";
+import { lastUsedPlace } from "@/lib/last-used-place";
 import { loadErrorMessage } from "@/lib/offline";
 import { storagePlaces } from "@/lib/storage-places";
 import { createStoragePlace, storagePlaceProblem } from "@/lib/storage-places-api";
@@ -28,7 +34,10 @@ interface PlacePickerProps {
   noneLabel?: string;
 }
 
-/** Choose one of the user's places, none, or make a new one (#1117). One tap on a place is the whole answer. */
+/**
+ * Choose one of the user's places, none, or make a new one (#1117). One tap on a place is the whole answer. The place
+ * that was used last comes first, and a long list has a search field (#1134).
+ */
 export function PlacePickerDialog({
   open,
   onOpenChange,
@@ -45,7 +54,18 @@ export function PlacePickerDialog({
   };
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : void close())} onBack={close}>
-      <DialogContent className="sm:max-w-md" {...(description ? {} : { "aria-describedby": undefined })}>
+      <DialogContent
+        className="sm:max-w-md"
+        {...(description ? {} : { "aria-describedby": undefined })}
+        onOpenAutoFocus={(event) => {
+          // On a phone the places, not the search field: its keyboard would cover them.
+          if (!window.matchMedia("(pointer: coarse)").matches) return;
+          const first = (event.currentTarget as HTMLElement).querySelector<HTMLElement>("ul button");
+          if (!first) return;
+          event.preventDefault();
+          first.focus();
+        }}
+      >
         <DialogHeader className="text-left">
           <DialogTitle className="pr-8">{title}</DialogTitle>
           {description && <DialogDescription className="break-words">{description}</DialogDescription>}
@@ -65,6 +85,9 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
   /** The place whose choice is on its way; "" for none. */
   const [picking, setPicking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [typed, setTyped] = useState("");
+  // As it was when the dialog opened: the rows stay where they are while a choice is on its way.
+  const [lastUsed] = useState(() => lastUsedPlace.get());
 
   /** Of the name form: the rows wait for it too. */
   const [creating, setCreating] = useState(false);
@@ -77,6 +100,7 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
     onSaving(true);
     try {
       await onPick(place);
+      if (place) lastUsedPlace.set(place.id);
       onSaving(false);
       onDone();
     } catch (failure) {
@@ -125,6 +149,9 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
   const full = places.length >= STORAGE_PLACES_MAX;
   // Without a place there is nothing to choose from yet: straight to the first one's name.
   const showForm = !full && (naming || places.length === 0);
+  const hasSearch = places.length > PLACE_SEARCH_ABOVE;
+  const searched = hasSearch ? typed.trim() : "";
+  const shown = searchPlaces(lastUsedFirst(places, lastUsed), searched);
   return (
     <div className="space-y-3">
       {error && (
@@ -132,9 +159,25 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
           {error}
         </p>
       )}
-      {places.length > 0 && (
+      {hasSearch && (
+        <Input
+          type="search"
+          value={typed}
+          autoComplete="off"
+          enterKeyHint="search"
+          aria-label="Search your places"
+          placeholder="Search your places"
+          onChange={(event) => setTyped(event.target.value)}
+        />
+      )}
+      {hasSearch && (
+        <p role="status" className={shown.length > 0 ? "sr-only" : "py-2 text-sm text-muted-foreground"}>
+          {searched && (shown.length > 0 ? `${shown.length} of ${places.length} places` : `None of your places is called “${searched}”.`)}
+        </p>
+      )}
+      {(shown.length > 0 || !searched) && places.length > 0 && (
         <ul className="-mx-3 max-h-[50dvh] overflow-y-auto px-px py-px" aria-label="Your places">
-          {places.map((place) => (
+          {shown.map((place) => (
             <li key={place.id}>
               <button
                 type="button"
@@ -144,25 +187,30 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
                 onClick={() => void pick(place)}
               >
                 <Package className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="min-w-0 flex-1 break-words font-medium">{place.name}</span>
+                <span className="min-w-0 flex-1 break-words font-medium">
+                  {place.name}
+                  {place.id === lastUsed && <span className="ml-2 text-xs font-normal text-muted-foreground">Used last</span>}
+                </span>
                 <span className="shrink-0 text-xs text-muted-foreground">{polishCount(place.count)}</span>
                 <PickMark picking={picking === place.id} current={current?.id === place.id} />
               </button>
             </li>
           ))}
-          <li>
-            <button
-              type="button"
-              className={ROW_CLASS}
-              aria-current={current === null || undefined}
-              disabled={busy}
-              onClick={() => void pick(null)}
-            >
-              <PackageX className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="min-w-0 flex-1">{noneLabel}</span>
-              <PickMark picking={picking === ""} current={current === null} />
-            </button>
-          </li>
+          {!searched && (
+            <li>
+              <button
+                type="button"
+                className={ROW_CLASS}
+                aria-current={current === null || undefined}
+                disabled={busy}
+                onClick={() => void pick(null)}
+              >
+                <PackageX className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0 flex-1">{noneLabel}</span>
+                <PickMark picking={picking === ""} current={current === null} />
+              </button>
+            </li>
+          )}
         </ul>
       )}
       {showForm ? (
@@ -173,7 +221,8 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
             </p>
           )}
           <PlaceNameForm
-            initial={suggestPlaceName(places)}
+            // What was looked for and is not there is what it will be called.
+            initial={searched && shown.length === 0 ? searched : suggestPlaceName(places)}
             submitLabel="Add and use it"
             onSubmit={create}
             onSaving={(saving) => {
@@ -199,7 +248,7 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
             </Button>
           ) : (
             <Button asChild variant="link" className="px-1">
-              <Link href="/polishes/places">Manage places</Link>
+              <Link href={PLACES_HREF}>Manage places</Link>
             </Button>
           )}
         </div>
