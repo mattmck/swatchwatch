@@ -1246,12 +1246,13 @@ locals {
     CATALOG_REFRESH_ENABLED              = var.catalog_refresh_enabled ? "true" : "false"    # nightly catalog-refresh timer (#532); off until measured on dev
     INGESTION_STRANDED_SWEEP_ENABLED     = var.ingestion_stranded_sweep_enabled ? "true" : "false"
     EMAIL_ENABLED                        = var.email_enabled ? "true" : "false" # site email (#1081); off until the owner turns it on
-    RESEND_API_KEY                       = local.resend_api_key_set ? "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.resend_api_key[0].versionless_id})" : ""
-    EMAIL_FROM                           = var.email_from
-    PUBLIC_WEB_URL                       = local.canonical_web_origin # base of links in emails
-    EMAIL_ENVIRONMENT                    = var.environment            # subject prefix and send-once key
-    IMAGE_PROXY_SIGNING_KEY              = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.image_proxy_signing_key.versionless_id})"
-    CORS_ALLOWED_ORIGINS                 = join(",", local.function_cors_allowed_origins)
+    # try: the workflow's refresh step runs before the plan, so with a first key the secret does not exist there yet.
+    RESEND_API_KEY          = try("@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.resend_api_key[0].versionless_id})", "")
+    EMAIL_FROM              = var.email_from
+    PUBLIC_WEB_URL          = local.canonical_web_origin # base of links in emails
+    EMAIL_ENVIRONMENT       = var.environment            # subject prefix and send-once key
+    IMAGE_PROXY_SIGNING_KEY = "@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.image_proxy_signing_key.versionless_id})"
+    CORS_ALLOWED_ORIGINS    = join(",", local.function_cors_allowed_origins)
     # Entrypoint/import failures hard-fail host startup instead of surfacing as
     # route-level 404s. Was set by deploy.yml, which Terraform kept removing.
     FUNCTIONS_NODE_BLOCK_ON_ENTRY_POINT_ERROR = "true"
