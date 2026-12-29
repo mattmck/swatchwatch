@@ -15,6 +15,7 @@ import {
   isUntriedInventory,
   moreElsewhereText,
   pageSelectionState,
+  PILE_DESTASH_NOTE,
   pileProblem,
   placedElsewhere,
   polishCount,
@@ -886,6 +887,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   // The Destash list has nothing a pile could be made of; from a mixed list Looks says what it left out.
   const offersPile = features.looks && canHoldOwned({ statuses });
   const noPile = pileProblem(selection.ids.length);
+  // Known of the page on screen only, so it is said without a number.
+  const pileNote = noPile ?? (pageItems.some(({ id, status }) => status === "destash" && isSelected(selection, id)) ? PILE_DESTASH_NOTE : null);
   // All of the list and not only its page (#1134), once the page is ticked.
   const [wholeList, setWholeList] = useState<{ key: string; ids: string[]; total: number } | null>(null);
   /** Asking for all of them. */
@@ -1585,9 +1588,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           onClear={() => setSelection(() => emptySelection(STORAGE_ASSIGN_MAX))}
           onDone={selectMode.stop}
           note={
-            offersPile && noPile && (
+            offersPile && pileNote && (
               <p id="pile-note" className="order-2 w-full text-xs text-muted-foreground">
-                {noPile}
+                {pileNote}
               </p>
             )
           }
@@ -1616,7 +1619,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
               </Button>
             ) : (
               <Button asChild size="sm">
-                <Link href={looksFromPileHref(selection.ids)}>Start a pile</Link>
+                <Link href={looksFromPileHref(selection.ids)} aria-describedby={pileNote ? "pile-note" : undefined}>
+                  Start a pile
+                </Link>
               </Button>
             ))}
         </SelectionBar>

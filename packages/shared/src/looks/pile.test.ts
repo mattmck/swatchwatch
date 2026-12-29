@@ -52,7 +52,7 @@ describe("the pile in the address", () => {
     const others = [polish("#B22222", { status: "wishlist", quantity: 1 }), polish("#B22222", { status: "destash", quantity: 1 })];
     const pile = pileOf([mine[1].id, others[0].id, "999999", others[1].id, mine[0].id], byId([...mine, ...others]));
     assert.deepEqual(idsOf(pile.polishes), [mine[1].id, mine[0].id]);
-    assert.deepEqual([pile.notOwned, pile.cut], [3, 0]);
+    assert.deepEqual([pile.destash, pile.notOwned, pile.cut], [1, 2, 0]);
   });
 
   it("is cut after twelve owned ones, not after twelve ids", () => {
@@ -64,12 +64,17 @@ describe("the pile in the address", () => {
   });
 
   it("says what was left out, with how many", () => {
-    assert.deepEqual(pileDroppedText({ notOwned: 0, cut: 0 }), []);
-    assert.deepEqual(pileDroppedText({ notOwned: 1, cut: 1 }), [
+    assert.deepEqual(pileDroppedText({ destash: 0, notOwned: 0, cut: 0 }), []);
+    assert.deepEqual(pileDroppedText({ destash: 0, notOwned: 1, cut: 1 }), [
       "1 polish in this pile isn't one you own, so it was left out.",
       "A pile takes 12 polishes at most, so the last one was left out.",
     ]);
-    assert.deepEqual(pileDroppedText({ notOwned: 3, cut: 2 }), [
+    assert.deepEqual(pileDroppedText({ destash: 1, notOwned: 0, cut: 0 }), ["1 polish in this pile is marked Destash, so it was left out."]);
+    assert.deepEqual(pileDroppedText({ destash: 2, notOwned: 1, cut: 0 }), [
+      "2 polishes in this pile are marked Destash, so they were left out.",
+      "1 polish in this pile isn't one you own, so it was left out.",
+    ]);
+    assert.deepEqual(pileDroppedText({ destash: 0, notOwned: 3, cut: 2 }), [
       "3 polishes in this pile aren't ones you own, so they were left out.",
       "A pile takes 12 polishes at most, so the last 2 were left out.",
     ]);

@@ -157,6 +157,24 @@ function useOwnedPolishes() {
   return { owned: result.rows, status, retry };
 }
 
+/** The user's polishes marked Destash, once `wanted`; null until the answer, and when there is none. */
+function useDestash(wanted: boolean): Polish[] | null {
+  const [rows, setRows] = useState<Polish[] | null>(null);
+  const isMissing = wanted && rows === null;
+  useEffect(() => {
+    if (!isMissing) return;
+    let cancelled = false;
+    listAllPolishes({ status: ["destash"] }).then(
+      (destash) => !cancelled && setRows(destash),
+      () => undefined
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [isMissing]);
+  return rows;
+}
+
 /**
  * Looks (`docs/looks-experience-plan.md`): pick a vibe, see three complete looks built from the
  * polishes you own, with the gaps you could buy. "Trending now" (#999) builds them for a dated palette
@@ -204,7 +222,14 @@ function LooksPageContent() {
   const view = place.view === "trending" && !trendingLooks ? "vibe" : place.view;
   // The pile, like the one polish of a link, belongs to For your vibe; the other tabs leave it in the address.
   const fromPile = view === "vibe" && state.pile.length > 0;
-  const pile = useMemo(() => (fromPile && ownedById ? pileOf(state.pile, ownedById) : null), [fromPile, ownedById, state.pile]);
+  // Asked for only when a pile names something that is not owned: is it the user's own, marked Destash?
+  const destash = useDestash(fromPile && ownedById !== null && state.pile.some((id) => !ownedById.has(id)));
+  const pile = useMemo(() => {
+    if (!fromPile || !ownedById) return null;
+    const found = pileOf(state.pile, new Map([...(destash ?? []).map((polish) => [polish.id, polish] as const), ...ownedById]));
+    // Not known: nothing is said about them, or "isn't one you own" could be wrong.
+    return destash ? found : { ...found, notOwned: 0 };
+  }, [destash, fromPile, ownedById, state.pile]);
   const pileById = useMemo(() => (pile ? new Map(pile.polishes.map((p) => [p.id, p])) : null), [pile]);
   const pileIds = useMemo(() => new Set(pileById?.keys()), [pileById]);
   const trends = useTrendSets(view === "trending");
@@ -833,7 +858,9 @@ function LooksPageContent() {
             </>
           }
         >
-          There is nothing in this pile that you own, so there are no looks to make from it.
+          {pile.destash > 0
+            ? "Polishes marked Destash are not used for looks, and there is nothing else in this pile."
+            : "There is nothing in this pile that you own, so there are no looks to make from it."}
         </Notice>
       ) : pile.polishes.length < PILE_MIN ? (
         <Notice

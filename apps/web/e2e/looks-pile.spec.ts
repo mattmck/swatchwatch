@@ -248,6 +248,42 @@ for (const { name: size, phone, ...use } of [
       await expect(bar(page).getByRole("button", { name: "Start a pile" })).toHaveAttribute("aria-disabled", "true");
     });
 
+    test("a Destash bottle is said to be marked Destash, before the pile and in it (#1152)", async ({ page, request }, info) => {
+      await api(request, `/polishes/${ids[at("Pilepink")]}`, "PUT", { status: "destash" });
+      await api(request, `/polishes/${ids[at("Pilenude")]}`, "PUT", { status: "wishlist" });
+      await page.goto("/polishes/?status=owned,destash&q=Pile");
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      for (const name of ["Pilewine", "Pileberry"]) await box(page, name).click();
+      await expect(bar(page)).not.toContainText("Destash");
+      await box(page, "Pilepink").click();
+      await expect(bar(page)).toContainText("Polishes marked Destash are left out of a pile.");
+      await noOverflow(page);
+      await page.screenshot({ path: info.outputPath("destash-bar.png") });
+      await bar(page).getByRole("link", { name: "Start a pile" }).click();
+      await expect(inStrip(page)).toHaveCount(2);
+      await expect(strip(page)).toContainText("1 polish in this pile is marked Destash, so it was left out.");
+      await expect(strip(page)).not.toContainText("you own");
+      await page.screenshot({ path: info.outputPath("destash-pile.png") });
+
+      await page.goto(pileUrl("Pilewine", "Pilepink", "Pileberry", "Pilenude"));
+      await expect(strip(page)).toContainText("1 polish in this pile is marked Destash, so it was left out.");
+      await expect(strip(page)).toContainText("1 polish in this pile isn't one you own, so it was left out.");
+
+      await page.goto(pileUrl("Pilepink"));
+      await expect(page.getByText("Polishes marked Destash are not used for looks, and there is nothing else in this pile.")).toBeVisible();
+      await expect(page.getByText(/that you own/)).toHaveCount(0);
+    });
+
+    test("when the Destash list cannot be read, nothing is claimed about what was left out (#1152)", async ({ page, request }) => {
+      await api(request, `/polishes/${ids[at("Pilepink")]}`, "PUT", { status: "destash" });
+      const asked = page.waitForResponse(/status=destash/);
+      await page.route(/\/api\/polishes\?.*status=destash/, (route) => route.fulfill({ status: 500, json: { error: "down" } }));
+      await page.goto(pileUrl("Pilewine", "Pilepink", "Pileberry"));
+      await asked;
+      await expect(inStrip(page)).toHaveCount(2);
+      await expect(strip(page)).not.toContainText("left out");
+    });
+
     test("taking bottles out changes the address, Back brings them back, down to one and none", async ({ page }) => {
       await page.goto(pileUrl("Pilewine", "Pilelime", "Pileberry"));
       await expect(inStrip(page)).toHaveCount(3);
