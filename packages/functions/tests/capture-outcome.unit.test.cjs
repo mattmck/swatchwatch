@@ -18,8 +18,8 @@ const CAPTURE_ID = "3f2b8c1e-6f1a-4c55-9a7e-0b1c2d3e4f50";
 const RANK = ["abandoned", "dismissed", "wishlisted", "added"];
 
 let db;
-function reset({ owner = CALLER, status = "processing", outcome = null, question = null, rowStatus = null, metadata = {}, meanwhile = {} } = {}) {
-  db = { meanwhile, session: { owner, status, outcome, metadata }, question, rowStatus, inventoryWrites: 0, committed: 0, calls: [], role: "user" };
+function reset({ owner = CALLER, status = "processing", outcome = null, question = null, rowStatus = null, metadata = {}, meanwhile = {}, score, questionError = null } = {}) {
+  db = { meanwhile, score, questionError, session: { owner, status, outcome, metadata }, question, rowStatus, inventoryWrites: 0, committed: 0, calls: [], role: "user" };
 }
 reset();
 
@@ -46,6 +46,7 @@ async function run(sql, params = []) {
     if (/FOR NO KEY UPDATE$/.test(text)) Object.assign(row, db.meanwhile);
     return { rows: mine ? [row] : [] };
   }
+  if (/FROM capture_question/i.test(text) && db.questionError) throw db.questionError;
   if (/FROM capture_question/i.test(text)) return { rows: db.question ? [db.question] : [] };
   if (/INSERT INTO user_inventory_item/i.test(text)) {
     db.inventoryWrites += 1;
@@ -55,7 +56,7 @@ async function run(sql, params = []) {
   if (/SELECT 1\s+FROM shade s/i.test(text)) return { rows: [{ ok: 1 }] };
   if (/^UPDATE user_inventory_item/i.test(text)) return { rows: [{ status: db.rowStatus }] };
   if (/FROM user_inventory_item/i.test(text) && !/FROM shade/i.test(text)) return { rows: db.rowStatus ? [{ id: 42 }] : [] };
-  if (/FROM shade/i.test(text)) return { rows: [{ id: "9", shadeId: "9", brand: "B", name: "N", status: "owned", ownSubmitted: false }] };
+  if (/FROM shade/i.test(text)) return { rows: [{ id: "9", shadeId: "9", brand: "B", name: "N", status: "owned", ownSubmitted: false, score: db.score }] };
   return { rows: [], rowCount: 0 };
 }
 
@@ -310,6 +311,22 @@ describe("a scan another request already saved (#648)", () => {
     assert.equal(res.jsonBody.status, "needs_question");
     assert.equal(res.jsonBody.question.id, "5");
     assert.deepEqual(writes(), []);
+  });
+
+  it("finalize that cannot read that question answers its own 500, whatever it had resolved itself (#1112)", async () => {
+    const read = { brand: "B", shadeName: "N" };
+    for (const [own, scan] of Object.entries({
+      needs_question: {},
+      unmatched: { metadata: read, score: 0.1 },
+      matched: { metadata: read, score: 0.95 },
+    })) {
+      reset({ ...scan, meanwhile: { status: "processing" }, question });
+      assert.equal((await finalize()).jsonBody.status, own, "without the other request");
+      reset({ ...scan, meanwhile: { status: "needs_question" }, questionError: new Error("connection terminated") });
+      const res = await finalize();
+      assert.deepEqual([res.status, res.jsonBody.error], [500, "Failed to finalize capture"], own);
+      assert.deepEqual(writes(), [], own);
+    }
   });
 
   it("a wishlisted, dismissed or abandoned scan is not a saved bottle: finalize runs", async () => {

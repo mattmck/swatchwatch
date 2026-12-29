@@ -84,6 +84,10 @@ required check on `dev` and `main`: keep that name, and never require an "E2E (â
   a whole file to another shard: a spec must not depend on what another spec file left in the database.
 - When one shard is much slower than the rest, a slow file is the usual cause: give it a runner of its own in the `e2e`
   job's matrix and take it out of the other `files` patterns, or raise the number of shards.
+- **Downloads come from the Actions cache (#1095):** `.github/actions/setup-e2e-tools` starts Azurite and restores Core
+  Tools, Chromium and the Ubuntu packages Chromium needs; what the cache does not have, or what does not run once
+  restored, is downloaded. Only a push to `dev-future` stores. Core Tools is pinned there (`CORE_TOOLS`): raise it by hand.
+  After changing what is stored, or to drop a bad entry, raise `CACHE_FORMAT` in the same file.
 - To run one shard on your machine, against your own host and database (`apps/web/README.md`, Browser smoke test):
   ```bash
   PGDATABASE=swatchwatch_mine E2E_API_BASE=http://localhost:7112/api \

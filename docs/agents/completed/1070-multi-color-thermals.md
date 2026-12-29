@@ -35,3 +35,7 @@ Labeling is by hand, on purpose: about 64 polishes. On a phone or a computer:
 **Not in this slice:** those three, gradients, AI labels, colors set by users, a second Gap Map square, dupes by both colors, Photo Match and the bottle matcher by both colors, shared pages (a test holds that they do not carry it).
 
 **Tests:** `packages/shared/src/color/extra-colors.test.ts`; `packages/functions/tests/multi-color.e2e.test.cjs` and `multi-color-remove.e2e.test.cjs` on a live host, `vendor-hex`, `near-hex` and `hex-labels` unit tests; `apps/mobile/tests/thermals.test.tsx`; `apps/web/e2e/thermals.spec.ts` and `admin-thermals.spec.ts` at 375 px and 1280 px.
+
+## Changed after
+
+- **#1112:** when a save, a removal or an Undo went through but the second color could not be read back, the admin got a bare server error and no Undo. The answer is now 200 with the `undoId`, without `extraColor`: the page says it is saved, offers Undo and reloads the list.
