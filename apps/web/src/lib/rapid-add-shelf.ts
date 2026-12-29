@@ -452,6 +452,8 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         delete next.attempt;
         delete next.undoRefused;
         if (action.acted && next.hold) next.hold = { ...next.hold, state: "done" };
+        // Added again by hand: not taken back any more.
+        if (action.acted && next.auto === "undone") delete next.auto;
         if (typeof action.quantity === "number") next.quantity = action.quantity;
         return next;
       });
