@@ -860,8 +860,8 @@ under 25 ms on a 7,574-shade catalog. Its ranked list became these issues:
 |---|---|---|
 | #1132 | A hand-picked color read "from the brand"; shop lists shown as a collection or finish; "€9" saved without a currency | merged, #1140 |
 | #1133 | A row's menu moved a polish to Wishlist or Destash with no message and no Undo; select mode lost a tab tap after a filter | merged, #1141 |
-| #1134 | Places, second round: Pick for me from the filtered list, a link to Places, select all N, "Putting these in" at the top, many places | running |
-| #1142 | The same silent status change in Photo Match and the Expo app; a missed archive message on the polish page | running |
+| #1134 | Places, second round: Pick for me from the filtered list, a link to Places, select all N, "Putting these in" at the top, many places | merged, #1145 |
+| #1142 | The same silent status change in Photo Match and the Expo app; a missed archive message on the polish page | merged, #1144 |
 
 Not made a lane: importing a "Place" column (the design left it out), search that knows a finish
 or a place name, Back in the thermal labeler (owner only). The audit's ideas from other apps (a QR
@@ -902,4 +902,58 @@ Collection column hides shop lists.
 **Process notes.** A lane overwrote three of the audit's screenshots in the shared temporary
 folder; briefs now give each lane a folder of its own. A lane printed the local settings file (see
 section 7); briefs now forbid it.
+
+### Pass 5, the close (2026-12-29): the last two lanes of the audit, and the third merge of `dev` started
+
+**#1144, status messages elsewhere (issue #1142).** Photo Match, the Gap Map, Color Search, "What
+to add" in Looks and the polish page's own buttons use the same message and Undo as My Collection
+(`changeWithUndo` in `apps/web/src/lib/fresh-row.ts`; `added-toast.ts` is gone). The polish page
+no longer loses the archive message after an earlier visit. A dialog's focus trap leaves a focused
+message alone, and Escape gives the focus back to the button that opened the dialog. The Expo
+polish screen has an Undo beside its status line. No server change, no migration.
+
+- Review: nothing important; four minor points fixed, among them an Undo that was offered after
+  her details had been deleted when the answer to the removal was lost (fixed in the shared write
+  helper, so My Collection is covered too). The test asked for on Escape found a defect in the
+  lane's own focus change, fixed.
+- Coordinator's runs at 375 px, first and final head: an owned polish's page visited, Edit, 0
+  bottles, Save: "Archived" with the two reasons and Undo; Undo, and the API reads owned, 3,
+  Bin 1, rating 5. On the final head an address with `?archived=owned` typed by hand shows no
+  message and loses the flag.
+- Not verified: Photo Match, the Gap Map, Color Search and the Looks dialog (the lane's browser
+  tests; three of them on a mocked API); the focus change; everything in the Expo app.
+- Remaining: with the polish moved to Destash on another device while the edit form is open, the
+  message preselects "Used up" though the API recorded "Gave away" (the Undo is still exact). The
+  Expo app's rows in Search, Photo Match, gaps and Looks have no Undo. "Remove" on the polish page
+  asks first and has no Undo.
+
+**#1145, places, second round (issue #1134).** Pick for me draws from what the list shows and
+says so; "Places" in the sidebar, the More sheet and the page menu; "Select all N" up to 250;
+"Putting these in" on top of Rapid Add from the start; "Sort by name" and "Move to top"; a search
+in the place picker and the last-used place first; a place that is gone says so; account deletion
+names the places. New route `GET /api/polishes/ids` (`{ ids, total }`, the list's own filter
+code, at most 5,000). No migration.
+
+- Reviews: access control none. CodeRabbit seven findings, fixed. Code review two important
+  points in "Select all" (a late answer changed what an open "Move to…" dialog moved: 140 under
+  a title that said 25; "Select all N" could tick only part of a list beside ticks kept from
+  another search) and four minor, all fixed.
+- Coordinator's runs. The route as two users: equal to the list for owned (20), a place (the same
+  two), no place (18) and a search (4); another user's place gives an empty answer; signed out
+  401. At 375 px: Pick for me on the Bin 1 list says "From Bin 1." and five of five picks were in
+  the bin; "Places" in the page menu; "Putting these in" at y = 160 of 812. On the final head,
+  with 40 polishes added to the test database by SQL: the page ticked (25), "Select all 60", 60
+  selected and "A pile takes 12 polishes at most"; "Move to…" says "Move 60 polishes"; Bin 1:
+  "58 polishes moved to Bin 1, 2 were there already", the route shows 60 in the bin; Undo: "58
+  polishes put back" and the bin holds its two.
+- Not verified: the cases with a held request and the "does not fit" sentence (the lane's browser
+  tests), sorting, the picker's search, the last-used place, desktop, the feature off.
+- Left alone: at 320 px "More" is cut off in the Rapid Add header; a place picker opened before
+  the places load starts with the focus on Close.
+
+**The third merge of `dev` (#1146) is running.** `dev` was eight commits ahead: site email
+(#1081), the admin job that measures stored colors again (#1129), color from a plain product
+photo (#1128), the Olive & June alias, Expo package alignment. It brings three migrations, one
+with the same stamp as this line's `multi-color-feature`; the lane settles the order by running
+it and reports every new file for section 8. After it merges: audit pass 6, on the merged line.
 
