@@ -21,6 +21,8 @@ import { clearNameDraft } from "./name-draft";
 import { quickLogAttempts } from "./quick-log-attempts";
 import { clearAllShelves, takeManualSave } from "./rapid-add-shelf";
 import { endInventoryRuns, inventoryModeStorageKey } from "./inventory-run";
+import { runPlace } from "./run-place";
+import { storagePlaces } from "./storage-places";
 import { clearStickyHints } from "./sticky-hints-store";
 import { USER_FEATURES_STORAGE_KEY } from "./user-features-store";
 
@@ -55,7 +57,7 @@ function keepPendingLooks(storage: Storage | null | undefined, accountId: string
 /**
  * Removes the copies that are not safe to show to someone else: the saved-looks list, the Rapid
  * Add shelf, brand hints, saved API responses, the features they see (#969), what the manual form left
- * for Rapid Add to say, a half-typed name, the manis logged with one tap and the dupe warnings
+ * for Rapid Add to say, a half-typed name, the manis logged with one tap, the storage places (#1117) and the dupe warnings
  * silenced in this tab. Unsent
  * looks stay, under their own account's key; so do skin tone, the getting-started list, the inventory
  * mode switch (its run is ended) and the colors the Gap Map does not suggest, where they are stored
@@ -66,6 +68,8 @@ function forgetCopies(storage: Storage | null | undefined): void {
   takeManualSave(safeSessionStorage());
   clearNameDraft(safeSessionStorage());
   quickLogAttempts.clear();
+  storagePlaces.clear();
+  runPlace.clear();
   try {
     safeSessionStorage()?.setItem(ADD_GUARD_SESSION_KEY, "[]");
   } catch {

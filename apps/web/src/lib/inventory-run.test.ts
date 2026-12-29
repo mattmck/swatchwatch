@@ -132,6 +132,15 @@ describe("a question on the shelf", () => {
     assert.deepEqual(reload([entry]), JSON.parse(JSON.stringify([entry])));
   });
 
+  it("remembers the place the run was at when it was scanned, through a reload (#1117)", () => {
+    const place = { id: "31", name: "Bin 3" };
+    const entry = runEntry(pick, { ...input, reason: "pick", readSoFar, place });
+    assert.deepEqual(reload([entry])[0].place, place);
+    assert.equal("place" in runEntry(pick, { ...input, reason: "pick", place: null }), false);
+    const stored = JSON.parse(serializeShelfEntries([entry]));
+    assert.equal(parseShelfEntries(JSON.stringify([{ ...stored[0], place: { id: "1 OR 1=1", name: "x" } }]))[0].place, undefined);
+  });
+
   it("keeps the create card, and what was read of a bottle nobody could name", () => {
     const create = runEntry({ kind: "create_card", card, brandConflict: null }, { ...input, reason: "create" });
     assert.equal(create.verdict, "create");

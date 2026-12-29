@@ -16,6 +16,7 @@ import {
   getPolish,
   updatePolish,
 } from "@/lib/api";
+import { runPlace } from "@/lib/run-place";
 import { isSavingVerdict } from "@/lib/rapid-add-verdict-events";
 import {
   NEAR_DUPE_OUTCOMES,
@@ -200,7 +201,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     try {
       const captureId = await ensureSession(session.barcode);
       apply({ type: "busy", busy: "finalizing" });
-      const res = await withTimeout(finalizeCapture(captureId), MATCH_REQUEST_TIMEOUT_MS);
+      const res = await withTimeout(runPlace.save((place) => finalizeCapture(captureId, place)), MATCH_REQUEST_TIMEOUT_MS);
       answered = true;
       // A match is saved by finalize itself: the card's add counts even if loading its result fails.
       if (res.status === "matched") {
@@ -244,7 +245,10 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     const apply = scanDispatch(scan);
     dispatch({ type: "busy", busy: "answering" });
     try {
-      const res = await withTimeout(answerCaptureQuestion(captureId, { questionId, answer }), MATCH_REQUEST_TIMEOUT_MS);
+      const res = await withTimeout(
+        runPlace.save((place) => answerCaptureQuestion(captureId, { questionId, answer, ...place })),
+        MATCH_REQUEST_TIMEOUT_MS,
+      );
       answered = true;
       apply({ type: "status_received", status: res.status, question: res.question });
       if (res.status === "matched" || res.status === "unmatched") {
@@ -351,7 +355,8 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
       const before = another ? null : await withTimeout(getPolish(shadeId), QUICK_REQUEST_TIMEOUT_MS);
       const { saveId, retry, answered } = nameSave(shadeId, "owned");
       const updated = await withTimeout(
-        updatePolish(shadeId, { status: "owned", captureId, saveId, ...(another ? { addBottle: true } : {}) }),
+        // Another bottle of a polish the user has stays with the first: the server moves nothing for a scan.
+        runPlace.save((place) => updatePolish(shadeId, { status: "owned", captureId, saveId, ...(another ? { addBottle: true } : place) })),
         QUICK_REQUEST_TIMEOUT_MS,
       );
       answered();
@@ -385,7 +390,7 @@ export function useVerdictActions(scan: BottleScan, check: BottleCheck, scanShel
     dispatch({ type: "busy", busy: "creating" });
     try {
       const created = await withTimeout(
-        createPolish(createPolishRequestFromCard(verdict.card, edits, status)),
+        runPlace.save((place) => createPolish({ ...createPolishRequestFromCard(verdict.card, edits, status), ...(status === "owned" ? place : {}) })),
         QUICK_REQUEST_TIMEOUT_MS,
       );
       // Show what was saved: after a timeout this can be the first try's polish, from before the

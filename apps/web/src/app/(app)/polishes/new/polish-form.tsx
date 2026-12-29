@@ -18,7 +18,7 @@ import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swa
 import { buildFinishOptions } from "@/lib/finish-options";
 import { backSteps } from "@/lib/back-step";
 import { changedPolishFields, startsWithOneBottle, withStatus } from "@/lib/polish-form-changes";
-import { ChevronDown, Star } from "lucide-react";
+import { ChevronDown, Package, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ToggleChip } from "@/components/toggle-chip";
 import { ApiError, createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
@@ -60,6 +60,9 @@ import { ErrorState } from "@/components/error-state";
 import { loadErrorMessage } from "@/lib/offline";
 import { scanPrefillFromParams } from "@/lib/capture-verdict";
 import { RAPID_ADD_HREF } from "@/lib/app-nav";
+import { runPlace } from "@/lib/run-place";
+import { useRunPlace } from "@/hooks/use-run-place";
+import { useStoragePlaces } from "@/hooks/use-storage-places";
 import { detailHref, safeReturnTo } from "@/lib/detail-href";
 import { leaveManualSave } from "@/lib/rapid-add-shelf";
 import {
@@ -193,6 +196,13 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   const alreadyOwned = picked?.status === "owned";
   /** A scan sent here is finished by the save, also on a polish the user has: it learns the barcode. */
   const finishesScan = Boolean(scanPrefill.barcode || scanPrefill.captureId);
+  // Typed in for Rapid Add: it goes where that puts its bottles (#1117), or where it was when this one was
+  // scanned. A polish the user has stays where it is.
+  const fromRapidAdd = !isEditing && listHref === RAPID_ADD_HREF;
+  const runNow = useRunPlace();
+  const { places } = useStoragePlaces(fromRapidAdd && scanPrefill.place !== undefined);
+  const settledPlace = places?.find((place) => place.id === scanPrefill.place) ?? null;
+  const goesIn = !fromRapidAdd || alreadyOwned || form.status !== "owned" ? null : scanPrefill.place === undefined ? runNow : settledPlace;
   const minQuantity = isEditing ? 0 : 1;
   const quantity = form.quantity === "" ? minQuantity : Math.max(minQuantity, Math.floor(Number(form.quantity)) || 0);
   const { finishTypes } = useReferenceData();
@@ -418,13 +428,18 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
         backSteps.whenClosed(() => router.push(`${detailHref(updated.id, listHref)}${archived}`));
       } else {
         const { brand, name } = picked ?? shadeText();
-        const created = await createPolish({
-          ...payload,
-          brand,
-          name,
-          color: payload.color ?? "",
-          ...(retry ? { retry: true } : {}),
-        });
+        const created = await runPlace.save(
+          (place) =>
+            createPolish({
+              ...payload,
+              brand,
+              name,
+              color: payload.color ?? "",
+              ...(retry ? { retry: true } : {}),
+              ...place,
+            }),
+          { to: goesIn }
+        );
         if (listHref === RAPID_ADD_HREF) {
           // Opened from Rapid Add: straight back to the next bottle, which says what was saved (#786).
           leaveManualSave(safeSessionStorage(), {
@@ -517,6 +532,11 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
             autoComplete="off"
             className="space-y-4"
           >
+            {goesIn && (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Package className="size-4 shrink-0" aria-hidden="true" /> Goes in: {goesIn.name}
+              </p>
+            )}
             {!isEditing && scanPrefill.barcode && (
               <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
                 Scanned barcode <span className="font-mono font-semibold text-foreground">{scanPrefill.barcode}</span>{" "}

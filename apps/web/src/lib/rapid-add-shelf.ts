@@ -23,6 +23,7 @@ import {
   type CaptureOwnershipRelationship,
   type CreateCardModel,
   type PolishDupeHint,
+  type StoragePlaceRef,
 } from "swatchwatch-shared";
 import type { SavedNotice } from "./bottle-rapid-add";
 import type { CaptureVerdict } from "./capture-verdict";
@@ -91,6 +92,8 @@ export interface ShelfEntry {
   /** The inventory run that made it (#533); everything below is set by inventory mode only. */
   run?: string;
   hold?: ShelfHold;
+  /** Where the run put its bottles when this one was scanned (#1117); it goes there however late it is answered. */
+  place?: StoragePlaceRef;
   /** Added without a tap, or that add taken back. */
   auto?: "added" | "undone";
   candidates?: ShelfCandidate[];
@@ -831,6 +834,10 @@ function parseEntry(value: unknown): ShelfEntry | null {
   const dupe = raw.dupe as Record<string, unknown> | undefined;
   if (dupe && (dupe.grade === "high" || dupe.grade === "medium") && typeof dupe.name === "string") {
     entry.dupe = { grade: dupe.grade, name: dupe.name.slice(0, 300) };
+  }
+  const place = raw.place as Record<string, unknown> | undefined;
+  if (typeof place?.id === "string" && /^\d{1,15}$/.test(place.id) && typeof place.name === "string") {
+    entry.place = { id: place.id, name: place.name.slice(0, 100) };
   }
   parseRunFields(raw, entry);
   return entry;

@@ -15,6 +15,8 @@ import { skinToneStorageKey } from "./looks-skin-tone";
 import { inventoryModeStorageKey } from "./inventory-run";
 import { quickLogAttempts } from "./quick-log-attempts";
 import { leaveManualSave, takeManualSave } from "./rapid-add-shelf";
+import { runPlace } from "./run-place";
+import { storagePlaces } from "./storage-places";
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
   const values = new Map(Object.entries(initial));
@@ -55,6 +57,21 @@ const COPIES = {
 const keys = (storage: Storage) => Array.from({ length: storage.length }, (_, i) => storage.key(i)).sort();
 
 describe("claimDeviceForAccount", () => {
+  it("forgets the storage places and where Rapid Add was putting its bottles (#1117)", () => {
+    const places = { places: [{ id: "31", name: "Mum's bathroom", count: 1 }], withoutPlace: 0 };
+    storagePlaces.put(places);
+    runPlace.set({ id: "31", name: "Mum's bathroom" });
+    let told = 0;
+    const stop = runPlace.subscribe(() => (told += 1));
+    claimDeviceForAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }), "account-b");
+    assert.equal(storagePlaces.get().places, null);
+    assert.equal(told, 1);
+    storagePlaces.put(places);
+    clearLocalAccountData(memoryStorage());
+    assert.equal(storagePlaces.get().places, null);
+    stop();
+  });
+
   it("clears the previous account's copies when someone else signs in", () => {
     const storage = memoryStorage({ ...COPIES, [DEVICE_ACCOUNT_KEY]: "account-a" });
     claimDeviceForAccount(storage, "account-b");

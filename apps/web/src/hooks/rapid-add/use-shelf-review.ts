@@ -22,6 +22,7 @@ import { verdictFromBottleCheck } from "@/lib/capture-verdict";
 import { holdReasonForExisting, planInventoryMode } from "@/lib/inventory-mode";
 import { noneOfTheseEntry, pickedEntry, runEntry, runSummary, unpickedEntry } from "@/lib/inventory-run";
 import { failureReason, MATCH_REQUEST_TIMEOUT_MS, QUICK_REQUEST_TIMEOUT_MS, withTimeout } from "@/lib/rapid-add-flow";
+import { runPlace } from "@/lib/run-place";
 import { withDupeHint, type ShelfCandidate, type ShelfEntry } from "@/lib/rapid-add-shelf";
 import { trackEvent } from "@/lib/telemetry";
 import type { InventoryRun } from "@/hooks/rapid-add/use-inventory-run";
@@ -156,9 +157,13 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
    * added the polish. Null when it cannot (the feature is off, or the match is gone): a tap adds it.
    */
   async function addAgain(entry: ShelfEntry): Promise<boolean | null> {
-    if (!entry.captureId || !entry.shadeId) return null;
+    const { captureId, shadeId } = entry;
+    if (!captureId || !shadeId) return null;
     try {
-      const answer = await withTimeout(autoAddCapture(entry.captureId, { shadeId: entry.shadeId }), QUICK_REQUEST_TIMEOUT_MS);
+      const answer = await withTimeout(
+        runPlace.save((place) => autoAddCapture(captureId, { shadeId, ...place }), { to: entry.place ?? null }),
+        QUICK_REQUEST_TIMEOUT_MS,
+      );
       if (answer.result === "added") {
         dispatchShelf({ type: "auto_added", key: entry.key });
         return true;
@@ -210,9 +215,12 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
   /** One scan makes one polish: the server answers a repeat with the first one's (#648). */
   const create = (entry: ShelfEntry, edits: CreateCardEdits, status: "owned" | "wishlist") =>
     answer(async () => {
-      if (!entry.card) return false;
+      const { card } = entry;
+      if (!card) return false;
       const polish = await withTimeout(
-        createPolish(createPolishRequestFromCard(entry.card, edits, status)),
+        runPlace.save((place) => createPolish({ ...createPolishRequestFromCard(card, edits, status), ...(status === "owned" ? place : {}) }), {
+          to: entry.place ?? null,
+        }),
         QUICK_REQUEST_TIMEOUT_MS,
       );
       dispatchShelf({
@@ -245,6 +253,7 @@ export function useShelfReview(scanShelf: ScanShelf, inventory: InventoryRun) {
         reason: plan.action === "add" ? "confirm" : plan.reason,
         readSoFar: check.readSoFar,
         brandConflict: check.brandConflict,
+        place: entry.place,
       });
       if (plan.action === "add") {
         const hints = await withTimeout(getPolishDupeHints([plan.shadeId]), QUICK_REQUEST_TIMEOUT_MS).catch(() => null);

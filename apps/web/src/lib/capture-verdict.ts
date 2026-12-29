@@ -26,7 +26,7 @@ import type {
   Polish,
   PolishDupesResponse,
 } from "swatchwatch-shared";
-import { deriveCreateCard, resolveDisplayHex } from "swatchwatch-shared";
+import { NO_PLACE, deriveCreateCard, parsePlaceFilter, resolveDisplayHex } from "swatchwatch-shared";
 import { resolveAddGuard, shadeGuardKey, type AddGuardOutcome } from "./add-guard";
 import { dupeVerdict, type DupeVerdictKind } from "./dupes";
 import { isOwnedPolish } from "./inventory-status";
@@ -452,6 +452,8 @@ export function manualAddHref(evidence: {
   format?: string;
   brand?: string;
   shadeName?: string;
+  /** Where the bottle goes (#1117), when that was settled at its scan; null: nowhere. Left out: as Rapid Add says now. */
+  placeId?: string | null;
 }): string {
   const params = new URLSearchParams();
   if (evidence.gtin) params.set("barcode", evidence.gtin);
@@ -459,6 +461,7 @@ export function manualAddHref(evidence: {
   if (evidence.brand) params.set("brand", evidence.brand);
   if (evidence.shadeName) params.set("name", evidence.shadeName);
   if (evidence.captureId) params.set("capture", evidence.captureId);
+  if (evidence.placeId !== undefined) params.set("place", evidence.placeId ?? NO_PLACE);
   params.set("returnTo", "/rapid-add");
   return `/polishes/new?${params}`;
 }
@@ -470,8 +473,12 @@ export function scanPrefillFromParams(params: URLSearchParams): {
   brand?: string;
   name?: string;
   captureId?: string;
+  /** A storage place's id, or `none`. */
+  place?: string;
 } {
   const prefill: ReturnType<typeof scanPrefillFromParams> = {};
+  const place = parsePlaceFilter(params.get("place"));
+  if (place) prefill.place = place;
   const barcode = params.get("barcode")?.trim();
   if (barcode && /^\d{8,14}$/.test(barcode)) {
     prefill.barcode = barcode;

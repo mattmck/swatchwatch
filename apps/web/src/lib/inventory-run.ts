@@ -3,7 +3,7 @@
  * device, what each result becomes on the shelf, the shelf's room, and what the run came to. Pure
  * apart from the storage passed in.
  */
-import type { CaptureBrandConflict, CaptureReadSummary, Polish, PolishDupeHint } from "swatchwatch-shared";
+import type { CaptureBrandConflict, CaptureReadSummary, Polish, PolishDupeHint, StoragePlaceRef } from "swatchwatch-shared";
 import type { CaptureVerdict } from "./capture-verdict";
 import { similarText } from "./dupes";
 import { HOLD_COPY, spokenName, type HoldReason } from "./inventory-mode";
@@ -96,6 +96,8 @@ export interface RunEntryInput {
   reason: HoldReason;
   readSoFar?: CaptureReadSummary | null;
   brandConflict?: CaptureBrandConflict | null;
+  /** Where the run puts its bottles now (#1117). */
+  place?: StoragePlaceRef | null;
 }
 
 /**
@@ -112,6 +114,7 @@ export function runEntry(verdict: CaptureVerdict, input: RunEntryInput): ShelfEn
     captureId,
     run,
     hold: { reason, state: "waiting" },
+    ...(input.place ? { place: input.place } : {}),
   };
   if (input.brandConflict) entry.conflict = input.brandConflict;
   const { brand, shadeName, gtin, hex } = readSoFar ?? {};

@@ -21,6 +21,7 @@ import {
 } from "@/lib/capture-verdict";
 import { pickRowView } from "@/lib/bottle-rapid-add";
 import { CreateShadeCard } from "@/components/rapid-add/create-shade-card";
+import { OwnedPlace } from "@/components/storage/owned-place";
 import type { RapidAddBusy } from "@/lib/rapid-add-flow";
 import { isSavingVerdict } from "@/lib/rapid-add-verdict-events";
 import { cn } from "@/lib/utils";
@@ -265,12 +266,15 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
           eyebrow: "Already in your collection",
           title: "You own this",
           body: (
-            <p>
-              {typeof count === "number" && count > 0
-                ? `You have ${count} ${count === 1 ? "bottle" : "bottles"}.`
-                : "It's in your collection."}{" "}
-              Bought another? Add it to count the extra bottle.
-            </p>
+            <div className="space-y-3">
+              <p>
+                {typeof count === "number" && count > 0
+                  ? `You have ${count} ${count === 1 ? "bottle" : "bottles"}.`
+                  : "It's in your collection."}{" "}
+                Bought another? Add it to count the extra bottle.
+              </p>
+              {verdict.shadeId && <OwnedPlace shadeId={verdict.shadeId} />}
+            </div>
           ),
           firstAction: addButton("Add another bottle"),
           actions: viewLink,
