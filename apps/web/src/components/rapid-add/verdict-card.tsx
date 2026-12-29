@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { Camera, CircleCheck, CirclePlus, Copy, Heart, ListChecks, Loader2, PackageCheck, Plus, ScanBarcode, X } from "lucide-react";
-import type { CaptureBrandRef, CaptureCheckCandidate, CreateCardEdits, ExtraColor } from "swatchwatch-shared";
+import { resolveShownOwnFinishes, type CaptureBrandRef, type CaptureCheckCandidate, type CreateCardEdits, type ExtraColor } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { PolishTip } from "@/components/polish-tip";
 import { useTwoColors } from "@/lib/use-two-colors";
@@ -127,7 +127,7 @@ function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: 
       </p>
       <ul className="space-y-2" aria-label="Owned dupes">
         {shown.map((dupe) => {
-          const finishes = dupe.finishes.map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ");
+          const finishes = resolveShownOwnFinishes(dupe).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ");
           return (
             <li key={dupe.shadeId}>
               <Link

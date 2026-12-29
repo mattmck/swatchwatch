@@ -431,6 +431,7 @@ const POLISH_COLUMNS = `
     COALESCE(s.color_name, '')                   AS color,
     s.vendor_hex                                 AS "vendorHex",
     COALESCE(s.vendor_hex IS NOT NULL AND s.vendor_hex_source = 'user', false) AS "vendorHexPicked",
+    COALESCE(s.vendor_hex IS NOT NULL AND s.vendor_hex_source = 'manual_label', false) AS "vendorHexChecked",
     s.detected_hex                               AS "detectedHex",
     s.name_hex                                   AS "nameHex",
     -- detected_hex provenance (migration 20261017024958000_shade-detected-hex-provenance). NUMERIC columns are cast so node-postgres

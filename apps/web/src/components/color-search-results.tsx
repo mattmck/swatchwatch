@@ -3,7 +3,7 @@ import { MatchesWhen, ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Link from "next/link";
 import type { Polish } from "swatchwatch-shared";
-import { describeHexColor, resolveDisplayHex } from "swatchwatch-shared";
+import { describeHexColor, resolveDisplayHex, shownCollection } from "swatchwatch-shared";
 import { Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QuantityControls } from "@/components/quantity-controls";
@@ -190,7 +190,7 @@ export function ColorSearchResults({
                 <p className="truncate text-sm text-muted-foreground">
                   {owned && <span className="font-medium text-emerald-700 dark:text-emerald-300">Owned · </span>}
                   {polish.brand}
-                  {polish.collection ? ` · ${polish.collection}` : ""}
+                  {shownCollection(polish) ? ` · ${shownCollection(polish)}` : ""}
                 </p>
                 <MatchesWhen polish={polish} />
               </div>

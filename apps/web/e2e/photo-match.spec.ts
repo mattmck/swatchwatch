@@ -229,6 +229,31 @@ for (const device of [
       expect(small).toEqual([]);
     });
 
+    test("a shop's list is shown as neither a collection nor a finish (#1132)", async ({ page }) => {
+      const mock = await mockApi(page);
+      const shop = { brand: "Mooncat", finish: "all-products", collection: "all-products" };
+      mock.byScope.owned = [
+        row("1", "Hot Pink", { vendorHex: "#C2185C" }, "high", { ...shop, finishes: ["thermal", "shimmer"] }),
+        row("2", "Unsorted", { vendorHex: "#C2185D" }, "high", { ...shop, finishes: [] }),
+        row("4", "Guess", { vendorHex: "#C2185F" }, "high", { finishes: [], detectedFinishes: ["creme"] }),
+        row("3", "Real One", { vendorHex: "#1F6FB3" }, "high", { ...shop, matchedColor: BLUE, collection: "danse-macabre", finishes: ["creme"] }),
+      ];
+      await page.goto("/polishes/match/");
+      await choose(page);
+      const shown = (name: RegExp, text: string) => result(page, name).getByText(text).filter({ visible: true });
+      if (use.hasTouch) {
+        await expect(shown(/Hot Pink/, "Thermal, Shimmer")).toBeVisible();
+        await expect(shown(/Guess/, "Guessed: Creme")).toBeVisible();
+      } else {
+        await expect(shown(/Hot Pink/, "Thermal").first()).toBeVisible();
+        await expect(shown(/Hot Pink/, "Shimmer").first()).toBeVisible();
+      }
+      await expect(result(page, /Real One/)).toContainText("Mooncat · danse-macabre");
+      await expect(result(page, /Unsorted/)).toContainText("Mooncat");
+      await expect(page.getByRole("main")).not.toContainText(/all-products/i);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    });
+
     test("a color can be left out and brought back without another upload", async ({ page }) => {
       const mock = await mockApi(page);
       await page.goto("/polishes/match/");

@@ -742,3 +742,94 @@ test("a change undone after a save without an answer is sent, since the save may
   await expect.poll(() => bodies.length).toBe(1);
   expect(bodies[0]).toEqual({ notes: "Three coats" });
 });
+
+for (const width of [375, 1280]) {
+  test.describe(`a currency typed with the price at ${width} px (#1132)`, () => {
+    const priced = { ...heldPolish, purchasePrice: null, purchaseCurrency: null };
+    const fields = (page: Page) => ({ price: page.getByLabel("Purchase price"), currency: page.getByLabel("Currency") });
+    test.beforeEach(({ page }) => page.setViewportSize({ width, height: 812 }));
+
+    test("€9 is saved as euros, and the form shows it", async ({ page }) => {
+      const bodies = await openEdit(page, priced);
+      const { price, currency } = fields(page);
+      await price.pressSequentially("€9");
+      await expect(currency).toHaveValue("EUR");
+      await expect(currency).toHaveAccessibleDescription("EUR, from the price you typed.");
+      await expect(page.getByText("EUR, from the price you typed.")).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+      await page.getByRole("button", { name: "Save Changes" }).click();
+      await expect.poll(() => bodies.length).toBe(1);
+      expect(bodies[0]).toEqual({ purchasePrice: 9, purchaseCurrency: "EUR" });
+    });
+
+    test("a new polish takes it too, by code, and it goes with the price", async ({ page }) => {
+      const bodies = await captureSave(page);
+      await page.goto("/polishes/new/");
+      await fillRequired(page);
+      await page.getByText("More details").click();
+      const { price, currency } = fields(page);
+      await price.pressSequentially("12,50 cad");
+      await expect(currency).toHaveValue("CAD");
+      await price.fill("");
+      await expect(currency).toHaveValue("");
+      await price.fill("£8");
+      await page.getByRole("button", { name: "Save Polish" }).click();
+      await expect.poll(() => bodies.length).toBe(1);
+      expect(bodies[0]).toMatchObject({ purchasePrice: 8, purchaseCurrency: "GBP" });
+    });
+
+    test("another currency in the field stays, and the form says so", async ({ page }) => {
+      const bodies = await openEdit(page, { ...priced, purchasePrice: 12.5, purchaseCurrency: "USD" });
+      const { price, currency } = fields(page);
+      await price.fill("€9");
+      await expect(currency).toHaveValue("USD");
+      await expect(page.getByText("The price says EUR, but this stays USD unless you change it.")).toBeVisible();
+      await page.getByRole("button", { name: "Save Changes" }).click();
+      await expect.poll(() => bodies.length).toBe(1);
+      expect(bodies[0]).toEqual({ purchasePrice: 9, purchaseCurrency: "USD" });
+      await expect(page.getByRole("alert").filter({ hasText: "Stopped by the test" })).toBeVisible();
+
+      // Emptied, it is filled from the price: also when the form is sent from the field itself.
+      await currency.fill("");
+      await currency.press("Enter");
+      await expect.poll(() => bodies.length).toBe(2);
+      expect(bodies[1]).toEqual({ purchasePrice: 9, purchaseCurrency: "EUR" });
+      await expect(currency).toHaveValue("EUR");
+    });
+
+    test("€9 corrected to $9 is not saved as euros", async ({ page }) => {
+      const bodies = await openEdit(page, priced);
+      const { price, currency } = fields(page);
+      await price.pressSequentially("€9");
+      await expect(currency).toHaveValue("EUR");
+      await price.press("ControlOrMeta+a");
+      await price.pressSequentially("$9");
+      await expect(price).toHaveValue("$9");
+      await expect(currency).toHaveValue("");
+      await expect(page.getByText("from the price you typed")).toHaveCount(0);
+      await page.getByRole("button", { name: "Save Changes" }).click();
+      await expect.poll(() => bodies.length).toBe(1);
+      expect(bodies[0]).toEqual({ purchasePrice: 9, purchaseCurrency: null });
+    });
+
+    test("three letters that are no currency are refused", async ({ page }) => {
+      const bodies = await openEdit(page, priced);
+      const { price, currency } = fields(page);
+      await price.fill("9 pcs");
+      await expect(currency).toHaveValue("");
+      await page.getByRole("button", { name: "Save Changes" }).click();
+      await expect(price).toHaveAccessibleDescription("Enter a price such as 12.50.");
+      expect(bodies).toHaveLength(0);
+    });
+
+    test("$ is not guessed", async ({ page }) => {
+      const bodies = await openEdit(page, priced);
+      const { price, currency } = fields(page);
+      await price.fill("$9");
+      await expect(currency).toHaveValue("");
+      await page.getByRole("button", { name: "Save Changes" }).click();
+      await expect.poll(() => bodies.length).toBe(1);
+      expect(bodies[0]).toEqual({ purchasePrice: 9, purchaseCurrency: null });
+    });
+  });
+}

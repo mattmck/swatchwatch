@@ -25,7 +25,8 @@ import type { ProductCategory, ProductCategorySource } from "../constants/produc
  * Where `shade.vendor_hex` came from (`shade.vendor_hex_source`, #321): `vendor` = vendor/catalog
  * data, `manual_label` = an admin promoted the shade's manual label. Ingestion never overwrites a
  * `manual_label` hex. `user` = picked by the user who made the polish: any vendor color replaces it. Admin-only,
- * but for the last one, which every viewer is told (`Polish.vendorHexPicked`, #1039).
+ * with one exception: every viewer is told that a color was picked by a user (`Polish.vendorHexPicked`, #1039)
+ * or set by an admin (`vendorHexChecked`, #1132), never by whom or when.
  */
 export const VENDOR_HEX_SOURCES = ["vendor", "manual_label", "user"] as const;
 export type VendorHexSource = (typeof VENDOR_HEX_SOURCES)[number];

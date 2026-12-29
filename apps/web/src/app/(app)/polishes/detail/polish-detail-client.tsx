@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import type { ManicureWearStat, Polish, PolishDupesResponse } from "swatchwatch-shared";
 import {
   COLOR_FAMILY_LABELS,
-  COLOR_SOURCE_TEXT,
+  COLOR_SOURCE_WORDS,
   canBeInLook,
   displayColorSource,
   describeTwoColors,
@@ -18,6 +18,8 @@ import {
   THERMAL_WORDS,
   resolvePolishFinishes,
   resolveShownFinishes,
+  resolveShownOwnFinishes,
+  shownCollection,
 } from "swatchwatch-shared";
 import { ChevronLeft, Heart, WandSparkles } from "lucide-react";
 import { ApiError, getPolish, getPolishDupes, listPolishes } from "@/lib/api";
@@ -555,8 +557,8 @@ export default function PolishDetailClient({
                     <p className="truncate font-medium">{dupe.name}</p>
                     <p className="truncate text-sm text-muted-foreground">
                       {dupe.brand}
-                      {dupe.finishes.length > 0
-                        ? ` · ${dupe.finishes.map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
+                      {resolveShownOwnFinishes(dupe).length > 0
+                        ? ` · ${resolveShownOwnFinishes(dupe).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
                         : ""}
                       {" · "}
                       {FINISH_COMPATIBILITY_LABELS[dupe.finishCompatibility]}
@@ -605,7 +607,7 @@ export default function PolishDetailClient({
                 </span>
               )}
             </DetailField>
-            {polish.collection && <DetailField label="Collection">{polish.collection}</DetailField>}
+            {shownCollection(polish) && <DetailField label="Collection">{shownCollection(polish)}</DetailField>}
             {polish.size && <DetailField label="Size">{polish.size}</DetailField>}
             {polish.status && <DetailField label="Bottles">{polish.quantity ?? 1}</DetailField>}
             {purchasePrice && <DetailField label="Purchase price">{purchasePrice}</DetailField>}
@@ -748,8 +750,8 @@ export default function PolishDetailClient({
                     </p>
                     <p className="truncate text-sm text-muted-foreground">
                       {related.brand}
-                      {resolvePolishFinishes(related).length > 0
-                        ? ` · ${resolvePolishFinishes(related).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
+                      {resolveShownOwnFinishes(related).length > 0
+                        ? ` · ${resolveShownOwnFinishes(related).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
                         : ""}
                     </p>
                     <MatchesWhen polish={related} />
@@ -833,7 +835,7 @@ export default function PolishDetailClient({
             {displayHex && (
               <span>
                 <span className="tabular-nums">{displayHex}</span>
-                {colorSource && `, ${COLOR_SOURCE_TEXT[colorSource]}`}
+                {colorSource && `, ${COLOR_SOURCE_WORDS[colorSource].text}`}
               </span>
             )}
             {polish.vendorHex && <AdminVendorHexSourceHint shadeId={polish.id} />}

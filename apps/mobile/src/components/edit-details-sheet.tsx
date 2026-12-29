@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { POLISH_MAX_QUANTITY, resolvePolishFinishes, type FinishType, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
+import { currencyForPrice, currencyNote, POLISH_MAX_QUANTITY, resolveShownOwnFinishes, type FinishType, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
 import { listReferenceFinishTypes } from "@/api/client";
 import { buildFinishOptions } from "@/lib/manual-add";
 import { finishLabel } from "@/lib/finishes";
@@ -13,6 +13,7 @@ import {
   draftFor,
   hasEditErrors,
   initialEditForm,
+  isCurrencyChosen,
   nextEditRating,
   placeOf,
   startsWithOneBottle,
@@ -69,7 +70,7 @@ function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failur
     setForm(draftFor(form, base, polish));
   }
   const [errors, setErrors] = useState<PolishEditErrors>(initialErrors ?? {});
-  const finishes = resolvePolishFinishes(polish);
+  const finishes = resolveShownOwnFinishes(polish);
   const ownShade = Boolean(polish.ownSubmitted);
   const [finishTypes, setFinishTypes] = useState<FinishType[] | null>(null);
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
@@ -88,6 +89,11 @@ function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failur
       cancelled = true;
     };
   }, [ownShade]);
+
+  const savedOptions = currencyOptions(polish.purchaseCurrency);
+  const currencyChoices = !form.currency || savedOptions.includes(form.currency) ? savedOptions : [form.currency, ...savedOptions];
+  const currencyChosen = isCurrencyChosen(form, polish);
+  const priceNote = currencyNote(form.price, { currency: form.currency, chosen: currencyChosen });
 
   function update<K extends keyof PolishEditForm>(field: K, value: PolishEditForm[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -214,17 +220,33 @@ function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failur
           <Field label="Price paid" error={errors.price} hint="Per bottle. Leave empty for none.">
             <FormInput
               value={form.price}
-              onChangeText={(v) => update("price", v)}
+              onChangeText={(v) => {
+                update("price", v);
+                update("currency", currencyForPrice(v, { currency: form.currency, chosen: currencyChosen }, offeredCurrency));
+              }}
               placeholder="12.50"
               keyboardType="decimal-pad"
               accessibilityLabel="Price paid"
               invalid={Boolean(errors.price)}
             />
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(2) }}>
-              {currencyOptions(polish.purchaseCurrency).map((code) => (
-                <Chip key={code} label={code} selected={form.currency === code} onPress={() => update("currency", code)} />
+              {currencyChoices.map((code) => (
+                <Chip
+                  key={code}
+                  label={code}
+                  selected={form.currency === code}
+                  onPress={() => {
+                    update("currencyTapped", true);
+                    update("currency", code);
+                  }}
+                />
               ))}
             </View>
+            {priceNote && (
+              <AppText variant="tiny" muted accessibilityLiveRegion="polite" testID="currency-note">
+                {priceNote}
+              </AppText>
+            )}
           </Field>
 
           <Field label="Purchase date" error={errors.purchaseDate} hint="YYYY-MM-DD">
