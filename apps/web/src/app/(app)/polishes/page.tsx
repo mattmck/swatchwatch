@@ -7,7 +7,6 @@ import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shar
 import {
   NO_PLACE,
   STORAGE_ASSIGN_MAX,
-  addToSelection,
   canHavePlace,
   emptySelection,
   isSelected,
@@ -20,6 +19,7 @@ import {
   polishCount,
   resolveDisplayHex,
   selectAllOffer,
+  selectWholeList,
   selectedAllText,
   shownCollection,
   togglePageSelected,
@@ -887,22 +887,23 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const wholeListRef = useRef<HTMLDivElement>(null);
   const allOffer = selecting && !loading ? selectAllOffer(selection, pageIds, total) : null;
   const wholeListTicked =
-    selecting && pageState === "all" && wholeList?.key === filtersKey && wholeList.ids.every((id) => isSelected(selection, id))
+    selecting && wholeList?.key === filtersKey && wholeList.ids.length > 0 && wholeList.ids.every((id) => isSelected(selection, id))
       ? wholeList
       : null;
-  /** The list that is being ticked; null when select mode has ended. */
-  const tickedListRef = useRef<string | null>(null);
+  /** Another object for every list and every time select mode begins; null when it has ended. */
+  const tickedListRef = useRef<object | null>(null);
   useEffect(() => {
-    tickedListRef.current = selecting ? filtersKey : null;
+    tickedListRef.current = selecting ? { filtersKey } : null;
   }, [selecting, filtersKey]);
   const tickWholeList = async () => {
     if (tickingAll) return;
     setTickingAll(true);
+    const asked = tickedListRef.current;
     try {
       const { ids, total: found } = await listPolishIds(toApiFilters(listState), { limit: STORAGE_ASSIGN_MAX });
-      // Another search by now, or no selecting any more: it is not what was asked for.
-      if (tickedListRef.current !== filtersKey) return;
-      setSelection((current) => addToSelection(current, ids));
+      // Another search by now, or select mode has ended, even if it began again: it is not what was asked for.
+      if (tickedListRef.current !== asked) return;
+      setSelection((current) => selectWholeList(current, ids, found));
       setWholeList({ key: filtersKey, ids, total: found });
       // The button goes, and the focus with it.
       wholeListRef.current?.focus({ preventScroll: true });

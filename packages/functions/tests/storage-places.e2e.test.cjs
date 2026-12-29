@@ -177,9 +177,12 @@ hostTest("the ids of a whole list: what its pages have, in their order, and nobo
   const paged = async (query, user = "ada") => {
     const ids = [];
     for (let page = 1; ; page += 1) {
-      const { polishes, total } = (await api(`/polishes?${query}&page=${page}&pageSize=3`, { user })).json;
+      const answer = await api(`/polishes?${query}&page=${page}&pageSize=3`, { user });
+      assert.equal(answer.status, 200, answer.text);
+      const { polishes, total } = answer.json;
       ids.push(...polishes.map((polish) => polish.id));
       if (ids.length >= total) return { ids, total };
+      assert.ok(polishes.length > 0, `page ${page} of ${query} is empty after ${ids.length} of ${total}`);
     }
   };
   for (const [query, count] of [

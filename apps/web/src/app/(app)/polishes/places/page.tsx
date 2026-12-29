@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowDownAZ, ArrowUp, ArrowUpToLine, ChevronLeft, MoreHorizontal, Package, Pencil, Plus, Trash2 } from "lucide-react";
 import {
@@ -72,6 +72,8 @@ export default function PlacesPage() {
   const [deleting, setDeleting] = useState<string | null>(null);
   /** The order that still has to be sent, while an earlier one is on its way: two at once could land in turn. */
   const orderRef = useRef<{ busy: boolean; next: string[] | null }>({ busy: false, next: null });
+  // The Undo of a sort is for this page: later it would write over what was changed since.
+  useEffect(() => () => void toast.dismiss(SORTED_TOAST), []);
   /** Counts the other changes: an answer about the order from before one of them is out of date. */
   const editsRef = useRef(0);
 

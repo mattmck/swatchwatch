@@ -42,6 +42,7 @@ import { analyzeCollectionGaps, classifyHexToGapCell, gapCellKey } from "../colo
 import { resolveProductCategory } from "../constants/product-categories";
 import { isOwnedPolish } from "../inventory/status";
 import type { RandomSource } from "../looks/seeded-random";
+import type { PolishStatus } from "../types/inventory";
 import type { HueFamily, LightnessBand } from "../types/palette";
 import { resolveDisplayHex, type Polish } from "../types/polish";
 
@@ -252,6 +253,8 @@ export interface PickOptions {
 
 /** What narrows the list a pick is made from. */
 export interface PickScope {
+  /** The one status it lists, when that is not `owned`: nothing in it can be picked, and it is called by its name. */
+  status?: Exclude<PolishStatus, "owned">;
   /** The name of the place it is narrowed to; null for the polishes that live nowhere. Left out: no place. */
   place?: string | null;
   search?: boolean;
@@ -259,15 +262,18 @@ export interface PickScope {
   filters?: boolean;
 }
 
+const STATUS_LIST = { wishlist: "your wishlist", destash: "your Destash list", archived: "your archive" } as const;
+
 /** Where a pick comes from: "From Bin 1", "From your search", "From your whole collection". */
-export function pickFromText({ place, search = false, filters = false }: PickScope): string {
+export function pickFromText({ status, place, search = false, filters = false }: PickScope): string {
   const nowhere = "polishes without a place";
   let from: string;
-  if (place === undefined) from = search ? "your search" : filters ? "your filtered list" : "your whole collection";
+  if (place === undefined && !search && status) from = STATUS_LIST[status];
+  else if (place === undefined) from = search ? "your search" : filters ? "your filtered list" : "your whole collection";
   else if (search) from = place === null ? `your search in ${nowhere}` : `your search in ${place}`;
   else from = place === null ? `your ${nowhere}` : place;
-  // A filtered list says so already.
-  const also = filters && (search || place !== undefined) ? ", with your filters" : "";
+  // "Your filtered list" says so already.
+  const also = filters && from !== "your filtered list" ? ", with your filters" : "";
   return `From ${from}${also}`;
 }
 

@@ -143,11 +143,40 @@ for (const { name: size, ...use } of [
       await expect(dialog).toContainText("From your whole collection. ");
       await expect(dialog.getByRole("link", { name: ANY_NAME })).toBeVisible();
       await expect(dialog.getByRole("group", { name: "Your pick" })).toBeFocused();
+      // The same on a list where nothing is owned.
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      for (const [address, from] of [
+        ["/polishes/?status=wishlist", "From your wishlist. "],
+        ["/polishes/?status=destash", "From your Destash list. "],
+        [`/polishes/?status=wishlist&q=${ODD}`, "From your search. "],
+      ]) {
+        await page.goto(address);
+        dialog = await openPick(page);
+        await expect(dialog).toContainText(from);
+        await expect(dialog).toContainText("This list has no nail color you own.");
+        await expect(dialog.getByRole("button", { name: "Pick from your whole collection" })).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+      }
+
+      await page.goto(`/polishes/?status=owned,destash&place=${bin.id}`);
+      dialog = await openPick(page);
+      await dialog.getByRole("button", { name: "Pick from your whole collection" }).click();
+      await expect(dialog).toContainText("From your whole collection. ");
       // The next time it is about the list again.
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       dialog = await openPick(page);
       await expect(dialog).toContainText("From Bin 1. ");
+    });
+
+    test("Pick for me takes the pages of a list that is longer than one answer", async ({ page }) => {
+      // The one polish it finds is not among the ids that were sent.
+      await page.route("**/api/polishes/ids?*", (route) => route.fulfill({ json: { ids: [], total: 1 } }));
+      await page.goto(`/polishes/?status=owned&q=${ODD}`);
+      const dialog = await openPick(page);
+      await expect(dialog.getByRole("link", { name: ODD })).toBeVisible();
     });
 
     test("Pick for me whose list cannot be read says so, and tries again", async ({ page }) => {
@@ -238,6 +267,29 @@ for (const { name: size, ...use } of [
       await expect(all.getByRole("button")).toHaveCount(0);
     });
 
+    test("an answer that comes after select mode ended ticks nothing in the next one", async ({ page }) => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route("**/api/polishes/ids?*", async (route) => {
+        await held;
+        return route.fallback();
+      });
+      await page.goto("/polishes/?status=owned&pageSize=10");
+      const select = page.getByRole("button", { name: "Select", exact: true });
+      await select.click();
+      await page.getByRole("checkbox", { name: "Select all on this page" }).click();
+      await page.getByTestId("whole-list").getByRole("button", { name: "Select all 14" }).click();
+      await page.getByRole("button", { name: "Stop selecting" }).click();
+      await expect(bar(page)).toHaveCount(0);
+      await select.click();
+      await page.getByRole("checkbox", { name: `Select ${BRAND} ${NAMES[0]}` }).click();
+      const answered = page.waitForResponse("**/api/polishes/ids?*");
+      release();
+      await answered;
+      await page.waitForTimeout(500);
+      await expect(bar(page).getByRole("status")).toHaveText("1 selected");
+    });
+
     test("a list longer than one go takes says so, and a failed read ticks nothing more", async ({ page }, info) => {
       const many = Array.from({ length: 250 }, (_, i) => String(900_000 + i));
       let broken = true;
@@ -267,6 +319,19 @@ for (const { name: size, ...use } of [
       expect(asked.at(-1)).toContain("status=owned");
       await noOverflow(page);
       await page.screenshot({ path: info.outputPath("select-first-250.png") });
+
+      // The first ones also when a later page was ticked: that one is let go then.
+      await bar(page).getByRole("button", { name: "Clear" }).click();
+      await expect(all.getByRole("status")).toHaveText("");
+      await page.getByRole("button", { name: "Next page" }).click();
+      const later = page.getByRole("checkbox", { name: `Select ${BRAND} ${NAMES[11]}` });
+      await expect(later).toBeVisible();
+      await page.getByRole("checkbox", { name: "Select all on this page" }).click();
+      await expect(later).toBeChecked();
+      await all.getByRole("button", { name: "Select the first 250" }).click();
+      await expect(all.getByRole("status")).toHaveText("The first 250 of 1,412 are ticked.");
+      await expect(bar(page).getByRole("status")).toHaveText("250 selected, the most at once");
+      await expect(later).not.toBeChecked();
     });
 
     test("many places: sorted by name with Undo, one to the top, each in one request", async ({ page, request }, info) => {
@@ -307,6 +372,14 @@ for (const { name: size, ...use } of [
       await page.getByRole("button", { name: "More for Bin 1", exact: true }).click();
       await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
       await expect(page.getByRole("menuitem", { name: "Move to top" })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+
+      // The Undo of a sort goes with the page.
+      await sort.click();
+      await expect(toast(page).filter({ hasText: "Sorted by name" })).toBeVisible();
+      await page.getByRole("link", { name: "My Collection" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "My Collection" })).toBeVisible();
+      await expect(toast(page)).toHaveCount(0);
     });
 
     test("choosing among many places: a search, a new one from it, and the last one used first", async ({ page, request }, info) => {

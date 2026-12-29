@@ -47,6 +47,13 @@ export const addToSelection = (selection: Selection, ids: readonly string[]): Se
 });
 
 /**
+ * The answer to `selectAllOffer`: `ids` are the list's, in its order. Of a list that is longer than one go they are the
+ * selection, since what was ticked further down would take the place of some of "the first 250".
+ */
+export const selectWholeList = (selection: Selection, ids: readonly string[], total: number): Selection =>
+  addToSelection(total > selection.max ? emptySelection(selection.max) : selection, ids);
+
+/**
  * Once a whole page is ticked: the way to the rest of the list (#1134). Null while there is nothing more to tick.
  * `total`: how many the list has, over all its pages.
  */

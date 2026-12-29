@@ -47,9 +47,9 @@ import { useUserFeatures } from "@/lib/use-user-features";
 /** Where the pick UI is shown; sent with every telemetry event. */
 type PickSource = "dashboard" | "polishes" | "looks-pile";
 
-/** A narrowed list to pick from (#1134): what finds its owned polishes, and how it is called. */
+/** A narrowed list to pick from (#1134): what finds its owned polishes (null: it has none), and how it is called. */
 export interface PickList {
-  filters: Omit<PolishFilters, "page" | "pageSize">;
+  filters: Omit<PolishFilters, "page" | "pageSize"> | null;
   scope: PickScope;
 }
 
@@ -399,6 +399,12 @@ export function PickForMeDialog({
   );
 }
 
+/** The ids of a list; of one that is longer than one answer takes, from its pages. */
+async function listAllIds(filters: Omit<PolishFilters, "page" | "pageSize">): Promise<string[]> {
+  const { ids, total } = await listPolishIds(filters);
+  return ids.length >= total ? ids : (await listAllPolishes(filters)).map(({ id }) => id);
+}
+
 /** `onRetry` lets the owner take the focus, since "Try again" goes away when it is used. */
 function OwnedPickLoader({
   source,
@@ -424,10 +430,11 @@ function OwnedPickLoader({
     // The whole collection either way: it says what is rare in it, and what goes with the pick.
     Promise.all([
       listAllPolishes({ status: ["owned"], sortBy: "createdAt", sortOrder: "desc" }),
-      filters ? listPolishIds(filters) : null,
+      filters ? listAllIds(filters) : [],
     ])
-      .then(([rows, found]) => {
-        if (!cancelled) setLoaded({ owned: rows.filter(isOwnedPolish), among: found ? new Set(found.ids) : undefined });
+      .then(([rows, ids]) => {
+        if (cancelled) return;
+        setLoaded({ owned: rows.filter(isOwnedPolish), among: filters === undefined ? undefined : new Set(ids) });
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(loadErrorMessage(err, "Your collection could not be loaded."));

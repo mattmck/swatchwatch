@@ -221,18 +221,26 @@ export function chosenPreset(state: Pick<PolishesListState, "statuses" | "placeF
 
 /**
  * What Pick for me draws from on this list (#1134): the owned polishes the filters leave, and how to call them. Null for
- * the whole collection: with no filter on, and on a list that has nothing owned in it (Wishlist).
+ * the whole collection: All and My Collection with no filter on. `filters: null`: a list of what is not owned (Wishlist,
+ * Destash) has nothing to pick.
  * `placeName`: of the place filter, when it is known.
  */
 export function pickListOf(
   state: PolishesListState,
   placeName: string | null
-): { filters: Omit<PolishFilters, "page" | "pageSize">; scope: PickScope } | null {
+): { filters: Omit<PolishFilters, "page" | "pageSize"> | null; scope: PickScope } | null {
   const search = state.search.trim() !== "";
   const filters = hasActiveFilters({ ...state, search: "", statuses: [], placeFilter: "" });
-  if (!canHoldOwned(state) || !(search || filters || state.placeFilter)) return null;
+  const holdsOwned = canHoldOwned(state);
+  if (holdsOwned && !(search || filters || state.placeFilter)) return null;
   const place = state.placeFilter === NO_PLACE ? null : state.placeFilter ? (placeName ?? "this place") : undefined;
-  return { filters: toApiFilters({ ...state, statuses: ["owned"] }), scope: { place, search, filters } };
+  if (holdsOwned) return { filters: toApiFilters({ ...state, statuses: ["owned"] }), scope: { place, search, filters } };
+  const [status, ...others] = state.statuses;
+  // Several statuses are a list without a name.
+  return {
+    filters: null,
+    scope: others.length === 0 && status !== "owned" ? { status, place, search, filters } : { place, search, filters: true },
+  };
 }
 
 /** Which preset (if any) the status list corresponds to. */

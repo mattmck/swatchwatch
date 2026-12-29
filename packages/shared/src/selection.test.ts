@@ -7,6 +7,7 @@ import {
   isSelectionFull,
   pageSelectionState,
   selectAllOffer,
+  selectWholeList,
   selectedAllText,
   selectionClearedText,
   selectionText,
@@ -76,6 +77,11 @@ describe("the rest of the list (#1134)", () => {
   it("says what is ticked then", () => {
     assert.equal(selectedAllText(140, 140), "All 140 are ticked.");
     assert.equal(selectedAllText(250, 1412), "The first 250 of 1,412 are ticked.");
+  });
+
+  it("ticks exactly the first ones of a list that is longer than one go, whatever page was ticked", () => {
+    assert.deepEqual(selectWholeList(pick(3, "8", "9"), ["1", "2", "3"], 9).ids, ["1", "2", "3"]);
+    assert.deepEqual(selectWholeList(pick(5, "8", "2"), ["1", "2", "3"], 3).ids, ["8", "2", "1", "3"]);
   });
 
   it("ticks them on top of what is ticked, each once, as far as there is room", () => {
