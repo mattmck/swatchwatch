@@ -63,8 +63,9 @@ export function AdminHexSipSection({ shadeId }: { shadeId: string }) {
 
 /**
  * Admin-only provenance hint next to the vendor hex on the polish detail page (#321): shows
- * "manual label" when the vendor hex was promoted from a ground-truth label. User-facing polish
- * responses do not carry the provenance, so it is read from the admin labeling endpoint.
+ * "set by an admin" when the vendor hex was promoted from a ground-truth label or typed in shade review
+ * (#1158). User-facing polish responses do not carry the provenance, so it is read from the admin
+ * labeling endpoint.
  */
 export function AdminVendorHexSourceHint({ shadeId }: { shadeId: string }) {
   return (
@@ -93,9 +94,9 @@ function VendorHexSourceHint({ shadeId }: { shadeId: string }) {
   return (
     <span
       className="rounded bg-muted px-1 py-0.5 text-[9px] font-medium uppercase tracking-wide text-muted-foreground"
-      title="Promoted from an admin ground-truth label; ingestion does not overwrite it"
+      title="Promoted from a label or typed in shade review; ingestion does not overwrite it"
     >
-      manual label
+      set by an admin
     </span>
   );
 }

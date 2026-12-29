@@ -366,6 +366,20 @@ async function fakeQuery(sql, params = []) {
     shade.lastApproveParams = params;
     return rowsResult([{ reviewedAt: "2026-10-17T00:00:00.000Z" }]);
   }
+  // setReviewedVendorHex (lib/vendor-hex.ts); what each column holds is tested against Postgres, inventory-writes.e2e.test.cjs.
+  if (/^SELECT vendor_hex AS "vendorHex"/i.test(text)) {
+    const { vendorHex = null, vendorHexSource = null } = state.shades.get(Number(params[0]));
+    return rowsResult([{ vendorHex, vendorHexSource, vendorHexPrevious: null }]);
+  }
+  if (/^UPDATE shade\s+SET vendor_hex = /i.test(text)) {
+    const checked = /vendor_hex_source = 'manual_label'/.test(text);
+    Object.assign(state.shades.get(Number(params[0])), {
+      vendorHex: checked ? params[1] : null,
+      vendorHexSource: checked ? "manual_label" : null,
+    });
+    return { rows: [], rowCount: 1 };
+  }
+  if (/^INSERT INTO admin_audit_event/i.test(text)) return { rows: [], rowCount: 1 };
   if (/FROM user_inventory_item WHERE shade_id = \$1/i.test(text)) {
     const ids = [...new Set(state.inventory.filter((r) => r.shadeId === Number(params[0])).map((r) => r.userId))];
     return rowsResult(ids.map((id) => ({ userId: String(id) })));
@@ -671,10 +685,28 @@ describe("approve / reject", () => {
     assert.equal(shade.note, "fixed");
     assert.match(shade.lastApproveSql, /shade_name_canonical = \$\d+/);
     assert.match(shade.lastApproveSql, /finishes = \$\d+::text\[\]/);
-    assert.match(shade.lastApproveSql, /vendor_hex = \$\d+/);
     assert.doesNotMatch(shade.lastApproveSql, /brand_id =|collection =|color_name =|name_hex =|\bfinish =/);
-    assert.ok(shade.lastApproveParams.includes("#AABBCC"));
+    assert.deepEqual([shade.vendorHex, shade.vendorHexSource], ["#AABBCC", "manual_label"]);
     assert.equal(outcome.reviewedAt, "2026-10-17T00:00:00.000Z");
+  });
+
+  it("only a color the admin changed counts as checked (#1158)", async () => {
+    const isAudit = (s) => /^INSERT INTO admin_audit_event/i.test(s.sql);
+    // Left out, or sent again as it is: whose color it is stays as it was.
+    for (const [sent, vendorHex] of [[{}, "#C4113C"], [{ vendorHex: "#c4113c" }, "#C4113C"], [{ vendorHex: "#C4113C" }, "c4113c"]]) {
+      resetState();
+      const shade = Object.assign(state.shades.get(OTHER_PENDING), { vendorHex, vendorHexSource: "user" });
+      await approveShade(client, OTHER_PENDING, parseApproveEdits(sent, DEFAULT_FINISH_CATALOG), ADMIN);
+      assert.deepEqual([shade.status, shade.vendorHex, shade.vendorHexSource], ["active", vendorHex, "user"], JSON.stringify(sent));
+      assert.ok(!statements.some(isAudit));
+    }
+    for (const [sent, expected] of [["#123456", ["#123456", "manual_label"]], [null, [null, null]]]) {
+      resetState();
+      const shade = Object.assign(state.shades.get(OTHER_PENDING), { vendorHex: "#C4113C", vendorHexSource: "user" });
+      await approveShade(client, OTHER_PENDING, parseApproveEdits({ vendorHex: sent }, DEFAULT_FINISH_CATALOG), ADMIN);
+      assert.deepEqual([shade.vendorHex, shade.vendorHexSource], expected);
+      assert.equal(statements.filter(isAudit).length, sent ? 1 : 0);
+    }
   });
 
   it("approve refuses (409) a duplicate of an active shade and writes nothing to the shade", async () => {

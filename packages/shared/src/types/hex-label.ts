@@ -23,8 +23,8 @@ import type { ProductCategory, ProductCategorySource } from "../constants/produc
 
 /**
  * Where `shade.vendor_hex` came from (`shade.vendor_hex_source`, #321): `vendor` = vendor/catalog
- * data, `manual_label` = an admin promoted the shade's manual label. Ingestion never overwrites a
- * `manual_label` hex. `user` = picked by the user who made the polish: any vendor color replaces it. Admin-only,
+ * data, `manual_label` = an admin promoted the shade's manual label, or typed the color while approving
+ * the submission (#1158; there is no label then). Ingestion never overwrites a `manual_label` hex. `user` = picked by the user who made the polish: any vendor color replaces it. Admin-only,
  * with one exception: every viewer is told that a color was picked by a user (`Polish.vendorHexPicked`, #1039)
  * or set by an admin (`vendorHexChecked`, #1132), never by whom or when.
  */
@@ -152,7 +152,7 @@ export interface HexLabelQueueItem {
   vendorHexSource: VendorHexSource | null;
   /**
    * The label promoted to `vendorHex` when `vendorHexSource` is `manual_label`; null when none, or
-   * when the promoted label was deleted afterwards (the promoted hex is kept).
+   * when the promoted label was deleted afterwards (the promoted hex is kept) or the color was typed in review.
    */
   promotedLabelId: string | null;
   /** Vendor hex a promotion replaced (restored by Undo); null when not promoted or there was none. */

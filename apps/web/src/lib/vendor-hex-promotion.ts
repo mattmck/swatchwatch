@@ -5,11 +5,12 @@ import { isThermal, type ExtraColor, type HexLabelPromoteResponse, type HexLabel
  *
  * - `none`: no saved label, or it is flagged unreliable / has no hex. Nothing to promote.
  * - `available`: a saved, approved label that is not promoted.
- * - `promoted`: `vendor_hex` is this label's hex.
- * - `stale`: this label is promoted, but it was re-saved with another hex or another second color
- *   since (promote again to update both).
- * - `orphaned`: `vendor_hex` is a promoted manual label whose label row was deleted (or another
- *   label); only Undo is offered.
+ * - `promoted`: an admin set `vendor_hex`, and it is what the saved label says, whether it came from that
+ *   label or was typed in shade review (#1158). There is nothing to promote, only Undo.
+ * - `stale`: an admin set `vendor_hex`, and the saved label says another hex or another second color.
+ *   Promote updates both.
+ * - `orphaned`: an admin set `vendor_hex` and there is no label to promote: its label was deleted, or the
+ *   color was typed in shade review (#1158). Only Undo is offered.
  */
 export type VendorHexPromotionState =
   | { kind: "none" }
@@ -24,13 +25,11 @@ export function vendorHexPromotionState(item: HexLabelQueueItem): VendorHexPromo
 
   if (item.vendorHexSource === "manual_label") {
     const previous = item.vendorHexPrevious;
-    if (label && item.promotedLabelId === label.trainingSampleId) {
-      const second = promotedSecondColor(item);
-      const isShown = !second || (second.hex === item.extraColor?.hex && second.role === item.extraColor.role);
-      if (promotable && promotable.hex === item.vendorHex && isShown) return { kind: "promoted", ...promotable, previous };
-      if (promotable) return { kind: "stale", ...promotable, promotedHex: item.vendorHex, previous };
-    }
-    return { kind: "orphaned", promotedHex: item.vendorHex, previous };
+    if (!promotable) return { kind: "orphaned", promotedHex: item.vendorHex, previous };
+    const second = promotedSecondColor(item);
+    const isShown = !second || (second.hex === item.extraColor?.hex && second.role === item.extraColor.role);
+    if (promotable.hex === item.vendorHex && isShown) return { kind: "promoted", ...promotable, previous };
+    return { kind: "stale", ...promotable, promotedHex: item.vendorHex, previous };
   }
   return promotable ? { kind: "available", ...promotable } : { kind: "none" };
 }
