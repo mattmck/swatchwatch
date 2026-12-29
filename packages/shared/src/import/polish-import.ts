@@ -4,7 +4,7 @@
  * the API re-runs all of it on the uploaded text (it never trusts client-parsed rows).
  */
 import { POLISH_STATUSES, type PolishStatus } from "../types/inventory";
-import { parsePriceInput, PRICE_FORMAT_ERROR } from "../money/typed-price";
+import { currencyOfSign, parsePriceInput, PRICE_FORMAT_ERROR } from "../money/typed-price";
 import { POLISH_CSV_COLUMNS } from "../types/collection-export";
 import type { PolishImportRowValues } from "../types/polish-import";
 
@@ -312,59 +312,16 @@ export function parseImportQuantity(value: string): { value?: number; error?: st
   return { value: Number(match[1]) };
 }
 
-const LETTER_CODE = /^[A-Za-z]{3}$/;
-const WHITESPACE = /\s/;
-
 /**
- * A leading (`USD 9.99`) or trailing (`9.99 usd`) 3-letter currency code plus the whitespace
- * between it and the amount. Index loops instead of a `\s*`-wrapped regex keep it linear on
- * user-supplied cells (CodeQL js/polynomial-redos).
- */
-function findCurrencyCode(text: string): { code: string; match: string } | undefined {
-  const head = text.slice(0, 3);
-  if (LETTER_CODE.test(head)) {
-    let end = 3;
-    while (end < text.length && WHITESPACE.test(text.charAt(end))) end++;
-    return { code: head, match: text.slice(0, end) };
-  }
-  const tail = text.slice(-3);
-  if (text.length >= 3 && LETTER_CODE.test(tail)) {
-    let start = text.length - 3;
-    while (start > 0 && WHITESPACE.test(text.charAt(start - 1))) start--;
-    return { code: tail, match: text.slice(start) };
-  }
-  return undefined;
-}
-
-const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = { "€": "EUR", "£": "GBP", "¥": "JPY", "₩": "KRW", "₹": "INR" };
-
-/**
- * Price with optional currency symbol or code (`$12.50`, `12,50 €`, `USD 9.99`, `1,234.50`). The number is
- * read as in the forms (`parsePriceInput`): a price this refuses is a warning on its row, not a guess.
- * `$` is not mapped to a currency (USD, CAD, AUD, … all use it).
+ * A price cell, read exactly as the forms read a typed price (`parsePriceInput`), its currency included. A price
+ * that refuses is a warning on its row, not a guess.
  */
 export function parseImportPrice(value: string): { value?: number; currency?: string; error?: string } {
-  let text = cleanImportText(value);
-  if (!text) return {};
-  let currency: string | undefined;
-  const code = findCurrencyCode(text);
-  if (code) {
-    currency = code.code.toUpperCase();
-    text = text.replace(code.match, "").trim();
-  }
-  for (const [symbol, iso] of Object.entries(CURRENCY_SYMBOLS)) {
-    if (text.includes(symbol)) {
-      currency = currency ?? iso;
-      text = text.replace(symbol, "").trim();
-    }
-  }
-  text = text.replace(/^\$|\$$/g, "").replace(/\s+/g, "");
-  const problem = (what: string) => ({ error: `price "${cleanImportText(value)}"${what}` });
-  if (!/^[\d.,]+$/.test(text)) return problem(" is not a number");
+  const text = cleanImportText(value);
   const parsed = parsePriceInput(text);
-  if (parsed.ok) return parsed.value === null ? {} : { value: parsed.value, currency };
-  if (parsed.error === PRICE_FORMAT_ERROR) return problem(" is not a number");
-  return problem(`: ${parsed.error.charAt(0).toLowerCase()}${parsed.error.slice(1)}`);
+  if (parsed.ok) return parsed.value === null ? {} : { value: parsed.value, currency: parsed.currency ?? undefined };
+  if (parsed.error === PRICE_FORMAT_ERROR) return { error: `price "${text}" is not a number` };
+  return { error: `price "${text}": ${parsed.error.charAt(0).toLowerCase()}${parsed.error.slice(1)}` };
 }
 
 /** Three-letter ISO 4217 code, or a currency symbol. Blank → undefined. */
@@ -372,7 +329,8 @@ export function parseImportCurrency(value: string): { value?: string; error?: st
   const text = cleanImportText(value);
   if (!text) return {};
   if (/^[A-Za-z]{3}$/.test(text)) return { value: text.toUpperCase() };
-  if (CURRENCY_SYMBOLS[text]) return { value: CURRENCY_SYMBOLS[text] };
+  const sign = currencyOfSign(text);
+  if (sign) return { value: sign };
   return { error: `currency "${text}" is not a 3-letter code (e.g. USD)` };
 }
 
