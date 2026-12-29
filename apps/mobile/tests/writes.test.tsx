@@ -670,7 +670,7 @@ describe("Undo of a status button (#1142)", () => {
       assert.deepEqual(place(server.now()), [...place(before).slice(0, 3), "two coats", 5]);
       assert.equal(undoSent(screen), sent);
       assert.match(screen.text(), says);
-      assert.equal(screen.button(UNDO), undefined, "once");
+      assert.equal(screen.button(UNDO) === undefined, true, "once");
       await unmount();
     }
   });
@@ -688,7 +688,7 @@ describe("Undo of a status button (#1142)", () => {
     await screen.type("Notes", "two coats");
     await screen.press("Save");
     assert.match(screen.text(), /Details saved\./);
-    assert.equal(screen.button(UNDO), undefined);
+    assert.equal(screen.button(UNDO) === undefined, true);
   });
 
   it("Remove from wishlist: back on it, whether it went to where it was before or off every list", async () => {

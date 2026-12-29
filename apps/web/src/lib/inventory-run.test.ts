@@ -443,6 +443,9 @@ describe("the summary", () => {
     const undone = reduce({ ...EMPTY_SHELF, entries: [auto("a")] }, { type: "auto_undone", key: "capture:a" });
     const back = reduce(undone, { type: "acted", key: "capture:a", acted: "added", quantity: 1 });
     assert.equal(runSummaryText(runSummary(back.entries, "r1")), "0 added, 1 added by hand");
+    // The same from its card.
+    const saved = reduce(undone, { type: "verdict_updated", key: "capture:a", entry: { ...undone.entries[0], acted: "added" } });
+    assert.equal(runSummaryText(runSummary(saved.entries, "r1")), "0 added, 1 added by hand");
   });
 });
 

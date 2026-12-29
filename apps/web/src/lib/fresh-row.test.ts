@@ -493,6 +493,16 @@ describe("saveEditedStatus, for the edit form", () => {
     }
   });
 
+  it("lost on the way, and moved to the same status elsewhere with another count: not taken for the lost one", async () => {
+    let row = polish({ status: "owned", quantity: 4 });
+    const down = { getPolish: async () => row, updatePolish: async () => Promise.reject(new TypeError("Failed to fetch")) };
+    const lost = {};
+    await assert.rejects(saveEditedStatus("7", edit, lost, down));
+    row = polish({ status: "destash", quantity: 6 });
+    const { before } = await saveEditedStatus("7", edit, lost, server(row).api);
+    assert.equal(before, row, "nothing was moved by this save, so there is nothing to undo");
+  });
+
   it("a polish that was on no list has no Undo: it would take what was just typed", async () => {
     const { api } = server(LISTED);
     assert.equal((await saveEditedStatus("7", edit, {}, api)).canUndo, false);

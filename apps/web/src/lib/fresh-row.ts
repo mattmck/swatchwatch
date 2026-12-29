@@ -160,7 +160,9 @@ export function saveEditedStatus(
       },
       keepsChanging: (now) => new PolishChangedError(now),
     });
-    const from = lost.before && before.status === body.status ? lost.before : before;
+    // The lost one arrived: the polish has the status and the count that it sent. Another count is somebody else's.
+    const hadArrived = before.status === body.status && (body.quantity === undefined || before.quantity === body.quantity);
+    const from = lost.before && hadArrived ? lost.before : before;
     // The Undo of an add takes the polish off the list, and here with what was just typed on it.
     return { before: from, polish, canUndo: Boolean(from.status) };
   });
