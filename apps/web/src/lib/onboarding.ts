@@ -60,7 +60,7 @@ export function shouldFocusSearch(params: Pick<URLSearchParams, "get">): boolean
 }
 
 /** Which `/polishes` empty state fits the current filters. */
-export type PolishesEmptyStateKind = "collection" | "wishlist" | "status" | "filtered" | "place" | "catalog";
+export type PolishesEmptyStateKind = "collection" | "wishlist" | "status" | "filtered" | "place" | "place-gone" | "catalog";
 
 export function polishesEmptyStateKind(
   state: Pick<PolishesListState, "search" | "statuses" | "untried" | "toneFilter" | "finishFilter" | "familyFilter"> &

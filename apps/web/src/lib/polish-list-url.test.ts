@@ -5,6 +5,7 @@ import {
   DEFAULT_LIST_STATE,
   buildPolishesListQueryString,
   canFilterByPlace,
+  chosenPreset,
   clampPageAfterLoad,
   hasActiveFilters,
   canHoldOwned,
@@ -13,6 +14,7 @@ import {
   normalizeStatuses,
   parsePolishesListState,
   parseStatusesParam,
+  pickListOf,
   sameFilters,
   statusFilterSummary,
   statusPresetFor,
@@ -295,5 +297,41 @@ describe("countActiveFilters", () => {
       countActiveFilters({ ...DEFAULT_LIST_STATE, toneFilter: "warm", familyFilter: "red,pink", categoryFilter: "topper" }),
       3
     );
+  });
+});
+
+describe("chosenPreset", () => {
+  const chosen = (statuses: PolishStatus[], placeFilter = "") => chosenPreset({ statuses, placeFilter });
+  it("marks All for everything a place has, and nothing for the same statuses without one", () => {
+    assert.equal(chosen(["owned", "destash"], "31"), "all");
+    assert.equal(chosen(["owned", "destash"], "none"), "all");
+    assert.equal(chosen([], "31"), "all");
+    assert.equal(chosen(["owned"], "31"), "collection");
+    assert.equal(chosen(["destash"], "31"), "custom");
+    assert.equal(chosen(["owned", "destash"]), "custom");
+    assert.equal(countActiveFilters({ ...DEFAULT_LIST_STATE, statuses: ["owned", "destash"], placeFilter: "31" }), 1);
+  });
+});
+
+describe("pickListOf", () => {
+  const list = (over: Partial<typeof DEFAULT_LIST_STATE>) => ({ ...DEFAULT_LIST_STATE, statuses: ["owned"] as PolishStatus[], ...over });
+
+  it("is the whole collection without a filter, and where nothing owned is listed", () => {
+    assert.equal(pickListOf(list({}), null), null);
+    assert.equal(pickListOf(list({ statuses: [] }), null), null);
+    assert.equal(pickListOf(list({ search: "  " }), null), null);
+    assert.equal(pickListOf(list({ statuses: ["wishlist"], search: "red" }), null), null);
+  });
+
+  it("asks for the owned polishes that fit every filter, and names them", () => {
+    assert.deepEqual(pickListOf(list({ statuses: ["owned", "destash"], placeFilter: "31" }), "Bin 1"), {
+      filters: { search: undefined, finish: undefined, status: ["owned"], untried: undefined, sortBy: "name", sortOrder: "asc", place: "31" },
+      scope: { place: "Bin 1", search: false, filters: false },
+    });
+    const { filters, scope } = pickListOf(list({ search: " opi ", familyFilter: "red", untried: true }), null)!;
+    assert.deepEqual([filters.search, filters.families, filters.untried], ["opi", ["red"], true]);
+    assert.deepEqual(scope, { place: undefined, search: true, filters: true });
+    assert.equal(pickListOf(list({ placeFilter: "none" }), "No place")!.scope.place, null);
+    assert.equal(pickListOf(list({ placeFilter: "31" }), null)!.scope.place, "this place");
   });
 });

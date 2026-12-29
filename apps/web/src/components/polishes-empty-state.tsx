@@ -1,7 +1,8 @@
 "use client";
 
-import { Archive, Droplets, Heart, Package, SearchX } from "lucide-react";
+import { Archive, Droplets, Heart, Package, PackageX, SearchX } from "lucide-react";
 import { allElsewhereMessage, type PlacedElsewhere } from "swatchwatch-shared";
+import { PLACES_HREF } from "@/lib/app-nav";
 import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import { AddPolishMenu } from "@/components/add-polish-menu";
 import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
@@ -103,6 +104,17 @@ export function PolishesEmptyState({
           description="In My Collection, tap Select, tick the polishes and move them here."
           actionLabel="Show my collection"
           onAction={onClearFilters}
+        />
+      );
+    case "place-gone":
+      return (
+        <EmptyState
+          icon={PackageX}
+          title="This place is not there any more"
+          description="It may have been deleted. The polishes that lived there are still in your collection."
+          actionLabel="Show my collection"
+          onAction={onClearFilters}
+          secondaryAction={{ label: "See your places", href: PLACES_HREF }}
         />
       );
     case "filtered":

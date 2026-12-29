@@ -17,6 +17,7 @@ import { accountProfileStore } from "@/lib/account-profile-store";
 import { deleteAccount } from "@/lib/api";
 import { signingOut } from "@/lib/signing-out";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
+import { useUserFeatures } from "@/lib/use-user-features";
 
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
 
@@ -52,6 +53,7 @@ function AccountView({
 }) {
   const [confirming, setConfirming] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  const { storagePlaces } = useUserFeatures();
 
   if (deleted) {
     return (
@@ -97,8 +99,8 @@ function AccountView({
         <CardHeader>
           <CardTitle>Delete account</CardTitle>
           <CardDescription>
-            Permanently deletes your collection, wishlist, mani log, photos, saved looks and shared links. It
-            cannot be undone.
+            Permanently deletes your collection, wishlist, {storagePlaces && "the places you keep them in, "}mani log, photos,
+            saved looks and shared links. It cannot be undone.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
