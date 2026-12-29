@@ -240,13 +240,30 @@ the PR what changes for those callers.
 
 ## 7. For the owner
 
-**Where the track stands (2026-12-29).** The track has met its stop rule: the sixth audit found
-nothing worth another round of lanes, and its small findings are merged (#1153). Nothing is
-running. `dev-future` is at `61278d33` and holds all of `dev` up to `f1db27c1`. What is left is
-in this list, and it is yours: the decisions below, the join (see `docs/dev-future-join-plan.md`),
-and the follow-up issues named in the last pass record. The record is "Pass 6" in section 10.
+**Where the track stands (2026-12-29, after pass 7).** The track met its stop rule in pass 6: the
+sixth audit found nothing worth another round of lanes. Since then the owner answered six of the
+questions in this list, and pass 7 built the answers (#1160, #1163, #1162). Nothing is running.
+What is left is in this list, and it is yours: the decisions still open below, the join (see
+`docs/dev-future-join-plan.md`), and the follow-up issues named in the pass records. The records
+are "Pass 6" and "Pass 7" in section 10.
 
-**Waiting on the owner (written 2026-12-28, evening): three questions, first in this list**
+**Answered on 2026-12-29 (relayed by the parent session from the owner's question cards)**
+
+- Force flags: "i don't think they should exist", then "yes" to removing them on `dev-future`.
+  Done, #1160. Not answered: a new name for the Settings tab's "Features" card, which sits next to
+  the Features tab.
+- `BARCODE_PROMOTION_MIN_USERS` on the Settings tab: "Yes, add it". Done, #1163. It starts at 0.
+  Sharing learned codes itself (row 36) is **not** approved by this.
+- The privacy sentence and "the places you keep them in": "Approve both". Done, #1162.
+- Who gets `storagePlaces`: "Admins". **Yours to set** on the Features tab; nobody set it for you.
+- The words "checked by SwatchWatch" / "Checked color": "Keep them". Nothing changed.
+- A color typed in shade review counts as checked: "Yes, count as checked". Done, #1162.
+- Skipped, so unchanged: whether `retirement` or `dearly-departed` show as collections.
+- **Not granted until typed in the coordinator's session:** the install-retry PR against `dev`
+  and porting CI download caching to `dev`. The relay reports a yes on both cards; a relayed yes
+  does not open a PR against `dev`.
+
+**Waiting on the owner (written 2026-12-28, evening): one question left of three**
 
 1. **The install retry on `dev`.** The CI split on `dev` (#1098) retries the Azure Functions Core
    Tools install up to three times. The first time a retry was needed (on this line, during
@@ -254,13 +271,10 @@ and the follow-up issues named in the last pass record. The record is "Pass 6" i
    counts only when `func --version` works; **`dev` still has the old lines.** The fix is a few
    workflow lines, but it is a PR against `dev`, which needs the owner's word in the coordinator's
    session.
-2. **Force flags and the Settings tab.** `dev`'s Settings tab (#1093) lists every flag that is an
-   app setting. This line's per-feature overrides (`FEATURE_*_ENABLED`) are left off it, because a
-   feature is switched on the Features tab and a second switch for the same thing would confuse
-   (the test that lists the settings excludes them, with that reason). Okay, or put them on the
-   Settings tab too? Its card is also called "Features", next to the Features tab: a new name for
-   one of them may help.
-3. **`BARCODE_PROMOTION_MIN_USERS` on the Settings tab?** Today it needs a deploy to change.
+2. ~~Force flags and the Settings tab.~~ Answered: the force flags were removed (#1160). Still
+   open, and small: the Settings tab's card is called "Features", next to the Features tab; a new
+   name for one of them may help.
+3. ~~`BARCODE_PROMOTION_MIN_USERS` on the Settings tab?~~ Answered yes; built in #1163.
 
 **A key to rotate (2026-12-29).** A lane printed `packages/functions/local.settings.json` while
 checking its setup and its masking missed one line: the real `AZURE_OPENAI_KEY` is in that agent's
@@ -269,24 +283,25 @@ it is yours. Every brief since says: never print that file or any `.env` file, m
 
 **Also for the owner, from pass 5 (2026-12-29)**
 
-- **The words for a color an admin picked:** "checked by SwatchWatch" and "Checked color" (#1140).
-  One line to change: `checked` in `COLOR_SOURCE_WORDS`, `packages/shared/src/color/color-source.ts`.
-- **A color typed in shade review** (not picked in the labeler) is stored as the brand's and still
-  reads "from the brand". Should it count as checked too?
+- ~~The words for a color an admin picked.~~ Answered: keep "checked by SwatchWatch" and
+  "Checked color".
+- ~~A color typed in shade review.~~ Answered: it counts as checked; built in #1162.
 - **Hidden as shop lists:** `all-products`, `everything`, `retirement`, `dearly-departed`,
   `best-seller`, `soon-retiring`, `nail-tool`, and a collection named exactly like a finish. Say if
   `retirement` or `dearly-departed` should show as collections (one word each in `SHOP_LISTS`). A
   real collection stored as a handle still shows as stored ("danse-macabre").
-- **Account deletion's text** does not list the places; same decision as the privacy sentence. The
-  places lane (#1134) proposes "the places you keep them in".
+- ~~Account deletion's text.~~ Answered: "the places you keep them in" is approved. It was
+  already in the shared list (#1153), shown while `storagePlaces` is on for the person. The privacy
+  page's own "Deleting your account" sentence still does not name the places: incomplete, not
+  false, and the approved words did not cover it.
 
 **Also for the owner, from storage places (#1117, 2026-12-29)**
 
-- **A sentence for the privacy page**, before the `storagePlaces` flag goes on for anyone but
-  admins: "The names of the places where you keep your polishes, and which polish is where."
-  The page is yours to approve; the feature stores exactly that.
-- **Who gets `storagePlaces`.** It is off. "Admins" lets you try one real bin first; the design
-  asks for one real pile and one real bin with Angela before it is called done.
+- ~~A sentence for the privacy page.~~ Approved and on the page (#1162): "We also store the names
+  of the places where you keep your polishes, and which polish is where."
+- **Who gets `storagePlaces`.** Answered "Admins"; it is still off until you set it on the
+  Features tab. The design asks for one real pile and one real bin with Angela before it is
+  called done.
 - **Caching CI downloads on `dev`.** `dev` has no run on push, so the cache this line uses
   (#1121) would never be saved there. Porting it means a push run on `dev`: your decision, and a
   PR against `dev`.
@@ -441,8 +456,9 @@ its PR; say so to change one)
 - Trend-aware Looks: nothing for the default. Yours if wanted: applying for the Google Trends API
   alpha; whether the app may name Pantone's color of the year; reading each season's palette PR.
 - Voice: on-device speech or Azure Speech (paid); the design is written (row 38).
-- Barcode data: affiliate feed accounts, store permission. Sharing learned codes: the GitHub variable
-  `BARCODE_PROMOTION_MIN_USERS` in `dev` and `prod`, then an apply (row 36).
+- Barcode data: affiliate feed accounts, store permission. Sharing learned codes (row 36): the
+  number is on the admin Settings tab since #1163 and starts at 0; the privacy page's text comes
+  first. Keep the deployed value (GitHub variable) at 0.
 - New brand sources: sending permission emails, recording an OK, enabling a source.
 - Inventory mode: turning its flag on anywhere; raising `CAPTURE_FRAMES_PER_HOUR` for a bin run.
 - Share tokens in logs: one Application Insights record needs reading.
@@ -1093,3 +1109,56 @@ read photos 14 times and each was refused locally, so nothing was sent or paid.
 so. This pass is that one: its audit's verdict was "not worth another round", and what it did
 find is merged. The track stops here. Nothing is parked beyond section 7 and the list above. The
 coordinator's two test databases are dropped and its lanes' worktrees removed.
+
+### Pass 7 (2026-12-29): the owner's answers, built
+
+After the stop, the owner answered six questions from section 7 (relayed by the parent session;
+the answers are listed at the top of section 7). Three small lanes built them. `dev-future` is at
+`368a8ee6`.
+
+| PR | Issue | What |
+|---|---|---|
+| #1160 | #1157 | The ten `FEATURE_*_ENABLED` force flags are gone, with `forcedOn` in the admin API, the shared type and the Features tab text. A feature is decided by its `feature_flag` row alone; a table that cannot be read means off for everyone, admins included. |
+| #1163 | #1159 | `BARCODE_PROMOTION_MIN_USERS` is a row on the Settings tab: 0 (off), or 2 to 1000; 1 is refused. A damaged stored value counts as 0 for this setting. The share action reads the stored value itself inside its transaction, so an instance that has not loaded the overrides cannot share while an admin has it off. No migration. |
+| #1162 | #1158 | The privacy page names the places. A color an admin types while approving a submitted shade is stored as checked (`manual_label`, no label, audit row, Undo gives the submitter's color back); the same color in any spelling, or no color, leaves its source alone. The labeler offers Promote over a typed color only when the label says something else. No migration. |
+
+**Verified, and how**
+
+- CI green on each merged head, including API E2E and the browser shards.
+- An independent code review (read-only) on each PR. #1160: two doc nits, fixed in this record's
+  PR. #1163: sharing on an instance without loaded overrides, and the change record of a damaged
+  value; both fixed before merge. #1162: Undo could leave a thermal's second color behind after
+  typed → two-color label promoted → label deleted; fixed before merge with a Postgres test.
+- The coordinator's own runs, on its own host (port 7210) and database, since dropped:
+  - #1160: the built evaluator with two old force variables set to `true`: everything off with the
+    table unreadable or empty; a feature on only from its row.
+  - #1163 over HTTP, deployed value 3: 401 signed out, 403 for a user; 1, 1.5, -2, 1001 and "abc"
+    refused; 0 and 5 saved; with the stored row set to 0, then damaged, directly in the database
+    while the host had 5 loaded, sharing answered `promotion_off`; the change record showed who
+    and the value that was in force.
+  - #1162 over HTTP: a user cannot approve (403; 401 signed out); a typed color became
+    `manual_label` with the submitter's color kept as previous and the admin recorded; the same
+    color without `#` in lower case, and no color, left `user`; an active shade answered 409; the
+    owner's polish read `vendorHexChecked: true`; Undo gave the submitter's color back as theirs.
+
+**Not verified**
+
+- The coordinator did not open the Settings, Barcodes, Features or Hex Labeling tabs or the privacy
+  page in a browser this pass; that rests on the lanes' screenshots (#1163 at 375 px and desktop)
+  and CI's browser tests. The labeler's new "same color" state has a unit test and no screenshot.
+- Two real Function instances picking up a settings change; ingestion over a typed color through
+  a real job (covered by the Postgres test only); the Expo app, a real phone, Safari, Firefox.
+
+**Left open**
+
+- Earlier typed colors: no record says which approvals changed a color, so there is no backfill.
+  After the join, migration `20261228030000000` marks most of them as picked by a user; an admin
+  can set such a color again in Hex Labeling.
+- A name hex typed in review still reads "guessed from the name"; only the vendor hex counts as
+  checked.
+- If the deployed `BARCODE_PROMOTION_MIN_USERS` is ever above 0, listing candidates on an instance
+  that has not loaded an override of 0 can still show them for a few seconds; sharing is refused.
+- The Settings card name, `retirement` / `dearly-departed`, and the two `dev` PRs (above).
+- `dev` gained two commits during this pass (#1161, #1164); the next merge of `origin/dev` is
+  recorded separately.
+
