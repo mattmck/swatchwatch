@@ -16,13 +16,17 @@ import {
 } from "swatchwatch-shared";
 import { SIGNED_OUT, type ChangePolish } from "./polish-write";
 import { outdatedMessage } from "./status-change";
+import type { StatusMove } from "./status-undo";
 
 export { removalText } from "swatchwatch-shared";
 
 export type OffWishlist =
   | { kind: "cancelled" }
-  /** Off the wishlist: on no list now, or back where it was; `message` says which. */
-  | { kind: "off"; polish: Polish; message: string }
+  /**
+   * Off the wishlist: on no list now, or back where it was; `message` says which. `move` is for the Undo; none when
+   * the user was asked, because what was deleted then does not come back, nor when it was off already.
+   */
+  | { kind: "off"; polish: Polish; message: string; move: StatusMove | null }
   /** It was not on the wishlist any more, so nothing was sent. */
   | { kind: "outdated"; polish: Polish; message: string };
 
@@ -50,7 +54,7 @@ export function createOffWishlist(api: { changePolish: ChangePolish; session: ()
     for (;;) {
       const sent: { polish?: Polish } = {};
       try {
-        const { polish, wrote } = await api.changePolish(id, (now) => {
+        const { polish, wrote, before } = await api.changePolish(id, (now) => {
           if (now.status !== "wishlist") return { kind: "nothing" };
           sent.polish = now;
           // A yes was about the polish as it was then, so it is sent only with that as the condition. Changed since,
@@ -60,7 +64,7 @@ export function createOffWishlist(api: { changePolish: ChangePolish; session: ()
         const wentThroughBefore = unanswered.get(id)?.() ?? false;
         unanswered.delete(id);
         return wrote || wentThroughBefore || !polish.status
-          ? { kind: "off", polish, message: offWishlistMessage(polish) }
+          ? { kind: "off", polish, message: offWishlistMessage(polish), move: wrote && !agreed ? { before, now: polish, offWishlist: true } : null }
           : { kind: "outdated", polish, message: outdatedMessage(polish) };
       } catch (error) {
         if (outcomeUnknown(error) && sent.polish && sameSession()) unanswered.set(id, sameSession);

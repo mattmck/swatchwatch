@@ -77,6 +77,22 @@ describe("changePolish", () => {
     assert.equal((await change("7", () => ({ kind: "off-wishlist", confirmed: false }))).polish.status, null);
   });
 
+  it("takes a polish off every list, with nothing of it left, and only while it is as it was read", async () => {
+    const remove = () => ({ kind: "remove" }) as const;
+    const { change, sent } = collection("owned", 1);
+    const { polish, before } = await change("7", remove);
+    assert.deepEqual([polish.status, polish.quantity, before.status, before.quantity], [null, 0, "owned", 1]);
+    assert.deepEqual(sent, [{ expected: { status: "owned", quantity: 1, updatedAt: "v0" } }]);
+    const changed = collection("owned", 1, { meanwhile: [{ quantity: 2 }] });
+    const result = await changed.change("7", (now) => (now.quantity === 1 ? remove() : { kind: "nothing" }));
+    assert.deepEqual([result.wrote, result.polish.quantity, changed.store.status], [false, 2, "owned"]);
+  });
+
+  it("a plain removal whose answer was lost is looked up", async () => {
+    const { change } = collection("owned", 1, { write: lost });
+    assert.equal((await change("7", () => ({ kind: "remove" }))).polish.status, null);
+  });
+
   /** The request never got there; another device rated the polish meanwhile. */
   const unsent = (change: Partial<Polish>, now: Partial<Polish> = {}) => {
     const row = { id: "7", name: "Coral", brand: "B", status: "owned", quantity: 2, updatedAt: "v0", ...now } as Polish;

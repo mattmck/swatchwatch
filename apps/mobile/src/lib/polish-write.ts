@@ -35,6 +35,8 @@ export type PolishPlan =
   | { kind: "write"; patch: PolishUpdateRequest; landed?: (now: Polish) => boolean }
   /** The ♡ off; what becomes of the polish is the API's to say. `confirmed`: the user was told what goes with it. */
   | { kind: "off-wishlist"; confirmed: boolean }
+  /** Off every list, for the Undo of an add. The API refuses it (`polish_has_details`) when something of the user's own is on it. */
+  | { kind: "remove" }
   /** Nothing to send. */
   | { kind: "nothing" };
 
@@ -43,6 +45,8 @@ type SentPlan = Exclude<PolishPlan, { kind: "nothing" }>;
 export interface PolishWrite {
   /** The polish as it is now. */
   polish: Polish;
+  /** The polish as it was read, right before the write that went through: what an Undo puts back. */
+  before: Polish;
   /** Something was sent, and it went through. */
   wrote: boolean;
 }
@@ -72,18 +76,33 @@ export class CountChangedError extends Error {
 
 /** The plan went through, although no answer said so. */
 function wasWritten(plan: SentPlan, before: Polish, after: Polish): boolean {
-  if (plan.kind === "off-wishlist") return hasLanded(plan, before, after);
+  if (plan.kind !== "write") return hasLanded(plan, before, after);
   if (plan.landed) return !isPolishUnchanged(before, after) && plan.landed(after);
   return hasLanded({ kind: "update", patch: plan.patch }, before, after);
 }
+
+/** A polish that was taken off every list: the row is gone, and what it held with it. */
+const onNoList = (polish: Polish): Polish => ({
+  ...polish,
+  status: null,
+  quantity: 0,
+  triedAt: null,
+  isUntried: false,
+  inventoryItemId: undefined,
+  storagePlace: null,
+});
 
 export function createPolishWrites(api: PolishWriteApi): ChangePolish {
   const inTurn = createTurns();
 
   async function send(id: string, plan: SentPlan, now: Polish, expected: PolishExpectation): Promise<Polish> {
     if (plan.kind === "write") return api.write(id, { ...plan.patch, expected });
+    if (plan.kind === "remove") {
+      await api.remove(id, { expected });
+      return onNoList(now);
+    }
     const answer = await api.remove(id, { offWishlist: true, ...(plan.confirmed ? { confirmed: true } : {}), expected });
-    return answer.polish ?? { ...now, status: null };
+    return answer.polish ?? onNoList(now);
   }
 
   /** Rejects when the polish could not be read (nothing was sent) or the write failed. */

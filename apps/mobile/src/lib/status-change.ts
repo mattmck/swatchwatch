@@ -7,11 +7,12 @@ import type { Polish, PolishStatus } from "swatchwatch-shared";
 import type { AddGuardChoice } from "./add-guard";
 import { CountChangedError, SIGNED_OUT, type ChangePolish, type PolishWrite } from "./polish-write";
 import { statusChangePatch } from "./status";
+import type { StatusMove } from "./status-undo";
 
 export type StatusChange =
   | { kind: "cancelled" }
-  /** The polish is where the user wanted it, by this write or already before it. */
-  | { kind: "done"; polish: Polish }
+  /** The polish is where the user wanted it, by this write (`move`, for its Undo) or already before it. */
+  | { kind: "done"; polish: Polish; move: StatusMove | null }
   /** It was something else than the row said, so nothing was sent; or its bottles changed while an answer was lost. */
   | { kind: "outdated"; polish: Polish; message: string };
 
@@ -75,9 +76,9 @@ export function createStatusChange(changePolish: ChangePolish, session: () => ()
       if (error instanceof CountChangedError) return { kind: "outdated", polish: error.current, message: error.message };
       throw error;
     }
-    const { polish, wrote } = written;
+    const { polish, wrote, before } = written;
     if (!wrote && statusOf(polish) !== to) return { kind: "outdated", polish, message: outdatedMessage(polish) };
-    return { kind: "done", polish: keepShownExtras(polish, shown) };
+    return { kind: "done", polish: keepShownExtras(polish, shown), move: wrote ? { before, now: polish } : null };
   };
 }
 
