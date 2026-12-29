@@ -115,7 +115,9 @@ export function PileStrip({ pile, rest, canUseRest, onRestChange, onRemove, onCl
         )}
       </div>
       {canUseRest && rest && (
-        <p className="text-sm text-muted-foreground">Each look has a polish from your pile. The rest of your collection fills it in.</p>
+        <p className="text-sm text-muted-foreground">
+          Each look is made around a polish from your pile and filled in from the rest of your collection. A swap of yours can change that.
+        </p>
       )}
     </section>
   );

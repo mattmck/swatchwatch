@@ -271,6 +271,48 @@ for (const { name: size, phone, ...use } of [
       await expect(inStrip(page)).toHaveCount(1);
     });
 
+    test("changes made faster than the page follows all count", async ({ page }) => {
+      /** Presses these in the strip in one go, before the address has changed. */
+      const pressAll = (...labels: string[]) =>
+        page.evaluate((wanted) => {
+          const buttons = [...document.querySelectorAll<HTMLButtonElement>("[data-testid=pile-strip] button")];
+          for (const label of wanted) buttons.find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").includes(label))!.click();
+        }, labels);
+      const pileNow = () => new URL(page.url()).searchParams.get("pile");
+      const open = async () => {
+        await page.goto(pileUrl("Pilewine", "Pilelime", "Pileberry", "Pilenight"));
+        await expect(inStrip(page)).toHaveCount(4);
+      };
+      await open();
+      await pressAll("Pilewine", "Pilelime");
+      await expect(inStrip(page)).toHaveText([/^Pileberry/, /^Pilenight/]);
+      expect(pileNow()).toBe([ids[at("Pileberry")], ids[at("Pilenight")]].join(","));
+
+      // Twice the same one is one change, and one Back.
+      await open();
+      await pressAll("Pilewine", "Pilewine");
+      await expect(inStrip(page)).toHaveCount(3);
+      await page.goBack();
+      await expect(inStrip(page)).toHaveCount(4);
+
+      await pressAll("Pilewine", "Pilelime", "Pileberry");
+      await expect(page.getByText("A pile needs at least 2 polishes")).toBeVisible();
+      expect(pileNow()).toBe(ids[at("Pilenight")]);
+
+      await open();
+      await pressAll("Pilewine", "Add ideas from the rest");
+      await expect(page).toHaveURL(/rest=1/);
+      await expect(inStrip(page)).toHaveCount(3);
+
+      await open();
+      await pressAll("Pilewine", "Clear pile");
+      await expect(strip(page)).toHaveCount(0);
+      expect(pileNow()).toBeNull();
+      await page.goBack();
+      // The pile in between was never on screen: Back goes to the one that was.
+      await expect(inStrip(page)).toHaveCount(4);
+    });
+
     test("Just pick one takes one from the pile, and another", async ({ page }, info) => {
       await page.goto(pileUrl("Pilewine", "Pilelime"));
       await strip(page).getByRole("button", { name: "Just pick one" }).click();
@@ -295,10 +337,27 @@ for (const { name: size, phone, ...use } of [
       await expect(page.getByText("These are all close to one color")).toBeVisible();
       await expect(cards(page)).toHaveCount(0);
       await expect(page.getByRole("link", { name: "Choose others" })).toBeVisible();
+      await expect(page.getByText("makes no look with them either")).toHaveCount(0);
       await page.getByRole("group", { name: "Show" }).getByRole("button", { name: /^Saved/ }).click();
       await expect(strip(page)).toHaveCount(0);
       await page.getByRole("group", { name: "Show" }).getByRole("button", { name: "For your vibe" }).click();
       await expect(inStrip(page)).toHaveCount(2);
+    });
+
+    test("when the rest of the collection makes no look either, the page says so", async ({ page }) => {
+      await db.query(`UPDATE shade SET vendor_hex = '#A8E000' WHERE shade_id = ANY($1::bigint[])`, [ids]);
+      await page.goto(pileUrl("Pilelime", "Pilemint"));
+      const add = strip(page).getByRole("button", { name: "Add ideas from the rest of my collection" });
+      await add.click();
+      await expect(page.getByText("The rest of your collection makes no look with them either.")).toBeVisible();
+      await expect(cards(page)).toHaveCount(0);
+
+      await db.query(`UPDATE shade SET vendor_hex = '#00C27A' WHERE shade_id = $1`, [ids[at("Pilemint")]]);
+      await page.goto(pileUrl("Pilelime", "Pilemint"));
+      await expect(pair(page)).toContainText("No look puts two of your pile together");
+      await add.click();
+      await expect(pair(page)).toContainText("Not even the rest of your collection");
+      await noOverflow(page);
     });
 
     test("a collection that does not load says so, and tries again", async ({ page }) => {

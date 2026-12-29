@@ -284,8 +284,8 @@ pick one". No migration and no server change. Where it differs from the text abo
 - **Ownership is checked before the cut at twelve,** so polishes that are not hers do not use up places.
 - **The pair is shown when no look puts two of the pile together,** not only when there is no look: a small pile often
   makes a "look" of one color, which does not say what goes with what. That look is still shown below the pair.
-- **"Add ideas from the rest of my collection"** (`rest=1`) uses what she owns, never the catalog. Every look keeps a
-  bottle of the pile.
+- **"Add ideas from the rest of my collection"** (`rest=1`) uses what she owns, never the catalog. Every look is
+  made around a bottle of the pile; only a swap of her own can take it out.
 - **"Add more" is "Change pile":** My Collection with the pile ticked.
 - **A topper, a coat and a polish without a color** have sentences of their own; "Try it on its own" would be wrong.
 - **"Just pick one" is Pick for me,** drawn from the pile. A topper is never the pick there either.

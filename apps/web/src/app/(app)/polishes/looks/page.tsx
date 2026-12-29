@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Shuffle } from "lucide-react";
@@ -281,12 +281,27 @@ function LooksPageContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** A new vibe or Shuffle: other looks, so the swaps made in these ones end. The tab stays. */
+  /**
+   * The state asked for last. The address follows a moment after a change is pushed, and `state` with it, so the next
+   * change is made from this: two bottles taken out quickly are both out.
+   */
+  const askedState = useRef(state);
+  const [navigating, startNavigating] = useTransition();
+  useEffect(() => {
+    if (!navigating) askedState.current = state;
+  }, [navigating, state]);
+
+  /** A new vibe, pile or Shuffle: other looks, so the swaps made in these ones end. The tab stays. */
   const setState = useCallback(
-    (next: LooksState, trigger: LooksTrigger) => {
+    (change: Partial<LooksState>, trigger: LooksTrigger) => {
+      const next = { ...askedState.current, ...change };
+      const nextKey = buildLooksQueryString(next);
+      // Asked for already, e.g. by a double tap: no second step in the history.
+      if (nextKey === buildLooksQueryString(askedState.current)) return;
+      askedState.current = next;
       const qs = buildLooksPageQuery(next, { ...place, swaps: [] });
-      triggerRef.current = { stateKey: buildLooksQueryString(next), trigger };
-      router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      triggerRef.current = { stateKey: nextKey, trigger };
+      startNavigating(() => router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
     },
     [pathname, place, router]
   );
@@ -294,10 +309,10 @@ function LooksPageContent() {
   /** What is open or swapped: replaces the URL, so Back still leaves the page. */
   const setPlace = useCallback(
     (next: Partial<LooksPlace>) => {
-      const qs = buildLooksPageQuery(state, { ...place, ...next });
+      const qs = buildLooksPageQuery(askedState.current, { ...place, ...next });
       router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     },
-    [pathname, place, router, state]
+    [pathname, place, router]
   );
 
   const ask = useMemo((): LooksAsk | null => {
@@ -399,11 +414,11 @@ function LooksPageContent() {
 
   function changeVibe(next: Vibe) {
     if (next.skinTone !== vibe.skinTone) writeStoredSkinTone(userIdRef.current, next.skinTone ?? null);
-    setState({ ...state, vibe: next }, "vibe");
+    setState({ vibe: next }, "vibe");
   }
 
   function changeToppers(next: boolean) {
-    setState({ ...state, toppers: next }, "vibe");
+    setState({ toppers: next }, "vibe");
   }
 
   function colorSearchOpened(look: Pick<Look, "templateId" | "ownedSteps" | "missingSteps">, surface: LooksSurface, position: number) {
@@ -413,7 +428,7 @@ function LooksPageContent() {
   function shuffle() {
     // A fresh seed per click; 1 is the default (omitted from the URL), so stay above it.
     const next = 2 + Math.floor(Math.random() * 1_000_000);
-    setState({ ...state, seed: next === seed ? next + 1 : next }, "shuffle");
+    setState({ seed: next === seed ? next + 1 : next }, "shuffle");
   }
 
   function swap(look: Look, stepIndex: number, polish: Polish) {
@@ -427,7 +442,12 @@ function LooksPageContent() {
   function changePile(ids: readonly string[]) {
     // The last button of the strip goes with it.
     if (ids.length === 0) contentRef.current?.focus({ preventScroll: true });
-    setState({ ...state, pile: ids }, "pile");
+    setState({ pile: ids }, "pile");
+  }
+
+  /** From the pile asked for last, without what was left out of it on screen. */
+  function takeOutOfPile(id: string) {
+    changePile(askedState.current.pile.filter((other) => other !== id && pileIds.has(other)));
   }
 
   /** Try again, with the focus on the content: the button goes away with its message. */
@@ -675,7 +695,7 @@ function LooksPageContent() {
   // Fewer looks than there could be: a vibe always has three, a set as many as were composed for it.
   const possible = ask?.templates?.length ?? LOOK_COUNT;
   const anyPolishButton = (
-    <Button type="button" size="sm" variant="outline" onClick={() => setState({ ...state, withPolish: null }, "vibe")}>
+    <Button type="button" size="sm" variant="outline" onClick={() => setState({ withPolish: null }, "vibe")}>
       Show looks with any polish
     </Button>
   );
@@ -827,6 +847,7 @@ function LooksPageContent() {
       ) : pair ? (
         <PilePair
           pair={pair}
+          rest={state.rest}
           returnTo={looksReturnTo}
           onWear={
             maniLog
@@ -841,7 +862,7 @@ function LooksPageContent() {
           }
         />
       ) : openQuestion && looks.length === 0 ? (
-        <Notice actions={<ChangePileLink pile={pile}>Choose others</ChangePileLink>}>{noPairText(pile.polishes)}</Notice>
+        <Notice actions={<ChangePileLink pile={pile}>Choose others</ChangePileLink>}>{noPairText(pile.polishes, state.rest)}</Notice>
       ) : null}
       {leftOver.map(({ kind, polishes, text }) => (
         <div key={kind} data-testid="pile-left-over">
@@ -974,8 +995,8 @@ function LooksPageContent() {
                 pile={pile}
                 rest={state.rest}
                 canUseRest={pile.polishes.length >= PILE_MIN}
-                onRestChange={(rest) => setState({ ...state, rest }, "pile")}
-                onRemove={(id) => changePile(pile.polishes.filter((p) => p.id !== id).map((p) => p.id))}
+                onRestChange={(rest) => setState({ rest }, "pile")}
+                onRemove={takeOutOfPile}
                 onClear={() => changePile([])}
                 onPick={() => setPicking(true)}
                 returnTo={looksReturnTo}

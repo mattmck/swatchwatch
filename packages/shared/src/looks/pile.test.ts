@@ -113,12 +113,19 @@ describe("bestContrastPair", () => {
     assert.match(noPairText([polish("#B22222"), polish(null)]), /needs two colors/);
     assert.match(noPairText([polish("#B22222"), polish("#B32323")]), /close to one color/);
   });
+
+  it("says that the rest of the collection was tried, only when it was", () => {
+    for (const pile of [[polish("#B22222")], [polish("#B22222"), polish("#B32323")]]) {
+      const alone = noPairText(pile);
+      assert.doesNotMatch(alone, /rest of your collection/);
+      assert.equal(noPairText(pile, true), `${alone} The rest of your collection makes no look with them either.`);
+    }
+  });
 });
 
 describe("looks from a pile", () => {
   const collection = COLORS.map((hex) => polish(hex));
   const ownedOnly = { ...DEFAULT_VIBE, ownedOnly: true };
-  const used = (looks: ReturnType<typeof recommendLooks>["looks"]) => looks.flatMap((l) => l.steps.map((s) => s.polish!));
 
   /** `count` piles of `size` bottles, the same on every run. */
   function piles(size: number, count: number): Polish[][] {
@@ -164,9 +171,9 @@ describe("looks from a pile", () => {
       assert.ok(looks.length >= alone.length);
       if (looks.length > alone.length) more += 1;
       for (const { polish: p, alternatives } of looks.flatMap((l) => l.steps)) {
-        // Whatever fits a step of the pile's stands before the rest of the collection, also among the swaps.
+        // Whatever of the pile fits a step stands before the rest of the collection: as the choice, then among the swaps.
         const order = [p!, ...alternatives].map((q) => ids.has(q.id));
-        assert.deepEqual(order.slice(1), [...order.slice(1)].sort((a, b) => Number(b) - Number(a)));
+        assert.deepEqual(order, [...order].sort((a, b) => Number(b) - Number(a)));
       }
       const bases = looks.map((l) => l.steps[0].polish!.id);
       assert.equal(new Set(bases).size, bases.length, "no base twice");
@@ -174,13 +181,7 @@ describe("looks from a pile", () => {
     assert.ok(more > 10);
   });
 
-  it("change nothing for a collection without a pile", () => {
-    const plain = recommendLooks({ polishes: collection, vibe: DEFAULT_VIBE, seed: 3 });
-    assert.deepEqual(recommendLooks({ polishes: collection, vibe: DEFAULT_VIBE, seed: 3, pile: undefined }), plain);
-    assert.equal(plain.looks.length, 3);
-    const all = used(plain.looks).filter(Boolean);
-    assert.equal(new Set(idsOf(all)).size, all.length);
-  });
+  // Looks without a pile are guarded by `recommend.test.ts`, which knows nothing of one.
 });
 
 describe("pileLeftOver", () => {

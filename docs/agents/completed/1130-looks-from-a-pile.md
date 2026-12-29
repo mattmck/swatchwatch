@@ -10,7 +10,7 @@ Somebody who pulls a handful of bottles out of her bins gets looks from only tho
 ## Decided while building
 
 - **The pair answers "what goes with what",** so it also comes when the only looks are of one color. The limits of a look did not change.
-- **The rest of the collection fills in, the pile leads:** every look has a bottle of the pile, and a step takes one of those before a better match from elsewhere (`recommendLooks({ pile })`). It never brings in the catalog.
+- **The rest of the collection fills in, the pile leads:** every look is made around a bottle of the pile (only her own swap can take it out), and a step takes one of those before a better match from elsewhere (`recommendLooks({ pile })`). It never brings in the catalog.
 - **A pile is hers:** a copied look link leaves it out, and it is not stored anywhere but in the address.
 - **A pile of one** is no pile: the page says so and offers looks with that polish.
 

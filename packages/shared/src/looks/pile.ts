@@ -90,11 +90,16 @@ export function needsPair(looks: readonly Pick<Look, "steps">[]): boolean {
   return looks.every((look) => look.steps.filter((step) => step.polish).length < 2);
 }
 
-/** Why no two polishes of a pile go together: too few have a color for a nail, or all are alike. */
-export function noPairText(pile: readonly Polish[]): string {
-  return pile.filter((polish) => lookColorOf(polish)).length < 2
-    ? "A look needs two colors, and there aren't two in this pile."
-    : "These are all close to one color, so no two of them stand apart.";
+/**
+ * Why no two polishes of a pile go together: too few have a color for a nail, or all are alike. `triedRest`: there
+ * is no look with the rest of the collection either.
+ */
+export function noPairText(pile: readonly Polish[], triedRest = false): string {
+  const why =
+    pile.filter((polish) => lookColorOf(polish)).length < 2
+      ? "A look needs two colors, and there aren't two in this pile."
+      : "These are all close to one color, so no two of them stand apart.";
+  return triedRest ? `${why} The rest of your collection makes no look with them either.` : why;
 }
 
 export interface PileLeftOver {

@@ -6,7 +6,18 @@ import { Button } from "@/components/ui/button";
 import { PolishLink } from "./look-card";
 
 /** What a small pile gets when no look puts two of its polishes together: the two that stand apart most (#1130). */
-export function PilePair({ pair, returnTo, onWear }: { pair: ContrastPair; returnTo: string; onWear?: () => void }) {
+export function PilePair({
+  pair,
+  rest,
+  returnTo,
+  onWear,
+}: {
+  pair: ContrastPair;
+  /** The rest of the collection was tried too. */
+  rest: boolean;
+  returnTo: string;
+  onWear?: () => void;
+}) {
   const [first, second] = pair.polishes;
   return (
     <article aria-labelledby="pile-pair" className="space-y-4 rounded-2xl border bg-card p-4 sm:p-5">
@@ -14,7 +25,11 @@ export function PilePair({ pair, returnTo, onWear }: { pair: ContrastPair; retur
         <h3 id="pile-pair" className="heading-section">
           These two contrast best
         </h3>
-        <p className="text-sm text-muted-foreground">No look puts two of your pile together, so here is a pair that stands apart.</p>
+        <p className="text-sm text-muted-foreground">
+          {rest
+            ? "Not even the rest of your collection makes a look of several colors with your pile, so here is a pair from it that stands apart."
+            : "No look puts two of your pile together, so here is a pair that stands apart."}
+        </p>
       </div>
       <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
         <LookHand
