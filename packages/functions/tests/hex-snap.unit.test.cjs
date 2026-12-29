@@ -277,3 +277,91 @@ describe("lib/hex-snap — snapDetectionToImage", () => {
     assert.equal(loads, 0);
   });
 });
+
+// ── Wrong model color on a plain product shot ───────────────────────────────
+
+describe("lib/hex-snap — a model color no chip is near, on a plain product shot", () => {
+  const chips = (...pairs) => pairs.map(([hex, fraction]) => ({ hex, fraction }));
+  // Palettes measured from the stores' own photos; the model said #A500B5 / #D5006D for all of them.
+  const vixen = chips(["#FFFFFF", 0.5005], ["#5A0227", 0.1548], ["#690835", 0.078], ["#771A43", 0.0366], ["#161316", 0.0348]);
+  const chooseHappiness = chips(["#FEFEFE", 0.7536], ["#FA8AD4", 0.0802], ["#D8D8D5", 0.0382], ["#F9A2DB", 0.0262], ["#C46DA6", 0.0056]);
+  const snap = (hex, palette) => snapDetectionToCandidates(visionDetection(hex), palette);
+
+  it("takes the largest measured color of the model's hue", () => {
+    const red = snap("#A500B5", vixen);
+    assert.equal(red.detection.hex, "#5A0227");
+    assert.equal(red.detection.method, "vision-snap");
+    assert.equal(red.skipped, null);
+    assert.equal(red.snap.matchedBy, "hue");
+    assert.equal(snap("#D5006D", chooseHappiness).detection.hex, "#FA8AD4");
+  });
+
+  it("still prefers the nearest chip when one is close enough", () => {
+    const out = snap("#7A1D45", vixen);
+    assert.equal(out.detection.hex, "#771A43");
+    assert.equal(out.snap.matchedBy, "distance");
+  });
+
+  it("leaves busy photos alone: skin and shadows pass for polish there", () => {
+    const hand = chips(["#D99778", 0.25], ["#2B2A2C", 0.23], ["#C88669", 0.15], ["#7A1D25", 0.07]);
+    const out = snap("#D5006D", hand);
+    assert.equal(out.skipped, "too_far");
+    assert.equal(out.detection.hex, "#D5006D");
+  });
+
+  it("does not take a tinted backdrop for the polish", () => {
+    const backdrop = chips(["#C4B9E6", 0.6], ["#5A0227", 0.1], ["#161316", 0.05]);
+    assert.equal(snap("#A500B5", backdrop).skipped, "too_far");
+  });
+
+  it("does not take skin on a plain backdrop for the polish", () => {
+    const hand = chips(["#FFFFFF", 0.55], ["#D99778", 0.2], ["#B7765A", 0.08]);
+    assert.equal(snap("#FF5A00", hand).skipped, "too_far");
+  });
+
+  it("keeps the model color when the photo has nothing of its hue", () => {
+    const blue = chips(["#FFFFFF", 0.6], ["#1E3A78", 0.2], ["#161316", 0.05]);
+    assert.equal(snap("#D5006D", blue).skipped, "too_far");
+  });
+
+  it("matches a black or grey answer to a measured neutral, never to the backdrop", () => {
+    const black = chips(["#FFFFFF", 0.6], ["#1C1C1D", 0.2], ["#7C7C7C", 0.03]);
+    assert.equal(snap("#000000", black).detection.hex, "#1C1C1D");
+    const onlyBackdrop = chips(["#FFFFFF", 0.9], ["#161316", 0.05]);
+    assert.equal(snap("#C0C0C0", onlyBackdrop).skipped, "too_far");
+  });
+
+  it("needs to know how much of the photo each color covers", () => {
+    assert.equal(snap("#A500B5", vixen.map(({ hex }) => ({ hex }))).skipped, "too_far");
+  });
+});
+
+describe("lib/hex-snap — a grey answer on a plain product shot of a colored bottle", () => {
+  const chips = (...pairs) => pairs.map(([hex, fraction]) => ({ hex, fraction }));
+  const snap = (hex, palette) => snapDetectionToCandidates(visionDetection(hex), palette);
+
+  it("takes the color that covers more of the photo than the grey", () => {
+    const blueBottle = chips(["#FFFFFF", 0.7], ["#7D9BBB", 0.12], ["#1A1A1C", 0.08], ["#A8A7A7", 0.01]);
+    const out = snap("#A8A8A8", blueBottle);
+    assert.equal(out.detection.hex, "#7D9BBB");
+    assert.equal(out.detection.method, "vision-snap");
+    assert.equal(out.snap.matchedBy, "color_over_grey");
+  });
+
+  it("keeps grey for a grey bottle with a colored label", () => {
+    const greyBottle = chips(["#FFFFFF", 0.7], ["#A8A7A7", 0.12], ["#7D9BBB", 0.05]);
+    assert.equal(snap("#A8A8A8", greyBottle).detection.hex, "#A8A7A7");
+  });
+
+  it("keeps grey when the only other color could be a hand", () => {
+    const hand = chips(["#FFFFFF", 0.6], ["#D99778", 0.2], ["#979797", 0.03]);
+    assert.equal(snap("#979797", hand).detection.hex, "#979797");
+  });
+
+  it("keeps grey, white and black on photos where that is the polish", () => {
+    const busy = chips(["#7D9BBB", 0.3], ["#A8A7A7", 0.05], ["#5A0227", 0.2]);
+    assert.equal(snap("#A8A8A8", busy).detection.hex, "#A8A7A7", "no plain backdrop");
+    const teaBox = chips(["#FFFFFF", 0.6], ["#33857A", 0.2], ["#FAFAFA", 0.05]);
+    assert.equal(snap("#FCFCFC", teaBox).detection.hex.startsWith("#F"), true, "white is not a shadow");
+  });
+});

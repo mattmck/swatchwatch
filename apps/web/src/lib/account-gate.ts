@@ -1,6 +1,7 @@
 /**
  * What a signed-in account has to pass before the app is shown (#701): the account exists and is
- * usable, and it has a name. Pure; `components/account-gate.tsx` renders the answer.
+ * usable, it has a name, and it was asked about email (#1081). Pure; `components/account-gate.tsx`
+ * renders the answer.
  */
 import { isNoAccountError, normalizeDisplayName, type AccountProfile } from "swatchwatch-shared";
 import { API_CACHE_PREFIX, API_CACHE_VERSION } from "./api-cache";
@@ -8,9 +9,13 @@ import { API_CACHE_PREFIX, API_CACHE_VERSION } from "./api-cache";
 export type AccountGate =
   /** `profile` is null when it could not be read and the app is opened anyway. */
   | { state: "ready"; profile: AccountProfile | null }
-  | { state: "needs-name" }
-  /** Nothing is created until the person asks. `deleted`: this browser had used the account. */
-  | { state: "no-account"; deleted: boolean }
+  /** `name`, stored or from the sign-in, fills the field in; "" when there is none. `email`: where emails go; null asks only for the name. */
+  | { state: "needs-setup"; name: string; email: string | null; profile: AccountProfile }
+  /**
+   * Nothing is created until the person asks. `deleted`: this browser had used the account.
+   * `emailChoiceFor`: where emails would go; null does not ask about email.
+   */
+  | { state: "no-account"; deleted: boolean; emailChoiceFor: string | null }
   | { state: "suspended" }
   | { state: "rejected" }
   | { state: "unreachable" };
@@ -22,10 +27,17 @@ export interface AccountCheck {
   tokenName: string | undefined;
   /** This account got past the check on this browser before, so an unreachable API does not stop it. */
   readyBefore: boolean;
+  /** False while the app is on screen: the question about email then waits for the next visit. */
+  askEmailNow: boolean;
+}
+
+/** Email is on (the field is there), there is an address, and no choice was made. */
+export function emailChoiceIsDue(profile: AccountProfile): boolean {
+  return profile.emailPreferences === null && Boolean(profile.email);
 }
 
 function gateForFailure(error: unknown, readyBefore: boolean): AccountGate {
-  if (isNoAccountError(error)) return { state: "no-account", deleted: readyBefore };
+  if (isNoAccountError(error)) return { state: "no-account", deleted: readyBefore, emailChoiceFor: null };
   const { status, body } = (error ?? {}) as { status?: unknown; body?: { code?: unknown } };
   if (status === 403 && body?.code === "account_suspended") return { state: "suspended" };
   if (status === 401 || status === 403) return { state: "rejected" };
@@ -34,18 +46,32 @@ function gateForFailure(error: unknown, readyBefore: boolean): AccountGate {
   return { state: "unreachable" };
 }
 
-export async function checkAccount({ load, save, tokenName, readyBefore }: AccountCheck): Promise<AccountGate> {
+export async function checkAccount({
+  load,
+  save,
+  tokenName,
+  readyBefore,
+  askEmailNow,
+}: AccountCheck): Promise<AccountGate> {
   let profile: AccountProfile;
   try {
     profile = await load();
   } catch (error) {
-    return gateForFailure(error, readyBefore);
+    const gate = gateForFailure(error, readyBefore);
+    if (gate.state !== "no-account") return gate;
+    const address = (error as { body?: { emailChoiceFor?: unknown } }).body?.emailChoiceFor;
+    return { ...gate, emailChoiceFor: typeof address === "string" && address ? address : null };
+  }
+  const claimed = normalizeDisplayName(tokenName);
+  const name = profile.displayName ?? claimed ?? "";
+  const emailDue = emailChoiceIsDue(profile);
+  // Without a name the person is stopped anyway, so the question about email goes with it.
+  if (!name || (emailDue && askEmailNow)) {
+    return { state: "needs-setup", name, email: emailDue ? profile.email : null, profile };
   }
   if (profile.displayName) return { state: "ready", profile };
-  const claimed = normalizeDisplayName(tokenName);
-  if (!claimed) return { state: "needs-name" };
   try {
-    return { state: "ready", profile: await save(claimed) };
+    return { state: "ready", profile: await save(name) };
   } catch (error) {
     // The sign-in has a name to show meanwhile; it is stored on a later visit.
     return gateForFailure(error, true);
@@ -80,6 +106,30 @@ export function markAccountReady(storage: MarkerStore | null | undefined, accoun
     else storage?.removeItem(`${ACCOUNT_READY_KEY}:${accountId}`);
   } catch {
     // Without storage the check just shows its spinner each time.
+  }
+}
+
+/**
+ * Set for a person who was using the app when the question about email came up: ask on the next visit.
+ * Taken away when that visit starts to wait, and set again by an answer, so that an API that does not
+ * answer delays one visit and not each of them.
+ */
+export const EMAIL_CHOICE_DUE_KEY = "swatchwatch:email-choice-due";
+
+export function readEmailChoiceDue(storage: MarkerStore | null | undefined, accountId: string): boolean {
+  try {
+    return storage?.getItem(`${EMAIL_CHOICE_DUE_KEY}:${accountId}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markEmailChoiceDue(storage: MarkerStore | null | undefined, accountId: string, due: boolean): void {
+  try {
+    if (due) storage?.setItem(`${EMAIL_CHOICE_DUE_KEY}:${accountId}`, "1");
+    else storage?.removeItem(`${EMAIL_CHOICE_DUE_KEY}:${accountId}`);
+  } catch {
+    // Without storage every visit counts as a first one, which asks anyway.
   }
 }
 

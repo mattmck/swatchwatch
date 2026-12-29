@@ -23,7 +23,10 @@ import {
   ADMIN_USER_SELECT,
   buildListFilter,
   buildListOrder,
+  DELETE_UNSENT_TARGET_EMAIL_SQL,
   loadAdminUserDetail,
+  MOVE_EMAIL_PREFERENCE_SQL,
+  MOVE_SENT_EMAIL_SQL,
   parseListQuery,
   parseUserId,
   parseUserUpdate,
@@ -454,6 +457,12 @@ async function mergeUsers(
          WHERE $2::bigint = ANY(user_ids)`,
         [targetUserId, sourceUserId]
       );
+
+      // Optional email (#1081). What the source was sent moves over, replacing an unsent one of the
+      // target's, so the merged account is not sent it again. The rest goes with the source.
+      await client.query(DELETE_UNSENT_TARGET_EMAIL_SQL, [targetUserId, sourceUserId]);
+      await client.query(MOVE_SENT_EMAIL_SQL, [targetUserId, sourceUserId]);
+      await client.query(MOVE_EMAIL_PREFERENCE_SQL, [targetUserId, sourceUserId]);
 
       await client.query(
         `DELETE FROM app_user

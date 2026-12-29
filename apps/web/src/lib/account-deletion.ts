@@ -1,5 +1,5 @@
 import { gettingStartedStorageKey } from "swatchwatch-shared";
-import { ACCOUNT_READY_KEY } from "./account-gate";
+import { ACCOUNT_READY_KEY, EMAIL_CHOICE_DUE_KEY } from "./account-gate";
 import { clearApiCache, clearCache } from "./api-cache";
 import { readDeviceAccount } from "./device-account";
 import { GAP_NOT_FOR_ME_KEY } from "./gap-families";
@@ -43,6 +43,7 @@ const ACCOUNT_DATA_KEYS = [
   ACCOUNT_READY_KEY,
   USER_FEATURES_STORAGE_KEY,
   GAP_NOT_FOR_ME_KEY,
+  EMAIL_CHOICE_DUE_KEY,
 ];
 
 export function isAccountDataKey(key: string): boolean {

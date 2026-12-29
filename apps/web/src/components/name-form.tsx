@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DISPLAY_NAME_MAX_LENGTH, normalizeDisplayName, type AccountProfile } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +27,7 @@ export function NameForm({
   failedMessage = NOT_SAVED,
   onChange,
   onSaved,
+  children,
 }: {
   initialName?: string;
   submitLabel: string;
@@ -38,6 +39,8 @@ export function NameForm({
   /** Each change to the field, before anything is saved. */
   onChange?: (name: string) => void;
   onSaved: (profile: AccountProfile) => void;
+  /** More to fill in, between the field and the button. */
+  children?: ReactNode;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -69,6 +72,12 @@ export function NameForm({
     }
   };
 
+  const button = (
+    <Button type="submit" disabled={saving}>
+      {saving ? savingLabel : submitLabel}
+    </Button>
+  );
+
   return (
     <form onSubmit={submit} noValidate className="space-y-2 text-left">
       <label htmlFor={id} className="text-sm font-medium">
@@ -91,14 +100,18 @@ export function NameForm({
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-error` : undefined}
         />
-        <Button type="submit" disabled={saving}>
-          {saving ? savingLabel : submitLabel}
-        </Button>
+        {!children && button}
       </div>
       {error && (
         <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
           {error}
         </p>
+      )}
+      {children && (
+        <div className="flex flex-col gap-5 pt-3">
+          {children}
+          {button}
+        </div>
       )}
     </form>
   );

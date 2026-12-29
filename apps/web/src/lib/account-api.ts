@@ -5,12 +5,15 @@ import { accountRequest } from "./api";
 export { getAccountProfile } from "./api";
 
 /** Starts the account of a sign-in that has none. Repeating it returns the same account. */
-export function startAccount(displayName: string): Promise<AccountProfile> {
-  const body: AccountCreateRequest = { displayName };
-  return accountRequest({ method: "POST", body: JSON.stringify(body) });
+export function startAccount(account: AccountCreateRequest): Promise<AccountProfile> {
+  return accountRequest({ method: "POST", body: JSON.stringify(account) });
+}
+
+/** Stores a name, choices about email, or both. */
+export function saveAccount(update: AccountProfileUpdateRequest): Promise<AccountProfile> {
+  return accountRequest({ method: "PATCH", body: JSON.stringify(update) });
 }
 
 export function saveDisplayName(displayName: string): Promise<AccountProfile> {
-  const body: AccountProfileUpdateRequest = { displayName };
-  return accountRequest({ method: "PATCH", body: JSON.stringify(body) });
+  return saveAccount({ displayName });
 }

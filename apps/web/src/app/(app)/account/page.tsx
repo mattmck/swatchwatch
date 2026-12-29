@@ -3,18 +3,21 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ACCOUNT_DELETE_IDENTITY_NOTE } from "swatchwatch-shared";
+import { ACCOUNT_DELETE_IDENTITY_NOTE, type AccountProfile } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CollectionExportButtons, EXPORT_CONTENTS_NOTE } from "@/components/collection-export-menu";
 import { DeleteAccountDialog } from "@/components/delete-account-dialog";
+import { EmailPreferencesCard } from "@/components/email-preferences-card";
 import { NameForm } from "@/components/name-form";
 import { useAuth, useDevAuth } from "@/hooks/use-auth";
 import { getAccountProfile } from "@/lib/account-api";
 import { backSteps } from "@/lib/back-step";
 import { clearLocalAccountData } from "@/lib/account-deletion";
+import { emailChoiceIsDue, markEmailChoiceDue } from "@/lib/account-gate";
 import { accountProfileStore } from "@/lib/account-profile-store";
 import { deleteAccount } from "@/lib/api";
+import { readDeviceAccount } from "@/lib/device-account";
 import { signingOut } from "@/lib/signing-out";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { useUserFeatures } from "@/lib/use-user-features";
@@ -22,8 +25,8 @@ import { useUserFeatures } from "@/lib/use-user-features";
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
 
 /**
- * `/account` (#539, #701): the signed-in user's name (editable) and email, the export of their
- * polishes, and "Delete account".
+ * `/account` (#539, #701): the signed-in user's name (editable) and email, the choice about emails
+ * (#1081, only while site email is on), the export of their polishes, and "Delete account".
  */
 export default function AccountPage() {
   return IS_DEV_BYPASS ? <DevAccountPage /> : <B2CAccountPage />;
@@ -54,6 +57,7 @@ function AccountView({
   const [confirming, setConfirming] = useState(false);
   const [deleted, setDeleted] = useState(false);
   const { storagePlaces } = useUserFeatures();
+  const { profile, failed, retry } = useLoadedProfile();
 
   if (deleted) {
     return (
@@ -77,13 +81,26 @@ function AccountView({
           <CardDescription>Your email comes from your sign-in. You can change your name.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <ProfileName />
+          <ProfileName profile={profile} failed={failed} onRetry={retry} />
           <dl className="grid gap-1 text-sm">
             <dt className="text-muted-foreground">Email</dt>
             <dd className="min-w-0 break-words font-medium">{email || "Not provided"}</dd>
           </dl>
         </CardContent>
       </Card>
+
+      {profile?.email && profile.emailPreferences !== undefined && (
+        <EmailPreferencesCard
+          address={profile.email}
+          preferences={profile.emailPreferences}
+          onSaved={(saved) => {
+            accountProfileStore.set(saved);
+            // Answered here, so the next visit has nothing to wait for (`AccountGate`).
+            const account = readDeviceAccount(safeLocalStorage());
+            if (account) markEmailChoiceDue(safeLocalStorage(), account, emailChoiceIsDue(saved));
+          }}
+        />
+      )}
 
       <Card>
         <CardHeader>
@@ -138,17 +155,17 @@ function AccountView({
   );
 }
 
-/** The stored name, editable once it has loaded, so an unread name is never overwritten. */
-function ProfileName() {
-  const [initial, setInitial] = useState<string | null>(null);
+/** The stored profile as it was when the page opened. */
+function useLoadedProfile() {
+  const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     getAccountProfile()
-      .then((profile) => {
-        if (!cancelled) setInitial(profile.displayName ?? "");
+      .then((loaded) => {
+        if (!cancelled) setProfile(loaded);
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -158,31 +175,44 @@ function ProfileName() {
     };
   }, [attempt]);
 
+  const retry = () => {
+    setFailed(false);
+    setAttempt((n) => n + 1);
+  };
+  return { profile, failed, retry };
+}
+
+/** The stored name, editable once it has loaded, so an unread name is never overwritten. */
+function ProfileName({
+  profile,
+  failed,
+  onRetry,
+}: {
+  profile: AccountProfile | null;
+  failed: boolean;
+  onRetry: () => void;
+}) {
   if (failed) {
-    const retry = () => {
-      setFailed(false);
-      setAttempt((n) => n + 1);
-    };
     return (
       <div className="space-y-2">
         <p role="alert" className="text-sm text-destructive">
           We couldn&apos;t load your name. Check your connection, then try again.
         </p>
-        <Button type="button" variant="outline" onClick={retry}>
+        <Button type="button" variant="outline" onClick={onRetry}>
           Try again
         </Button>
       </div>
     );
   }
-  if (initial === null) {
+  if (!profile) {
     return <p className="text-sm text-muted-foreground">Loading your name…</p>;
   }
   return (
     <NameForm
-      initialName={initial}
+      initialName={profile.displayName ?? ""}
       submitLabel="Save"
-      onSaved={(profile) => {
-        accountProfileStore.set(profile);
+      onSaved={(saved) => {
+        accountProfileStore.set(saved);
         toast.success("Name saved");
       }}
     />

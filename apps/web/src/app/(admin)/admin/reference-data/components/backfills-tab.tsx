@@ -246,6 +246,33 @@ const BACKFILLS: BackfillDefinition[] = [
     applyConfirm: "Unlink the duplicate gallery images? Image rows and blobs are kept.",
   },
   {
+    id: "hex-remeasure",
+    title: "Colors the photo did not confirm",
+    summary: "Measures a polish's color again from its shop photo, where the AI's color was a guess. No AI cost.",
+    description:
+      "Looks at color polishes whose AI color matched nothing in the photo, and at those stored as grey. On any photo, a measured color close to the stored one replaces it. On a plain product photo it also takes the bottle's own color when none is close; hands and busy photos otherwise keep the color they have. Store colors, hand-picked colors and thermals whose two colors were checked are not touched. Keep the downloaded report of an Apply: it is the only list of the old colors.",
+    command: "npm run backfill:hex-remeasure --workspace=swatchwatch-functions -- --write",
+    path: "polishes-admin/hex-remeasure",
+    cursorKey: "afterShadeId",
+    nextKey: "nextAfterShadeId",
+    dryRun: true,
+    defaultLimit: 100,
+    maxLimit: 300,
+    metrics: [
+      { key: "scanned", label: "Shades read", hint: "Color polishes with an AI color and a shop photo." },
+      { key: "measured", label: "Photos measured", hint: "Photos opened: the AI's color was not confirmed, or it is grey." },
+      { key: "updated", label: "Colors changed", hint: "Polishes that get a color measured in their photo. In a dry run: what Apply would change." },
+      { key: "unchanged", label: "Unchanged", hint: "Photo measured, and the stored color stays." },
+      { key: "unreadableImages", label: "Unreadable images", hint: "Photos that could not be opened. Their colors stay." },
+    ],
+    lists: [
+      { key: "changes", label: "Changes", format: (c) => `${c.brand} "${c.name}" ${c.shadeId}: ${c.from} → ${c.to} (${c.rule})` },
+      { key: "failures", label: "Failures", format: (f) => `shade ${f.shadeId}: ${f.error}` },
+    ],
+    uncappedLists: ["changes", "failures"],
+    applyConfirm: "Write the measured colors? Download the report afterwards: it holds the old ones.",
+  },
+  {
     id: "source-images-remove",
     title: "Remove a source's images",
     summary: "Deletes every catalog picture of one store, for when it asks us to stop using them.",

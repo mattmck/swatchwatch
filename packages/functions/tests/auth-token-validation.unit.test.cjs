@@ -9,6 +9,7 @@ const { describe, it, before, beforeEach, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 const path = require("node:path");
+const { inspect } = require("node:util");
 
 const AUTH_PATH = path.join(__dirname, "..", "dist", "lib", "auth.js");
 const TENANT = "testtenant";
@@ -126,11 +127,13 @@ beforeEach(() => {
   process.env.AZURE_AD_B2C_TENANT = TENANT;
   process.env.AZURE_AD_B2C_CLIENT_ID = CLIENT_ID;
   delete process.env.AUTH_DEV_BYPASS;
+  delete process.env.EMAIL_ENABLED;
 });
 afterEach(() => {
   global.fetch = originalFetch;
   delete process.env.AZURE_AD_B2C_TENANT;
   delete process.env.AZURE_AD_B2C_CLIENT_ID;
+  delete process.env.EMAIL_ENABLED;
 });
 
 describe("lib/auth token validation", () => {
@@ -173,7 +176,7 @@ describe("lib/auth token validation", () => {
       const auth = loadAuth();
       const token = await make();
       hasAccount = false;
-      await assert.rejects(auth.createAccount(request(token), context, "Ada"), auth.AuthError);
+      await assert.rejects(auth.createAccount(request(token), context, { displayName: "Ada" }), auth.AuthError);
       const res = await call(auth, token);
       assert.equal(res.status, 401);
       assert.match(res.jsonBody.error, /sign in again/i);
@@ -185,6 +188,57 @@ describe("lib/auth token validation", () => {
     const auth = loadAuth();
     const admin = auth.withAdmin(async () => ({ status: 200 }));
     assert.equal((await admin(request(await sign({ roles: ["user"] })), context)).status, 403);
+  });
+});
+
+describe("lib/auth: the address in a no_account answer (#1081)", () => {
+  const proven = { email: " Ada@Example.com ", preferred_username: "ada@example.com" };
+  const refuse = async (claims) => {
+    hasAccount = false;
+    return call(loadAuth(), await sign(claims));
+  };
+
+  it("is the one the caller's own token proves, only while email is on", async () => {
+    const off = await refuse(proven);
+    assert.deepEqual(Object.keys(off.jsonBody).sort(), ["code", "error"]);
+
+    process.env.EMAIL_ENABLED = "true";
+    const on = await refuse(proven);
+    assert.equal(on.status, 401);
+    assert.equal(on.jsonBody.code, "no_account");
+    assert.equal(on.jsonBody.emailChoiceFor, "ada@example.com");
+    assert.match(new Headers(on.headers).get("cache-control"), /no-store/);
+    assert.deepEqual(created, []);
+  });
+
+  it("is left out when the token does not prove one", async () => {
+    process.env.EMAIL_ENABLED = "true";
+    for (const claims of [
+      {},
+      { email: "ada@example.com" },
+      { ...proven, idp: "facebook.com" },
+      { ...proven, preferred_username: "someone@example.com" },
+    ]) {
+      const res = await refuse(claims);
+      assert.equal(res.jsonBody.code, "no_account");
+      assert.equal("emailChoiceFor" in res.jsonBody, false, JSON.stringify(claims));
+    }
+  });
+
+  it("is never in the answer to a token that is refused", async () => {
+    process.env.EMAIL_ENABLED = "true";
+    hasAccount = false;
+    const res = await call(loadAuth(), await sign(proven, { key: otherKey }));
+    assert.equal(res.status, 401);
+    assert.deepEqual(Object.keys(res.jsonBody), ["error"]);
+  });
+
+  it("cannot reach a log through the error", async () => {
+    hasAccount = false;
+    const auth = loadAuth();
+    const error = await auth.authenticateRequest(request(await sign(proven)), context).catch((e) => e);
+    assert.equal(error.code, "no_account");
+    assert.doesNotMatch(inspect(error, { showHidden: true, depth: 5 }) + JSON.stringify(error) + error.stack, /example\.com/i);
   });
 });
 
