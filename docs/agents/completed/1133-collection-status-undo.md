@@ -19,6 +19,10 @@ My Collection → Select → tick one → search (or choose a color, sort, go to
 
 **Fix.** `back-step.ts` corrects the address before the router reads it. For an event on `window`, listeners run in the order they were added, so its listener is added when the file is read, and `components/back-steps-first.tsx` in the root layout makes that happen before the router starts. Every dialog gains from it: a page whose address changed under an open dialog is no longer drawn for the older one in between. Nothing else about Back changed.
 
+## With it
+
+The Collection column of the desktop list shows `shownCollection(polish)`, so no "all-products" (left over from #1132).
+
 ## Not done
 
 - **Photo Match** has the same ⋯ menu: Destash is silent there, and "Added to wishlist" has no Undo. Another lane was in those files. `showStatusToast` fits as it is.

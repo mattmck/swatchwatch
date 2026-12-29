@@ -18,6 +18,7 @@ import {
   placedElsewhere,
   polishCount,
   resolveDisplayHex,
+  shownCollection,
   togglePageSelected,
   toggleSelected,
 } from "swatchwatch-shared";
@@ -1442,7 +1443,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                       <FinishBadges polish={polish} finishTypes={finishTypes} max={3} />
                     </TableCell>
                     <TableCell className="hidden text-muted-foreground xl:table-cell">
-                      {polish.collection ?? "\u2014"}
+                      {shownCollection(polish) ?? "\u2014"}
                     </TableCell>
                     {features.storagePlaces && (
                       <TableCell className={cn("hidden max-w-40", placeColumn)}>
