@@ -1,13 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Package } from "lucide-react";
 import type { StoragePlaceRef } from "swatchwatch-shared";
 import { PlacePickerDialog } from "@/components/storage/place-picker-dialog";
 import { Button } from "@/components/ui/button";
 import { useStoragePlaces } from "@/hooks/use-storage-places";
+import { backSteps } from "@/lib/back-step";
 import { runPlace } from "@/lib/run-place";
 import { cn } from "@/lib/utils";
+
+/** Chosen, or taken off: the line comes back at its other place on the page, and takes the focus along. */
+let takesFocus = false;
 
 /**
  * "Putting these in: Bin 3" on Rapid Add (#1117). Every bottle added from here on goes there, until it is
@@ -16,6 +20,15 @@ import { cn } from "@/lib/utils";
 export function RunPlaceLine({ place }: { place: StoragePlaceRef | null }) {
   const [open, setOpen] = useState(false);
   const { places, loading } = useStoragePlaces();
+  const lineRef = useRef<HTMLDivElement>(null);
+  // Before the dialog looks for whoever opened it, which would be the nearest field: a phone's keyboard.
+  useLayoutEffect(() => {
+    if (!takesFocus) return;
+    takesFocus = false;
+    lineRef.current?.querySelector("button")?.focus({ preventScroll: true });
+    // Closing the dialog goes one step back in the history, and the browser then scrolls to where the page was.
+    backSteps.whenClosed(() => requestAnimationFrame(() => lineRef.current?.scrollIntoView({ block: "center" })));
+  }, []);
   // Renamed or deleted since the tab was opened, here or on another device.
   useEffect(() => {
     if (!place || !places || loading) return;
@@ -24,6 +37,7 @@ export function RunPlaceLine({ place }: { place: StoragePlaceRef | null }) {
   }, [place, places, loading]);
   return (
     <div
+      ref={lineRef}
       className={cn(
         "flex items-center justify-between gap-2 rounded-lg px-3 py-1.5",
         place ? "bg-accent text-accent-foreground" : "rounded-2xl border bg-card"
@@ -50,7 +64,10 @@ export function RunPlaceLine({ place }: { place: StoragePlaceRef | null }) {
         title="Where are you putting these?"
         description="Bottles you add go there until you change it. Polishes you already have stay where they are."
         current={place}
-        onPick={(next) => runPlace.set(next)}
+        onPick={(next) => {
+          takesFocus = (next === null) !== (place === null);
+          runPlace.set(next);
+        }}
       />
     </div>
   );

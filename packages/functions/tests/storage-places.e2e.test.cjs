@@ -70,10 +70,16 @@ before(async () => {
 
 after(async () => {
   if (!db) return;
-  const ids = Object.values(users);
-  await db.query(`DELETE FROM app_user WHERE user_id = ANY($1::bigint[])`, [ids]).catch(() => {});
-  await deleteTestShades(db, shades).catch(() => {});
-  await db.end().catch(() => {});
+  try {
+    await db.query(`DELETE FROM app_user WHERE user_id = ANY($1::bigint[])`, [Object.values(users)]);
+    // The shades of the merge test point at one another. Not swallowed: shades left behind would be in the first
+    // page of the catalog for every suite after this one.
+    await db.query(`UPDATE shade SET merged_into_shade_id = NULL WHERE shade_id = ANY($1::bigint[])`, [shades]);
+    await db.query(`DELETE FROM shade_alias WHERE shade_id = ANY($1::bigint[])`, [shades]);
+    await deleteTestShades(db, shades);
+  } finally {
+    await db.end();
+  }
 });
 
 function hostTest(name, run) {
@@ -208,7 +214,9 @@ hostTest("the Undo of a move puts back only what is still where the move left it
   await assign([three], a.id);
   const undo = () =>
     api("/storage-places/assign", { method: "PUT", body: { moves: move.undo, onlyFrom: b.id } });
-  assert.deepEqual([(await undo()).json.moved, (await undo()).json.skipped], [2, 3], "a repeat finds nothing left to do");
+  const counts = ({ json }) => [json.moved, json.already, json.skipped];
+  assert.deepEqual(counts(await undo()), [2, 0, 1]);
+  assert.deepEqual(counts(await undo()), [0, 2, 1], "a repeat finds them back already");
   assert.deepEqual(
     [(await read(one)).storagePlace?.name, (await read(two)).storagePlace, (await read(three)).storagePlace.name],
     ["A", null, "A"]
@@ -249,6 +257,8 @@ hostTest("another user's places cannot be read, used, renamed, deleted or ordere
   const [adas] = await hold(1);
   await assign([adas], hers.id);
   const own = await create("Bea's box", "bea");
+  // A name is one person's: hers may be called like Ada's, and nothing says that there is another.
+  await create("Ada's secret drawer", "bea").then(({ id }) => api(`/storage-places/${id}`, { user: "bea", method: "DELETE" }));
   const [beas] = await hold(1, { user: "bea" });
   // Both have this one.
   assert.equal((await api("/polishes", { user: "bea", method: "POST", body: { shadeId: adas } })).status, 201);
@@ -322,6 +332,13 @@ hostTest("where a polish lives through its statuses", async () => {
   assert.equal((await put(id, { storagePlaceId: null })).json.storagePlace, null);
   assert.equal((await put(id, { status: "owned", storagePlaceId: bin.id })).json.storagePlace.id, bin.id);
 
+  // Added again by hand, for a run at another bin: the ones there are stay where they are.
+  const again = await api("/polishes", { method: "POST", body: { shadeId: id, addBottle: true, storagePlaceId: box.id } });
+  assert.deepEqual([again.json.quantity, again.json.storagePlace.id], [2, bin.id]);
+  await put(id, { status: "destash" });
+  assert.equal((await api("/polishes", { method: "POST", body: { shadeId: id, status: "destash", storagePlaceId: box.id } })).json.storagePlace.id, bin.id);
+  await put(id, { status: "owned" });
+
   // Archived: kept, not shown, not counted, not found. Undo brings it back.
   assert.equal((await put(id, { status: "archived" })).json.storagePlace, null);
   assert.equal(await rowPlace(id), bin.id);
@@ -376,6 +393,7 @@ async function scan({ shadeId, gtin }) {
 
 hostTest("Rapid Add puts new bottles in the place, never moves one there is, and its undo stays exact", async () => {
   await clear();
+  await clear("bea");
   const [bin, box] = [await create("Bin"), await create("Box")];
   const finalize = (captureId, body) => api(`/capture/${captureId}/finalize`, { method: "POST", body });
   const undo = (captureId) => api(`/capture/${captureId}/undo`, { method: "POST" });
@@ -424,13 +442,85 @@ hostTest("Rapid Add puts new bottles in the place, never moves one there is, and
   // A place that is gone, or never was: said before anything is saved.
   const late = await scanned("Late");
   captureId = await scan(late);
-  for (const storagePlaceId of ["999999999", "Bin"]) {
-    assert.equal((await finalize(captureId, { storagePlaceId })).json.code, "place_not_found");
+  const beas = await create("Bea's bin", "bea");
+  for (const storagePlaceId of [beas.id, "999999999", "Bin", { toString: 1 }]) {
+    const refused = await finalize(captureId, { storagePlaceId });
+    assert.deepEqual([refused.status, refused.json.code], [404, "place_not_found"], refused.text);
   }
   assert.equal((await read(late.shadeId)).status, null);
   // Clients from before places send no body.
   assert.equal((await finalize(captureId)).json.status, "matched");
   assert.equal((await read(late.shadeId)).storagePlace, null);
+});
+
+hostTest("the answer to \"which one is it?\" puts the bottle in the place, and only in the caller's own", async () => {
+  await clear();
+  await clear("bea");
+  const [bin, beas] = [await create("Bin"), await create("Bin", "bea")];
+  // One name, two brands, no brand read: a pick list.
+  const name = `Twin Heliotrope Basalt ${RUN_ID}`;
+  const twins = [];
+  for (const brand of [BRAND, `${BRAND}2`]) {
+    twins.push(String(await createTestShade(db, { brand, name })));
+    shades.push(Number(twins.at(-1)));
+  }
+  const started = await api("/capture/start", { method: "POST", body: { metadata: { source: "e2e", shadeName: name } } });
+  const { captureId } = started.json;
+  const asked = await api(`/capture/${captureId}/finalize`, { method: "POST", body: { storagePlaceId: bin.id } });
+  assert.equal(asked.json.status, "needs_question", asked.text);
+  const answer = (storagePlaceId) =>
+    api(`/capture/${captureId}/answer`, {
+      method: "POST",
+      body: { questionId: asked.json.question.id, answer: twins[0], storagePlaceId },
+    });
+  assert.equal((await answer(beas.id)).json.code, "place_not_found");
+  assert.equal((await read(twins[0])).status, null, "nothing is saved for a place that is not hers");
+  const saved = await answer(bin.id);
+  assert.equal(saved.json.status, "matched", saved.text);
+  assert.equal((await read(twins[0])).storagePlace.id, bin.id);
+});
+
+hostTest("an undo does not bring back a place that is gone, or one that is not the user's", async () => {
+  await clear();
+  await clear("bea");
+  const [bin, box] = [await create("Bin"), await create("Box")];
+  const beas = await create("Bea's box", "bea");
+  const undone = async (before, tamper) => {
+    const polish = await scanned("Undone");
+    await api("/polishes", { method: "POST", body: { shadeId: polish.shadeId, storagePlaceId: before.id } });
+    await put(polish.shadeId, { status: "archived" });
+    const captureId = await scan(polish);
+    assert.equal((await api(`/capture/${captureId}/finalize`, { method: "POST", body: { storagePlaceId: bin.id } })).json.status, "matched");
+    await tamper(captureId);
+    assert.equal((await api(`/capture/${captureId}/undo`, { method: "POST" })).json.restored?.status, "archived");
+    return rowPlace(polish.shadeId);
+  };
+  assert.equal(await undone(box, () => api(`/storage-places/${box.id}`, { method: "DELETE" })), null);
+  // No request can write this record; the restore looks the place up all the same.
+  const planted = (captureId) =>
+    db.query(
+      `UPDATE capture_session SET metadata = jsonb_set(metadata, '{saveUndo,before,storagePlaceId}', to_jsonb($2::text)) WHERE capture_uuid = $1::uuid`,
+      [captureId, beas.id]
+    );
+  assert.equal(await undone(bin, planted), null);
+});
+
+hostTest("requests at the same moment: one place per name, and no polish in a place that is gone", async () => {
+  await clear();
+  const same = await Promise.all(Array.from({ length: 4 }, () => api("/storage-places", { method: "POST", body: { name: "Shelf" } })));
+  assert.deepEqual(same.map((answer) => answer.status).sort(), [201, 409, 409, 409]);
+  const held = await hold(6);
+  // The database may call one of them a deadlock, about a second later; the API then runs it again.
+  for (let round = 0; round < 3; round += 1) {
+    const { id } = await create(`Round ${round}`);
+    const answers = await Promise.all([
+      assign(held, id),
+      api(`/storage-places/${id}`, { method: "DELETE" }),
+      put(held[0], { storagePlaceId: id }),
+    ]);
+    assert.ok(answers.every((answer) => answer.status === 200 || answer.json.code === "place_not_found"), JSON.stringify(answers.map((a) => a.text)));
+    assert.deepEqual([await rowPlace(held[0]), await rowPlace(held[5])], [null, null]);
+  }
 });
 
 hostTest("two accounts merged: places of one name join, the rest move over", async () => {

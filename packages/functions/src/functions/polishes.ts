@@ -700,7 +700,8 @@ async function applyArchiveEventPlan(
  * gives exactly one.
  *
  * Where it lives (`storagePlaceId`, #1117) is written with the row, in this statement, and only for a polish that
- * is `owned` or `destash` after it. A scan never moves one the user has: it says where new bottles go. A polish
+ * is `owned` or `destash` after it. A scan and a create (`keepPlace`) never move one the user has: they say where
+ * new bottles go. A polish
  * that comes out of the wishlist or the archive is a new bottle, so without a place in the request it has none;
  * the Undo of an archive keeps the place it had.
  *
@@ -724,7 +725,7 @@ export async function upsertInventoryItem(
   shadeId: number,
   body: PolishUpdateRequest,
   fields: InventoryFieldsUpdate,
-  options: { addBottle?: boolean; keepHeldCount?: boolean; keptIsNoCount?: boolean } = {}
+  options: { addBottle?: boolean; keepHeldCount?: boolean; keptIsNoCount?: boolean; keepPlace?: boolean } = {}
 ): Promise<{ inventoryItemId: string; status: PolishStatus; inserted: boolean } | undefined> {
   let quantity = body.quantity ?? null;
   const touchesArchive = fields.status === "archived" || fields.undoArchive;
@@ -791,7 +792,7 @@ export async function upsertInventoryItem(
        status            = ${NEXT_STATUS_SQL},
        storage_place_id  = CASE
                              WHEN ${NEXT_STATUS_SQL} NOT IN ('owned', 'destash') THEN user_inventory_item.storage_place_id
-                             -- $22: a scan. The polish is on its shelf already.
+                             -- $22: a scan or a create. The polish is on its shelf already.
                              WHEN $22::boolean AND ${PLACED_SQL("user_inventory_item")} THEN user_inventory_item.storage_place_id
                              WHEN $21::boolean THEN ${OWN_PLACE_SQL("$1", "$20")}
                              WHEN $23::boolean OR ${PLACED_SQL("user_inventory_item")} THEN user_inventory_item.storage_place_id
@@ -824,7 +825,7 @@ export async function upsertInventoryItem(
       options.keptIsNoCount === true && !fields.undoArchive,
       fields.storagePlaceId ?? null,
       fields.storagePlaceId !== undefined,
-      Boolean(body.captureId),
+      Boolean(body.captureId) || options.keepPlace === true,
       fields.undoArchive,
     ]
   );
@@ -1626,6 +1627,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         // An owned polish named again: `add` carries its whole count already, made under the row's lock.
         addBottle: settled.addBottle && !add.owned,
         keepHeldCount: !add.owned,
+        keepPlace: true,
       });
       // A re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [resolvedShadeId], { fillTriedAt: false });

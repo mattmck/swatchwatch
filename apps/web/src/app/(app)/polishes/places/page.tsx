@@ -35,6 +35,7 @@ import { storagePlaces } from "@/lib/storage-places";
 import {
   createStoragePlace,
   deleteStoragePlace,
+  isUnanswered,
   orderStoragePlaces,
   renameStoragePlace,
   storagePlaceProblem,
@@ -54,14 +55,18 @@ export default function PlacesPage() {
   const [naming, setNaming] = useState<"new" | StoragePlace | null>(null);
   const [said, setSaid] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
-  /** Counts the taps on the arrows: only the answer to the last one says how the order is. */
-  const orderRef = useRef(0);
+  /** The order that still has to be sent, while an earlier one is on its way: two at once could land in turn. */
+  const orderRef = useRef<{ busy: boolean; next: string[] | null }>({ busy: false, next: null });
 
   async function create(name: string) {
     // Said here and not only by the server: the place is on this very page.
     const taken = findPlaceByName(places ?? [], name);
     if (taken) throw new Error(`You already have a place called ${taken.name}.`);
-    storagePlaces.put(await createStoragePlace({ name }));
+    try {
+      storagePlaces.put(await createStoragePlace({ name }));
+    } catch (error) {
+      if (!(await cameThrough(error, (now) => findPlaceByName(now, name) !== undefined))) throw error;
+    }
     setNaming(null);
   }
 
@@ -69,7 +74,11 @@ export default function PlacesPage() {
     const taken = findPlaceByName(places ?? [], name);
     if (taken && taken.id !== place.id) throw new Error(`You already have a place called ${taken.name}.`);
     if (name !== place.name) {
-      storagePlaces.put(await renameStoragePlace(place.id, name));
+      try {
+        storagePlaces.put(await renameStoragePlace(place.id, name));
+      } catch (error) {
+        if (!(await cameThrough(error, (now) => now.some((other) => other.id === place.id && other.name === name)))) throw error;
+      }
       notifyPlacesChanged();
     }
     setNaming(null);
@@ -83,17 +92,30 @@ export default function PlacesPage() {
     // Shown at once: going through a list of bins is several taps in a row.
     storagePlaces.put({ places: next.map((id) => places.find((other) => other.id === id)!), withoutPlace });
     setSaid(`${place.name} is now ${next.indexOf(place.id) + 1} of ${next.length}`);
-    const mine = ++orderRef.current;
-    orderStoragePlaces(next).then(
-      (saved) => {
-        if (mine === orderRef.current) storagePlaces.put(saved);
-      },
-      (error: unknown) => {
-        if (mine !== orderRef.current) return;
-        toast.error("The new order was not saved", { description: loadErrorMessage(error, "Try again in a moment.") });
-        void storagePlaces.refresh();
+    orderRef.current.next = next;
+    void saveOrder();
+  }
+
+  async function saveOrder() {
+    const order = orderRef.current;
+    if (order.busy) return;
+    order.busy = true;
+    try {
+      let saved = null;
+      while (order.next) {
+        const ids = order.next;
+        order.next = null;
+        saved = await orderStoragePlaces(ids);
       }
-    );
+      if (saved) storagePlaces.put(saved);
+    } catch (error) {
+      order.next = null;
+      // The list then shows the order there is, whichever that is.
+      toast.error("The new order may not be saved", { description: loadErrorMessage(error, "Try again in a moment.") });
+      void storagePlaces.refresh();
+    } finally {
+      order.busy = false;
+    }
   }
 
   async function remove(place: StoragePlace) {
@@ -111,8 +133,15 @@ export default function PlacesPage() {
         action: undo ? { label: "Undo", onClick: () => void bringBack(answer.deleted.name, undo) } : undefined,
       });
     } catch (error) {
-      // Gone already, deleted on another device: that is what was asked for.
-      if (storagePlaceProblem(error)?.code !== "place_not_found") {
+      // Gone all the same, or deleted on another device: that is what was asked for. Without the answer nobody
+      // knows which polishes lived there, so there is no Undo.
+      const gone =
+        storagePlaceProblem(error)?.code === "place_not_found" ||
+        (await cameThrough(error, (now) => !now.some((other) => other.id === place.id)));
+      if (gone) {
+        toast(`${place.name} deleted`);
+        notifyPlacesChanged();
+      } else {
         toast.error(`${place.name} was not deleted`, { description: loadErrorMessage(error, "Try again in a moment.") });
       }
       void storagePlaces.refresh();
@@ -256,8 +285,24 @@ export default function PlacesPage() {
   );
 }
 
+/**
+ * A change without an answer may have been written all the same: look at the places there are now. False when they
+ * cannot be read either, and for a change that was refused.
+ */
+async function cameThrough(error: unknown, isDone: (places: StoragePlace[]) => boolean): Promise<boolean> {
+  if (!isUnanswered(error)) return false;
+  await storagePlaces.refresh();
+  const { places, failed } = storagePlaces.get();
+  return !failed && places !== null && isDone(places);
+}
+
 /** The Undo of a delete: the name, its position, and the polishes that nobody has put anywhere since. */
-async function bringBack(name: string, undo: NonNullable<StoragePlaceDeleteResponse["deleted"]["undo"]>): Promise<void> {
+async function bringBack(
+  name: string,
+  undo: NonNullable<StoragePlaceDeleteResponse["deleted"]["undo"]>,
+  /** An earlier try got no answer: a place with that name is then the one it brought back. */
+  isRepeat = false
+): Promise<void> {
   try {
     const saved = await createStoragePlace({ name, undoDelete: undo });
     storagePlaces.put(saved);
@@ -267,12 +312,21 @@ async function bringBack(name: string, undo: NonNullable<StoragePlaceDeleteRespo
       description: count > 0 ? `${polishCount(count)} ${count === 1 ? "lives" : "live"} there.` : undefined,
     });
   } catch (error) {
-    // There is a place with that name again, or no room for one: trying again cannot work.
     const refused = storagePlaceProblem(error);
-    toast.error(`${name} is still deleted`, {
+    if (
+      (isRepeat && refused?.code === "place_name_taken") ||
+      (await cameThrough(error, (now) => findPlaceByName(now, name) !== undefined))
+    ) {
+      void storagePlaces.refresh();
+      notifyPlacesChanged();
+      toast(`${name} is back`);
+      return;
+    }
+    // Refused: there is a place with that name again, or no room for one. Trying again cannot work.
+    toast.error(refused ? `${name} is still deleted` : `${name} may not be back yet`, {
       duration: UNDO_TOAST_MS,
       description: refused?.error ?? loadErrorMessage(error, "Undo didn’t work. Try again in a moment."),
-      action: refused ? undefined : { label: "Try again", onClick: () => void bringBack(name, undo) },
+      action: refused ? undefined : { label: "Try again", onClick: () => void bringBack(name, undo, true) },
     });
   }
 }

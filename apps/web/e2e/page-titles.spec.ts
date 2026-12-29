@@ -13,6 +13,7 @@ const TITLES: Record<string, string> = {
   "/polishes/match/": "Photo Match",
   "/polishes/gaps/": "Gap Map",
   "/polishes/import/": "Import a Spreadsheet",
+  "/polishes/places/": "Places",
   "/polishes/new/": "Add Polish",
   "/polishes/detail/": "Polish",
   "/manis/": "Mani Log",

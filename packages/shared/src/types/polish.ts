@@ -352,7 +352,8 @@ export interface PolishCreateRequest {
   /**
    * Where the user keeps it: the id of one of their places (404 `place_not_found` for any other), or `null` for
    * none. Left out: as it is, and none for a polish that comes out of the wishlist or the archive. Written only
-   * for a polish that is `owned` or `destash` after the save.
+   * for a polish that is `owned` or `destash` after the save; a create, or an update with a `captureId`, does not
+   * move one that was so before.
    */
   storagePlaceId?: string | null;
 }

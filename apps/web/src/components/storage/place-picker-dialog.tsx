@@ -36,14 +36,21 @@ export function PlacePickerDialog({
   description,
   ...picker
 }: PlacePickerProps & { open: boolean; onOpenChange: (open: boolean) => void; title: string; description?: ReactNode }) {
+  // It stays while a choice is on its way: closed, nobody would hear that it failed.
+  const [saving, setSaving] = useState(false);
+  const close = () => {
+    if (saving) return false;
+    onOpenChange(false);
+    return true;
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : void close())} onBack={close}>
       <DialogContent className="sm:max-w-md" {...(description ? {} : { "aria-describedby": undefined })}>
         <DialogHeader className="text-left">
           <DialogTitle className="pr-8">{title}</DialogTitle>
           {description && <DialogDescription className="break-words">{description}</DialogDescription>}
         </DialogHeader>
-        <PlacePicker {...picker} onDone={() => onOpenChange(false)} />
+        <PlacePicker {...picker} onSaving={setSaving} onDone={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -52,7 +59,7 @@ export function PlacePickerDialog({
 const ROW_CLASS =
   "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60";
 
-function PlacePicker({ current, onPick, noneLabel = "No place", onDone }: PlacePickerProps & { onDone: () => void }) {
+function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving }: PlacePickerProps & { onDone: () => void; onSaving: (saving: boolean) => void }) {
   const { places, failed, loading, retry } = useStoragePlaces();
   const [naming, setNaming] = useState(false);
   /** The place whose choice is on its way; "" for none. */
@@ -63,10 +70,13 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone }: PlaceP
     if (picking !== null) return;
     setPicking(place?.id ?? "");
     setError(null);
+    onSaving(true);
     try {
       await onPick(place);
+      onSaving(false);
       onDone();
     } catch (failure) {
+      onSaving(false);
       // Deleted on another device meanwhile: the list shows what there is now.
       if (storagePlaceProblem(failure)?.code === "place_not_found") void storagePlaces.refresh();
       setError(loadErrorMessage(failure, "That could not be saved. Try again."));

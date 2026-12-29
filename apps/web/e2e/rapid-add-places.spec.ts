@@ -42,6 +42,9 @@ test("a new bottle goes in the place, which is kept through a reload", async ({ 
   await page.goto("/rapid-add/");
   await expect(line(page)).toContainText("Putting these in: no place");
   await choose(page, "Bin 3");
+  // The line has moved above the camera, and the focus with it: not into a field, which opens a phone's keyboard.
+  await expect(line(page).getByRole("button", { name: "Change where new bottles go" })).toBeFocused();
+  await expect(line(page)).toBeInViewport();
   await page.reload();
   await expect(line(page)).toContainText("Putting these in: Bin 3");
   await page.screenshot({ path: info.outputPath("putting-in.png") });
@@ -106,6 +109,7 @@ test("a polish the user has is moved by one tap, never by the scan", async ({ pa
   expect(moves).toEqual([]);
   await card.getByRole("button", { name: "Put it in Bin 3" }).click();
   await expect.poll(() => moves).toEqual([{ shadeIds: ["7"], storagePlaceId: "31" }]);
+  await expect(card.getByRole("button", { name: "Change where Test Coral lives" })).toBeFocused();
   await page.getByRole("button", { name: "Add another bottle" }).click();
   await expect.poll(() => api.sent.filter((c) => c.method === "PUT")).toHaveLength(1);
   expect(api.sent.find((c) => c.method === "PUT")!.body).not.toHaveProperty("storagePlaceId");

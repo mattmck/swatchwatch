@@ -20,7 +20,7 @@ export function storagePlaceAnswer(error: unknown): HttpResponseInit | null {
  */
 export function readScanPlace(value: unknown): number | null {
   if (value === undefined || value === null) return null;
-  const id = parseIdText(String(value));
+  const id = typeof value === "string" || typeof value === "number" ? parseIdText(String(value)) : null;
   if (id === null) throw new StoragePlaceError("place_not_found");
   return id;
 }

@@ -1,7 +1,7 @@
 import { movedMessage, moveUndoneMessage, type Polish, type StoragePlaceAssignResponse, type StoragePlaceRef } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { loadErrorMessage } from "./offline";
-import { assignStoragePlace, listStoragePlaces } from "./storage-places-api";
+import { assignStoragePlace, isUnanswered, listStoragePlaces } from "./storage-places-api";
 import { createStoragePlacesStore, notifyPlacesChanged } from "./storage-places-store";
 
 /** The signed-in user's places; components use `useStoragePlaces`. */
@@ -33,8 +33,13 @@ export async function moveShades(
   to: StoragePlaceRef | null,
   label?: string
 ): Promise<StoragePlaceAssignResponse> {
-  const answer = await assignStoragePlace({ shadeIds: [...shadeIds], storagePlaceId: to?.id ?? null });
-  told();
+  let answer: StoragePlaceAssignResponse;
+  try {
+    answer = await assignStoragePlace({ shadeIds: [...shadeIds], storagePlaceId: to?.id ?? null });
+  } finally {
+    // After a lost answer too: it may have been written, and the pages then show it.
+    told();
+  }
   const { title, description } = movedMessage(answer, to, label);
   if (answer.moved === 0) {
     toast(title, { description });
@@ -52,15 +57,16 @@ export async function moveShades(
 async function undoMove(answer: StoragePlaceAssignResponse, to: StoragePlaceRef | null): Promise<void> {
   try {
     const undone = await assignStoragePlace({ moves: answer.undo, onlyFrom: to?.id ?? null });
-    told();
     const { title, description } = moveUndoneMessage(undone);
     toast(title, { description });
   } catch (error) {
-    toast.error("Nothing was put back", {
+    toast.error(isUnanswered(error) ? "That may not have been undone" : "Nothing was put back", {
       duration: UNDO_TOAST_MS,
       description: loadErrorMessage(error, "Undo didn’t work. Try again in a moment."),
       action: { label: "Try again", onClick: () => void undoMove(answer, to) },
     });
+  } finally {
+    told();
   }
 }
 

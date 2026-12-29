@@ -72,7 +72,7 @@ export type StoragePlaceAssignRequest =
 export interface StoragePlaceAssignResponse {
   /** Polishes that live somewhere else now. */
   moved: number;
-  /** Polishes that lived there already. */
+  /** Polishes that lived there already; for an Undo, that are back already. */
   already: number;
   /** Polishes left alone: the user does not have them, or (Undo) they were moved again since. */
   skipped: number;

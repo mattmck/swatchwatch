@@ -58,7 +58,7 @@ export function createRunPlace(storage: () => RunPlaceStorage | null | undefined
      */
     async save<T>(
       run: (body: { storagePlaceId?: string }) => Promise<T>,
-      { to = get(), onGone = tellGone }: { to?: StoragePlaceRef | null; onGone?: (name: string) => void } = {}
+      { to = get(), onGone = tellGone }: { to?: StoragePlaceRef | null; onGone?: (name: string, wasCurrent: boolean) => void } = {}
     ): Promise<T> {
       const current = enabled() ? to : null;
       if (!current) return run({});
@@ -66,17 +66,20 @@ export function createRunPlace(storage: () => RunPlaceStorage | null | undefined
         return await run({ storagePlaceId: current.id });
       } catch (error) {
         if (storagePlaceProblem(error)?.code !== "place_not_found") throw error;
-        if (read()?.id === current.id) set(null);
-        onGone(current.name);
+        const wasCurrent = read()?.id === current.id;
+        if (wasCurrent) set(null);
+        onGone(current.name, wasCurrent);
         return run({});
       }
     },
   };
 }
 
-function tellGone(name: string) {
+function tellGone(name: string, wasCurrent: boolean) {
   void storagePlaces.refresh();
-  toast(`${name} is not there any more`, { description: "New bottles go in no place until you choose another one." });
+  toast(`${name} is not there any more`, {
+    description: wasCurrent ? "New bottles go in no place until you choose another one." : "This bottle goes in no place.",
+  });
 }
 
 export const runPlace = createRunPlace(safeSessionStorage, () => currentUserFeatures().storagePlaces);

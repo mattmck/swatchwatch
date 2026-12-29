@@ -10,12 +10,20 @@ import type {
 import { noticeNoAccount } from "./account-gate";
 import { API_BASE_URL, ApiError, getAuthHeaders } from "./api";
 
+/** A dialog waits for these, so none may take for ever. */
+const TIMEOUT_MS = 20_000;
+
 /** `/api/storage-places*` (#1117): the caller's own places. Pages use `storagePlaces` and `movePolishes`. */
 async function call<T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", request?: unknown): Promise<T> {
   const response = await fetch(`${API_BASE_URL}/storage-places${path}`, {
     method,
     headers: { ...(request === undefined ? {} : { "Content-Type": "application/json" }), ...(await getAuthHeaders()) },
     ...(request === undefined ? {} : { body: JSON.stringify(request) }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  }).catch((error: unknown) => {
+    // No answer in time is no connection, as `fetch` says it.
+    if (error instanceof DOMException && error.name === "TimeoutError") throw new TypeError("Failed to fetch");
+    throw error;
   });
   const body = await response.json().catch(() => ({ error: "Unknown error" }));
   if (!response.ok) {
@@ -34,6 +42,9 @@ export const deleteStoragePlace = (id: string) => call<StoragePlaceDeleteRespons
 export const orderStoragePlaces = (ids: string[]) => call<StoragePlacesResponse>("/order", "PUT", { ids });
 export const assignStoragePlace = (request: StoragePlaceAssignRequest) =>
   call<StoragePlaceAssignResponse>("/assign", "PUT", request);
+
+/** No answer came, or one that says nothing about what was written: look before saying what happened. */
+export const isUnanswered = (error: unknown) => !(error instanceof ApiError) || error.status >= 500;
 
 /** What the API said about a place that is gone, or a name that is taken; null for any other failure. */
 export function storagePlaceProblem(error: unknown): StoragePlaceErrorResponse | null {

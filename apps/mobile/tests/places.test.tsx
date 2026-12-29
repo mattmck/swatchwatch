@@ -17,6 +17,8 @@ const off = flags({ storagePlaces: false });
 function shelfOf(storagePlace: StoragePlaceRef | null, more: Partial<Polish> = {}, places = [BIN, BOX]) {
   const collection = collectionOf({ status: "owned", quantity: 1, storagePlace, ...more });
   const known = [...places];
+  /** The next move is carried out and nobody hears of it. */
+  const losing = { next: false };
   const list = () => ({
     places: known.map((place) => ({ ...place, count: collection.now().storagePlace?.id === place.id ? 1 : 0 })),
     withoutPlace: collection.now().storagePlace ? 0 : 1,
@@ -36,12 +38,17 @@ function shelfOf(storagePlace: StoragePlaceRef | null, more: Partial<Polish> = {
       const place = known.find(({ id }) => id === to) ?? null;
       if (to && !place) return refusal(404, { error: "That place is not there any more.", code: "place_not_found" })();
       if (collection.now().status !== "owned") return { moved: 0, already: 0, skipped: 1, undo: [] };
+      if ((from?.id ?? null) === to) return { moved: 0, already: 1, skipped: 0, undo: [] };
       if ("moves" in body && (from?.id ?? null) !== body.onlyFrom) return { moved: 0, already: 0, skipped: 1, undo: [] };
       collection.become({ storagePlace: place });
+      if (losing.next) {
+        losing.next = false;
+        offline();
+      }
       return { moved: 1, already: 0, skipped: 0, undo: [{ shadeId: "1", storagePlaceId: from?.id ?? null }] };
     },
   };
-  return { ...collection, api, known };
+  return { ...collection, api, known, losing };
 }
 const open = (api: Api) => render(inApp(PolishDetailScreen), { api, params: { id: "1" } });
 
@@ -60,6 +67,19 @@ describe("the polish screen", () => {
     assert.match(screen.text(), /Lives in: Bin 3/);
     assert.deepEqual(screen.bodies("PUT /storage-places/assign")[1], { moves: [{ shadeId: "1", storagePlaceId: "31" }], onlyFrom: "32" });
     assert.equal(server.now().storagePlace?.id, "31");
+  });
+
+  it("an Undo sent again after a lost answer finds the polish back already", async () => {
+    const server = shelfOf(BIN);
+    const screen = await open(server.api);
+    await screen.press("Change where Shade 1 lives");
+    await screen.press("Box, 0 polishes");
+    server.losing.next = true;
+    await screen.press("Undo the move");
+    assert.match(screen.text(), /Can't reach SwatchWatch/);
+    await screen.press("Undo the move");
+    assert.match(screen.text(), /Put back\./);
+    assert.match(screen.text(), /Lives in: Bin 3/);
   });
 
   it("makes the first place there, by the shared rules for a name", async () => {

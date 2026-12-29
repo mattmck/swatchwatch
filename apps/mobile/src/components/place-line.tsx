@@ -43,13 +43,21 @@ export function PlaceLine({ polish, onMoved }: { polish: Polish; onMoved: (place
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState<{ text: string; undo?: MoveUndo } | null>(null);
   const [undoing, setUndoing] = useState(false);
+  /** The sheet stays while its choice is on its way: closed, nobody would hear that it failed. */
+  const [moving, setMoving] = useState(false);
+  const close = () => {
+    if (!moving) setOpen(false);
+  };
   const [error, setError] = useState<string | null>(null);
   if (!storagePlaces || !canHavePlace(polish.status)) return null;
   const place = placeOfPolish(polish);
 
   /** Rejects when nothing was written: the sheet says so, because this line is behind it. */
   async function move(to: StoragePlaceRef | null) {
-    const answer = await assignStoragePlace({ shadeIds: [polish.id], storagePlaceId: to?.id ?? null });
+    setMoving(true);
+    const answer = await assignStoragePlace({ shadeIds: [polish.id], storagePlaceId: to?.id ?? null }).finally(() => {
+      if (isMounted()) setMoving(false);
+    });
     if (!isMounted()) return;
     setOpen(false);
     setError(null);
@@ -65,8 +73,9 @@ export function PlaceLine({ polish, onMoved }: { polish: Polish; onMoved: (place
       const undone = await assignStoragePlace({ moves: answer.undo, onlyFrom: to?.id ?? null });
       if (!isMounted()) return;
       const { title, description } = moveUndoneMessage(undone);
-      setSaid({ text: undone.moved ? "Put back." : `${title}. ${description ?? ""}`.trim() });
-      if (undone.moved) onMoved(from);
+      const isBack = undone.moved + undone.already > 0;
+      setSaid({ text: isBack ? "Put back." : `${title}. ${description ?? ""}`.trim() });
+      if (isBack) onMoved(from);
     } catch (err) {
       if (isMounted()) setError(errorMessage(err, "Undo didn't work. Try again."));
     } finally {
@@ -99,9 +108,9 @@ export function PlaceLine({ polish, onMoved }: { polish: Polish; onMoved: (place
         </View>
       )}
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
-      <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
         {/* Mounted only while open, so every opening starts anew. */}
-        {open && <PlaceSheet name={`${polish.brand} ${polish.name}`} current={place} onPick={move} onClose={() => setOpen(false)} />}
+        {open && <PlaceSheet name={`${polish.brand} ${polish.name}`} current={place} onPick={move} onClose={close} />}
       </Modal>
     </Card>
   );
@@ -195,7 +204,7 @@ function PlaceSheet({
           <AppText variant="heading" accessibilityRole="header" style={{ flex: 1 }}>
             Where does it live?
           </AppText>
-          <Button title="Close" variant="ghost" compact onPress={onClose} />
+          <Button title="Close" variant="ghost" compact disabled={busy} onPress={onClose} />
         </View>
         <ScrollView contentContainerStyle={{ gap: theme.spacing(3), paddingBottom: theme.spacing(6) }} keyboardShouldPersistTaps="handled">
           <AppText muted style={{ paddingHorizontal: theme.spacing(4) }}>

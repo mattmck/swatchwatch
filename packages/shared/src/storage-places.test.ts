@@ -123,9 +123,10 @@ describe("words", () => {
   });
 
   it("does not call an undo complete when polishes were moved again since", () => {
-    assert.deepEqual(moveUndoneMessage({ moved: 8, skipped: 0 }), { title: "8 polishes put back" });
-    assert.equal(moveUndoneMessage({ moved: 6, skipped: 2 }).description, "2 polishes changed since, so they were left alone.");
-    assert.equal(moveUndoneMessage({ moved: 0, skipped: 2 }).title, "Nothing was put back");
+    assert.deepEqual(moveUndoneMessage({ moved: 8, already: 0, skipped: 0 }), { title: "8 polishes put back" });
+    assert.deepEqual(moveUndoneMessage({ moved: 0, already: 8, skipped: 0 }), { title: "8 polishes put back" }, "sent again");
+    assert.equal(moveUndoneMessage({ moved: 6, already: 0, skipped: 2 }).description, "2 polishes changed since, so they were left alone.");
+    assert.equal(moveUndoneMessage({ moved: 0, already: 0, skipped: 2 }).title, "Nothing was put back");
   });
 
   it("says how many polishes lose their place", () => {

@@ -253,7 +253,8 @@ WHERE ui.user_id = $1
  * that is there already is not written.
  *
  * Which place is a choice, never made from an old copy, so a move carries no `expected`: the last one wins.
- * An Undo is about the row as the move left it, and says so with `onlyFrom`. Every write sets `updated_at`,
+ * An Undo is about the row as the move left it, and says so with `onlyFrom`; sent again after a lost answer, it
+ * finds them `already` where they were. Every write sets `updated_at`,
  * so a write that does carry `expected` with it sees the move.
  *
  * `archivedToo`: the Undo of a deleted place, which also emptied the rows that only kept it.
@@ -280,15 +281,15 @@ export async function movePolishes(
   }
   const from = onlyFrom === undefined ? undefined : onlyFrom === null ? null : String(onlyFrom);
   const has = archivedToo ? rows : rows.filter((row) => row.placed);
-  const candidates = from === undefined ? has : has.filter((row) => row.placeId === from);
-  const moving = candidates.filter((row) => row.placeId !== wanted.get(row.shadeId));
+  const already = has.filter((row) => row.placeId === wanted.get(row.shadeId));
+  const moving = has.filter((row) => row.placeId !== wanted.get(row.shadeId) && (from === undefined || row.placeId === from));
   if (moving.length > 0) {
     await client.query(MOVE_ROWS_SQL, [userId, moving.map((row) => row.shadeId), moving.map((row) => wanted.get(row.shadeId))]);
   }
   return {
     moved: moving.length,
-    already: candidates.length - moving.length,
-    skipped: wanted.size - candidates.length,
+    already: already.length,
+    skipped: wanted.size - moving.length - already.length,
     undo: moving.map((row) => ({ shadeId: row.shadeId, storagePlaceId: row.placeId }) satisfies StoragePlaceMove),
   };
 }

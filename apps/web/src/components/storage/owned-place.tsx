@@ -38,11 +38,16 @@ export function OwnedPlace({ shadeId, to }: { shadeId: string; to?: StoragePlace
   }, [shadeId, storagePlaces]);
 
   if (!storagePlaces || polish?.id !== shadeId || !canHavePlace(polish.status)) return null;
-  const put = async (place: StoragePlaceRef) => {
+  const put = async (place: StoragePlaceRef, button: HTMLElement) => {
     setMoving(true);
     setError(null);
     try {
       await movePolishes([polish], place);
+      // The button goes once the card knows where the polish is now, and the focus would go with it.
+      const active = document.activeElement;
+      if (!active || active === document.body || active === button) {
+        document.querySelector<HTMLElement>("[data-testid='place-line'] button")?.focus({ preventScroll: true });
+      }
     } catch (failure) {
       setError(loadErrorMessage(failure, "It was not moved. Try again."));
     } finally {
@@ -53,7 +58,7 @@ export function OwnedPlace({ shadeId, to }: { shadeId: string; to?: StoragePlace
     <div className="space-y-2 text-foreground">
       <PlaceLine polish={polish} />
       {target && placeOfPolish(polish)?.id !== target.id && (
-        <Button type="button" variant="outline" disabled={moving} onClick={() => void put(target)}>
+        <Button type="button" variant="outline" disabled={moving} onClick={(event) => void put(target, event.currentTarget)}>
           {moving ? "Moving…" : `Put it in ${target.name}`}
         </Button>
       )}

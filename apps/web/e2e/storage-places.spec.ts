@@ -291,3 +291,86 @@ test("a place that cannot be loaded or was deleted meanwhile leaves a way on", a
   await dialog.getByRole("button", { name: /^Bin 2/ }).click();
   await expect(page.getByTestId("place-line")).toContainText("Lives in: Bin 2");
 });
+
+test("a lost answer is looked up before anything is said", async ({ page, request }) => {
+  const [bin] = await make(request, "Bin 1", "Bin 2");
+  await api(request, "/storage-places/assign", "PUT", { shadeIds: ids.slice(0, 2), storagePlaceId: bin.id });
+  /** The next request of this method is carried out, and nobody hears of it. */
+  let lose: string | null = null;
+  await page.route(/\/api\/storage-places(\/.*)?$/, async (route) => {
+    if (route.request().method() !== lose) return route.fallback();
+    lose = null;
+    await route.fetch();
+    return route.abort("connectionreset");
+  });
+  await page.goto("/polishes/places/");
+  await page.getByRole("button", { name: "More for Bin 1" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete place" }).click();
+  await expect(toast(page).filter({ hasText: "Bin 1 deleted" })).toBeVisible();
+  lose = "POST";
+  await toast(page).getByRole("button", { name: "Undo" }).click();
+  await expect(toast(page).filter({ hasText: "Bin 1 is back" })).toBeVisible();
+  await expect(page.getByTestId("place-row").filter({ hasText: "Bin 1" })).toContainText("2 polishes");
+  lose = "DELETE";
+  await page.getByRole("button", { name: "More for Bin 2" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete place" }).click();
+  await expect(toast(page).filter({ hasText: "Bin 2 deleted" })).toBeVisible();
+  await expect(page.getByTestId("place-row")).toHaveCount(1);
+
+  // The Undo of a move, sent twice: the second finds them back already.
+  await page.goto(`/polishes/detail/?id=${ids[5]}`);
+  const line = page.getByTestId("place-line");
+  await line.getByRole("button").click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Bin 1/ }).click();
+  await expect(line).toContainText("Lives in: Bin 1");
+  lose = "PUT";
+  await toast(page).getByRole("button", { name: "Undo" }).click();
+  await expect(toast(page).filter({ hasText: "That may not have been undone" })).toBeVisible();
+  await expect(line).toContainText("Lives in: no place yet");
+  await toast(page).getByRole("button", { name: "Try again" }).click();
+  await expect(toast(page).filter({ hasText: "1 polish put back" })).toBeVisible();
+});
+
+test("a page that fails to load keeps what is ticked, and a move cannot be left half way", async ({ page, request }) => {
+  await make(request, "Bin 1");
+  await page.goto(`${LIST}&pageSize=10`);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await box(page, 0).click();
+  await box(page, 1).click();
+  let broken = true;
+  await page.route(/\/api\/polishes\?/, (route) => (broken ? route.fulfill({ status: 500, json: { error: "x" } }) : route.fallback()));
+  await page.getByRole("textbox", { name: "Search polishes" }).fill("Placeholde");
+  await expect(page.getByText("Your polishes could not be loaded. Try again.")).toBeVisible();
+  broken = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("region", { name: "Selected polishes" }).getByRole("status")).toHaveText("2 selected");
+  await expect(box(page, 0)).toBeChecked();
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/storage-places/assign", async (route) => {
+    await held;
+    return route.fulfill({ status: 500, json: { error: "x" } });
+  });
+  await page.getByRole("button", { name: "Move to…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: /^Bin 1/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  release();
+  await expect(dialog.getByRole("alert")).toHaveText("That could not be saved. Try again.");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Selected polishes" }).getByRole("status")).toHaveText("2 selected");
+});
+
+test("a place with only Destash polishes says so in My Collection", async ({ page, request }) => {
+  const [bin] = await make(request, "Bin 1");
+  await api(request, `/polishes/${ids[0]}`, "PUT", { status: "destash", storagePlaceId: bin.id });
+  await page.goto(`/polishes/?status=owned&place=${bin.id}`);
+  await expect(page.getByText("Only Destash polishes live in Bin 1")).toBeVisible();
+  await page.getByRole("button", { name: "Show them too" }).click();
+  await expect(page.getByText("1 polish", { exact: true }).first()).toBeVisible();
+});

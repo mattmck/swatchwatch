@@ -45,26 +45,27 @@ describe("Putting these in: Bin 3", () => {
     const { runPlace } = setup();
     runPlace.set(BIN);
     const sent: unknown[] = [];
-    const told: string[] = [];
+    const told: unknown[] = [];
     const saved = await runPlace.save(
       async (body) => {
         sent.push(body);
         if (body.storagePlaceId) throw gone();
         return "saved";
       },
-      { onGone: (name) => void told.push(name) }
+      { onGone: (...gone) => void told.push(gone) }
     );
-    assert.deepEqual([saved, sent, told, runPlace.get()], ["saved", [{ storagePlaceId: "31" }, {}], ["Bin 3"], null]);
+    assert.deepEqual([saved, sent, told, runPlace.get()], ["saved", [{ storagePlaceId: "31" }, {}], [["Bin 3", true]], null]);
   });
 
   it("keeps the run's place when it is an older bottle's that is gone", async () => {
     const { runPlace } = setup();
     runPlace.set(BIN);
+    const told: unknown[] = [];
     await runPlace.save(async (body) => (body.storagePlaceId ? Promise.reject(gone()) : 1), {
       to: { id: "7", name: "Box" },
-      onGone: () => undefined,
+      onGone: (...gone) => void told.push(gone),
     });
-    assert.deepEqual(runPlace.get(), BIN);
+    assert.deepEqual([runPlace.get(), told], [BIN, [["Box", false]]]);
   });
 
   it("does not send a failed save again", async () => {

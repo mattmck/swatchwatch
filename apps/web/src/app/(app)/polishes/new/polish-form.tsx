@@ -14,7 +14,7 @@ import type {
   PolishStatus,
   PolishUpdateRequest,
 } from "swatchwatch-shared";
-import { normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
+import { NO_PLACE, canHavePlace, normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { backSteps } from "@/lib/back-step";
 import { changedPolishFields, startsWithOneBottle, withStatus } from "@/lib/polish-form-changes";
@@ -61,6 +61,7 @@ import { loadErrorMessage } from "@/lib/offline";
 import { scanPrefillFromParams } from "@/lib/capture-verdict";
 import { RAPID_ADD_HREF } from "@/lib/app-nav";
 import { runPlace } from "@/lib/run-place";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { useRunPlace } from "@/hooks/use-run-place";
 import { useStoragePlaces } from "@/hooks/use-storage-places";
 import { detailHref, safeReturnTo } from "@/lib/detail-href";
@@ -199,10 +200,15 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   // Typed in for Rapid Add: it goes where that puts its bottles (#1117), or where it was when this one was
   // scanned. A polish the user has stays where it is.
   const fromRapidAdd = !isEditing && listHref === RAPID_ADD_HREF;
+  const features = useUserFeatures();
   const runNow = useRunPlace();
   const { places } = useStoragePlaces(fromRapidAdd && scanPrefill.place !== undefined);
-  const settledPlace = places?.find((place) => place.id === scanPrefill.place) ?? null;
-  const goesIn = !fromRapidAdd || alreadyOwned || form.status !== "owned" ? null : scanPrefill.place === undefined ? runNow : settledPlace;
+  // By its id, also while the names are not here: the server says when the place is gone.
+  const settledPlace =
+    scanPrefill.place === undefined || scanPrefill.place === NO_PLACE
+      ? null
+      : (places?.find((place) => place.id === scanPrefill.place) ?? { id: scanPrefill.place, name: "the place it was scanned at" });
+  const goesIn = !features.storagePlaces || !fromRapidAdd || canHavePlace(picked?.status) || form.status !== "owned" ? null : scanPrefill.place === undefined ? runNow : settledPlace;
   const minQuantity = isEditing ? 0 : 1;
   const quantity = form.quantity === "" ? minQuantity : Math.max(minQuantity, Math.floor(Number(form.quantity)) || 0);
   const { finishTypes } = useReferenceData();

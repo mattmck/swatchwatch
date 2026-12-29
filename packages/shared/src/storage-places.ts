@@ -140,16 +140,17 @@ export function movedMessage(
   return { title, ...(notes.length > 0 ? { description: notes.join(" ") } : {}) };
 }
 
-/** After the Undo of a move. */
-export function moveUndoneMessage(answer: Pick<StoragePlaceAssignResponse, "moved" | "skipped">): {
+/** After the Undo of a move. One sent again after a lost answer finds them back already, which is the same. */
+export function moveUndoneMessage(answer: Pick<StoragePlaceAssignResponse, "moved" | "already" | "skipped">): {
   title: string;
   description?: string;
 } {
-  if (answer.moved === 0) {
+  const back = answer.moved + answer.already;
+  if (back === 0) {
     return { title: "Nothing was put back", description: "These polishes were moved again since." };
   }
   return {
-    title: `${polishCount(answer.moved)} put back`,
+    title: `${polishCount(back)} put back`,
     ...(answer.skipped > 0
       ? { description: `${polishCount(answer.skipped)} changed since, so ${answer.skipped === 1 ? "it was" : "they were"} left alone.` }
       : {}),

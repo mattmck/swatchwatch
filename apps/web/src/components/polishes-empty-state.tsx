@@ -20,6 +20,7 @@ export function PolishesEmptyState({
   onClearFilters,
   onSearchCatalog,
   place,
+  onDestash,
 }: {
   kind: PolishesEmptyStateKind;
   /** Switch to every polish (All) and focus the search box. */
@@ -29,6 +30,8 @@ export function PolishesEmptyState({
   onSearchCatalog?: () => void;
   /** With kind `place`: its name, or null for the polishes that live nowhere. */
   place?: string | null;
+  /** With kind `place`: there are polishes there, all on the Destash list, which this list leaves out. */
+  onDestash?: () => void;
 }) {
   // Only the empty collection is an onboarding step (the user owns nothing there).
   const browse = () => {
@@ -77,6 +80,17 @@ export function PolishesEmptyState({
         />
       );
     case "place":
+      if (onDestash) {
+        return (
+          <EmptyState
+            icon={Package}
+            title={place ? `Only Destash polishes live in ${place}` : "Only Destash polishes have no place"}
+            description="My Collection leaves those out."
+            actionLabel="Show them too"
+            onAction={onDestash}
+          />
+        );
+      }
       return place === null ? (
         <EmptyState
           icon={Package}

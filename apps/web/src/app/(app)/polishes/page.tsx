@@ -546,7 +546,16 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   );
 
   // Polishes were moved, or a place was renamed: here, or by a toast's Undo.
-  useEffect(() => onPlacesChanged(() => setRefreshTick((tick) => tick + 1)), []);
+  useEffect(
+    () =>
+      onPlacesChanged(() => {
+        // After the changes of rows that are on their way, like every other refresh.
+        pendingWritesRef.current += 1;
+        refreshDueRef.current = true;
+        settleWrite("owned", "owned");
+      }),
+    [settleWrite]
+  );
 
   /**
    * A change was not written, because the row was out of date or the request failed. The row shows the
@@ -770,6 +779,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
 
   // Select mode (#1117): only where every row is a polish the user has, so each one can be put somewhere. The
   // selection outlives paging and searching, and goes with the list it was made on.
+  /** Polishes there by the user's places, Destash included, which this list may leave out. */
+  const countThere =
+    placeFilter === NO_PLACE ? places.withoutPlace : (places.places?.find((place) => place.id === placeFilter)?.count ?? 0);
   const placeName = placeFilter ? placeFilterName(placeFilter, places.places) : null;
   const canSelect = features.storagePlaces && !offline && !error && listsPlacedOnly({ statuses, placeFilter });
   const [selecting, setSelecting] = useState(false);
@@ -777,7 +789,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const [movingOpen, setMovingOpen] = useState(false);
   // Kept while the dialog closes, when nothing is ticked any more.
   const [movingCount, setMovingCount] = useState(0);
-  if (selecting && !canSelect && !loading) {
+  // Not for a page that failed to load: "Try again" goes on with what is ticked.
+  if (selecting && !(features.storagePlaces && listsPlacedOnly({ statuses, placeFilter }))) {
     setSelecting(false);
     setSelection(emptySelection(STORAGE_ASSIGN_MAX));
   }
@@ -993,6 +1006,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
               : clearAllFilters
           }
           place={placeFilter === NO_PLACE ? null : (placeName ?? undefined)}
+          onDestash={statusPreset === "collection" && countThere > 0 ? () => setStatuses(["owned", "destash"]) : undefined}
           onSearchCatalog={statuses.length > 0 ? () => setStatuses([]) : undefined}
         />
       )}
