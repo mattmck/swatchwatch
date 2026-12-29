@@ -23,7 +23,7 @@ runs:
       env:
         # Raise it by hand: https://github.com/Azure/azure-functions-core-tools/releases
         CORE_TOOLS: 4.17.0
-        CACHE_FORMAT: v0-miss
+        CACHE_FORMAT: v1
       run: |
         playwright=$(cd apps/web && node -p "require('playwright-core/package.json').version")
         {
