@@ -86,15 +86,15 @@ for (const [name, screen] of Object.entries({ upright: UPRIGHT, sideways: SIDEWA
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(screen.width);
     });
 
-    for (const path of ["/", "/privacy/", "/w/", "/l/", "/unsubscribe/"]) {
+    for (const path of ["/", "/privacy/", "/w/", "/l/", "/unsubscribe/", "/unsubscribe/?token=test-token"]) {
       test(`${path} header, content and footer`, async ({ page }) => {
         await open(page, path, screen);
         await expect(page.getByRole("link", { name: /SwatchWatch|See what it does/ }).first()).toBeVisible();
         await expectClear(page.locator("header :is(a, button)"), screen, "top");
         await expectClear(page.locator(IN_PAGE), screen);
         await toEnd(page);
-        // `/unsubscribe/` has no footer.
-        const last = path === "/unsubscribe/" ? "main :is(p, a, button)" : ":is(footer, aside) :is(p, a)";
+        // `/unsubscribe/` has no footer. With a token its last element is the Stop button; nothing is sent until a press.
+        const last = path.startsWith("/unsubscribe/") ? "main :is(p, a, button)" : ":is(footer, aside) :is(p, a)";
         await expectClear(page.locator(last).last(), screen, "bottom");
       });
     }
