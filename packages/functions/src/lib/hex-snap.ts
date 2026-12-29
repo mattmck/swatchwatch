@@ -1,4 +1,4 @@
-import { hexToOklab, MEDIUM_CONFIDENCE_MAX_DISTANCE, oklabDistance } from "swatchwatch-shared";
+import { hexToOklab, hexToOklch, MEDIUM_CONFIDENCE_MAX_DISTANCE, oklabDistance } from "swatchwatch-shared";
 import type { HexDetectionResult } from "./ai-color-detection";
 import { isFeatureEnabled, parseFlagValue } from "./feature-flags";
 import { extractPaletteCandidates } from "./palette-pick-detection";
@@ -12,6 +12,10 @@ import { extractPaletteCandidates } from "./palette-pick-detection";
  * model's hex is therefore treated as a pointer into the palette: it is replaced
  * by the nearest measured chip, unless no chip is within `maxDistance` (then the
  * model's hex is kept, since the palette probably missed the polish region).
+ *
+ * One case is not left to the model: on a plain product shot (`pickPlainPhotoChip`). The model
+ * answers with a few favorite colors (`#D5006D`, `#A500B5`), often the right hue at the wrong
+ * lightness, so no chip is near, while the polish is the one real color on the backdrop.
  *
  * `snapHexToPalette` / `snapDetectionToCandidates` are pure. `snapDetectionToImage`
  * is the production post-processing step every `detected_hex` write path runs
@@ -37,6 +41,8 @@ export interface HexSnapResult {
   /** OKLAB distance from the input hex to the nearest chip (null when there are no valid chips). */
   snapDistance: number | null;
   maxDistance: number;
+  /** Which rule chose `hex`: the nearest chip, or the model's hue on a plain product shot. */
+  matchedBy?: "distance" | "hue";
 }
 
 export const DEFAULT_HEX_SNAP_MAX_DISTANCE = MEDIUM_CONFIDENCE_MAX_DISTANCE;
@@ -89,7 +95,75 @@ export function snapHexToPalette(
     nearest,
     snapDistance: snapDistance === null ? null : Math.round(snapDistance * 10000) / 10000,
     maxDistance,
+    ...(snapped ? { matchedBy: "distance" as const } : {}),
   };
+}
+
+/** A plain backdrop: the largest chip is a neutral covering at least this share of the photo. */
+const PLAIN_BACKDROP_MIN_FRACTION = 0.4;
+const PLAIN_BACKDROP_MAX_CHROMA = 0.03;
+/** Below this OKLCH chroma a color has no usable hue. */
+const MIN_HUE_CHROMA = 0.04;
+const MAX_NEUTRAL_CHROMA = 0.05;
+const MAX_HUE_DIFFERENCE = 45;
+const MAX_HUE_LIGHTNESS_DIFFERENCE = 0.35;
+const MAX_NEUTRAL_LIGHTNESS_DIFFERENCE = 0.27;
+/** Smaller chips are lettering and reflections. */
+const MIN_CHIP_FRACTION = 0.004;
+
+type Oklch = ReturnType<typeof hexToOklch>;
+
+function hueDifference(a: number, b: number): number {
+  const difference = Math.abs(a - b) % 360;
+  return difference > 180 ? 360 - difference : difference;
+}
+
+/** The OKLCH range hands fall in. */
+function looksLikeSkin({ L, C, h }: Oklch): boolean {
+  return h >= 35 && h <= 80 && C >= 0.03 && C <= 0.14 && L >= 0.3 && L <= 0.92;
+}
+
+/**
+ * Pure: the polish color on a plain product shot, for a model `hex` no chip is near. Null when the
+ * photo is not one, or has nothing of the model's hue.
+ *
+ * Off the backdrop, the chip that covers the most of the photo wins, weighed down the further its
+ * hue and lightness are from the model's. Hands and busy scenes are left out on purpose: skin,
+ * shadows and props win by area there (checked by eye on 320 store photos, 2026-12-29).
+ */
+export function pickPlainPhotoChip(hex: string, candidates: readonly SnapCandidate[]): SnapCandidate | null {
+  const chips = candidates
+    .filter((chip) => HEX_PATTERN.test(chip.hex) && (chip.fraction ?? 0) >= MIN_CHIP_FRACTION)
+    .map((chip) => ({ chip, fraction: chip.fraction ?? 0, color: hexToOklch(chip.hex) }))
+    .sort((a, b) => b.fraction - a.fraction);
+  const [backdrop, ...rest] = chips;
+  if (!backdrop || backdrop.fraction < PLAIN_BACKDROP_MIN_FRACTION || backdrop.color.C >= PLAIN_BACKDROP_MAX_CHROMA) {
+    return null;
+  }
+
+  const model = hexToOklch(hex);
+  const lightnessDifference = (color: Oklch) => Math.abs(color.L - model.L);
+
+  if (model.C < MIN_HUE_CHROMA) {
+    const neutrals = rest
+      .filter(({ color }) => color.C < MAX_NEUTRAL_CHROMA && lightnessDifference(color) <= MAX_NEUTRAL_LIGHTNESS_DIFFERENCE)
+      .sort((a, b) => lightnessDifference(a.color) - lightnessDifference(b.color));
+    return neutrals[0]?.chip ?? null;
+  }
+
+  const skinAllowed = looksLikeSkin(model);
+  const score = ({ fraction, color }: (typeof rest)[number]) =>
+    fraction * (1 - hueDifference(color.h, model.h) / (MAX_HUE_DIFFERENCE * 1.5)) * (1 - lightnessDifference(color));
+  const matches = rest
+    .filter(
+      ({ color }) =>
+        color.C >= MIN_HUE_CHROMA &&
+        hueDifference(color.h, model.h) <= MAX_HUE_DIFFERENCE &&
+        lightnessDifference(color) <= MAX_HUE_LIGHTNESS_DIFFERENCE &&
+        (skinAllowed || !looksLikeSkin(color))
+    )
+    .sort((a, b) => score(b) - score(a));
+  return matches[0]?.chip ?? null;
 }
 
 function normalize(hex: string): string {
@@ -120,7 +194,7 @@ export interface SnappedDetection<T extends SnappableDetection> {
 
 /**
  * Pure: replace `detection.hex` with the nearest measured chip when one is within
- * `maxDistance`, marking the result `vision-snap`. Confidence, model and prompt version
+ * `maxDistance`, or with the one `pickPlainPhotoChip` finds, marking the result `vision-snap`. Confidence, model and prompt version
  * are untouched (the prompt did not change; only the hex was post-processed). A detection
  * without a hex, an empty palette or a too-distant nearest chip returns the input as is.
  */
@@ -135,10 +209,14 @@ export function snapDetectionToCandidates<T extends SnappableDetection>(
   if (candidates.length === 0) {
     return { detection, snap: null, skipped: "no_candidates" };
   }
-  const snap = snapHexToPalette(detection.hex, candidates, maxDistance);
-  if (!snap.snapped) {
-    return { detection, snap, skipped: "too_far" };
+  const nearest = snapHexToPalette(detection.hex, candidates, maxDistance);
+  const byHue = nearest.snapped ? null : pickPlainPhotoChip(detection.hex, candidates);
+  if (!nearest.snapped && !byHue) {
+    return { detection, snap: nearest, skipped: "too_far" };
   }
+  const snap: HexSnapResult = byHue
+    ? { ...nearest, hex: normalize(byHue.hex), snapped: true, matchedBy: "hue" }
+    : nearest;
   return {
     detection: { ...detection, hex: snap.hex, method: HEX_DETECTION_METHOD_VISION_SNAP },
     snap,
@@ -214,6 +292,7 @@ export async function snapDetectionToImage<T extends SnappableDetection>(
     modelHex: detection.hex,
     hex: result.detection.hex,
     snapped: result.skipped === null,
+    matchedBy: result.snap?.matchedBy ?? null,
     nearestChip: result.snap?.nearest?.hex ?? null,
     snapDistance: result.snap?.snapDistance ?? null,
     maxDistance: result.snap?.maxDistance ?? options?.maxDistance ?? null,
