@@ -24,7 +24,9 @@ import { addColorHref, NoColorNote } from "@/components/no-color-note";
 import { Button } from "@/components/ui/button";
 import { ViewSwitch } from "@/components/view-switch";
 import { getCurrentUserId, getPolishDupes, listAllPolishes, listLookShares } from "@/lib/api";
-import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeWithUndo, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
+import { onPolishChanged } from "@/lib/polish-changes";
+import { showStatusToast } from "@/components/status-toast";
 import { readStoredSkinTone, writeStoredSkinTone } from "@/lib/looks-skin-tone";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -82,7 +84,7 @@ import { ChangePileLink, PileStrip } from "./pile-strip";
 import { ReplaceLookDialog, type ReplaceRequest } from "./replace-look-dialog";
 import { SavedLookDialog } from "./saved-look-dialog";
 import { SavedLooks } from "./saved-looks";
-import { ShoppingListDialog } from "./shopping-list-dialog";
+import { ShoppingListDialog, shoppingRow } from "./shopping-list-dialog";
 import { useLookFill } from "./use-look-fill";
 import { TrendingSets } from "./trending-sets";
 import { useIncludedPolish } from "./use-included-polish";
@@ -213,7 +215,10 @@ function LooksPageContent() {
   const [drawerId, setDrawerId] = useState<string | null>(null);
   // Keys the remembered skin tone per user; null (lookup failed) falls back to one shared key.
   const userIdRef = useRef<string | null>(null);
-  const [wishlisted, setWishlisted] = useState<ReadonlySet<string>>(() => new Set());
+  /** Polishes changed here or by the message's Undo, as they are now; the looks keep them as they were loaded. */
+  const [changed, setChanged] = useState<ReadonlyMap<string, Polish>>(() => new Map());
+  const keepChanged = useCallback((now: Polish) => setChanged((current) => new Map(current).set(now.id, now)), []);
+  useEffect(() => onPolishChanged(keepChanged), [keepChanged]);
   const { guardAdd, active: activeGuard, choose: chooseGuard, isChecking: isGuardChecking } = useAddGuard();
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [wishlistBusy, setWishlistBusy] = useState<ReadonlySet<string>>(() => new Set());
@@ -458,7 +463,7 @@ function LooksPageContent() {
 
   /** ♡ a catalog step from a shopping list, through the add guard (owned near-dupes first). */
   function wishlistItem(item: ShoppingItem) {
-    const row = item.polish;
+    const row = shoppingRow(item, changed);
     if (!row) return;
     const busy = (on: boolean) =>
       setWishlistBusy((current) => {
@@ -477,11 +482,12 @@ function LooksPageContent() {
       proceed: async () => {
         busy(true);
         try {
-          await changeFreshPolish(row, () => ({ method: "update", body: wishlistInsteadUpdate() }));
-          setWishlisted((current) => new Set(current).add(row.id));
-          toast.success("Added to wishlist", { description: `${row.brand} ${row.name} is on your wishlist.` });
+          const change = await changeWithUndo(row, () => ({ method: "update", body: wishlistInsteadUpdate() }));
+          keepChanged(change.polish);
+          showStatusToast({ ...change, source: "quick-action" });
         } catch (error) {
           if (error instanceof PolishChangedError) {
+            keepChanged(error.current);
             const { title, description } = notWrittenMessage(error);
             toast(title, { description });
             return;
@@ -687,7 +693,7 @@ function LooksPageContent() {
   const ownedInLooks = [...allPolishes.values()].filter((source) => source === "owned").length;
   const list = {
     returnTo: looksReturnTo,
-    wishlisted,
+    changed,
     isPending: (shadeId: string) => wishlistBusy.has(shadeId) || isGuardChecking(shadeGuardKey(shadeId)),
     onWishlist: wishlistItem,
   };

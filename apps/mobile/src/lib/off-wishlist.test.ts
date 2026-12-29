@@ -11,7 +11,7 @@ describe("a removal that got no answer", () => {
     let session = 1;
     let lost = false;
     const changePolish: ChangePolish = async (_id, planFor) => {
-      if (lost) return planFor(row("owned")).kind === "nothing" ? { polish: row("owned"), wrote: false } : assert.fail("nothing is to be sent");
+      if (lost) return planFor(row("owned")).kind === "nothing" ? { polish: row("owned"), wrote: false, before: row("owned") } : assert.fail("nothing is to be sent");
       planFor(row("wishlist"));
       lost = true;
       if (signsOut) {

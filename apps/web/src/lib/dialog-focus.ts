@@ -80,7 +80,9 @@ function canTakeFocus(element: HTMLElement): boolean {
  */
 export function restoreDialogFocus(opener: DialogOpener | null): void {
   const active = document.activeElement;
-  if (active instanceof HTMLElement && active !== document.body && canTakeFocus(active)) return;
+  // A message is no place the page chose: it can have the focus over an open dialog, and Escape there closes the dialog.
+  const isOnMessage = active?.closest("[data-sonner-toaster]") != null;
+  if (active instanceof HTMLElement && active !== document.body && !isOnMessage && canTakeFocus(active)) return;
   const target = opener && [opener.control, ...opener.neighbours].find(canTakeFocus);
   // A dialog that is still open, or closing, handles its own.
   if (!target && document.querySelector("[role=dialog]")) return;

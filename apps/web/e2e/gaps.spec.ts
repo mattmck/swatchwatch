@@ -311,7 +311,7 @@ test("Undo of an add puts a polish that was archived back there, with the reason
   await square(page, LIGHT_BLUES).click();
   await page.getByRole("button", { name: "Add to collection: OPI Sky High" }).click();
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(page.getByText("It’s back in your archive.")).toBeVisible();
+  await expect(page.getByText("Back in your archive")).toBeVisible();
   expect(archived.status).toBe("archived");
   // `undoAdd`: the API keeps the reason there was.
   expect(bodies.at(-1)).toMatchObject({ status: "archived", quantity: 3, undoAdd: true });
@@ -332,7 +332,31 @@ test("the ♡ switched off says where the polish went, and is no add (#1039)", a
   await page.getByRole("button", { name: `Remove ${wished.brand} ${wished.name} from wishlist` }).click();
   await expect(page.getByText("Back in your collection, 3 bottles")).toBeVisible();
   await expect(page.getByText("Added to your collection")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Back on your wishlist")).toBeVisible();
+  await expect(page.getByRole("button", { name: `Remove ${wished.brand} ${wished.name} from wishlist` })).toBeVisible();
+  expect(wished).toMatchObject({ status: "wishlist" });
+});
+
+test("⋯ → Destash and the ♡ say where the polish went, and Undo puts the row back (#1142)", async ({ page }) => {
+  const mock = await mockApi(page);
+  const undo = (says: string) =>
+    page.locator("[data-sonner-toast]").filter({ hasText: says }).getByRole("button", { name: "Undo" }).click();
+  await page.goto("/polishes/gaps/");
+  await square(page, LIGHT_BLUES).click();
+  const heart = page.getByRole("button", { name: "Add OPI Sky High to wishlist" });
+  await page.getByRole("button", { name: "More actions for OPI Sky High" }).click();
+  await page.getByRole("menuitemradio", { name: "Destash" }).click();
+  await expect(page.getByText("Added to Destash")).toBeVisible();
+  await expect(heart).toHaveCount(0);
+  await undo("Added to Destash");
+  await expect(page.getByText("No longer on your list")).toBeVisible();
+  await expect(heart).toBeEnabled();
+  await heart.click();
+  await expect(page.getByText("Added to your wishlist")).toBeVisible();
+  await undo("Added to your wishlist");
+  await expect(heart).toBeEnabled();
+  expect(writes(mock)).toEqual(["PUT /polishes/11", "DELETE /polishes/11", "PUT /polishes/11", "DELETE /polishes/11"]);
 });
 
 test("Undo on a later visit takes the polish off the new map (#1016)", async ({ page }) => {

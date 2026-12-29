@@ -14,11 +14,10 @@ import {
 import { ImageUp, Palette, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
 import { getPolishDupes, matchPolishesToImage } from "@/lib/api";
-import { showAddedToast } from "@/lib/added-toast";
 import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import type { DownscaledImage } from "@/lib/image-downscale";
 import { cropDownscaledImage } from "@/lib/image-crop";
-import { changeFreshPolish, notWrittenMessage, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeWithUndo, notWrittenMessage, PolishChangedError, type UndoableChange } from "@/lib/fresh-row";
 import { DEFAULT_REGION, type ImageRegion } from "@/lib/image-region";
 import { prepareMatchPhoto } from "@/lib/match-photo";
 import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
@@ -80,7 +79,7 @@ import { trackEvent } from "@/lib/telemetry";
 import { useAddGuard } from "@/hooks/use-add-guard";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
-import { showArchivedToast } from "@/components/archived-toast";
+import { showStatusToast } from "@/components/status-toast";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ColorDot } from "@/components/color-dot";
 import { ColorFamilyChips } from "@/components/color-family-chips";
@@ -458,18 +457,18 @@ function PolishImageMatchContent() {
       original: Polish,
       optimistic: Polish,
       request: (current: Polish) => CollectionActionRequest | null,
-      onSuccess?: (updated: Polish) => void
+      onSuccess?: (change: UndoableChange) => void
     ) => {
       const id = original.id;
       applyResponse((prev) => replacePolishInResponse(prev, id, optimistic, original));
       setPendingById((prev) => ({ ...prev, [id]: true }));
-      changeFreshPolish(original, request)
-        .then((updated) => {
-          const server = keepRowExtras(updated, original);
+      changeWithUndo(original, request)
+        .then((change) => {
+          const server = keepRowExtras(change.polish, original);
           changedRef.current.set(id, server);
           // Whatever the row shows by now, a toast's update included: this is what was written last.
           applyResponse((prev) => replacePolishInResponse(prev, id, server));
-          onSuccess?.(server);
+          onSuccess?.({ ...change, polish: server });
         })
         .catch((err: unknown) => {
           if (err instanceof PolishChangedError) {
@@ -515,42 +514,24 @@ function PolishImageMatchContent() {
   const runAction = useCallback(
     (original: Polish, action: CollectionAction, source: QuickActionSource) => {
       if (!collectionActionRequest(original, action)) return;
-      const optimistic = optimisticPolish(original, action);
-      // What Undo puts back: the polish as it was just before the write, not as this row showed it.
-      let before = original;
       sendUpdate(
         original,
-        optimistic,
-        (current) => {
-          before = current;
-          return collectionActionRequest(current, action);
-        },
-        (updated) => {
+        optimisticPolish(original, action),
+        (current) => collectionActionRequest(current, action),
+        (change) => {
           if (action.kind === "set-tried") {
             trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
             return;
           }
           // Kept on the wishlist after all: the question before notes and photos go was answered "no".
-          if (updated.status === original.status) return;
-          trackEvent("collection.status_changed", statusChangeEvent(original.status, updated.status ?? null, source));
-          if (action.kind === "set-status" && action.status === "wishlist") {
-            toast.success("Added to wishlist", { description: `${original.brand} ${original.name} is on your wishlist.` });
-          } else if (action.kind === "set-status" && action.status === "owned") {
-            showAddedToast(before, updated);
-          } else if (action.kind === "remove-from-wishlist") {
-            // Back where it was before the ♡, or on no list.
-            const { title, description } = offWishlistMessage(updated) ?? {
-              title: "Removed from wishlist",
-              description: `${original.brand} ${original.name}`,
-            };
-            toast.success(title, { description });
-          } else if (isOwnedPolish(original) && updated.status === "archived") {
-            showArchivedToast({ polish: updated, onUpdated: onToastUpdate });
-          }
+          const { status } = change.polish;
+          if (status === original.status) return;
+          trackEvent("collection.status_changed", statusChangeEvent(original.status, status ?? null, source));
+          showStatusToast({ ...change, offWishlist: action.kind === "remove-from-wishlist", source });
         }
       );
     },
-    [sendUpdate, onToastUpdate]
+    [sendUpdate]
   );
 
   const handleAction = useCallback(
@@ -615,12 +596,10 @@ function PolishImageMatchContent() {
         original,
         applyInventoryPatch(original, quantityChangeUpdate(original, delta)),
         (current) => ({ method: "update", body: quantityChangeUpdate(current, delta) }),
-        (updated) => {
-          if (updated.status === "archived") showArchivedToast({ polish: updated, onUpdated: onToastUpdate });
-        }
+        (change) => showStatusToast({ ...change, source: "stepper" })
       );
     },
-    [pendingById, sendUpdate, onToastUpdate]
+    [pendingById, sendUpdate]
   );
 
   const handleOpen = useCallback((match: PolishMatch, rank: number) => {

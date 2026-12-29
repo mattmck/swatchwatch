@@ -13,9 +13,9 @@ import { ArrowDown, ArrowLeft, ChevronDown, ChevronUp, Loader2, SlidersHorizonta
 import { getNearestColors, getPolishDupes, listAllPolishes, listPolishes } from "@/lib/api";
 import { buildBrandOptions, matchesBrandFilter } from "@/lib/polish-filters";
 import { isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
-import { showArchivedToast } from "@/components/archived-toast";
+import { showStatusToast } from "@/components/status-toast";
 import { applyInventoryPatch } from "@/lib/collection-actions";
-import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeWithUndo, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
 import { onPolishChanged } from "@/lib/polish-changes";
 import {
   colorDistance,
@@ -911,19 +911,15 @@ function ColorSearchPageContent() {
   const applyInventoryChange = useCallback(
     (
       original: Polish,
-      changeOf: (polish: Polish) => Pick<PolishUpdateRequest, "quantity" | "status">,
-      onSaved?: () => void
+      changeOf: (polish: Polish) => Pick<PolishUpdateRequest, "quantity" | "status">
     ) => {
       upsertPolish(applyInventoryPatch(original, changeOf(original)));
       setSavingIds((prev) => new Set(prev).add(original.id));
 
-      changeFreshPolish(original, (current) => ({ method: "update", body: changeOf(current) }))
-        .then((updated) => {
-          upsertPolish(updated);
-          if (isOwnedPolish(original) && updated.status === "archived") {
-            showArchivedToast({ polish: updated, onUpdated: upsertPolish });
-          }
-          onSaved?.();
+      changeWithUndo(original, (current) => ({ method: "update", body: changeOf(current) }))
+        .then((change) => {
+          upsertPolish(change.polish);
+          showStatusToast({ ...change, source: "stepper" });
         })
         .catch((err: unknown) => {
           if (err instanceof PolishChangedError) {
@@ -959,17 +955,11 @@ function ColorSearchPageContent() {
           intent: "own",
           surface: "color-search",
           loadDupes: () => getPolishDupes(original.id),
-          proceed: (intent) => {
-            if (intent === "wishlist") {
-              applyInventoryChange(original, wishlistInsteadUpdate, () =>
-                toast.success("Added to wishlist", {
-                  description: `${original.brand} ${original.name} is on your wishlist.`,
-                })
-              );
-              return;
-            }
-            applyInventoryChange(original, (polish) => quantityChangeUpdate(polish, delta));
-          },
+          proceed: (intent) =>
+            applyInventoryChange(
+              original,
+              intent === "wishlist" ? wishlistInsteadUpdate : (polish) => quantityChangeUpdate(polish, delta)
+            ),
         });
         return;
       }

@@ -6,6 +6,7 @@ import { currentSession } from "./api-cache";
 import { createOffWishlist } from "./off-wishlist";
 import { createPolishWrites, type PolishWriteApi } from "./polish-write";
 import { createStatusChange } from "./status-change";
+import { createStatusUndo } from "./status-undo";
 
 const api: PolishWriteApi = { read: getPolish, write: updatePolish, remove: deletePolish, session: currentSession };
 
@@ -14,6 +15,9 @@ export const changePolish = createPolishWrites(api);
 
 /** Move a polish to another status; see `status-change.ts` for the rule it follows. */
 export const changeStatus = createStatusChange(changePolish, currentSession);
+
+/** Undo of either of the two; see `status-undo.ts`. */
+export const undoStatus = createStatusUndo(changePolish);
 
 /** "Remove from wishlist"; see `off-wishlist.ts` for where the polish goes and when it asks. */
 const offWishlist = createOffWishlist({ changePolish, session: currentSession });

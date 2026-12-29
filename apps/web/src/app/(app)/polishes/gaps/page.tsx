@@ -26,18 +26,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useAddGuard } from "@/hooks/use-add-guard";
 import { shadeGuardKey, type AddGuardIntent } from "@/lib/add-guard";
 import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
-import { showAddedToast } from "@/lib/added-toast";
+import { showStatusToast } from "@/components/status-toast";
 import { getGapSquares, getPolishDupes, listAllPolishes, listPolishes } from "@/lib/api";
 import { bringIntoView } from "@/lib/bring-into-view";
 import {
   collectionActionRequest,
-  optimisticPolish,
   statusChangeEvent,
   type CollectionAction,
 } from "@/lib/collection-actions";
 import { DEFAULT_RETURN_TO } from "@/lib/detail-href";
 import { readDeviceAccount } from "@/lib/device-account";
-import { changeFreshPolish, notWrittenMessage, offWishlistMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeWithUndo, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
 import { readNotForMe, writeNotForMe } from "@/lib/gap-families";
 import { isOwnedPolish } from "@/lib/inventory-status";
 import { trackOnboardingStepClicked } from "@/lib/metrics-events";
@@ -303,31 +302,18 @@ function GapMapView({
       const label = `${polish.brand} ${polish.name}`;
       setSaving((prev) => new Set(prev).add(polish.id));
       try {
-        const expected = optimisticPolish(polish, action);
-        // What Undo puts back: the polish as it was just before the write, not as this row showed it.
-        let before = polish;
-        const written = await changeFreshPolish(polish, (now) => {
-          before = now;
-          return collectionActionRequest(now, action);
-        });
-        const saved = { ...polish, ...written };
+        const change = await changeWithUndo(polish, (now) => collectionActionRequest(now, action));
+        const saved = { ...polish, ...change.polish };
         applyRow(saved);
         if (action.kind === "set-tried") {
           trackEvent("collection.tried_changed", { tried: action.date !== null, via: source });
           toast.success(action.date !== null ? "Marked as tried" : "Marked as untried", { description: label });
           return;
         }
-        if (action.kind === "remove-from-wishlist") {
-          // Asked, and kept on the wishlist.
-          if (saved.status === "wishlist") return;
-          trackEvent("collection.status_changed", statusChangeEvent(polish.status, saved.status ?? null, source));
-          const { title, description } = offWishlistMessage(saved) ?? { title: "Removed from wishlist", description: label };
-          toast.success(title, { description });
-          return;
-        }
-        trackEvent("collection.status_changed", statusChangeEvent(polish.status, expected.status ?? null, source));
-        if (saved.status === "owned") showAddedToast(before, saved);
-        else if (saved.status === "wishlist") toast.success("Added to wishlist", { description: `${label} is on your wishlist.` });
+        // Asked, and kept on the wishlist.
+        if (saved.status === polish.status) return;
+        trackEvent("collection.status_changed", statusChangeEvent(polish.status, saved.status ?? null, source));
+        showStatusToast({ ...change, polish: saved, offWishlist: action.kind === "remove-from-wishlist", source });
       } catch (err: unknown) {
         if (err instanceof PolishChangedError) {
           applyRow({ ...polish, ...err.current });

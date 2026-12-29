@@ -13,7 +13,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { Look } from "@/lib/looks";
-import { formatPurchasePrice } from "@/lib/inventory-status";
+import type { Polish } from "swatchwatch-shared";
+import { formatPurchasePrice, POLISH_STATUS_LABELS } from "@/lib/inventory-status";
 import { shoppingItemPriceFields, shoppingItemsForLook, shoppingSubtotals, type ShoppingItem } from "@/lib/looks-detail";
 import { cn } from "@/lib/utils";
 import { FindShadeLink, PolishLink } from "./look-card";
@@ -21,11 +22,16 @@ import { FindShadeLink, PolishLink } from "./look-card";
 export interface ShoppingListProps {
   /** `returnTo` for polish detail and color search links (this page with its vibe, seed and swaps). */
   returnTo: string;
-  /** Shade ids already put on the wishlist from this page. */
-  wishlisted: ReadonlySet<string>;
+  /** Polishes as a write or its answer last showed them: a look's own rows are from when it was loaded. */
+  changed: ReadonlyMap<string, Polish>;
   /** True while a shade's add-guard check or save is in flight. */
   isPending: (shadeId: string) => boolean;
   onWishlist: (item: ShoppingItem) => void;
+}
+
+/** The polish of an item as it is now, as far as this page knows: what its button shows, and what a write starts from. */
+export function shoppingRow({ polish }: ShoppingItem, changed: ReadonlyMap<string, Polish>): Polish | null {
+  return polish && { ...polish, ...changed.get(polish.id) };
 }
 
 /**
@@ -36,7 +42,7 @@ export interface ShoppingListProps {
 export function ShoppingItems({
   items,
   returnTo,
-  wishlisted,
+  changed,
   isPending,
   onWishlist,
 }: ShoppingListProps & { items: readonly ShoppingItem[] }) {
@@ -45,8 +51,12 @@ export function ShoppingItems({
     <>
       <ul className="divide-y divide-border">
         {items.map((item) => {
-          const onList = item.polish?.status === "wishlist" || (item.shadeId !== null && wishlisted.has(item.shadeId));
-          const idle = !onList && !(item.shadeId !== null && isPending(item.shadeId));
+          const status = shoppingRow(item, changed)?.status;
+          const onList = status === "wishlist";
+          // Added somewhere else since: an owned polish is never moved to the wishlist from here.
+          const isOwned = status === "owned";
+          const label = onList ? "On wishlist" : isOwned ? POLISH_STATUS_LABELS.owned : "Wishlist";
+          const idle = !onList && !isOwned && !(item.shadeId !== null && isPending(item.shadeId));
           return (
             <li key={`${item.role}-${item.label}`} className="space-y-1.5 py-3">
               <div className="flex items-center gap-3">
@@ -66,12 +76,12 @@ export function ShoppingItems({
                     size="sm"
                     variant="outline"
                     aria-disabled={!idle}
-                    aria-label={`${onList ? "On wishlist" : "Wishlist"}: ${item.polish?.name}`}
-                    className={cn(!idle && !onList && "opacity-60")}
+                    aria-label={`${label}: ${item.polish?.name}`}
+                    className={cn(!idle && !onList && !isOwned && "opacity-60")}
                     onClick={() => idle && onWishlist(item)}
                   >
-                    {onList ? <Check className="size-4" aria-hidden /> : <Heart className="size-4" aria-hidden />}
-                    {onList ? "On wishlist" : "Wishlist"}
+                    {onList || isOwned ? <Check className="size-4" aria-hidden /> : <Heart className="size-4" aria-hidden />}
+                    {label}
                   </Button>
                 )}
               </div>
