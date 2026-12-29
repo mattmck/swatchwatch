@@ -298,9 +298,12 @@ export function updatePolish(id: string | number, data: PolishUpdateRequest): Pr
 }
 
 /**
- * Take a polish off the caller's list. The app only does it through `takeOffWishlist`
- * (`lib/use-polish-status.ts`), with `offWishlist`: the polish then goes back to where it was before the
- * wishlist, and one with something of the user's own that was nowhere is refused until they `confirmed` it.
+ * Take a polish off the caller's list. The app only does it through `changePolish` (`lib/polish-write.ts`), always
+ * with `expected`, and in two ways:
+ * - `takeOffWishlist`, with `offWishlist`: the polish goes back to where it was before the wishlist, and one with
+ *   something of the user's own that was nowhere is refused until they `confirmed` it.
+ * - `undoStatus`, the Undo of an add (#1142), a plain delete that is never `confirmed`: refused when something of
+ *   the user's own is on the polish, whatever the app knew.
  */
 export function deletePolish(id: string | number, request?: PolishDeleteRequest): Promise<PolishDeleteResponse> {
   return collectionWrite(apiRequest<PolishDeleteResponse>(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE", body: request }), {

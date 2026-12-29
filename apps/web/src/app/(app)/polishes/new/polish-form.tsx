@@ -64,6 +64,7 @@ import { useUserFeatures } from "@/lib/use-user-features";
 import { useRunPlace } from "@/hooks/use-run-place";
 import { useStoragePlaces } from "@/hooks/use-storage-places";
 import { detailHref, safeReturnTo } from "@/lib/detail-href";
+import { noteArchivedFrom } from "@/lib/just-archived";
 import { leaveManualSave } from "@/lib/rapid-add-shelf";
 import {
   firstInvalidField,
@@ -440,7 +441,9 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
       if (isEditing && editId) {
         const updated = await updatePolish(editId, payload);
         // Makes the detail page show the archive toast (reason / Undo).
-        const archived = payload.status === "archived" && holdsBottles(originalStatus) ? `&archived=${originalStatus}` : "";
+        const isArchive = payload.status === "archived" && holdsBottles(originalStatus);
+        if (isArchive) noteArchivedFrom(updated.id, originalStatus!);
+        const archived = isArchive ? "&archived=1" : "";
         // The add guard's dialog may still be closing, which would call the new page off.
         backSteps.whenClosed(() => router.push(`${detailHref(updated.id, listHref)}${archived}`));
       } else {

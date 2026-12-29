@@ -16,7 +16,10 @@ const ARCHIVED_TOAST_MS = 10_000;
 interface ArchivedToastOptions {
   /** The polish as it was archived. */
   polish: Polish;
-  /** Where it was before: the API recorded `used_up` for one out of the collection, `decluttered` out of Destash. */
+  /**
+   * Where it was before: the API recorded `used_up` for one out of the collection, `decluttered` out of Destash.
+   * Null when that is not known: no reason is shown as chosen then.
+   */
   from?: PolishStatus | null;
 }
 
@@ -30,7 +33,7 @@ interface ArchivedToastOptions {
  */
 export function showArchivedToast({ polish, from = "owned" }: ArchivedToastOptions): void {
   const label = `${polish.brand} ${polish.name}`;
-  const reason: ArchiveReason = from === "destash" ? "decluttered" : "used_up";
+  const reason: ArchiveReason | null = from && (from === "destash" ? "decluttered" : "used_up");
   /** The polish as this toast left it: archived, and with the reason that was picked in it. */
   let left = polish;
   /** The reason on its way: an Undo tapped meanwhile is about the polish with it. */
@@ -87,14 +90,14 @@ export function showArchivedToast({ polish, from = "owned" }: ArchivedToastOptio
 
 interface ArchiveReasonPickerProps {
   label: string;
-  recorded: ArchiveReason;
+  recorded: ArchiveReason | null;
   onChoose: (reason: ArchiveReason) => Promise<void>;
   /** The polish is not archived any more, so there is no reason to correct. */
   onOutdated: (now: Polish) => void;
 }
 
 function ArchiveReasonPicker({ label, recorded, onChoose, onOutdated }: ArchiveReasonPickerProps) {
-  const [reason, setReason] = useState<ArchiveReason>(recorded);
+  const [reason, setReason] = useState(recorded);
   const [pending, setPending] = useState(false);
 
   async function choose(next: ArchiveReason) {

@@ -15,7 +15,5 @@ export default function DetailShell({ fallback }: { fallback?: ReactNode }) {
     return fallback ?? <ErrorState message="Missing polish id." onRetry={() => router.push("/polishes")} />;
   }
 
-  const archived = searchParams.get("archived");
-  const archivedFrom = archived === "owned" || archived === "destash" ? archived : null;
-  return <PolishDetailClient id={id} returnTo={returnTo} archivedFrom={archivedFrom} />;
+  return <PolishDetailClient id={id} returnTo={returnTo} archivedFlag={searchParams.get("archived")} />;
 }

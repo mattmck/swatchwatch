@@ -392,8 +392,56 @@ test("a polish that was on no list goes off it again, and a yes to deleting has 
   await choose(page, "Remove from wishlist");
   await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
   await expect(toast(page, "Removed from your wishlist")).toBeVisible();
-  await expect(toast(page, "Removed from your wishlist").getByRole("button", { name: "Undo" })).toHaveCount(0);
+  // At once: later the message is gone, and its Undo with it.
+  expect(await toast(page, "Removed from your wishlist").getByRole("button", { name: "Undo" }).count()).toBe(0);
   expect(await saved(request)).toBeNull();
+});
+
+for (const { where, open } of [
+  { where: "My Collection", open: (page: Page) => openList(page, "status=wishlist") },
+  { where: "Photo Match", open: openPhotoMatch },
+]) {
+  test(`${where}: details deleted after a yes whose answer was lost do not come back, so the next tap has no Undo`, async ({ page, request }) => {
+    await api(request, `/polishes/${id}`, "DELETE", { confirmed: true });
+    await elsewhere(request, { status: "wishlist", notes: "for spring" });
+    await open(page, request);
+    let isDown = false;
+    await page.route(/\/api\/polishes\/\d+$/, async (route) => {
+      if (isDown) return route.abort("connectionreset");
+      if (route.request().method() !== "DELETE" || !route.request().postDataJSON().confirmed) return route.fallback();
+      await route.fetch();
+      isDown = true;
+      return route.abort("connectionreset");
+    });
+    await choose(page, "Remove from wishlist");
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+    await expect(page.locator("[data-sonner-toast]")).toHaveCount(1);
+    expect(await saved(request)).toBeNull();
+    isDown = false;
+    await choose(page, "Remove from wishlist");
+    await expect(toast(page, "Removed from your wishlist")).toBeVisible();
+    // At once: later the message is gone, and its Undo with it.
+    expect(await toast(page, "Removed from your wishlist").getByRole("button", { name: "Undo" }).count()).toBe(0);
+  });
+}
+
+test("the address alone: no reason is claimed for an archive the form did not just make, and it is cleaned", async ({ page, request }) => {
+  await elsewhere(request, { status: "destash" });
+  await elsewhere(request, { status: "archived" });
+  for (const flag of ["owned", "1"]) {
+    await page.goto(`/polishes/detail/?id=${id}&archived=${flag}`);
+    await expect(words(page)).toContainText("Archived");
+    await expect(page).not.toHaveURL(/archived=/);
+    await expect(archivedToast(page)).toHaveCount(flag === "1" ? 1 : 0);
+  }
+  for (const name of ["Used up", "Gave away"]) {
+    await expect(archivedToast(page).getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
+  }
+  await archivedToast(page).getByRole("button", { name: "Used up" }).click();
+  await expect.poll(events).toEqual(["used_up"]);
+  await undo(page, "Gave away");
+  await expect(toast(page, "is marked Destash again")).toBeVisible();
+  expect(await saved(request)).toBe("destash, 3, Bin 1, 5, Wedding polish");
 });
 
 test("an Undo that fails can be tried again, and one whose answer is lost is looked up", async ({ page, request }) => {

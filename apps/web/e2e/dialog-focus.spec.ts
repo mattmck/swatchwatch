@@ -121,6 +121,27 @@ test("a look's Details, What to add and Share link", async ({ page }) => {
   await expectFocusBack(page, /./, () => choose(page, menu, /share link/i), menu);
 });
 
+test("Escape with a message focused closes the dialog, and the opener has the focus (#1142)", async ({ page }) => {
+  await page.route("**/api/polishes/10/dupes*", (route) =>
+    route.fulfill({ json: { target: { shadeId: "10", finishes: [] }, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0 } })
+  );
+  await page.goto("/polishes/looks/?occasion=date&mood=bold&toppers=0");
+  const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: /^What to add/ }) }).first();
+  const shop = card.getByRole("button", { name: /^What to add/ });
+  await press(shop);
+  await press(dialog(page).getByRole("button", { name: "Wishlist: Pink Pop" }));
+  const undo = page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" });
+  await expect(undo).toBeVisible();
+  await page.keyboard.press("Alt+KeyT");
+  for (let i = 0; i < 4 && !(await undo.evaluate((element) => element === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(shop).toBeFocused();
+  // The message stays, and its Undo can still be reached.
+  await expect(undo).toBeVisible();
+});
+
 test("a saved look's Open", async ({ page }) => {
   await page.goto("/polishes/looks/?view=saved");
   const open = page.getByRole("button", { name: "Open Berry Gradient" });

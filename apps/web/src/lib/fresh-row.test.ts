@@ -8,6 +8,7 @@ import {
   changeFreshPolish,
   changeWithUndo,
   EarlierChangeFailedError,
+  isDeletedForGood,
   notWrittenMessage,
   PolishChangedError,
 } from "./fresh-row";
@@ -470,5 +471,31 @@ describe("changeWithUndo", () => {
     const off = (now: Polish) => collectionActionRequest(now, { kind: "remove-from-wishlist" });
     const { polish: now, canUndo } = await changeWithUndo(wished, off, { api: asks, ask: async () => true });
     assert.deepEqual([now.status, canUndo], [null, false]);
+  });
+
+  it("nor when the yes got no answer, could not be looked up, and the next tap finds it done", async () => {
+    let row = polish({ id: "undo-lost", status: "wishlist", quantity: 0, notes: "for spring" });
+    const shown = row;
+    let unreachable = false;
+    let asked = 0;
+    const lost = Object.assign(new Error("lost"), { status: 0 });
+    const api = {
+      getPolish: async () => (unreachable ? Promise.reject(lost) : row),
+      updatePolish: () => Promise.reject(new Error("unused")),
+      deletePolish: async (_id: string | number, how: PolishDeleteRequest = {}) => {
+        if (!how.confirmed) throw new ApiError(409, "no", { code: "polish_has_details", details: ["notes"] });
+        row = polish({ id: "undo-lost", status: null, quantity: undefined });
+        unreachable = true;
+        throw lost;
+      },
+    };
+    const off = (now: Polish) => collectionActionRequest(now, { kind: "remove-from-wishlist" });
+    const ask = async () => (asked += 1) > 0;
+    await assert.rejects(changeWithUndo(shown, off, { api, ask }), lost);
+    unreachable = false;
+    const { polish: now, canUndo } = await changeWithUndo(shown, off, { api, ask });
+    assert.deepEqual([now.status, asked, canUndo], [null, 1, false]);
+    // `/polishes` has no `changeWithUndo`; the message asks for itself.
+    assert.equal(isDeletedForGood(now), true);
   });
 });

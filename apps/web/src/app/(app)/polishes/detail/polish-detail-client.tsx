@@ -31,6 +31,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { showArchivedToast } from "@/components/archived-toast";
 import { showStatusToast } from "@/components/status-toast";
 import { changeWithUndo, notWrittenMessage, PolishChangedError, type UndoableChange } from "@/lib/fresh-row";
+import { takeArchivedFrom } from "@/lib/just-archived";
 import { notifyPolishChanged, onPolishChanged } from "@/lib/polish-changes";
 import {
   DUPE_GRADE_META,
@@ -108,12 +109,12 @@ function colorName(polish: Polish): string {
 export default function PolishDetailClient({
   id,
   returnTo,
-  archivedFrom = null,
+  archivedFlag = null,
 }: {
   id: string;
   returnTo?: string | null;
-  /** The edit form just archived this polish, which was owned or in Destash before: offer reason / Undo. */
-  archivedFrom?: "owned" | "destash" | null;
+  /** `archived` in the address. "1": the edit form just archived this polish, so offer reason / Undo. */
+  archivedFlag?: string | null;
 }) {
   const { confirm, dialog: confirmDialog } = useConfirm();
   const router = useRouter();
@@ -261,16 +262,17 @@ export default function PolishDetailClient({
   // is dropped so a reload doesn't offer it again. Not before the API has answered: the saved copy
   // still says "owned" (#1142).
   useEffect(() => {
-    if (!archivedFrom || !polish || answeredId !== id || archivedToastShown.current) return;
+    if (archivedFlag === null || !polish || answeredId !== id || archivedToastShown.current) return;
     archivedToastShown.current = true;
-    if (polish.status === "archived") {
+    const from = takeArchivedFrom(id);
+    if (archivedFlag === "1" && polish.status === "archived") {
       // The page hears of its Undo through `onPolishChanged`.
-      showArchivedToast({ polish, from: archivedFrom });
+      showArchivedToast({ polish, from });
     }
     const params = new URLSearchParams(window.location.search);
     params.delete("archived");
     router.replace(`${window.location.pathname}?${params.toString()}`);
-  }, [archivedFrom, polish, answeredId, id, router]);
+  }, [archivedFlag, polish, answeredId, id, router]);
 
   // A topper has no single color (#349, D-D): no hex-driven hero, color profile or related shades.
   const isTopper = showsTopperSwatch(polish?.productCategory);

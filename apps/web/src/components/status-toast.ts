@@ -11,7 +11,7 @@ import {
 import { toast } from "sonner";
 import { showArchivedToast } from "@/components/archived-toast";
 import { statusChangeEvent, type CollectionActionRequest } from "@/lib/collection-actions";
-import { changeFreshPolish, notUndoneMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, isDeletedForGood, notUndoneMessage, PolishChangedError } from "@/lib/fresh-row";
 import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
 import { notifyPolishChanged } from "@/lib/polish-changes";
 import { showPolishToast } from "@/lib/polish-toast";
@@ -78,7 +78,7 @@ export function showStatusToast({ before, polish, offWishlist, canUndo = true, s
     toast.success(title, {
       description,
       duration: STATUS_TOAST_MS,
-      action: canUndo && request ? { label: "Undo", onClick: undo } : undefined,
+      action: canUndo && !isDeletedForGood(polish) && request ? { label: "Undo", onClick: undo } : undefined,
     })
   );
 }

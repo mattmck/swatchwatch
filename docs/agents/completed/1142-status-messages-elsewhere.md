@@ -20,13 +20,20 @@ All of them use `changeWithUndo` (`lib/fresh-row.ts`) and `showStatusToast`; `ad
 
 **Cause.** An owned polish's page opens from its saved copy at once. After an edit that archived it the copy still said "owned", and the page used its one "just archived" flag up on that, before the API had answered. Without an earlier visit there is no copy, so the message came.
 
-**Fix.** The page waits for the API's answer. The flag now says where the polish was (`archived=owned` or `destash`): Destash → Archived in the form showed nothing before, and shows the reason that the API recorded for it.
+**Fix.** The page waits for the API's answer. The form also says where the polish was (`lib/just-archived.ts`, not in the address): Destash → Archived in the form showed nothing before, and shows the reason that the API recorded for it.
 
 ## The Expo app
 
 The polish screen's line ("Marked for destash, 3 bottles.") has an Undo beside it, by the shared rule and through `changePolish`. That got a plan `remove`, a plain delete that is never `confirmed`, for a polish that was on no list. The shared `writeFromWhatIsThere` also gives the polish that a write was made from (`before`).
 
+## Also
+
+- **No Undo that brings back less than there was:** a yes to deleting notes and photos whose answer was lost, and that the next tap finds done, offered an Undo. The write remembers the yes now; My Collection gets it through the message.
+- **What to add** goes by the polish as it was last seen, not as the look was loaded, so an Undo leaves a button that works. One that is owned by now says "Owned" and does nothing.
+
 ## Follow-ups
+
+- No answer of the API says which reason an archive has. When the polish was moved to Destash on another device while the edit form was open, its message shows "Used up" as chosen, though the API recorded "Gave away"; the Undo is exact.
 
 - On My Collection the add guard's "Wishlist instead" after + still says "Added to wishlist" without an Undo, in `polishes/page.tsx`; another lane was in that file. It is not reachable from the row's buttons today.
 - The Expo app's rows (Search, Photo Match, gaps, Looks) have no Undo; `changeStatus` gives them the `move` it needs.
@@ -34,4 +41,4 @@ The polish screen's line ("Marked for destash, 3 bottles.") has an Undo beside i
 
 **Not checked:** a phone or a simulator for the Expo app, which rests on rendered-screen tests; Safari, Firefox and a screen reader for the web.
 
-**Tests:** `apps/web/e2e/status-undo.spec.ts`, `gaps.spec.ts`, `color-search.spec.ts`, `looks.spec.ts`; `apps/web/src/lib/fresh-row.test.ts`; `apps/mobile/tests/writes.test.tsx`, `src/lib/polish-write.test.ts`; `packages/shared/src/inventory/polish-write.test.ts`.
+**Tests:** `apps/web/e2e/status-undo.spec.ts`, `gaps.spec.ts`, `color-search.spec.ts`, `looks.spec.ts`; `apps/web/src/lib/fresh-row.test.ts`; `apps/mobile/tests/writes.test.tsx`, `src/lib/polish-write.test.ts`; `apps/web/e2e/dialog-focus.spec.ts` (Escape with a message focused); `packages/shared/src/inventory/polish-write.test.ts`.

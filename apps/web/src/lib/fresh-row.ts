@@ -53,8 +53,17 @@ const failedFrom = new Map<string, PolishStatus | null>();
 /** Changes of one polish, one after another. */
 const inTurn = createTurns();
 
-/** The last change of a polish that got no answer, and could not be looked up: it may have been written. */
-const unsettled = new Map<string, { before: Polish; change: CollectionActionRequest }>();
+/**
+ * The last change of a polish that got no answer, and could not be looked up: it may have been written.
+ * `saidYes`: the user had agreed to lose their own details with it.
+ */
+const unsettled = new Map<string, { before: Polish; change: CollectionActionRequest; saidYes: boolean }>();
+
+/** Polishes given back by a change that took the user's own details, after they said yes to that. */
+const deletedForGood = new WeakSet<Polish>();
+
+/** The change that gave back this polish deleted the user's own details, so it has no Undo. */
+export const isDeletedForGood = (polish: Polish): boolean => deletedForGood.has(polish);
 
 const API = { getPolish, updatePolish, deletePolish };
 
@@ -107,7 +116,7 @@ export interface UndoableChange {
   before: Polish;
   /** The polish as it is now. */
   polish: Polish;
-  /** False when the user was asked, and something of theirs was deleted for good. */
+  /** False when something of the user's own was deleted for good (`isDeletedForGood`). */
   canUndo: boolean;
 }
 
@@ -115,25 +124,18 @@ export interface UndoableChange {
 export async function changeWithUndo(
   shown: Polish,
   request: (current: Polish) => CollectionActionRequest | null,
-  { ask = askBeforeRemoval, ...options }: { untouchedSince?: Polish; api?: typeof API; ask?: RemovalQuestion } = {}
+  options: { untouchedSince?: Polish; api?: typeof API; ask?: RemovalQuestion } = {}
 ): Promise<UndoableChange> {
   let before = shown;
-  let canUndo = true;
   const polish = await changeFreshPolish(
     shown,
     (now) => {
       before = now;
       return request(now);
     },
-    {
-      ...options,
-      ask: (now, details) => {
-        canUndo = false;
-        return ask(now, details);
-      },
-    }
+    options
   );
-  return { before, polish, canUndo };
+  return { before, polish, canUndo: !isDeletedForGood(polish) };
 }
 
 async function readAndChange(
@@ -143,6 +145,8 @@ async function readAndChange(
   api: typeof API,
   ask: RemovalQuestion
 ): Promise<Polish> {
+  /** The user agreed to lose their own details with the write sent last. */
+  let saidYes = false;
   /** Null: nothing to send. Throws when the button that was tapped belongs to another state. */
   async function decide(current: Polish): Promise<CollectionActionRequest | null> {
     // Tapped again after a change that seemed to fail, and it had been written: this tap is that change.
@@ -151,6 +155,7 @@ async function readAndChange(
     const isRepeat = open && isSameShown(shown, open.before) && isSameChange(request(open.before), open.change);
     if (isRepeat && hasLanded(sentChange(open.change, open.before), open.before, current)) {
       unsettled.delete(shown.id);
+      saidYes = open.saidYes;
       return null;
     }
     const status = current.status ?? null;
@@ -167,14 +172,17 @@ async function readAndChange(
   const { polish } = await writeFromWhatIsThere(await api.getPolish(shown.id), {
     decide,
     async send(current, change, expected) {
-      const written = await send(current, change, expected, api, ask);
+      saidYes = false;
+      const written = await send(current, change, expected, api, async (now, details) => (saidYes = await ask(now, details)));
       // One still on its way was made from an older polish: the API refuses it now.
       unsettled.delete(shown.id);
       return written;
     },
-    failed: (error, current, change) => settleUnanswered(error, current, change, api),
+    failed: (error, current, change) => settleUnanswered(error, current, change, saidYes, api),
     keepsChanging: (now) => new PolishChangedError(now),
   });
+  // One that went back to where it was before the ♡ lost nothing.
+  if (saidYes && !polish.status) deletedForGood.add(polish);
   return polish;
 }
 
@@ -209,12 +217,13 @@ async function settleUnanswered(
   error: unknown,
   before: Polish,
   change: CollectionActionRequest,
+  saidYes: boolean,
   api: typeof API
 ): Promise<Polish> {
   if (!outcomeUnknown(error)) throw error;
   const after = await api.getPolish(before.id).catch(() => null);
   if (!after || isPolishUnchanged(before, after)) {
-    unsettled.set(before.id, { before, change });
+    unsettled.set(before.id, { before, change, saidYes });
     throw error;
   }
   if (hasLanded(sentChange(change, before), before, after)) return after;
