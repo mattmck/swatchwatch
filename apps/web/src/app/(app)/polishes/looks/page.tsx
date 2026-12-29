@@ -782,6 +782,7 @@ function LooksPageContent() {
                 onColorSearch={() => colorSearchOpened(look, "card", index)}
                 backdrop={vibe.skinTone ? skinToneBackdropFor(vibe.skinTone) : undefined}
                 onSwap={(stepIndex, polish) => swap(look, stepIndex, polish)}
+                pileOnly={ask?.from !== undefined}
               />
             );
           })}
@@ -1013,6 +1014,7 @@ function LooksPageContent() {
           if (!open) setDrawerId(null);
         }}
         onSwap={(stepIndex, polish) => drawerLook && swap(drawerLook, stepIndex, polish)}
+        pileOnly={ask?.from !== undefined}
         colorSearchHref={drawerLook ? lookColorLabHref(drawerLook.steps, looksReturnTo) : null}
         onColorSearch={() => {
           if (drawerLook) colorSearchOpened(drawerLook, "drawer", looks.indexOf(drawerLook));

@@ -198,11 +198,12 @@ function StepRow({ step, filling, returnTo, onSwap }: StepRowProps) {
 }
 
 /** For which of the user's steps there is nothing to swap to: said once, not on every row. */
-function noSwapNote(steps: readonly LookStep[]): string | null {
+function noSwapNote(steps: readonly LookStep[], pileOnly: boolean): string | null {
   const alone = steps.filter((step) => step.source === "owned" && step.alternatives.length === 0);
   if (alone.length === 0) return null;
-  if (alone.length === steps.length) return "Nothing else you own fits this look.";
-  return `Nothing else you own fits the ${alone.map((step) => step.label.toLowerCase()).join(" or the ")}.`;
+  const nothing = pileOnly ? "Nothing else in your pile" : "Nothing else you own";
+  if (alone.length === steps.length) return `${nothing} fits this look.`;
+  return `${nothing} fits the ${alone.map((step) => step.label.toLowerCase()).join(" or the ")}.`;
 }
 
 interface LookCardProps {
@@ -233,6 +234,8 @@ interface LookCardProps {
   onColorSearch: () => void;
   /** Skin-tone preview: the color of the mat the nails lie on (cosmetic). */
   backdrop?: string;
+  /** Only the polishes of a pile were looked at (#1130), not everything the user owns. */
+  pileOnly?: boolean;
 }
 
 /**
@@ -256,6 +259,7 @@ export function LookCard({
   colorSearchHref,
   onColorSearch,
   backdrop,
+  pileOnly = false,
 }: LookCardProps) {
   const titleId = useId();
   const saveNoteId = useId();
@@ -268,7 +272,7 @@ export function LookCard({
       ? `If you save it now, the saved look will have ${emptySteps} step${emptySteps === 1 ? "" : "s"} without a polish.`
       : null;
   const { wear, missing } = lookReadiness(look);
-  const noSwap = noSwapNote(look.steps);
+  const noSwap = noSwapNote(look.steps, pileOnly);
   const main = lookMainAction({ wear, toAdd: look.missingSteps, canWear: onWear !== undefined });
   const shopLabel = (
     <>

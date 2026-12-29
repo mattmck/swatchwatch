@@ -91,6 +91,12 @@ export function createBackSteps(browser: () => Browser) {
     // Not away from the step but back onto it, from a page that a link in the dialog had led to: the router
     // heard of it first, and the address has opened the dialog again. The step is there for it already.
     if (step !== null && !leaving && isStep()) return;
+    // Forward, to the page that a link in it had led to: nobody closed it, and that page has an address of its own.
+    if (step !== null && !leaving && browser().page() !== step) {
+      forgetStep();
+      browser().later(() => handlers.length > 0 && add());
+      return;
+    }
     following = false;
     const wasOurs = leaving;
     const wasOpen = step !== null;

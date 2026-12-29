@@ -40,7 +40,7 @@ export function ChangePileLink({ pile, children }: { pile: Pile; children: strin
 
 /**
  * The bottles the looks are made from (#1130), above everything else on the page. They scroll sideways in
- * their own strip, never the page.
+ * their own strip, never the page; on a wide screen they all show.
  */
 export function PileStrip({ pile, rest, canUseRest, onRestChange, onRemove, onClear, onPick, returnTo, className }: PileStripProps) {
   const { polishes } = pile;
@@ -70,15 +70,17 @@ export function PileStrip({ pile, rest, canUseRest, onRestChange, onRemove, onCl
         </p>
       ))}
       {polishes.length > 0 && (
-        <ul ref={listRef} className="relative -mx-4 flex gap-2 overflow-x-auto px-4 py-1">
+        <ul ref={listRef} className="relative -mx-4 flex gap-2 overflow-x-auto px-4 py-1 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">
           {polishes.map((polish, index) => (
             <li key={polish.id} className="flex w-52 shrink-0 items-center gap-2 rounded-xl border bg-background py-1 pl-2 pr-1">
               <PolishSwatch polish={polish} size="sm" />
               <Link
                 href={detailHref(polish.id, returnTo)}
-                className="flex min-w-0 flex-1 flex-col justify-center rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+                className="group flex min-w-0 flex-1 flex-col justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
               >
-                <span className="truncate text-sm font-medium">{polish.name}</span>
+                <span className="truncate text-sm font-semibold underline decoration-foreground/30 underline-offset-4 group-hover:decoration-foreground">
+                  {polish.name}
+                </span>
                 <span className="truncate text-xs text-muted-foreground">{polish.brand}</span>
               </Link>
               <Button
