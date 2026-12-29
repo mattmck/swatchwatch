@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PLATFORM_LABELS, StoreChip } from "./brands-table";
-import { Chip } from "./sites-table";
+import { Chip, SOURCE_PANEL_CLASS } from "./sites-table";
 
 function SourceLink({ source, onOpenSite }: { source: AdminBrandSourceRef; onOpenSite: (id: number) => void }) {
   return (
@@ -93,7 +93,7 @@ export function BrandPanel({
   };
 
   return (
-    <aside ref={bringIntoView} aria-label={`${brand.name} profile`} className="w-full shrink-0 scroll-mt-4 space-y-4 rounded-lg border p-4 text-sm lg:w-80">
+    <aside ref={bringIntoView} aria-label={`${brand.name} profile`} className={SOURCE_PANEL_CLASS}>
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold">{brand.name}</h3>

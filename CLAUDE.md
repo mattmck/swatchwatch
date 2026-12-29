@@ -21,7 +21,7 @@ infrastructure/    → Terraform (azurerm ~4.50) for all Azure resources
 - **Ownership** is only `status = 'owned'` on `user_inventory_item`; never infer ownership or wishlist from `quantity`. Running out archives, never wishlists. → `docs/agents/inventory-and-wear.md`
 - **Catalog write rule (#224):** user-supplied finishes and color fields are written to a shade only when the request creates it; adopting, matching or updating a shared shade never changes them (a user's own private `user_submitted` shade excepted). → `docs/agents/catalog-finishes-and-categories.md`
 - **Private user media** is exposed only as owner-scoped `v3` image-proxy URLs; never return raw blob URLs or public `v2` ids for user media, and strip EXIF by re-encoding. → `docs/agents/private-media-and-sharing.md`
-- **Access control:** every user-data route uses `withAuth` with `user_id`-scoped SQL; admin/ops routes use `withAdmin`.
+- **Access control:** every user-data route uses `withAuth` with `user_id`-scoped SQL; admin/ops routes use `withAdmin`. Only `POST /api/account` creates accounts.
 - **CORS:** every HTTP route lists `"OPTIONS"` in `methods` and wraps its handler in `withCors` (no platform CORS). → `docs/agents/environment-variables.md`
 - **Feature flags** are on only for the exact value `true` and are read through `isFeatureEnabled()` (`src/lib/feature-flags.ts`). → `docs/agents/environment-variables.md`
 - **Color:** use OKLAB for color matching and sorting; never rank a fetched page by color on the client (ask the API with `nearHex=`; client ranking only for the fully loaded owned collection). → `docs/agents/color.md`
@@ -71,7 +71,7 @@ npm run migrate          # Run Postgres migrations
 npm run test --workspace=swatchwatch-functions      # Functions unit tests (no DB)
 npm run test --workspace=swatchwatch-shared         # Shared unit tests
 npm run test --workspace=apps/mobile                 # Mobile unit tests
-npm run test:e2e --workspace=swatchwatch-functions  # E2E API suites against a running local host; CI's "API E2E" job runs them on every PR (E2E_REQUIRE_HOST=true fails instead of skipping)
+npm run test:e2e --workspace=swatchwatch-functions  # E2E API suites against a running local host; CI's "API E2E" check covers them on every PR (E2E_REQUIRE_HOST=true fails instead of skipping)
 ```
 
 Every other script (`build:*`, `migrate:down`, `migrate:create`, `sync:design-tokens`, `generate:*`, `eval:*`, `backfill:*`, `dedupe:*`, `remove:source-images`, `roster:*`, the web and devtools tests, lifecycle hooks) is in `docs/agents/dev-commands.md`.
@@ -124,6 +124,7 @@ Route → file (under `apps/web/`). Behaviour notes for every route: `docs/agent
 | `/rapid-add` | `src/app/rapid-add/page.tsx` |
 | `/w/?token=…` | `src/app/w/page.tsx` (shared wishlist) |
 | `/l/?token=…` | `src/app/l/page.tsx` (shared look) |
+| `/unsubscribe/?token=…` | `src/app/unsubscribe/page.tsx` |
 
 **Route groups:**
 - `(marketing)` — Public pages with glass header + footer (no sidebar)

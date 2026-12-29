@@ -1,7 +1,7 @@
 import type { CANONICAL_FINISHES } from "../constants/finishes";
 import type { ColorFamily } from "../color/color-family";
 import type { ProductCategory } from "../constants/product-categories";
-import type { ArchiveReason, PolishStatus } from "./inventory";
+import type { ArchiveReason, PolishExpectation, PolishStatus } from "./inventory";
 
 export interface Polish {
   /** Canonical shade identifier (global across all users) */
@@ -62,6 +62,12 @@ export interface Polish {
   finish?: FinishName;
   /** All finishes for the shade, primary first (e.g. `["shimmer", "holographic"]`). */
   finishes?: FinishName[];
+  /**
+   * Finishes the AI read from the photo (`shade.detected_finishes`), a guess. Sent only when the
+   * shade has no finish of its own and no admin emptied it on purpose. Show them through
+   * `resolveShownFinishes`; never save them as `finishes`.
+   */
+  detectedFinishes?: FinishName[] | null;
   collection?: string;
   /**
    * True only when the shade is the caller's own private `user_submitted` shade (created by
@@ -166,14 +172,27 @@ export function resolvePolishFinishes(
   return out;
 }
 
-/** True when the polish has `finish` among its finishes (case-insensitive). */
+type FinishesOfPolish = { finish?: string | null; finishes?: readonly string[] | null; detectedFinishes?: readonly string[] | null };
+
+/**
+ * The finishes to show for a polish: its own, or, when it has none, what the AI read from the photo
+ * (`guessed`). Forms use `resolvePolishFinishes`, so a guess is never saved as the polish's own.
+ */
+export function resolveShownFinishes(polish: FinishesOfPolish): { finishes: string[]; guessed: boolean } {
+  const own = resolvePolishFinishes(polish);
+  if (own.length > 0) return { finishes: own, guessed: false };
+  const guess = resolvePolishFinishes({ finishes: polish.detectedFinishes });
+  return { finishes: guess, guessed: guess.length > 0 };
+}
+
+/** True when the polish shows `finish` among its finishes, guessed ones included (case-insensitive). */
 export function polishHasFinish(
-  polish: { finish?: string | null; finishes?: readonly string[] | null },
+  polish: FinishesOfPolish,
   finish: string
 ): boolean {
   const target = finish.trim().toLowerCase();
   if (!target) return false;
-  return resolvePolishFinishes(polish).some((value) => value.toLowerCase() === target);
+  return resolveShownFinishes(polish).finishes.some((value) => value.toLowerCase() === target);
 }
 
 // Canonical entities (from schema)
@@ -271,9 +290,9 @@ export interface PolishCreateRequest {
    */
   archiveReason?: ArchiveReason;
   /**
-   * Undo of an archive (the toast's Undo): with a non-archived `status`, removes the reason
-   * event recorded for the current archive. Not allowed with `status: "archived"` or
-   * `archiveReason`.
+   * Undo of an archive (the toast's Undo): puts back the status and the bottles the archive recorded and
+   * removes its event. `status` and `quantity` count only for an archive with no such record. Changes nothing
+   * when the polish is not archived. Not allowed with `status: "archived"` or `archiveReason`.
    */
   undoArchive?: boolean;
   /** ISO-8601 date or date-time the polish was first tried; `null` clears it (back to untried). */
@@ -294,7 +313,62 @@ export interface PolishCreateRequest {
   tags?: string[] | null;
 }
 
-export type PolishUpdateRequest = Partial<PolishCreateRequest>;
+export type PolishUpdateRequest = Partial<PolishCreateRequest> & {
+  /**
+   * Write only while the polish is still as the client read it; else nothing is written and the answer is
+   * 409 with the polish as it is (`PolishChangedResponse`). Left out: no condition.
+   */
+  expected?: PolishExpectation;
+};
+
+/** 409 of `PUT` and `DELETE /api/polishes/{id}`: the polish is not as `expected` said, and nothing was written. */
+export interface PolishChangedResponse {
+  error: string;
+  code: "polish_changed";
+  polish: Polish;
+}
+
+/**
+ * What a polish on the list can hold of the user's own. `dates`: bought or expires. `worn`: it is in their mani
+ * log, which keeps it also when the polish is removed; everything else is deleted, the photo for good.
+ */
+export const POLISH_DETAIL_KINDS = ["rating", "notes", "tags", "size", "price", "dates", "tried", "photo", "worn"] as const;
+export type PolishDetailKind = (typeof POLISH_DETAIL_KINDS)[number];
+
+/** The optional JSON body of `DELETE /api/polishes/{id}`. */
+export interface PolishDeleteRequest {
+  /**
+   * Only the ♡ goes. A polish that was somewhere before the wishlist goes back there with everything on it.
+   * One that was on no list is deleted; when it holds something of the user's own, only with `confirmed`
+   * (else 409 `polish_has_details`). 409 `polish_changed` when the polish is not on the wishlist.
+   */
+  offWishlist?: boolean;
+  /** The user was asked: their own details on the polish (notes, rating, photo, …) are deleted with it. */
+  confirmed?: boolean;
+  /** As for `PolishUpdateRequest`. */
+  expected?: PolishExpectation;
+}
+
+/**
+ * 409 of `DELETE /api/polishes/{id}` without `confirmed`: the row carries something of the user's own
+ * (`details`), which would go with it. Nothing was deleted: ask the user, naming it. `details` is empty for a
+ * wishlist polish that was archived, owned or in Destash before and holds nothing else: send `offWishlist`.
+ */
+export interface PolishHasDetailsResponse {
+  error: string;
+  code: "polish_has_details";
+  details: PolishDetailKind[];
+}
+
+export interface PolishDeleteResponse {
+  message: string;
+  id: string;
+  /**
+   * With `offWishlist`: the polish as it is now, where it was before it went on the wishlist (`status` null:
+   * on no list).
+   */
+  polish?: Polish;
+}
 
 /**
  * `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private `user_submitted`

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DISPLAY_NAME_MAX_LENGTH, normalizeDisplayName, type AccountProfile } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,18 +18,29 @@ function refusedNameMessage(typed: string): string {
 
 const NOT_SAVED = "We couldn't save your name. Your connection may be down. Wait a moment, then try again.";
 
-/** The one field that sets the account's name: on the first-run screen and on `/account`. */
+/** The one field that sets the account's name: when it is started, on the first-run screen and on `/account`. */
 export function NameForm({
   initialName = "",
   submitLabel,
+  savingLabel = "Saving…",
+  save = saveDisplayName,
+  failedMessage = NOT_SAVED,
   onChange,
   onSaved,
+  children,
 }: {
   initialName?: string;
   submitLabel: string;
+  savingLabel?: string;
+  /** What submitting does with the name. Default: stores it on the account. */
+  save?: (name: string) => Promise<AccountProfile>;
+  /** Shown when the server could not be reached or failed. */
+  failedMessage?: string;
   /** Each change to the field, before anything is saved. */
   onChange?: (name: string) => void;
   onSaved: (profile: AccountProfile) => void;
+  /** More to fill in, between the field and the button. */
+  children?: ReactNode;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -49,17 +60,23 @@ export function NameForm({
     setError(null);
     setSaving(true);
     try {
-      const profile = await saveDisplayName(tidied);
+      const profile = await save(tidied);
       setName(tidied);
       onSaved(profile);
     } catch (error) {
       // A refusal carries the server's own reason; anything else is a failed connection or server.
       const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
-      fail(refused ? error.message : NOT_SAVED);
+      fail(refused ? error.message : failedMessage);
     } finally {
       setSaving(false);
     }
   };
+
+  const button = (
+    <Button type="submit" disabled={saving}>
+      {saving ? savingLabel : submitLabel}
+    </Button>
+  );
 
   return (
     <form onSubmit={submit} noValidate className="space-y-2 text-left">
@@ -83,14 +100,18 @@ export function NameForm({
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-error` : undefined}
         />
-        <Button type="submit" disabled={saving}>
-          {saving ? "Saving…" : submitLabel}
-        </Button>
+        {!children && button}
       </div>
       {error && (
         <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
           {error}
         </p>
+      )}
+      {children && (
+        <div className="flex flex-col gap-5 pt-3">
+          {children}
+          {button}
+        </div>
       )}
     </form>
   );

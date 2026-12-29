@@ -63,6 +63,8 @@ const USER_TABLES = [
   "user_submission",
   "user_external_identities",
   "click_event",
+  "user_email_preference",
+  "email_message",
 ];
 
 async function api(route, { method = "GET", headers = {}, body, timeoutMs = 60000 } = {}) {
@@ -277,6 +279,13 @@ async function seedUserData(db, user, seedShadeId, st) {
   // The frame cap's ledger (#568): one row per frame a user sent. Sending a real frame would need
   // the vision flag, so write the row the way the route does.
   await db.query(`INSERT INTO capture_frame_attempt (user_id) VALUES ($1)`, [user.id]);
+  // Optional email (#1081): a yes and a welcome that went out.
+  await db.query(
+    `INSERT INTO user_email_preference (user_id, welcome_opt_in, newsletter_opt_in, source)
+     VALUES ($1, true, true, 'account_page')`,
+    [user.id]
+  );
+  await db.query(`INSERT INTO email_message (user_id, kind, status) VALUES ($1, 'welcome', 'sent')`, [user.id]);
   // click_event needs a retailer offer; the dev seed may not have one, so it is optional.
   await db.query(
     `INSERT INTO click_event (offer_id, user_id, platform)
@@ -771,9 +780,9 @@ test("account deletion e2e: one user's delete removes their data and nobody else
     await wear(kept, "2026-11-02", both);
     // Worn, then removed from the collection: the mani stays, the row with its count goes.
     await wear(duplicate, "2026-11-03", onlyKeptHolds);
-    await send(duplicate, "DELETE", `/polishes/${onlyKeptHolds}`, undefined, 200);
+    await send(duplicate, "DELETE", `/polishes/${onlyKeptHolds}`, { confirmed: true }, 200);
     await wear(kept, "2026-11-04", onlyDuplicateHolds);
-    await send(kept, "DELETE", `/polishes/${onlyDuplicateHolds}`, undefined, 200);
+    await send(kept, "DELETE", `/polishes/${onlyDuplicateHolds}`, { confirmed: true }, 200);
 
     const merged = await api("/users-admin/merge", {
       method: "POST",

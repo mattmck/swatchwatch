@@ -1,6 +1,6 @@
 import { Pressable, View } from "react-native";
-import { PRODUCT_CATEGORY_LABELS, resolvePolishFinishes, resolveProductCategory, type Polish } from "swatchwatch-shared";
-import { finishLabel } from "@/lib/finishes";
+import { PRODUCT_CATEGORY_LABELS, resolveProductCategory, type Polish } from "swatchwatch-shared";
+import { finishLine } from "@/lib/finishes";
 import { POLISH_STATUS_LABELS } from "@/lib/status";
 import { useTheme } from "@/theme/theme";
 import { Swatch } from "./swatch";
@@ -9,7 +9,7 @@ import { AppText, Chip } from "./ui";
 /** One collection row: swatch, brand + shade, finishes, status chip and the untried badge. */
 export function PolishRow({ polish, onPress }: { polish: Polish; onPress: () => void }) {
   const theme = useTheme();
-  const finishes = resolvePolishFinishes(polish);
+  const finishes = finishLine(polish);
   return (
     <Pressable
       accessibilityRole="button"
@@ -32,9 +32,9 @@ export function PolishRow({ polish, onPress }: { polish: Polish; onPress: () => 
         <AppText style={{ fontWeight: "600" }} numberOfLines={1}>
           {polish.name}
         </AppText>
-        {finishes.length > 0 && (
+        {finishes && (
           <AppText variant="tiny" muted numberOfLines={1}>
-            {finishes.map(finishLabel).join(" · ")}
+            {finishes}
           </AppText>
         )}
       </View>

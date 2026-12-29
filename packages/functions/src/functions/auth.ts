@@ -1,5 +1,5 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
-import { AccountSuspendedError, authenticateRequest, AuthError, authUnavailableResponse } from "../lib/auth";
+import { AccountSuspendedError, authenticateRequest, AuthError, authUnavailableResponse, NoAccountError } from "../lib/auth";
 import { withCors } from "../lib/http";
 import { trackException } from "../lib/telemetry";
 
@@ -9,7 +9,7 @@ interface TokenValidationResult {
   email?: string;
   role?: string;
   error?: string;
-  /** `account_suspended` (issue #45; status 403) or `auth_unavailable` (status 503). */
+  /** `no_account` (status 401), `account_suspended` (issue #45; status 403) or `auth_unavailable` (status 503). */
   code?: string;
 }
 
@@ -51,6 +51,7 @@ async function validateToken(request: HttpRequest, context: InvocationContext): 
       jsonBody: {
         valid: false,
         error: error.message,
+        ...(error instanceof NoAccountError ? { code: error.code } : {}),
       } satisfies TokenValidationResult,
     };
   }

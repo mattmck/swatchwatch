@@ -22,9 +22,12 @@ The package is automatically linked via npm workspaces — no publishing require
 | `PolishFinish` | Built-in finish name, derived as `(typeof CANONICAL_FINISHES)[number]` |
 | `FinishName` | `PolishFinish \| (string & {})` — any finish name on API-facing fields (`Polish.finishes`, request `finish`/`finishes`); admits runtime names from admin-managed `finish_type` rows while keeping autocomplete for built-ins |
 | `resolvePolishFinishes(polish)` | Finishes to display: `finishes` when non-empty, else `[finish]` (backward compatible) |
-| `polishHasFinish(polish, finish)` | Case-insensitive membership check over `resolvePolishFinishes` |
+| `resolveShownFinishes(polish)` | What to show: `{ finishes, guessed }`, the polish's own finishes, else `detectedFinishes` (read from the photo by the AI) with `guessed: true`. Forms keep using `resolvePolishFinishes`, so a guess is never saved |
+| `polishHasFinish(polish, finish)` | Case-insensitive membership check over `resolveShownFinishes` |
 | `PolishCreateRequest` | Required + optional fields for creating a polish (no id/userId/timestamps); accepts `finishes` (replace) and legacy `finish`, plus inventory `status`, `triedAt`, `purchasePrice`, `purchaseCurrency` (`null` clears the last three), `rating` and `purchaseDate` (`null` clears them on update), and create-only `barcode` / `barcodeFormat` (a Rapid Add scan remembered on the shade for the caller, #21) and optional `captureId` (the capture session this save came from, also on update; must be the caller's own; its outcome is recorded from the saved status) |
-| `PolishUpdateRequest` | `Partial<PolishCreateRequest>` (the id is the route param); `rating` / `purchaseDate` `null` clears the value |
+| `PolishUpdateRequest` | `Partial<PolishCreateRequest>` (the id is the route param); `rating` / `purchaseDate` `null` clears the value; `expected` (`PolishExpectation`) writes only while the polish is as it was read |
+| `PolishDeleteRequest` / `PolishDeleteResponse` | The optional body of `DELETE /api/polishes/{id}` (`offWishlist`, `confirmed`, `expected`) and its answer (`polish` with `offWishlist`: as it is now) |
+| `PolishChangedResponse` / `PolishHasDetailsResponse` | 409 of `PUT` / `DELETE /api/polishes/{id}`: `polish_changed` with the polish as it is, `polish_has_details` with what the row holds (`POLISH_DETAIL_KINDS` / `PolishDetailKind`) |
 | `ShadeIdentityTakenResponse` | `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private shade (`Polish.ownSubmitted`) to a brand + name another visible shade already has (`error`, `code: "shade_identity_taken"`, `existingShadeId`); nothing was changed |
 | `PolishListResponse` | Paginated list: `{ polishes, total, page, pageSize }` |
 | `PolishFilters` | Query params: brand/finish/finishes/color/tags/search plus scope/availability/tone, `status` (`PolishStatus[]`), `untried`, `families` (`?family=`, any-of color families), `nearHex` (rank by OKLAB distance to the nearest of up to 24 hexes, replaces sort), sort, and pagination |
@@ -73,6 +76,7 @@ Inventory status model (#261). Every `user_inventory_item` row has one status; "
 | `isPolishStatus(value)` | Exact (case-sensitive) type guard |
 | `isOwnedStatus(status)` | `status === "owned"` — the single definition of "in the collection" (filters, dashboard, gaps, photo matching) |
 | `isUntriedInventory({ status, triedAt })` | Owned and never tried; mirrors the SQL behind `Polish.isUntried` |
+| `PolishExpectation` / `expectationOf(polish)` | How a polish was when the client read it (`status`, `quantity?`, `updatedAt?`), sent as `expected` with a change made from that |
 | `ARCHIVE_REASONS` / `ArchiveReason` / `ARCHIVE_REASON_LABELS` / `isArchiveReason(value)` | Why a polish was archived (D5c): `used_up` ("Used up") or `decluttered` ("Gave away"); sent as `archiveReason` and stored as the `inventory_event.event_type` |
 
 ### `types/manicure.ts`
@@ -324,10 +328,15 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | Type | Description |
 |------|-------------|
 | `ACCOUNT_DELETE_CONFIRMATION` | `"DELETE"`: the value the request body must carry and the web page asks the user to type |
-| `AccountProfile` | `GET` / `PATCH /api/account` body: `userId`, `email` (only a proven address, else null), `displayName` (null until stored) |
-| `AccountProfileUpdateRequest` | `PATCH /api/account` body: `{ displayName }` |
+| `AccountCreateRequest` | `POST /api/account` body: `displayName`, and optionally `emailPreferences` with `emailWordingVersion` (#1081; the source is always `first_sign_in`) |
+| `AccountProfile` | `GET` / `POST` / `PATCH /api/account` body: `userId`, `email` (only a proven address, else null), `displayName` (null until stored), `emailPreferences` (null until a choice is made; left out while site email is off) |
+| `AccountProfileUpdateRequest` | `PATCH /api/account` body: `displayName`, `emailPreferences` (with `emailChoiceSource`, and optionally `emailWordingVersion`), or both. While site email is off only a no to a stored yes counts |
+| `EmailPreferences`, `EmailChoiceSource` | The choices about optional email, `{ welcome, newsletter }` (#1081), and where one was made: `"first_sign_in"` \| `"account_page"` |
+| `EMAIL_WORDING_VERSION` | Which text about email the screens show, stored with each choice. Change it when that text changes |
 | `normalizeDisplayName`, `DISPLAY_NAME_MAX_LENGTH` | The tidied name, or null when it is not one (empty, over 60 characters, no letter or digit, control or direction-override characters, an email address, or "unknown"). The API and the web use the same rule |
-| `ACCOUNT_DELETE_IDENTITY_NOTE` | What the API response and the UI show: "Your sign-in itself is not deleted. Using SwatchWatch again with it starts a new, empty account." |
+| `ACCOUNT_DELETE_IDENTITY_NOTE` | What the API response and the UI show: "Your sign-in itself is not deleted. If you sign in again, you can start a new, empty account." |
+| `NO_ACCOUNT_CODE`, `isNoAccountError(error)` | `"no_account"`: the 401 of a good sign-in without an account (never started, or deleted), and the check for it on an API error |
+| `NoAccountErrorBody` | Body of that 401: `error`, `code`, and `emailChoiceFor`, the address the caller's own sign-in proves (left out while site email is off, when none is proven, and by `/api/auth/validate`) |
 | `DeleteAccountRequest` | `DELETE /api/account` body: `{ confirm: "DELETE" }` |
 | `DeleteAccountResponse` | 200 body: `deleted: true`, `message` (the identity note), `mediaPending` (private photo blobs known to be still in storage, each counted once, left to the orphan-media sweep; normally 0) |
 | `DeleteAccountErrorCode` | `"confirmation_required"` (400) \| `"admin_account"` (403) \| `"owns_admin_data"` (409) \| `"delete_failed"` (500: the transaction rolled back, nothing was deleted) |
@@ -396,6 +405,15 @@ Looks (`/polishes/looks`) vocabulary and saved looks (`GET/POST/DELETE /api/look
 | `savedLookKey(templateId, steps)` | `<templateId>:<shadeId or "-" per step>` — saving the same combo twice is one look |
 | `validateSavedLookInput(input)` | Returns a `SavedLookValidation`. The one validation rule (API body and web localStorage): enums, `#RRGGBB` hexes, trimmed/capped text, 1–4 steps, ≤ `MAX_LOOK_STEPS_BYTES` of JSON, `id` = look key; drops unknown fields |
 | `MAX_SAVED_LOOKS` / `MAX_LOOK_STEPS` / `MAX_LOOK_STEPS_BYTES` | `30` / `4` / `3500` |
+
+### `types/runtime-settings.ts` (admin Settings tab)
+
+| Type | Description |
+|---|---|
+| `RuntimeSetting` | One app setting an admin can override: `key` (the environment variable), `label`, `description`, `group`, `type` (`flag` \| `integer`), `min` / `max`, `defaultValue`, `deployedValue`, `overrideValue`, `effectiveValue`, `quotedByPrivacyPolicy`, `updatedAt`, `updatedBy` |
+| `RuntimeSettingType`, `RuntimeSettingGroup`, `RUNTIME_SETTING_GROUPS` | `flag` or `integer`; the groups the tab shows (`features`, `capture`, `hex-detection`, `ingestion`) |
+| `RuntimeSettingsResponse` | `{ settings: RuntimeSetting[]; refreshSeconds: number }` — `GET /api/settings-admin` and the answer of both writes |
+| `RuntimeSettingUpdateRequest` | `{ value: string }` — body of `PUT /api/settings-admin/{key}` |
 
 ### `types/feature-flags.ts`
 

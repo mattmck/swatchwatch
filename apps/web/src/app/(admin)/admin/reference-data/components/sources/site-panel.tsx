@@ -23,7 +23,7 @@ import { ingestionRunConfirmation } from "@/lib/admin-jobs";
 import { bringIntoView } from "@/lib/bring-into-view";
 import { createReadGuard, historyDetail, refreshRead } from "@/lib/sources-admin-view";
 import { SOURCE_GROUP_LABELS, sourceGroup, sourceLabel, sourceTypeLabel } from "@/lib/source-groups";
-import { PermissionChip, relativeTime, todayIso } from "./sites-table";
+import { PermissionChip, relativeTime, SOURCE_PANEL_CLASS, todayIso } from "./sites-table";
 
 type Mode = "asked" | "granted" | "declined" | "not_needed" | null;
 type Confirm = "turn-on" | "turn-off" | "run" | null;
@@ -210,7 +210,7 @@ export function SitePanel({
   const grantedAlready = perm.status === "granted";
 
   return (
-    <aside ref={bringIntoView} aria-label={`${name} details`} className="w-full shrink-0 scroll-mt-4 space-y-4 rounded-lg border p-4 text-sm lg:w-80">
+    <aside ref={bringIntoView} aria-label={`${name} details`} className={SOURCE_PANEL_CLASS}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="text-base font-semibold">{name}</h3>

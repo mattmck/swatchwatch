@@ -41,7 +41,8 @@ test("a catalog polish can be added from its own page", async ({ page }) => {
 
   await main.getByRole("button", { name: "Add to collection" }).click();
   await expect(main.getByText("Owned", { exact: true })).toBeVisible();
-  expect(updates).toEqual([{ quantity: 1, status: "owned" }]);
+  // With how the polish was when it was read (#1071).
+  expect(updates).toEqual([{ quantity: 1, status: "owned", expected: { status: null } }]);
   await expect(main.getByRole("button", { name: "Add to collection" })).toHaveCount(0);
   await expect(main.getByRole("button", { name: "Remove" })).toBeVisible();
   await expect(main.getByRole("button", { name: "Edit" })).toBeVisible();
@@ -124,3 +125,18 @@ for (const width of [320, 375, 1280]) {
     expect(apart, JSON.stringify({ words, shine })).toBe(true);
   });
 }
+
+test("a finish read from the photo is shown as a guess", async ({ page }) => {
+  await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [], total: 0, page: 1, pageSize: 6 } }));
+  await page.route("**/api/polishes/7/dupes*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+  let answer: Record<string, unknown> = { ...catalogPolish, finishes: [], detectedFinishes: ["shimmer"] };
+  await page.route("**/api/polishes/7", (route) => route.fulfill({ json: answer }));
+  await page.goto("/polishes/detail/?id=7");
+  const finish = page.getByRole("definition").filter({ hasText: "Shimmer" });
+  await expect(finish).toContainText("Guessed from the photo");
+
+  answer = { ...catalogPolish, finishes: ["shimmer"] };
+  await page.reload();
+  await expect(finish).toBeVisible();
+  await expect(finish).not.toContainText("uessed");
+});

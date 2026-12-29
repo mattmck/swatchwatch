@@ -16,6 +16,7 @@ import {
   sourceTypeLabel,
 } from "@/lib/source-groups";
 import type { SiteSortKey } from "@/lib/sources-admin-url";
+import { toggleSection } from "@/lib/sources-bulk";
 
 /** `2026-11-08` -> `11-08`. */
 export function shortDate(value: string | undefined): string {
@@ -48,6 +49,14 @@ const CHIP_TONE = {
   red: "bg-red-600/15 text-red-800 dark:text-red-400",
   blue: "bg-blue-600/15 text-blue-800 dark:text-blue-400",
 } as const;
+
+/**
+ * The details beside the list. On a wide window they stay on screen while the list scrolls, and
+ * scroll in themselves when taller than the window, so a click on a row far down never moves the
+ * page. Below `lg` they sit under the list and `bringIntoView` scrolls to them.
+ */
+export const SOURCE_PANEL_CLASS =
+  "w-full shrink-0 scroll-mt-4 space-y-4 rounded-lg border p-4 text-sm lg:sticky lg:top-4 lg:max-h-[calc(100svh-2rem)] lg:w-80 lg:overflow-y-auto";
 
 export function Chip({ tone, children, className }: { tone: keyof typeof CHIP_TONE; children: React.ReactNode; className?: string }) {
   return <Badge variant="outline" className={cn("border-transparent", CHIP_TONE[tone], className)}>{children}</Badge>;
@@ -139,6 +148,9 @@ interface SitesTableProps {
   openId: number | null;
   onSort: (key: SiteSortKey) => void;
   onOpen: (id: number) => void;
+  /** Ids of the ticked rows, for the bulk actions. */
+  selected: ReadonlySet<number>;
+  onSelect: (selected: Set<number>) => void;
 }
 
 /** The brands' own stores, one brand per name, then the sources that are no single brand's store. */
@@ -178,12 +190,16 @@ function SourceSection({
   openId,
   onSort,
   onOpen,
+  selected,
+  onSelect,
 }: Omit<SitesTableProps, "sites"> & {
   title: string;
   columns: Column[];
   /** `sameBrand`: another store of the brand named in the row above. */
   rows: Array<{ source: AdminSourceListItem; sameBrand: boolean }>;
 }) {
+  const ids = rows.map((r) => r.source.dataSourceId);
+  const ticked = ids.filter((id) => selected.has(id)).length;
   return (
     <section className="space-y-1" aria-label={title}>
       <h3 className="text-sm font-semibold">
@@ -192,6 +208,18 @@ function SourceSection({
       <Table>
         <TableHeader>
           <TableRow>
+            <TableHead className="w-8">
+              <input
+                type="checkbox"
+                className="size-4 cursor-pointer align-middle accent-primary"
+                aria-label={`Select all of ${title}`}
+                checked={ticked === ids.length}
+                ref={(box) => {
+                  if (box) box.indeterminate = ticked > 0 && ticked < ids.length;
+                }}
+                onChange={() => onSelect(toggleSection(selected, ids))}
+              />
+            </TableHead>
             {columns.map((c) => (
               <SortableHead key={c.key} label={c.label} numeric={c.numeric} active={sort === c.key} dir={dir} onClick={() => onSort(c.key)} />
             ))}
@@ -212,6 +240,16 @@ function SourceSection({
                 }
               }}
             >
+              {/* The cell takes the click, so a near miss of the box never opens the row. */}
+              <TableCell className="w-8" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                <input
+                  type="checkbox"
+                  className="size-4 cursor-pointer align-middle accent-primary"
+                  aria-label={`Select ${sourceLabel(s)}`}
+                  checked={selected.has(s.dataSourceId)}
+                  onChange={() => onSelect(toggleSection(selected, [s.dataSourceId]))}
+                />
+              </TableCell>
               <TableCell>
                 <div className={sameBrand ? "sr-only" : "font-medium"}>{sourceLabel(s)}</div>
                 <div className={cn("text-xs text-muted-foreground", sameBrand && "pl-3")}>

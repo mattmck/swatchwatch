@@ -350,11 +350,11 @@ afterEach(() => {
 // Tests
 // ---------------------------------------------------------------------------
 describe("functions/account — registration and guards", () => {
-  it("registers the profile and deletion methods (+OPTIONS) on account", () => {
+  it("registers the start, profile and deletion methods (+OPTIONS) on account", () => {
     const route = registeredRoutes.account;
     assert.ok(route);
     assert.equal(route.route, "account");
-    assert.deepEqual([...route.methods].sort(), ["DELETE", "GET", "OPTIONS", "PATCH"]);
+    assert.deepEqual([...route.methods].sort(), ["DELETE", "GET", "OPTIONS", "PATCH", "POST"]);
     assert.equal(route.authLevel, "anonymous");
   });
 
@@ -677,10 +677,12 @@ describe("lib/account-deletion", () => {
       "capture_frame_attempt",
       "capture_session",
       "click_event",
+      "email_message",
       "inventory_event",
       "look_share",
       "manicure",
       "polish_import_session",
+      "user_email_preference",
       "user_external_identities",
       "user_inventory_item",
       "user_look",

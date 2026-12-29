@@ -1,7 +1,7 @@
 /**
  * authenticateRequestReadOnly (#270, follow-up from the #283 review): the private image proxy
  * resolves the caller without provisioning or updating anything, so a page of N private photos
- * costs N reads instead of N `getOrCreateUser` write transactions.
+ * costs N reads instead of N `findOrLinkUser` write transactions.
  *
  * Runs without a database or network: `jose` and `./db` are replaced via require interception.
  */
@@ -144,7 +144,7 @@ describe("lib/auth — authenticateRequestReadOnly (JWT mode)", () => {
     assertNoWrites();
   });
 
-  it("rejects a valid token for an identity that was never provisioned, without creating a user", async () => {
+  it("rejects a valid token for an identity without an account, without creating a user", async () => {
     await assert.rejects(authenticateJwt({ oid: "ext-unknown", email: "owner@example.com", email_verified: true }), AuthError);
     assert.equal(users.length, 2);
     assertNoWrites();

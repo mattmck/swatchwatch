@@ -18,7 +18,8 @@ import {
   type DiscoveryDocument,
 } from "expo-auth-session";
 import { AUTH_MODE, DEV_USER_ID, ENTRA_SETTINGS, isEntraConfigured, type AuthMode, type EntraSettings } from "@/config/env";
-import { errorMessage, validateAuth, type AuthValidateResponse } from "@/api/client";
+import { NO_ACCOUNT_CODE, normalizeDisplayName } from "swatchwatch-shared";
+import { ApiError, errorMessage, startAccount, validateAuth, type AuthValidateResponse } from "@/api/client";
 import {
   bearerFor,
   devBearer,
@@ -57,9 +58,18 @@ export interface AuthContextValue {
   /** Last sign-in / validation error, shown on the sign-in screen. */
   error: string | null;
   busy: boolean;
+  /** A good sign-in without an account, waiting for the person to start one. `name` is a suggestion. */
+  newAccount: { name: string } | null;
   signIn: () => Promise<void>;
+  /** Starts the account `newAccount` offers, then signs in. */
+  createAccount: (displayName: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
+
+/** Only an Entra sign-in can be without an account. */
+const NO_NEW_ACCOUNT = { newAccount: null, createAccount: async () => {} };
+
+const ACCOUNT_DELETED_MESSAGE = "Your account was deleted. If you sign in again, you can start a new, empty account.";
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -184,7 +194,7 @@ function DevBypassAuthProvider({ children }: { children: ReactNode }) {
   }, [signOut]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ mode: "dev-bypass", status, user, error, busy, signIn, signOut }),
+    () => ({ ...NO_NEW_ACCOUNT, mode: "dev-bypass", status, user, error, busy, signIn, signOut }),
     [status, user, error, busy, signIn, signOut],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -197,6 +207,8 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
   const [user, setUser] = useState<AuthUser | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Held in memory only: nothing is saved on the phone until the account exists. */
+  const [pending, setPending] = useState<{ tokens: StoredTokens; name: string } | null>(null);
   const discoveryRef = useRef<DiscoveryDocument | null>(null);
 
   const redirectUri = useMemo(() => entraRedirectUri(), []);
@@ -211,7 +223,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
 
   /** Adopt a token set: validate it with the API, then persist it and mark signed in. */
   const adopt = useCallback(
-    async (tokens: StoredTokens, knownTokenEndpoint?: string): Promise<boolean> => {
+    async (tokens: StoredTokens, knownTokenEndpoint?: string, restoring = false): Promise<boolean> => {
       const tokenEndpoint = knownTokenEndpoint ?? (await loadDiscovery()).tokenEndpoint ?? "";
       setTokens(tokens, {
         clientId: settings.clientId,
@@ -221,6 +233,17 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
       });
       const result = await validateAuth(bearerFor(tokens.accessToken));
       const claims = decodeJwtPayload(tokens.idToken);
+      if (result.code === NO_ACCOUNT_CODE) {
+        setTokens(null);
+        // A saved session had an account; a new sign-in is asked whether to start one.
+        if (restoring) {
+          clearPrivateImages();
+          clearExportFiles();
+          await clearApiCache();
+          setError(ACCOUNT_DELETED_MESSAGE);
+        } else setPending({ tokens, name: normalizeDisplayName(nameClaim(claims)) ?? "" });
+        return false;
+      }
       const next = userFromValidation(result, {
         name: nameClaim(claims),
         email: claimString(claims, "email", "emails", "preferred_username"),
@@ -237,6 +260,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
         console.warn("[Auth] Couldn't save the session", err);
       });
       setUser(next);
+      setPending(null);
       setError(null);
       setStatus("signedIn");
       return true;
@@ -262,7 +286,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
           // Before any refresh: it re-saves the session and must keep the saved identity.
           setSessionExtras({ user: stored.user, tokenEndpoint });
           const fresh = isExpired(stored.tokens) ? await refreshTokens() : stored.tokens;
-          if (fresh && (await adopt(fresh, tokenEndpoint))) return;
+          if (fresh && (await adopt(fresh, tokenEndpoint, true))) return;
           await clearStoredAuth();
         }
       } catch (err) {
@@ -327,8 +351,29 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
     }
   }, [adopt, extraParams, loadDiscovery, redirectUri, settings]);
 
+  const createAccount = useCallback(
+    async (displayName: string) => {
+      if (!pending) return;
+      setBusy(true);
+      setError(null);
+      try {
+        await startAccount(bearerFor(pending.tokens.accessToken), displayName);
+        await adopt(pending.tokens);
+      } catch (err) {
+        // The held sign-in expired while the name screen was open: offer the sign-in button again.
+        if (err instanceof ApiError && err.status === 401) setPending(null);
+        setError(errorMessage(err, "We couldn't start your account."));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [adopt, pending],
+  );
+
   const signOut = useCallback(async () => {
-    const idToken = (await loadStoredAuth())?.tokens?.idToken;
+    const idToken = pending?.tokens.idToken ?? (await loadStoredAuth())?.tokens?.idToken;
+    setPending(null);
+    setError(null);
     setTokens(null);
     setUser(null);
     clearPrivateImages();
@@ -344,16 +389,16 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
       if (idToken) params.set("id_token_hint", idToken);
       await WebBrowser.openAuthSessionAsync(`${endSession}?${params.toString()}`, redirectUri).catch(() => undefined);
     }
-  }, [redirectUri]);
+  }, [pending, redirectUri]);
 
   // Refresh token rejected or a 401 mid-session: clear it and return to sign-in.
   useEffect(() => {
-    setSessionExpiredHandler(() => {
+    setSessionExpiredHandler((reason) => {
       setTokens(null);
       setUser(null);
       clearPrivateImages();
       clearExportFiles();
-      setError("Your session expired. Sign in again.");
+      setError(reason === "no_account" ? ACCOUNT_DELETED_MESSAGE : "Your session expired. Sign in again.");
       setStatus("signedOut");
       void clearStoredAuth();
       void clearApiCache();
@@ -362,8 +407,18 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ mode: "entra", status, user, error, busy, signIn, signOut }),
-    [status, user, error, busy, signIn, signOut],
+    () => ({
+      mode: "entra",
+      status,
+      user,
+      error,
+      busy,
+      newAccount: pending && { name: pending.name },
+      signIn,
+      createAccount,
+      signOut,
+    }),
+    [status, user, error, busy, pending, signIn, createAccount, signOut],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
@@ -373,6 +428,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
 function UnconfiguredAuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
+      ...NO_NEW_ACCOUNT,
       mode: "unconfigured",
       status: "signedOut",
       user: null,

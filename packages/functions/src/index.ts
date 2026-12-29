@@ -3,8 +3,12 @@
 // with the host's request (operation_Id).
 import './lib/telemetry';
 import { printConsoleObjectsOnOneLine } from './lib/console-log';
+import { enableRuntimeSettings } from './lib/runtime-settings';
 
 printConsoleObjectsOnOneLine();
+// Only the running app reads the admin's setting overrides (lib/runtime-settings.ts); a test that
+// loads a single handler does not come through here.
+enableRuntimeSettings();
 
 export * from './functions/auth';
 export * from './functions/admin-users';
@@ -30,6 +34,7 @@ export * from './functions/brand-store-rejected-admin';
 export * from './functions/inventory-admin';
 export * from './functions/shade-sources-admin';
 export * from './functions/sources-admin';
+export * from './functions/settings-admin';
 export * from './functions/brands-admin';
 export * from './functions/bottle-eval-admin';
 export * from './functions/product-data-admin';
@@ -55,3 +60,5 @@ export * from './functions/wishlist-share';
 export * from './functions/looks';
 export * from './functions/look-share';
 export * from './functions/account';
+export * from './functions/email-sender';
+export * from './functions/email-unsubscribe';

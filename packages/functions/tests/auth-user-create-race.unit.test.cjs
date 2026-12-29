@@ -1,8 +1,8 @@
 /**
- * First sign-in must not fail when several requests race to create the same user (#525).
+ * Starting an account must not fail when several requests race to create it (#525).
  *
- * A brand-new user's first dashboard load fires several API calls at once; each runs
- * `getOrCreateUser` in its own transaction. Without a verified email there is no advisory
+ * A double tap, or two tabs, can each send `POST /api/account`; each runs `findOrLinkUser` with a
+ * name for the new account, in its own transaction. Without a verified email there is no advisory
  * lock, so every transaction can miss the user on lookup and try to insert it. The losers
  * must read the winner's row instead of failing with a unique violation (23505), which
  * `withAuth` used to turn into a 401 "Authentication failed".
@@ -96,13 +96,14 @@ for (const [id, exports] of Object.entries(mocks)) {
   require.cache[key] = { id: key, filename: key, loaded: true, exports };
 }
 
-const { getOrCreateUser } = require("../dist/lib/auth");
+const { findOrLinkUser } = require("../dist/lib/auth");
+const startAccount = (externalId) => findOrLinkUser(externalId, undefined, "user", false, { displayName: "Ada" });
 
 beforeEach(resetDb);
 
-describe("getOrCreateUser under concurrent first sign-in (#525)", () => {
+describe("findOrLinkUser when an account is started several times at once (#525)", () => {
   it("creates one user when 5 requests for a new external id run in parallel (ON CONFLICT DO NOTHING)", async () => {
-    const results = await Promise.all(Array.from({ length: 5 }, () => getOrCreateUser("ext-new")));
+    const results = await Promise.all(Array.from({ length: 5 }, () => startAccount("ext-new")));
 
     assert.equal(db.users.length, 1, "exactly one app_user row");
     const userId = db.users[0].user_id;
@@ -118,7 +119,7 @@ describe("getOrCreateUser under concurrent first sign-in (#525)", () => {
 
   it("recovers from a 23505 on another unique index by rolling back to the savepoint", async () => {
     conflictMode = "unique-violation";
-    const results = await Promise.all(Array.from({ length: 5 }, () => getOrCreateUser("ext-new")));
+    const results = await Promise.all(Array.from({ length: 5 }, () => startAccount("ext-new")));
 
     assert.equal(db.users.length, 1);
     for (const result of results) assert.equal(result.userId, db.users[0].user_id);
@@ -139,14 +140,14 @@ describe("getOrCreateUser under concurrent first sign-in (#525)", () => {
       return originalPush(entry);
     };
 
-    const result = await getOrCreateUser("ext-new");
+    const result = await startAccount("ext-new");
     assert.equal(result.userId, 7);
     assert.equal(result.suspended, true);
     assert.equal(db.users.length, 1);
   });
 
   it("still creates a normal user when there is no race", async () => {
-    const result = await getOrCreateUser("ext-solo");
+    const result = await startAccount("ext-solo");
     assert.equal(result.userId, 100);
     assert.equal(db.users.length, 1);
     assert.equal(telemetryEvents.some((e) => e.name === "auth.user_create_race"), false);

@@ -1,5 +1,5 @@
 import { gettingStartedStorageKey } from "swatchwatch-shared";
-import { ACCOUNT_READY_KEY } from "./account-gate";
+import { ACCOUNT_READY_KEY, EMAIL_CHOICE_DUE_KEY } from "./account-gate";
 import { clearApiCache, clearCache } from "./api-cache";
 import { readDeviceAccount } from "./device-account";
 import { pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
@@ -12,8 +12,9 @@ import { clearStickyHints } from "./sticky-hints-store";
  *
  * `DELETE /api/account` removes the server data. The browser also holds copies of the user's own
  * data (saved looks waiting to upload, the Rapid Add shelf, saved API responses, skin tone), and a
- * look still waiting to upload would be sent to the new, empty account the next time the app is used. So the
- * page clears them with `clearLocalAccountData` once the server has confirmed the delete.
+ * look still waiting to upload would be sent to a new account started with the same sign-in. So the
+ * page clears them with `clearLocalAccountData` once the server has confirmed the delete, and
+ * `AccountGate` does when it finds that the account was deleted elsewhere.
  */
 
 // The confirmation check and the failure messages are shared with the mobile app.
@@ -33,6 +34,7 @@ const ACCOUNT_DATA_KEYS = [
   skinToneStorageKey(null),
   gettingStartedStorageKey(null),
   ACCOUNT_READY_KEY,
+  EMAIL_CHOICE_DUE_KEY,
 ];
 
 export function isAccountDataKey(key: string): boolean {

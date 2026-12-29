@@ -186,6 +186,12 @@ export function defaultStatusForNewItem(quantity: number | null | undefined): Po
 export const ARCHIVE_EVENT_TYPES: readonly ArchiveReason[] = ARCHIVE_REASONS;
 
 /**
+ * `inventory_event.event_type` of a polish the user had somewhere (owned, destash, archived) going on the
+ * wishlist; the payload says where it was (`lib/inventory-guard.ts`).
+ */
+export const WISHLISTED_EVENT_TYPE = "wishlisted";
+
+/**
  * How long after an archive its reason can still be corrected or undone. The toast that
  * offers Used up · Gave away · Undo is short-lived; the window keeps a late Undo from
  * deleting the reason of an older archive.
@@ -199,7 +205,7 @@ export type ArchiveEventPlan =
   | { kind: "insert"; eventType: ArchiveReason }
   /** Already archived: correct the reason of the current archive (insert if none). */
   | { kind: "update"; eventType: ArchiveReason }
-  /** Undo: the row left `archived`; remove the current archive's reason. */
+  /** Undo: the row left `archived`; remove the current archive's event. */
   | { kind: "retract" };
 
 /**

@@ -10,6 +10,7 @@ import {
   isDeleteConfirmationTyped,
 } from "./account-deletion";
 import { ApiError } from "./api";
+import { EMAIL_CHOICE_DUE_KEY } from "./account-gate";
 import { API_CACHE_PREFIX } from "./api-cache";
 import { SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
 import { skinToneStorageKey } from "./looks-skin-tone";
@@ -98,6 +99,7 @@ describe("clearLocalAccountData", () => {
       [shelfStorageKey("7")]: "[]",
       [stickyHintsStorageKey("7")]: "{}",
       [`${API_CACHE_PREFIX}user`]: "7",
+      [`${EMAIL_CHOICE_DUE_KEY}:7`]: "1",
       ...deviceSettings,
     });
 

@@ -5,6 +5,9 @@
  */
 import {
   ACCOUNT_DELETE_CONFIRMATION,
+  isNoAccountError,
+  type AccountCreateRequest,
+  type AccountProfile,
   type DeleteAccountRequest,
   type DeleteAccountResponse,
   type PolishImportCommitResponse,
@@ -38,6 +41,8 @@ import {
   type NailPhotoUploadRequest,
   type Polish,
   type PolishCreateRequest,
+  type PolishDeleteRequest,
+  type PolishDeleteResponse,
   type PolishDupesResponse,
   type PolishFilters,
   type PolishImageMatchRequest,
@@ -119,13 +124,13 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
 
   if (response.status === 204) return undefined as T;
-  if (response.status === 401 && authorization && options.authorization === undefined) {
-    // The session's token was refused: send the user back to sign-in. A request sent without
-    // a token (a screen refetching just after sign-out) has no session to expire.
-    notifySessionExpired();
-  }
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { error?: string; message?: string } | null;
+    if (response.status === 401 && authorization && options.authorization === undefined) {
+      // The session's token was refused: send the user back to sign-in. A request sent without
+      // a token (a screen refetching just after sign-out) has no session to expire.
+      notifySessionExpired(isNoAccountError({ status: 401, body }) ? "no_account" : undefined);
+    }
     throw new ApiError(response.status, body?.error || body?.message || `Request failed (${response.status})`, body);
   }
   return (await response.json()) as T;
@@ -166,6 +171,12 @@ export async function validateAuth(authorization: string): Promise<AuthValidateR
 }
 
 // ── Account ─────────────────────────────────────────────────────────────────
+
+/** `POST /api/account`: starts the account of a sign-in that has none, before that sign-in is stored. */
+export function startAccount(authorization: string, displayName: string): Promise<AccountProfile> {
+  const body: AccountCreateRequest = { displayName };
+  return apiRequest<AccountProfile>("/account", { method: "POST", body, authorization });
+}
 
 /**
  * `DELETE /api/account` (#539): deletes everything the signed-in user owns. Only the delete-account
@@ -249,8 +260,9 @@ export function updatePolish(id: string | number, data: PolishUpdateRequest): Pr
 }
 
 /** Remove the caller's inventory row (used to take a polish off the wishlist). */
-export function deletePolish(id: string | number): Promise<{ message: string; id: number }> {
-  return apiRequest(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE" });
+/** Takes a polish off the user's list; for the wishlist see `lib/off-wishlist.ts`. */
+export function deletePolish(id: string | number, body: PolishDeleteRequest): Promise<PolishDeleteResponse> {
+  return apiRequest(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE", body });
 }
 
 /** Owned near-dupes of a shade (#265). */

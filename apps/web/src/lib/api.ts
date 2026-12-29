@@ -32,6 +32,7 @@ import type {
   AdminUserMergeRequest,
   AdminUserMergeResponse,
   AdminSourceListResponse,
+  RuntimeSettingsResponse,
   AdminSourceDetailResponse,
   AdminSourcePermissionRequest,
   AdminSourceEnabledRequest,
@@ -57,6 +58,8 @@ import type {
   ShadeSourceProductsResponse,
   Polish,
   PolishCreateRequest,
+  PolishDeleteRequest,
+  PolishDeleteResponse,
   PolishUpdateRequest,
   PolishListResponse,
   PolishFilters,
@@ -112,8 +115,11 @@ import type {
   CollectionExportFormat,
   CollectionStatsResponse,
 } from "swatchwatch-shared";
+import { noticeNoAccount } from "./account-gate";
 import { WISHLIST_SHARE_FEATURE_DISABLED_CODE, type FeatureFlagsResponse } from "swatchwatch-shared";
-import { ACCOUNT_DELETE_CONFIRMATION, type DeleteAccountRequest, type DeleteAccountResponse } from "swatchwatch-shared";
+import { ACCOUNT_DELETE_CONFIRMATION,
+  ACCOUNT_DELETE_IDENTITY_NOTE,
+  isNoAccountError, type DeleteAccountRequest, type DeleteAccountResponse } from "swatchwatch-shared";
 
 import type { NailPhotoResponse } from "swatchwatch-shared";
 
@@ -172,7 +178,9 @@ async function getAuthHeadersWithin(signal: AbortSignal): Promise<Record<string,
 async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const error = await response.json().catch(() => ({ error: "Unknown error" }));
-    throw new ApiError(response.status, error.error || error.message || "Request failed", error);
+    const failure = new ApiError(response.status, error.error || error.message || "Request failed", error);
+    noticeNoAccount(failure);
+    throw failure;
   }
   return response.json();
 }
@@ -183,8 +191,8 @@ async function handleResponse<T>(response: Response): Promise<T> {
  */
 const ACCOUNT_TIMEOUT_MS = 30_000;
 
-/** `GET` / `PATCH /api/account`. Use `getAccountProfile` or `saveDisplayName` (`account-api.ts`). */
-export async function accountRequest(init: { method?: "PATCH"; body?: string }): Promise<AccountProfile> {
+/** `GET` / `POST` / `PATCH /api/account`. Use `getAccountProfile`, or `startAccount` and `saveAccount` (`account-api.ts`). */
+export async function accountRequest(init: { method?: "POST" | "PATCH"; body?: string }): Promise<AccountProfile> {
   const signal = AbortSignal.timeout(ACCOUNT_TIMEOUT_MS);
   const headers = await getAuthHeadersWithin(signal);
   // No token could be renewed (the sign-in host is unreachable): sending the request anyway would
@@ -197,7 +205,12 @@ export async function accountRequest(init: { method?: "PATCH"; body?: string }):
     signal,
   });
   const body = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(response.status, body?.error ?? "Request failed", body ?? undefined);
+  if (!response.ok) {
+    const failure = new ApiError(response.status, body?.error ?? "Request failed", body ?? undefined);
+    // Not for the read: it is the account check itself, which would then restart for ever.
+    if (init.method === "PATCH") noticeNoAccount(failure);
+    throw failure;
+  }
   if (typeof body?.userId !== "number") throw new ApiError(502, "Unexpected answer from the server");
   return body as AccountProfile;
 }
@@ -257,6 +270,13 @@ export async function deleteAccount(): Promise<DeleteAccountResponse> {
     body: JSON.stringify(body),
     signal,
   });
+  if (response.status === 401) {
+    const answer: unknown = await response.clone().json().catch(() => null);
+    // An earlier try went through and only its answer was lost.
+    if (isNoAccountError({ status: 401, body: answer })) {
+      return { deleted: true, message: ACCOUNT_DELETE_IDENTITY_NOTE, mediaPending: 0 };
+    }
+  }
   return handleResponse<DeleteAccountResponse>(response);
 }
 
@@ -396,12 +416,18 @@ export async function updatePolish(id: string | number, data: PolishUpdateReques
   return handleResponse<Polish>(response);
 }
 
-export async function deletePolish(id: string | number): Promise<{ message: string; id: number }> {
+/**
+ * Takes a polish off the user's list. `offWishlist`: only the ♡ goes; a polish that was somewhere before is
+ * back there, and the answer's `polish` says where. Else a row with the user's own details is deleted only
+ * when they were asked (`confirmed`), and only while it is as `expected`.
+ */
+export async function deletePolish(id: string | number, request: PolishDeleteRequest = {}): Promise<PolishDeleteResponse> {
   const response = await fetch(`${API_BASE_URL}/polishes/${id}`, {
     method: "DELETE",
-    headers: await getAuthHeaders(),
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify(request),
   });
-  return handleResponse<{ message: string; id: number }>(response);
+  return handleResponse<PolishDeleteResponse>(response);
 }
 
 /** List the caller's manicures (`GET /api/manicures`), newest first. */
@@ -1227,6 +1253,33 @@ export async function setAdminSourceEnabled(
   return handleResponse<AdminSourceDetailResponse>(response);
 }
 
+/** Admin Settings tab: every runtime setting with its deployed value and override (`GET /api/settings-admin`). */
+export async function listRuntimeSettings(): Promise<RuntimeSettingsResponse> {
+  const response = await fetch(`${API_BASE_URL}/settings-admin`, {
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<RuntimeSettingsResponse>(response);
+}
+
+/** Override a runtime setting without a deploy (`PUT /api/settings-admin/{key}`); audited server-side. */
+export async function saveRuntimeSetting(key: string, value: string): Promise<RuntimeSettingsResponse> {
+  const response = await fetch(`${API_BASE_URL}/settings-admin/${encodeURIComponent(key)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders({ admin: true }) },
+    body: JSON.stringify({ value }),
+  });
+  return handleResponse<RuntimeSettingsResponse>(response);
+}
+
+/** Remove an override, so the deployed value applies again (`DELETE /api/settings-admin/{key}`). */
+export async function resetRuntimeSetting(key: string): Promise<RuntimeSettingsResponse> {
+  const response = await fetch(`${API_BASE_URL}/settings-admin/${encodeURIComponent(key)}`, {
+    method: "DELETE",
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<RuntimeSettingsResponse>(response);
+}
+
 /** Admin Sources tab: brands with shade counts, stores and ingest profile (`GET /api/brands-admin`). */
 export async function listAdminBrands(): Promise<AdminBrandListResponse> {
   const response = await fetch(`${API_BASE_URL}/brands-admin`, {
@@ -1657,6 +1710,23 @@ export async function getPublicWishlist(token: string): Promise<PublicWishlistRe
     referrerPolicy: "no-referrer",
   });
   return handleResponse<PublicWishlistResponse>(response);
+}
+
+// ── Email ───────────────────────────────────────────────────────────────────
+
+/**
+ * Turns optional email off for the person an email's unsubscribe link was made for (#1081). Anonymous,
+ * with the token in a header as for share links. Throws `ApiError` (404 for an unknown token).
+ */
+export async function unsubscribeFromEmail(token: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/email/unsubscribe`, {
+    method: "POST",
+    headers: { Authorization: `Share ${encodeURIComponent(token)}` },
+    cache: "no-store",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
+  await handleResponse<{ unsubscribed: true }>(response);
 }
 
 // ── Shareable looks ─────────────────────────────────────────────────────────

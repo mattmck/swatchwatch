@@ -1,0 +1,409 @@
+{
+ "_note": "clionadhcosmetics.com product list fetched 2026-12-28 (399 products), trimmed to the 13 that exercise the filter and the name parser; descriptions are plain text cut to 700 characters",
+ "products": [
+  {
+   "id": 10022716670199,
+   "title": "Ginto | Maggie's Mocktails",
+   "handle": "ginto-maggies-mocktails",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Nail Polish",
+   "tags": [
+    "Category_Microplastic Free Nail Polish",
+    "Category_Nail Polish",
+    "Colour_Blue",
+    "Finish_Shimmer",
+    "Nail Polish"
+   ],
+   "body_html": "DESCRIPTION Ginto: A sheer, crelly baby blue base with a vivid cobalt shimmer. Inspired by the ready-to-drink Ginto bottle, made by the Parisian company Belzar who specialize in premium zero-alcohol cocktails. With an affectionate name like Ginto for the classic Gin & Tonic, how could we not turn it into a polish? Includes: A single nail polish bottle, housed in a cardboard box. Application Tips: Apply in 2-3 to reach desired opacity. Since this is a crelly formula, nail line may still be visible. It can be layered over a similar coloured base if you wish to wear it at full opacity. COLLECTION Last chance to grab this year's event polishes made for Polish & Beauty Expo. These will not be res",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "15.99",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/GintoBottle-S4W.jpg?v=1785247935"
+    }
+   ]
+  },
+  {
+   "id": 9817630343415,
+   "title": "Cemetery Nail Lacquer",
+   "handle": "cemetery-nail-lacquer",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Nail Polish",
+   "tags": [
+    "Category_Microplastic Free Nail Polish",
+    "Category_Nail Polish",
+    "Collection_Haunted Hollow",
+    "Colour_Green",
+    "Colour_Red",
+    "Colourful",
+    "Finish_Magnetic",
+    "Finish_Multichrome",
+    "Halloween",
+    "Magnetic Polish",
+    "Multichrome Nail Polish",
+    "Nail Polish",
+    "Spooky"
+   ],
+   "body_html": "Check out the Haunted Hollow Youtube Video for a full look at the collection. DESCRIPTION Cemetery: A magnetic nail lacquer with a lively green pull smothered in a breathtaking metallic red-copper-gold shifting shimmer. Includes: A single nail polish bottle, housed in a cardboard box. Application Tips: We recommend applying 2 coats then magnetizing the third. Apply a base and top coat to enhance manicure longevity. Shake well before use. A downloadable application guide for magnetic polishes can be found here . Shake well before use. COLLECTION Silence looms beneath the moonlit mist of the Haunted Hollow. Where eeriness is much more than your surroundings, it thrives below where the living g",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "16.99",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/Cemetery-S4W_1169a9a9-dc31-4dae-8cc2-c2f8faf5ba50.jpg?v=1762311456"
+    }
+   ]
+  },
+  {
+   "id": 9985907065079,
+   "title": "H₂Olo Nail Lacquer",
+   "handle": "h2olo-nail-lacquer",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Nail Polish",
+   "tags": [
+    "Category_Microplastic Free Nail Polish",
+    "Category_Nail Polish",
+    "Collection_Halation Holos",
+    "Colour_Silver",
+    "Finish_Holographic",
+    "Holographic",
+    "Nail Polish"
+   ],
+   "body_html": "DESCRIPTION H₂Olo: A silver linear holographic. Includes: A single nail polish bottle, housed in a cardboard box. Application Tips: Apply in 2-3 coats for opacity. Linear holographic effect is best seen in direct sunlight or under incandescent lights. HALATION HOLOS COLLECTION An 8-piece rainbow spectrum set of linear holographic nail lacquers sure to satisfy your cravings without the calories. Good For: Nails Volume: 11.5 ml per bottle Details: Vegan, Cruelty-free, Talc-free, and 10-free Ingredients: Butyl Acetate, Ethyl Acetate, Nitrocellulose, Adipic Acid/Neopentyl Glycol/Trimellitic Anhydride Copolymer, Acetyl Tributyl Citrate, Isopropyl Alcohol, Acrylates Copolymer, Stearalkonium Benton",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "16.99",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/H2Olo-S4W.jpg?v=1782899175"
+    }
+   ]
+  },
+  {
+   "id": 9744629891319,
+   "title": "Euphoric | Juicy Jelly Nail Lacquer",
+   "handle": "euphoric-nail-lacquer",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Nail Polish",
+   "tags": [
+    "Category_Microplastic Free Nail Polish",
+    "Category_Nail Polish",
+    "Collection_On Topper the World",
+    "Colour_Purple",
+    "Colourful",
+    "Finish_Jelly",
+    "Limited Edition",
+    "Nail Polish",
+    "Sheer",
+    "Watercolour"
+   ],
+   "body_html": "Check out the On Topper the World Collection Launch Video for a full look at the collection. DESCRIPTION Euphoric: A grape purple jelly to bring a smile to you. Our Juicy Jellies have a sheer and self-levelling formula that gives a “watercolour” transparent effect. They may or may not build up to full opacity depending on the colour, but in general are sheer when compared to a crème polish. This makes them wonderful for nail art that requires layering or blending. Includes: A single nail polish bottle, housed in a cardboard box. Application Tips: Use 2-3 coats to achieve desired finish. We recommend using a base and top coat to increase manicure longevity and add the finish you desire (gloss",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.99",
+     "sku": null,
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/Euphoric-S4W.jpg?v=1755053578"
+    }
+   ]
+  },
+  {
+   "id": 9744621797623,
+   "title": "Cloud 9 | Topper Nail Lacquer",
+   "handle": "cloud-9-nail-lacquer",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Nail Polish",
+   "tags": [
+    "Category_Microplastic Free Nail Polish",
+    "Category_Nail Polish",
+    "Collection_On Topper the World",
+    "Colour_Green",
+    "Colourful",
+    "Finish_Iridescent",
+    "Finish_Multichrome",
+    "Finish_Topper",
+    "Iridescent",
+    "Limited Edition",
+    "Nail Polish",
+    "Nail Polish Topper"
+   ],
+   "body_html": "Check out the On Topper the World Collection Launch Video for a full look at the collection. DESCRIPTION Cloud 9: A misty silver-green shifting topper. Includes: A single nail polish bottle, housed in a cardboard box. Application Tips: Apply 1-2 coats over your favourite colour . We recommend using a base and top coat to increase manicure longevity and add the finish you desire (glossy or matte top coat). Shake well before use. COLLECTION The On Topper the World Collection emulates the surreal beauty of being above the clouds, literally and figuratively. Imagine radiant skies with a sun-streaked horizon as you soar above the clouds with a weightless happiness. This collection brings you The ",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "13.99",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/Cloud9-S4W_b0225fb0-d71c-4109-9b75-c7e91381c339.jpg?v=1755204412"
+    }
+   ]
+  },
+  {
+   "id": 9514224419063,
+   "title": "Don't Open Inside! Nail Lacquer",
+   "handle": "dont-open-inside-nail-lacquer",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Nail Polish",
+   "tags": [
+    "Category_Microplastic Free Nail Polish",
+    "Category_Nail Polish",
+    "Colour_Blue",
+    "Colourful",
+    "Finish_Shimmer",
+    "Limited Edition",
+    "Nail Polish"
+   ],
+   "body_html": "Check out our Halloween Launch Video for live swatches of the whole collection! DESCRIPTION Don't Open Inside!: A bright cobalt shimmer that is not your average rainy day blue. Inspired by the belief that opening an umbrella indoors results in bad luck. Includes: A single nail polish bottle, housed in a cardboard box. Application Tips: Use 2-3 coats to achieve desired finish. We recommend using a base and top coat to increase manicure longevity. Shake well before use. COLLECTION Spooky season is upon us, and we've created a thirteen piece collection inspired by all things superstitious! Are you daring enough to test with your luck? Good For: Nails Volume: 11.5 ml per bottle Details: Vegan, C",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "14.99",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/UmbrellaBottle-S4W.jpg?v=1731443668"
+    }
+   ]
+  },
+  {
+   "id": 7896048795895,
+   "title": "Palace Nail Lacquer",
+   "handle": "palace-nail-lacquer",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Nail Polish",
+   "tags": [
+    "Category_Microplastic Free Nail Polish",
+    "Category_Nail Polish",
+    "Collection_Stained Glass Collection",
+    "Colour_Pink",
+    "Colourful",
+    "Finish_Multichrome",
+    "Multichrome Nail Polish"
+   ],
+   "body_html": "DESCRIPTION Palace: A multichrome nail lacquer featuring a semi-sheer, berry pink base with pink-peach-chartreuse-lime-turquoise shifting shimmer. Please note: due to pigment variances and formulation requirements between shadows and nail lacquers, this lacquer may have slight differences in hue/tone from its shadow counterpart. Includes: A single nail polish bottle, housed in a cardboard box. Application Tips: Use 2-3 coats to achieve desired opacity depending on application and nail length. We recommend using a base and top coat to prevent staining and increase manicure longevity. Shake well before use. Please note: this polish may contain the odd dark particle, as a result of a slightly u",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "14.99",
+     "sku": "",
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/PalaceNewCap-S4W.jpg?v=1710300396"
+    }
+   ]
+  },
+  {
+   "id": 7684615897335,
+   "title": "Palace | Pearlescent Multichrome Pigment",
+   "handle": "palace",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Multichrome",
+   "tags": [
+    "Colour_Pink",
+    "Formula_Pearlescent",
+    "Multichrome Eyeshadow",
+    "Pearlescent Multichrome"
+   ],
+   "body_html": "DESCRIPTION Palace: A sheer mauve base with pink-peach-gold-lime-aqua shifts. Includes: One multichrome pigment housed in a single shadow envelope. This listing does not come with a palette. STAINED GLASS COLLECTION CATEGORY The Pearlescent Multichromes: With a smooth texture and pearly finish, these blushed neutrals are perfect for everyday wear for all ages and skin tones. Good For: Face, Lips Weight: 1.5 g Details: Vegan, Cruelty-free, Paraben-free, and Talc-free Please Note: \"Palace\" is an artist pigment and is made with cosmetic-safe ingredients that are approved for eye-use in Europe (not Canada and the US). Our safety standards reflect the Canadian guidelines. In many cases, these bri",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "21.99",
+     "sku": "",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/products/Palace-S4w_681ea543-2db5-4637-a892-40967a2eb164.jpg?v=1659980469"
+    }
+   ]
+  },
+  {
+   "id": 9819782283511,
+   "title": "Haunted Hollow Nail Lacquer Bundle",
+   "handle": "haunted-hollow-nail-lacquer-bundle",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Nail Polish",
+   "tags": [
+    "Bundles",
+    "Category_Microplastic Free Nail Polish",
+    "Category_Nail Polish",
+    "Collection_Haunted Hollow",
+    "Halloween",
+    "Multichrome Nail Polish",
+    "Nail Polish",
+    "Spooky"
+   ],
+   "body_html": "Check out the Haunted Hollow Youtube Video for a full look at the collection. COLLECTION Silence looms beneath the moonlit mist of the Haunted Hollow. Where eeriness is much more than your surroundings, it thrives below where the living go to die. This collection features 8 bone-chilling polishes inspired by the beauty and history of life beyond death. DESCRIPTION Includes: 8 nail polish bottles housed in individual cardboard boxes. Boneyard : A skeletal grey linear holographic with a delicate violet-pink-peach shifting shimmer. Mausoleum : A ghostly cobalt shimmer with linear holographic pigment and pale blue reflective glitter. Catacomb : A fractured flakie bomb comprised of metallic silve",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "124.99",
+     "sku": null,
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/HauntedHollowBundle-S4W_e7d74224-e3fd-4cc7-87b2-bb940d6ce408.jpg?v=1762312681"
+    }
+   ]
+  },
+  {
+   "id": 9917356638455,
+   "title": "Mystery Nail Lacquer Quad",
+   "handle": "mystery-nail-lacquer-quad",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Nail Polish",
+   "tags": [
+    "Glossy",
+    "Mystery",
+    "Mystery Bag",
+    "Nail Polish",
+    "Shimmer"
+   ],
+   "body_html": "MYSTERY NAIL LACQUER QUAD Includes: 4 full size nail lacquers. Our Mystery Bags include a random assortment of prior Polish Pickup, Hella Handmade, and Lacquer Drop polishes, limited edition shades that were never released on our website, and potentially some polishes from collections released on our website. There are no guarantees that specific shades will be included, bundles will be pulled at random. Approximately $60+ CAD value. New iterations of Mystery Bags are now defined by version numbers and dates. Example: Version 2 (Dec 2026). That way it will be easy to identify which versions you have purchased in the past as new ones come out and listing details are updated. Please note: If y",
+   "variants": [
+    {
+     "title": "Version 2 (Dec 2026)",
+     "price": "35.99",
+     "sku": null,
+     "available": true
+    },
+    {
+     "title": "Version 3 (Dec 2026)",
+     "price": "35.99",
+     "sku": null,
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/Bag4-S4W.jpg?v=1773265528"
+    }
+   ]
+  },
+  {
+   "id": 9920628162807,
+   "title": "2025 Nail Lacquer Countdown Box Overpours",
+   "handle": "2025-nail-lacquer-countdown-box-overpours",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Nail Polish",
+   "tags": [
+    "Collection_12 Days of Holidays",
+    "countdown",
+    "Holiday",
+    "Multichrome Nail Polish",
+    "Nail Polish",
+    "Shimmer"
+   ],
+   "body_html": "For a closer look at the products from our 2025 Holiday Countdown Box, head over to our YouTube channel. Since these products are over-pours from our 2025 Holiday Countdown Box, inventory is limited. As such, they may sell out quickly. If we decide to restock them on our website as a recurring product, we will increase swatch content to our usual at that time. DESCRIPTION Your first (and possibly only!) chance to snag these 5 stunning lacquers from our 2025 Holiday Countdown Box as singles. Includes: 1 nail polish bottle housed in an individual cardboard box. Select the one you want from the dropdown menu. Frost Flower: A silken mauve with icy green to pink shifting shimmer and a soft linear",
+   "variants": [
+    {
+     "title": "Frost Flower",
+     "price": "16.99",
+     "sku": null,
+     "available": false
+    },
+    {
+     "title": "Arctic Noir",
+     "price": "16.99",
+     "sku": null,
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/GroupListing-S4W.jpg?v=1773235803"
+    }
+   ]
+  },
+  {
+   "id": 7851484807415,
+   "title": "Nail Lacquer Magnet Wand",
+   "handle": "nail-lacquer-magnet-wand",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Magnet Wand",
+   "tags": [
+    "Category_Nail Accessories",
+    "Collection_Slick-adelics"
+   ],
+   "body_html": "DESCRIPTION Bring your Slick-adelic lacquers to life using this two-sided magnet. Comes with a cross and line pattern to be used on your magnetic polishes. Check out our YouTube video for all the different ways this magnet can be used. Measurements: 3.1\" (8cm) L x 0.4\" (1cm) W",
+   "variants": [
+    {
+     "title": "Default Title",
+     "price": "4.99",
+     "sku": "",
+     "available": true
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/MagnetwithLogo-S4W.jpg?v=1688664528"
+    }
+   ]
+  },
+  {
+   "id": 8295516864759,
+   "title": "Clionadh Nail File",
+   "handle": "clionadh-nail-file",
+   "vendor": "Clionadh Cosmetics",
+   "product_type": "Magnet Wand",
+   "tags": [
+    "Category_Nail Accessories"
+   ],
+   "body_html": "DESCRIPTION A glass nail file with fine grit. Ideal for on-the-go touch ups and minor nail edge flaws. This file can be washed to restore.",
+   "variants": [
+    {
+     "title": "Pink",
+     "price": "3.99",
+     "sku": "",
+     "available": false
+    },
+    {
+     "title": "Red",
+     "price": "3.99",
+     "sku": "",
+     "available": false
+    }
+   ],
+   "images": [
+    {
+     "src": "https://cdn.shopify.com/s/files/1/0403/1283/2165/files/GroupFiles-S4W.jpg?v=1726625143"
+    }
+   ]
+  }
+ ]
+}

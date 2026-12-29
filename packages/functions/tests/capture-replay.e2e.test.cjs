@@ -190,11 +190,11 @@ test("Rapid Add: scanning a catalog barcode, then Add, puts the shade in the col
       SCAN_NOTE,
       `the scanner already holds ${SCAN_BRAND} — ${SCAN_SHADE} outside this test; use another E2E_SCANNER_TOKEN`
     );
-    const removed = await api(`/polishes/${shadeId}`, { method: "DELETE", headers: SCANNER });
+    const removed = await api(`/polishes/${shadeId}`, { method: "DELETE", headers: SCANNER, body: { confirmed: true } });
     assert.equal(removed.status, 200, removed.text);
   }
   t.after(async () => {
-    await api(`/polishes/${shadeId}`, { method: "DELETE", headers: SCANNER }).catch(() => {});
+    await api(`/polishes/${shadeId}`, { method: "DELETE", headers: SCANNER, body: { confirmed: true } }).catch(() => {});
   });
 
   // 1. Scan: the frame response carries the read-only verdict for the catalog shade.
@@ -268,7 +268,7 @@ test("Rapid Add: an unmatched bottle is created from the create card and the ses
   const shadeName = `Rapid Create ${RUN_ID}`;
   let createdId = null;
   t.after(async () => {
-    if (createdId) await api(`/polishes/${createdId}`, { method: "DELETE", headers: OWNER }).catch(() => {});
+    if (createdId) await api(`/polishes/${createdId}`, { method: "DELETE", headers: OWNER, body: { confirmed: true } }).catch(() => {});
   });
 
   // 1. Scan an unknown barcode with a typed brand: nothing in the catalog.

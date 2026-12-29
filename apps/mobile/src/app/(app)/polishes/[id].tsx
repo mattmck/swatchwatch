@@ -4,6 +4,7 @@ import { Alert, Linking, ScrollView, View } from "react-native";
 import {
   resolveDisplayHex,
   resolvePolishFinishes,
+  resolveShownFinishes,
   type Polish,
   type PolishUpdateRequest,
   type PolishDupesResponse,
@@ -30,6 +31,8 @@ import { formatBuyPriceLine } from "@/lib/buy-price";
 import { notifyCollectionChanged } from "@/lib/collection-events";
 import { finishLabel } from "@/lib/finishes";
 import { formatWornOn } from "@/lib/mani";
+import { offWishlistMessage, removalText, takeOffWishlist } from "@/lib/off-wishlist";
+import { confirmDestructive } from "@/lib/pick-photo";
 import {
   applyEditPatch,
   defaultCurrency,
@@ -112,6 +115,7 @@ export default function PolishDetailScreen() {
   if (!polish) return <CenteredState loading />;
 
   const finishes = resolvePolishFinishes(polish);
+  const shown = resolveShownFinishes(polish);
   const buyPriceLine = formatBuyPriceLine(polish);
   const purchaseLine = formatPurchaseLine(polish);
   const displayHex = resolveDisplayHex(polish);
@@ -126,9 +130,14 @@ export default function PolishDetailScreen() {
     setNotice(null);
     try {
       if (action.kind === "remove") {
-        await deletePolish(polish.id);
-        setNotice("Removed from your wishlist.");
-        await load();
+        const off = await takeOffWishlist(polish.id, deletePolish, (details) =>
+          confirmDestructive(`Take ${polish.brand} ${polish.name} off your wishlist?`, removalText(details), "Remove"),
+        );
+        if (!off) return;
+        // `polish`: on no list now, or back where it was before the wishlist.
+        if (off.polish) setPolish(off.polish);
+        else await load();
+        setNotice(offWishlistMessage(off.polish ?? { name: polish.name, status: null }));
       } else {
         const updated = await updatePolish(polish.id, statusChangePatch(polish, action.status));
         setPolish(updated);
@@ -359,15 +368,20 @@ export default function PolishDetailScreen() {
           <AppText variant="label" muted>
             Finishes
           </AppText>
-          {finishes.length ? (
+          {shown.finishes.length ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5) }}>
-              {finishes.map((finish) => (
+              {shown.finishes.map((finish) => (
                 <Chip key={finish} label={finishLabel(finish)} />
               ))}
             </View>
           ) : (
             <AppText variant="small" muted>
               No finish recorded.
+            </AppText>
+          )}
+          {shown.guessed && (
+            <AppText variant="tiny" muted>
+              Guessed from the photo
             </AppText>
           )}
           <AppText variant="label" muted>

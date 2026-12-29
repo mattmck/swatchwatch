@@ -1,6 +1,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { getAccountProfile, saveDisplayName } from "./account-api";
+import { getAccountProfile, saveAccount, saveDisplayName, startAccount } from "./account-api";
+import { onNoAccount } from "./account-gate";
 import { accountProfileStore } from "./account-profile-store";
 import { accountDeleteErrorMessage, ACCOUNT_DELETE_UNCONFIRMED_MESSAGE } from "./account-deletion";
 import { deleteAccount, getCurrentUserId, listPolishes } from "./api";
@@ -32,6 +33,57 @@ describe("an API call whose token could not be renewed", () => {
     const error = await listPolishes().then(() => null, (reason: unknown) => reason);
     assert.equal(isApiUnreachable(error, false), true);
     assert.equal(requests, 0);
+  });
+});
+
+describe("a sign-in whose account is gone", () => {
+  const gone = () => Response.json({ error: "gone", code: "no_account" }, { status: 401 });
+
+  it("is noticed from an ordinary call", async () => {
+    setAccessToken("token");
+    globalThis.fetch = async () => gone();
+    let heard = 0;
+    const stop = onNoAccount(() => (heard += 1));
+    await assert.rejects(listPolishes());
+    stop();
+    assert.equal(heard, 1);
+  });
+
+  it("is noticed when saving a name, but not by the account check itself", async () => {
+    setAccessToken("token");
+    globalThis.fetch = async () => gone();
+    let heard = 0;
+    const stop = onNoAccount(() => (heard += 1));
+    await assert.rejects(getAccountProfile());
+    assert.equal(heard, 0);
+    await assert.rejects(saveDisplayName("Ada"));
+    stop();
+    assert.equal(heard, 1);
+  });
+
+  it("counts a repeated delete as deleted, but no other refusal", async () => {
+    setAccessToken("token");
+    globalThis.fetch = async () => gone();
+    assert.equal((await deleteAccount()).deleted, true);
+    globalThis.fetch = async () => Response.json({ error: "Sign in again" }, { status: 401 });
+    await assert.rejects(deleteAccount(), { status: 401 });
+  });
+
+  it("starts an account with everything it was given, in one POST", async () => {
+    setAccessToken("token");
+    let sent: RequestInit | undefined;
+    globalThis.fetch = async (_url, init) => {
+      sent = init;
+      return Response.json({ userId: 8, email: null, displayName: "Ada" });
+    };
+    for (const account of [
+      { displayName: "Ada" },
+      { displayName: "Ada", emailPreferences: { welcome: false, newsletter: false }, emailWordingVersion: "v" },
+    ]) {
+      assert.equal((await startAccount(account)).userId, 8);
+      assert.equal(sent?.method, "POST");
+      assert.deepEqual(JSON.parse(String(sent?.body)), account);
+    }
   });
 });
 
@@ -121,6 +173,19 @@ describe("one user lookup per page load (#879)", () => {
 });
 
 describe("account profile calls", () => {
+  it("save a name, choices about email, or both, in one PATCH", async () => {
+    setAccessToken("token");
+    const sent: unknown[] = [];
+    globalThis.fetch = async (_url, init) => {
+      sent.push([init?.method, JSON.parse(String(init?.body))]);
+      return Response.json({ userId: 7, email: null, displayName: "Ada" });
+    };
+    const update = { displayName: "Ada", emailPreferences: { welcome: true, newsletter: true }, emailChoiceSource: "first_sign_in" } as const;
+    await saveAccount(update);
+    await saveDisplayName("Ada");
+    assert.deepEqual(sent, [["PATCH", update], ["PATCH", { displayName: "Ada" }]]);
+  });
+
   for (const [name, call] of [
     ["loading the profile", getAccountProfile],
     ["saving a name", () => saveDisplayName("Ada")],
