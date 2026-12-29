@@ -122,6 +122,9 @@ jobs:
       TF_VAR_openai_batch_deployment_name: ${{ vars.OPENAI_BATCH_DEPLOYMENT_NAME || 'hex-detector-batch' }}
       TF_VAR_openai_batch_model_name: ${{ vars.OPENAI_BATCH_MODEL_NAME || '' }}
       TF_VAR_openai_batch_model_version: ${{ vars.OPENAI_BATCH_MODEL_VERSION || '' }}
+      # The model that reads polish colors; empty = OPENAI_DEPLOYMENT_NAME does. Set both.
+      TF_VAR_openai_color_model_name: ${{ vars.OPENAI_COLOR_MODEL_NAME || '' }}
+      TF_VAR_openai_color_model_version: ${{ vars.OPENAI_COLOR_MODEL_VERSION || '' }}
       TF_VAR_openai_batch_deployment_sku_name: ${{ vars.OPENAI_BATCH_DEPLOYMENT_SKU_NAME || 'GlobalBatch' }}
       TF_VAR_openai_batch_deployment_capacity: ${{ vars.OPENAI_BATCH_DEPLOYMENT_CAPACITY || '5000' }}
       TF_VAR_hex_detection_batch_enabled: ${{ vars.HEX_DETECTION_BATCH_ENABLED || 'false' }}
