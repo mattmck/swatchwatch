@@ -124,7 +124,7 @@ export function ThermalEditor({
   }
 
   return (
-    <section ref={root} aria-label={`${item.brand} ${item.name}`} className="scroll-mt-20 space-y-4" data-testid="thermal-editor">
+    <section ref={root} aria-label={`${item.brand} ${item.name}`} className="scroll-mt-(--editor-top,5rem) space-y-4" data-testid="thermal-editor">
       <header>
         <p className="text-sm text-muted-foreground">{item.brand}</p>
         <h3 className="heading-card">{item.name}</h3>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BadgeCheck, ImageOff } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { ViewSwitch } from "@/components/view-switch";
 import { getHexLabelShade, getThermalLabels, setThermalNoPicture } from "@/lib/api";
 import { removeThermal, type ThermalUndo } from "@/lib/thermal-label";
+import { cn } from "@/lib/utils";
 import { THERMAL_API, ThermalEditor } from "./thermal-editor";
 import { ThermalReview } from "./thermal-review";
 
@@ -28,6 +29,13 @@ const EMPTY: Record<ThermalLabelState, string> = {
 };
 
 const whenOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+/** What was changed last, and the one Undo there is: for the last change only. */
+interface LastChange {
+  name: string;
+  text: string;
+  undo: ThermalUndo | null;
+}
 
 /**
  * Hex Labeling → Thermals (#1070): what is left to label, most owned first; the labeled ones, to change, remove or
@@ -42,6 +50,14 @@ export function ThermalLabeling() {
   const [open, setOpen] = useState<HexLabelQueueItem | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [review, setReview] = useState<ThermalLabelItem[] | null>(null);
+  const [lastChange, setLastChange] = useState<LastChange | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const lastChangeRef = useRef<HTMLDivElement>(null);
+  // Save is at the end of a long page, and what it did is said at its top.
+  // In braces, as in `ThermalEditor`: it can return a promise.
+  useEffect(() => {
+    if (lastChange) lastChangeRef.current?.scrollIntoView({ block: "nearest" });
+  }, [lastChange]);
 
   const key = `${state}|${search}|${reload}`;
   useEffect(() => {
@@ -69,17 +85,24 @@ export function ThermalLabeling() {
     void toast.error(title, { description: error instanceof Error && error.message ? error.message : "Try again." });
 
   /** Every change of the two colors says so with the one Undo that takes it back. */
-  function announce(title: string, undo: ThermalUndo | null) {
+  function announce(name: string, what: string, undo: ThermalUndo | null) {
     refresh();
-    toast.success(title, {
-      // One at a time: Undo is for the last change, and a pile of them covers a phone.
-      id: "thermal-change",
-      duration: 15_000,
-      action: undo && {
-        label: "Undo",
-        onClick: () => void undo().then(() => toast.success("Undone"), failed("Undo did not work")).finally(refresh),
-      },
-    });
+    setLastChange({ name, text: `${name}${what}`, undo });
+  }
+
+  async function undoLastChange({ name, undo }: LastChange) {
+    if (!undo) return;
+    setUndoing(true);
+    try {
+      await undo();
+      // Not over a change that was saved meanwhile.
+      setLastChange((now) => (now?.undo === undo ? { name, text: `${name}: undone`, undo: null } : now));
+    } catch (error) {
+      failed("Undo did not work")(error);
+    } finally {
+      setUndoing(false);
+      refresh();
+    }
   }
 
   async function edit(thermal: ThermalLabelItem) {
@@ -97,7 +120,7 @@ export function ThermalLabeling() {
     setOpening(thermal.shadeId);
     try {
       const undo = await removeThermal(THERMAL_API, thermal.shadeId);
-      announce(`${thermal.brand} ${thermal.name}: second color removed`, undo);
+      announce(`${thermal.brand} ${thermal.name}`, ": second color removed", undo);
     } catch (error) {
       failed("The second color was not removed")(error);
     } finally {
@@ -110,7 +133,8 @@ export function ThermalLabeling() {
       await setThermalNoPicture(thermal.shadeId, marked);
       setOpen(null);
       announce(
-        marked ? `${thermal.brand} ${thermal.name}: no picture shows both colors` : `${thermal.brand} ${thermal.name} is back in the list`,
+        `${thermal.brand} ${thermal.name}`,
+        marked ? ": no picture shows both colors" : " is back in the list",
         () => setThermalNoPicture(thermal.shadeId, !marked)
       );
     } catch (error) {
@@ -127,11 +151,30 @@ export function ThermalLabeling() {
     }
   }
 
+  // A line of the page above whatever is open, not a message over it: that one lay on the next polish's Save (#1152).
+  const withLastChange = (content: ReactNode) => (
+    // An editor that opens leaves room for it at the top of the screen.
+    <div className={cn("space-y-4", lastChange && "[--editor-top:9rem]")}>
+      <div ref={lastChangeRef} className="scroll-mt-20 flex min-h-11 flex-wrap items-center justify-between gap-x-3 rounded-lg border bg-card py-1 pr-1 pl-3 text-sm not-has-[p:not(:empty)]:sr-only">
+        {/* Always there, so that what appears in it is announced. */}
+        <p role="status" className="min-w-0 flex-1 break-words">
+          {lastChange?.text}
+        </p>
+        {lastChange?.undo ? (
+          <Button type="button" variant="outline" size="sm" disabled={undoing} onClick={() => void undoLastChange(lastChange)}>
+            {undoing ? "Undoing…" : "Undo"}
+          </Button>
+        ) : null}
+      </div>
+      {content}
+    </div>
+  );
+
   if (review) {
-    return (
+    return withLastChange(
       <ThermalReview
         thermals={review}
-        onSaved={(name, undo) => announce(`${name}: both colors saved`, undo)}
+        onSaved={(name, undo) => announce(name, ": both colors saved", undo)}
         onDone={() => {
           setReview(null);
           refresh();
@@ -140,7 +183,7 @@ export function ThermalLabeling() {
     );
   }
   if (open) {
-    return (
+    return withLastChange(
       <ThermalEditor
         key={open.shadeId}
         item={open}
@@ -148,7 +191,7 @@ export function ThermalLabeling() {
         onNoPicture={open.extraColor || state === "no-picture" ? undefined : () => mark(open, true)}
         onSaved={(undo) => {
           setOpen(null);
-          announce(`${open.brand} ${open.name}: both colors saved`, undo);
+          announce(`${open.brand} ${open.name}`, ": both colors saved", undo);
         }}
       />
     );
@@ -163,7 +206,7 @@ export function ThermalLabeling() {
       ["no-picture", "No picture", counts?.noPicture],
     ] as const
   ).map(([value, label, count]) => ({ value, label: count === undefined ? label : `${label} (${count})` }));
-  return (
+  return withLastChange(
     <div className="space-y-4" data-testid="thermal-labeling">
       <p className="text-sm text-muted-foreground">
         A thermal polish has one color when cold and another when warm. Pick both on its picture, or from the bottle. Users then
