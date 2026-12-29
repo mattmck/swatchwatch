@@ -1,5 +1,7 @@
-import type { Polish, PolishCreateResponse, PolishSaved, PolishStatus } from "swatchwatch-shared";
-import { normalizeHexColor } from "swatchwatch-shared";
+import type { Polish, PolishSaved, PolishStatus } from "swatchwatch-shared";
+import { bottleCount, heldBottles, normalizeHexColor, parsePriceInput, savedCase } from "swatchwatch-shared";
+
+export { savedOf } from "swatchwatch-shared";
 
 /**
  * The rules of the manual add form (`/polishes/new`): what is wrong with a field, in a sentence a
@@ -43,7 +45,6 @@ const MAX_NOTES = 10_000;
 const MAX_TAGS = 100;
 const MAX_TAG = 100;
 const MAX_QUANTITY = 9_999;
-const MAX_PRICE = 99_999_999.99;
 
 const LABELS: Record<ManualAddField, string> = {
   brand: "brand",
@@ -63,12 +64,10 @@ export function parseTags(tags: string): string[] {
   return tags.split(",").map((tag) => tag.trim()).filter(Boolean);
 }
 
-/** The typed price as a number, null when empty, NaN when it is not one. "12,50" is 12.5. */
+/** The typed price as a number, null when empty, NaN when it is not one. "12,50" is 12.5, and "1,234" is 1234. */
 export function parsePrice(price: string): number | null {
-  const text = price.trim().replace(",", ".");
-  if (!text) return null;
-  const value = /^-?\d*\.?\d+$|^-?\d+\.$/.test(text) ? Number(text) : Number.NaN;
-  return Math.round(value * 100) / 100;
+  const parsed = parsePriceInput(price);
+  return parsed.ok ? parsed.value : Number.NaN;
 }
 
 /** A count that can be saved as typed; an empty box counts as the smallest one. */
@@ -98,7 +97,7 @@ export function validateManualAdd(
   }
 
   const price = parsePrice(form.purchasePrice);
-  if (price !== null && !(price >= 0 && price <= MAX_PRICE)) errors.purchasePrice = "Enter the price as a number, such as 12.50.";
+  if (Number.isNaN(price)) errors.purchasePrice = "Enter the price as a number, such as 12.50.";
   const currency = form.purchaseCurrency.trim();
   if (currency && !/^[A-Za-z]{3}$/.test(currency)) errors.purchaseCurrency = "Enter a 3-letter code, such as USD.";
 
@@ -134,11 +133,6 @@ export function serverFieldError(error: { status?: number; message?: string; bod
   return { [field]: `The ${LABELS[field]}${error.message.slice(word.length).replace(/\.?$/, ".")}` };
 }
 
-/** `saved` of a create's answer. An API from before it had none still says whose the polish is. */
-export function savedOf(created: Polish & Partial<Pick<PolishCreateResponse, "saved">>): PolishSaved {
-  return created.saved ?? { as: created.ownSubmitted ? "private" : "catalog", alreadyHeld: false };
-}
-
 const WHERE: Record<PolishStatus, string> = {
   owned: "in your collection",
   wishlist: "on your wishlist",
@@ -152,8 +146,6 @@ const LIST: Record<PolishStatus, string> = {
   archived: "archive",
 };
 
-const bottles = (count: number) => (count === 1 ? "1 bottle" : `${count} bottles`);
-
 export interface SaveAsked {
   /** The brand and name were typed, not chosen from the catalog. */
   typedByHand: boolean;
@@ -163,7 +155,7 @@ export interface SaveAsked {
   addedBottle?: boolean;
 }
 
-/** What the page says after a save, from what the API answered (`saved`). */
+/** What the page says after a save, from what the API answered (`saved`); which case it is, is shared (`savedCase`). */
 export function savedMessage(
   polish: Pick<Polish, "brand" | "name" | "status" | "quantity">,
   saved: PolishSaved,
@@ -172,40 +164,38 @@ export function savedMessage(
   const label = `${polish.brand} ${polish.name}`;
   const status = polish.status ?? "owned";
   const where = `${label} is ${WHERE[status]}.`;
-  // Only these two lists hold bottles; the others may still carry an old count.
-  const held = (status === "owned" || status === "destash") && polish.quantity ? polish.quantity : 0;
-
-  if (!saved.alreadyHeld) {
-    return saved.as === "private"
-      ? { title: "Saved as your own polish", text: `${where} This is your own private polish, not the catalog’s: only you can see it.` }
-      : {
-          title: "Added from the catalog",
-          text: options.typedByHand
-            ? `${where} The catalog has this polish, so its name, color and finish are the catalog’s, not the ones you typed.`
-            : `${where} Its name, color and finish come from the catalog.`,
-        };
-  }
-  if (saved.movedFrom && saved.movedFrom !== status) {
-    return {
-      title: `Moved from your ${LIST[saved.movedFrom]}`,
-      text: `${where}${held ? ` You have ${bottles(held)} of it.` : ""}`,
-    };
-  }
-  if (status === "owned" && options.asked && options.asked !== "owned") {
-    // The API never takes a polish out of the collection because it was named again.
-    return {
-      title: "Already in your collection",
-      text: `${label} stays in your collection${held ? ` with ${bottles(held)}` : ""}: it was not moved to your ${LIST[options.asked]}, and no bottle was added. To move it, open the polish.`,
-    };
-  }
-  if (saved.anotherBottle || options.addedBottle) {
-    return {
-      title: `You now have ${bottles(polish.quantity ?? 1)}`,
-      text: `${label} was in your collection already, so this was added as another bottle.${options.typedByHand ? " What you had written on it was kept." : ""}`,
-    };
-  }
+  const held = heldBottles({ status, quantity: polish.quantity });
   const kept = options.typedByHand ? "" : " Your details were saved to it.";
-  return status === "owned"
-    ? { title: "You had this polish already", text: `${where} No bottle was added${held ? `: you have ${bottles(held)} of it` : ""}.${kept} If one is missing, open the polish to add it.` }
-    : { title: `Already ${WHERE[status]}`, text: `${label} was there before, so nothing was added twice.${kept}` };
+
+  const what = savedCase(polish, saved, options);
+  switch (what.kind) {
+    case "private":
+      return { title: "Saved as your own polish", text: `${where} This is your own private polish, not the catalog’s: only you can see it.` };
+    case "catalog":
+      return {
+        title: "Added from the catalog",
+        text: options.typedByHand
+          ? `${where} The catalog has this polish, so its name, color and finish are the catalog’s, not the ones you typed.`
+          : `${where} Its name, color and finish come from the catalog.`,
+      };
+    case "moved":
+      return { title: `Moved from your ${LIST[what.from]}`, text: `${where}${held ? ` You have ${bottleCount(held)} of it.` : ""}` };
+    case "stayed-owned":
+      return {
+        title: "Already in your collection",
+        text: `${label} stays in your collection${held ? ` with ${bottleCount(held)}` : ""}: it was not moved to your ${LIST[what.asked]}, and no bottle was added. To move it, open the polish.`,
+      };
+    case "another-bottle":
+      return {
+        title: `You now have ${bottleCount(polish.quantity ?? 1)}`,
+        text: `${label} was in your collection already, so this was added as another bottle.${options.typedByHand ? " What you had written on it was kept." : ""}`,
+      };
+    case "owned-before":
+      return {
+        title: "You had this polish already",
+        text: `${where} No bottle was added${held ? `: you have ${bottleCount(held)} of it` : ""}.${kept} If one is missing, open the polish to add it.`,
+      };
+    case "listed-before":
+      return { title: `Already ${WHERE[what.on]}`, text: `${label} was there before, so nothing was added twice.${kept}` };
+  }
 }

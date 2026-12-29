@@ -1,16 +1,21 @@
 /**
  * What the app says after adding a polish by hand, from what the API answered (`saved`), never from what
- * was asked (web: `savedMessage` in `lib/manual-add-form.ts`; the add rule: `docs/agents/inventory-and-wear.md`).
+ * was asked. Which case it is, is shared with the web (`savedCase`); the words are the app's. The add rule:
+ * `docs/agents/inventory-and-wear.md`.
  */
-import { bottleCount as bottlesText, heldBottles, type Polish, type PolishCreateResponse, type PolishSaved, type PolishStatus } from "swatchwatch-shared";
+import {
+  bottleCount as bottlesText,
+  heldBottles,
+  savedCase,
+  savedOf,
+  type Polish,
+  type PolishCreateResponse,
+  type PolishSaved,
+  type PolishStatus,
+} from "swatchwatch-shared";
 import { namedPolish } from "./manual-add";
 
-export { bottleCount as bottlesText } from "swatchwatch-shared";
-
-/** `saved` of a create's answer. An API from before it had none still says whose the polish is. */
-export function savedOf(created: Polish & Partial<Pick<PolishCreateResponse, "saved">>): PolishSaved {
-  return created.saved ?? { as: created.ownSubmitted ? "private" : "catalog", alreadyHeld: false };
-}
+export { bottleCount as bottlesText, savedOf } from "swatchwatch-shared";
 
 /**
  * A scan saves one polish: when an earlier try got through and its answer was lost, the API answers the next
@@ -52,36 +57,32 @@ export function savedMessage(
    */
   options: { asked: PolishStatus; repeated: boolean; savedEarlier?: boolean },
 ): { title: string; text: string } {
+  if (options.savedEarlier) return { title: "Saved earlier", text: savedEarlierText(polish) };
   const label = `${polish.brand} ${polish.name}`;
-  const count = polish.quantity ? bottlesText(polish.quantity) : null;
-  if (options.savedEarlier) {
-    return { title: "Saved earlier", text: savedEarlierText(polish) };
-  }
-  if (saved.movedFrom) {
-    const held = heldBottles(polish);
-    return {
-      title: movedTitle(saved.movedFrom),
-      text: `${label} ${WHERE[polish.status ?? "owned"]}.${held > 0 ? ` You have ${bottlesText(held)} of it.` : ""}`,
-    };
-  }
-  if (saved.anotherBottle) {
-    return { title: "Another bottle added", text: `${label} was in your collection already. You now have ${count}. What you had written on it was kept.` };
-  }
-  if (saved.alreadyHeld && polish.status === "owned") {
-    if (options.asked !== "owned") {
-      // The API never takes a polish out of the collection because it was named again.
+  const where = `${label} ${WHERE[polish.status ?? "owned"]}.`;
+  const held = heldBottles({ status: polish.status ?? "owned", quantity: polish.quantity });
+  const withBottles = held > 0 ? ` with ${bottlesText(held)}` : "";
+
+  const what = savedCase(polish, saved, options);
+  switch (what.kind) {
+    case "private":
+      return { title: "Saved as your own polish", text: `${where} The catalog doesn't have it, so only you can see it.` };
+    case "catalog":
+      return { title: "Added from the catalog", text: `${where} The catalog has this polish, so its name, color and finish are the catalog's, not the ones you typed.` };
+    case "moved":
+      return { title: movedTitle(what.from), text: `${where}${held > 0 ? ` You have ${bottlesText(held)} of it.` : ""}` };
+    case "stayed-owned":
       return {
         title: "Already in your collection",
-        text: `${label} stays in your collection${count ? ` with ${count}` : ""}: it was not moved to your ${LIST[options.asked]}, and no bottle was added. To move it, open the polish.`,
+        text: `${label} stays in your collection${withBottles}: it was not moved to your ${LIST[what.asked]}, and no bottle was added. To move it, open the polish.`,
       };
-    }
-    return options.repeated
-      ? { title: "In your collection", text: `${label} is in your collection${count ? ` with ${count}` : ""}. An earlier try may have saved it, so this one added nothing twice.` }
-      : { title: "You had this polish already", text: `${label} is in your collection${count ? ` with ${count}` : ""}. No bottle was added. If one is missing, open the polish to add it.` };
+    case "another-bottle":
+      return { title: "Another bottle added", text: `${label} was in your collection already. You now have ${bottlesText(held)}. What you had written on it was kept.` };
+    case "owned-before":
+      return options.repeated
+        ? { title: "In your collection", text: `${label} is in your collection${withBottles}. An earlier try may have saved it, so this one added nothing twice.` }
+        : { title: "You had this polish already", text: `${label} is in your collection${withBottles}. No bottle was added. If one is missing, open the polish to add it.` };
+    case "listed-before":
+      return { title: options.repeated ? "Saved" : "You had this polish already", text: `${where} Nothing was added twice.` };
   }
-  const where = `${label} ${WHERE[polish.status ?? "owned"]}.`;
-  if (saved.alreadyHeld) return { title: options.repeated ? "Saved" : "You had this polish already", text: `${where} Nothing was added twice.` };
-  return saved.as === "private"
-    ? { title: "Saved as your own polish", text: `${where} The catalog doesn't have it, so only you can see it.` }
-    : { title: "Added from the catalog", text: `${where} The catalog has this polish, so its name, color and finish are the catalog's, not the ones you typed.` };
 }
