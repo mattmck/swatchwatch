@@ -1,0 +1,154 @@
+name: Setup E2E tools
+description: >
+  Starts Azurite and puts Azure Functions Core Tools (on PATH) and Playwright's Chromium on the
+  runner. Core Tools, the browser and its Ubuntu packages come from the Actions cache when it has
+  them; a miss, or a restored copy that does not run, is downloaded as without a cache (#1095).
+  Needs setup-deps and Node before it.
+
+inputs:
+  save:
+    description: >
+      'true' stores what was downloaded when the cache did not have it. Only a run on a branch that
+      PRs are opened against should: what a PR stores is seen by that PR alone.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # A cache entry never changes once it is stored. To get rid of a bad one, raise CACHE_FORMAT.
+    - name: Name the versions
+      id: versions
+      shell: bash
+      env:
+        # Raise it by hand: https://github.com/Azure/azure-functions-core-tools/releases
+        CORE_TOOLS: 4.17.0
+        CACHE_FORMAT: v1
+      run: |
+        playwright=$(cd apps/web && node -p "require('playwright-core/package.json').version")
+        {
+          echo "core-tools=$CORE_TOOLS"
+          echo "core-tools-key=e2e-core-tools-$RUNNER_OS-$RUNNER_ARCH-$CORE_TOOLS-$CACHE_FORMAT"
+          # The Ubuntu packages Chromium needs on top of the runner image depend on that image.
+          echo "chromium-key=e2e-chromium-$ImageOS-$ImageVersion-$RUNNER_ARCH-playwright-$playwright-$CACHE_FORMAT"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Restore Core Tools
+      id: core-tools
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      env:
+        # Without it a stuck download is given up after 10 minutes, longer than any mirror here took.
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+      with:
+        path: ~/.e2e-tools/core-tools
+        key: ${{ steps.versions.outputs.core-tools-key }}
+
+    - name: Restore Chromium
+      id: chromium
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+      with:
+        path: |
+          ~/.cache/ms-playwright
+          ~/.e2e-tools/chromium-packages
+        key: ${{ steps.versions.outputs.chromium-key }}
+
+    # Three jobs that do not need each other, at the same time. `wait <pid>` fails the step when that
+    # one failed.
+    - name: Start Azurite, install what the cache did not have
+      shell: bash
+      env:
+        CORE_TOOLS_VERSION: ${{ steps.versions.outputs.core-tools }}
+        CORE_TOOLS_CACHED: ${{ steps.core-tools.outputs.cache-hit }}
+        CHROMIUM_CACHED: ${{ steps.chromium.outputs.cache-hit }}
+      run: |
+        core_tools_dir="$HOME/.e2e-tools/core-tools"
+        browsers_dir="$HOME/.cache/ms-playwright"
+        packages_dir="$HOME/.e2e-tools/chromium-packages"
+
+        # Azurite needs command-line flags, so it is started here, not as a service container. Its image
+        # is not cached: storing and loading it takes as long as pulling it.
+        azurite() {
+          docker run -d --name azurite -p 10000:10000 -p 10001:10001 -p 10002:10002 \
+            mcr.microsoft.com/azure-storage/azurite \
+            azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck --loose
+        }
+
+        core_tools_run() { [ "$("$core_tools_dir/bin/func" --version)" = "$CORE_TOOLS_VERSION" ]; }
+        core_tools() {
+          if [ "$CORE_TOOLS_CACHED" = true ]; then
+            if core_tools_run; then echo "Core Tools $CORE_TOOLS_VERSION from the cache"; return 0; fi
+            echo "::warning::The cached Core Tools do not run; installing them again"
+          fi
+          # Its installer downloads a zip and gives up at the first network error, about 1 install in 60 (#1097).
+          # A try counts when `func` runs: once the second try "succeeded" and left one that could not be
+          # executed (exit 126, #1100), so what an earlier try or the cache left is removed first.
+          for try in 1 2 3; do
+            rm -rf "$core_tools_dir"
+            npm i -g --prefix "$core_tools_dir" "azure-functions-core-tools@$CORE_TOOLS_VERSION" --unsafe-perm true \
+              && core_tools_run && return 0
+            echo "Try $try of 3 failed"; sleep 5
+          done
+          return 1
+        }
+
+        chromium_runs() {
+          "$(node -p "require('playwright-core').chromium.executablePath()")" --version
+        }
+        chromium() {
+          cd apps/web || return 1
+          if [ "$CHROMIUM_CACHED" = true ]; then
+            # dpkg installs the stored packages without asking Ubuntu's mirror, the slowest of the
+            # downloads on a bad day (up to 7 minutes). "complete" is written after the last of them.
+            if [ -f "$packages_dir/complete" ] \
+              && { ! ls "$packages_dir"/*.deb > /dev/null 2>&1 || sudo dpkg --install "$packages_dir"/*.deb; } \
+              && chromium_runs; then
+              echo "Chromium from the cache"; return 0
+            fi
+            echo "::warning::The cached Chromium does not run; installing it again"
+            sudo apt-get install --fix-broken -y || true
+          fi
+          rm -rf "$browsers_dir" "$packages_dir"
+          # Keep the packages apt downloads from here on, so that they can be stored.
+          echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99-keep-packages > /dev/null
+          sudo apt-get clean
+          npx playwright install --with-deps --no-shell chromium && chromium_runs || return 1
+          mkdir -p "$packages_dir"
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t "$packages_dir" {} +
+          touch "$packages_dir/complete"
+        }
+
+        # Runs one of the three with its output in a log, and says how long it took.
+        timed() { local start=$SECONDS status=0; "$1" || status=$?; echo "$1: $((SECONDS - start)) s"; return $status; }
+        declare -A pids
+        for job in azurite core_tools chromium; do
+          timed "$job" > "$RUNNER_TEMP/$job.log" 2>&1 &
+          pids[$job]=$!
+        done
+
+        failed=0
+        wait "${pids[azurite]}" || { echo "::error::Azurite did not start"; failed=1; }
+        wait "${pids[core_tools]}" || { echo "::error::Azure Functions Core Tools did not install"; failed=1; }
+        wait "${pids[chromium]}" || { echo "::error::Chromium did not install"; failed=1; }
+        for job in azurite core_tools chromium; do
+          echo "::group::$job"; cat "$RUNNER_TEMP/$job.log"; echo "::endgroup::"
+        done
+        [ "$failed" = 0 ]
+        echo "$core_tools_dir/bin" >> "$GITHUB_PATH"
+
+    - name: Store Core Tools
+      if: inputs.save == 'true' && steps.core-tools.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ~/.e2e-tools/core-tools
+        key: ${{ steps.versions.outputs.core-tools-key }}
+
+    - name: Store Chromium
+      if: inputs.save == 'true' && steps.chromium.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: |
+          ~/.cache/ms-playwright
+          ~/.e2e-tools/chromium-packages
+        key: ${{ steps.versions.outputs.chromium-key }}
