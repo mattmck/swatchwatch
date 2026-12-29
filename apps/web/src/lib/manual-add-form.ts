@@ -1,5 +1,16 @@
 import type { Polish, PolishSaved, PolishStatus } from "swatchwatch-shared";
-import { bottleCount, heldBottles, normalizeHexColor, parsePriceInput, savedCase } from "swatchwatch-shared";
+import {
+  bottleCount,
+  heldBottles,
+  normalizeHexColor,
+  parsePriceInput,
+  POLISH_MAX_QUANTITY,
+  POLISH_MAX_TAGS,
+  POLISH_NAME_MAX_LENGTH,
+  POLISH_NOTES_MAX_LENGTH,
+  POLISH_TAG_MAX_LENGTH,
+  savedCase,
+} from "swatchwatch-shared";
 
 export { savedOf } from "swatchwatch-shared";
 
@@ -39,13 +50,6 @@ const MORE_FIELDS: ReadonlySet<ManualAddField> = new Set([
   "collection", "quantity", "size", "purchasePrice", "purchaseCurrency", "notes", "tags",
 ]);
 
-// The API's own limits (`packages/functions/src/lib/polish-request.ts`, `inventory.ts`).
-const MAX_TEXT = 200;
-const MAX_NOTES = 10_000;
-const MAX_TAGS = 100;
-const MAX_TAG = 100;
-const MAX_QUANTITY = 9_999;
-
 const LABELS: Record<ManualAddField, string> = {
   brand: "brand",
   name: "name",
@@ -73,7 +77,7 @@ export function parsePrice(price: string): number | null {
 /** A count that can be saved as typed; an empty box counts as the smallest one. */
 export function isQuantity(quantity: string, min: number): boolean {
   const value = quantity.trim() === "" ? min : Number(quantity);
-  return Number.isInteger(value) && value >= min && value <= MAX_QUANTITY;
+  return Number.isInteger(value) && value >= min && value <= POLISH_MAX_QUANTITY;
 }
 
 /** What is wrong, by field; empty when the form can be sent. */
@@ -89,21 +93,21 @@ export function validateManualAdd(
     errors.colorHex = "The color code must look like #C2185B. Pick a color, or clear the box.";
   }
   for (const field of ["brand", "name", "color", "collection", "size"] as const) {
-    if (form[field].length > MAX_TEXT) errors[field] = `This is too long: ${MAX_TEXT} characters at most.`;
+    if (form[field].length > POLISH_NAME_MAX_LENGTH) errors[field] = `This is too long: ${POLISH_NAME_MAX_LENGTH} characters at most.`;
   }
-  if (form.notes.length > MAX_NOTES) errors.notes = `The notes are too long: ${MAX_NOTES.toLocaleString("en-US")} characters at most.`;
+  if (form.notes.length > POLISH_NOTES_MAX_LENGTH) errors.notes = `The notes are too long: ${POLISH_NOTES_MAX_LENGTH.toLocaleString("en-US")} characters at most.`;
   if (!isQuantity(form.quantity, options.minQuantity)) {
-    errors.quantity = `Enter a whole number from ${options.minQuantity} to ${MAX_QUANTITY.toLocaleString("en-US")}.`;
+    errors.quantity = `Enter a whole number from ${options.minQuantity} to ${POLISH_MAX_QUANTITY.toLocaleString("en-US")}.`;
   }
 
-  const price = parsePrice(form.purchasePrice);
-  if (Number.isNaN(price)) errors.purchasePrice = "Enter the price as a number, such as 12.50.";
+  const price = parsePriceInput(form.purchasePrice);
+  if (!price.ok) errors.purchasePrice = price.error;
   const currency = form.purchaseCurrency.trim();
   if (currency && !/^[A-Za-z]{3}$/.test(currency)) errors.purchaseCurrency = "Enter a 3-letter code, such as USD.";
 
   const tags = parseTags(form.tags);
-  if (tags.length > MAX_TAGS) errors.tags = `Use at most ${MAX_TAGS} tags.`;
-  else if (tags.some((tag) => tag.length > MAX_TAG)) errors.tags = `A tag can be at most ${MAX_TAG} characters. Separate tags with commas.`;
+  if (tags.length > POLISH_MAX_TAGS) errors.tags = `Use at most ${POLISH_MAX_TAGS} tags.`;
+  else if (tags.some((tag) => tag.length > POLISH_TAG_MAX_LENGTH)) errors.tags = `A tag can be at most ${POLISH_TAG_MAX_LENGTH} characters. Separate tags with commas.`;
 
   if (options.catalogPolish) for (const field of SHADE_FIELDS) delete errors[field];
   return errors;

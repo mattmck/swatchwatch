@@ -9,8 +9,10 @@
  * who may still write is decided here.
  */
 import {
+  COUNT_CHANGED_MESSAGE,
   createTurns,
   hasLanded,
+  isPolishUnchanged,
   outcomeUnknown,
   writeFromWhatIsThere,
   type Polish,
@@ -29,7 +31,8 @@ export interface PolishWriteApi {
 }
 
 export type PolishPlan =
-  | { kind: "write"; patch: PolishUpdateRequest }
+  /** `landed`: the polish has what was sent. For a patch with more than `hasLanded` compares, which an edit is. */
+  | { kind: "write"; patch: PolishUpdateRequest; landed?: (now: Polish) => boolean }
   /** The ♡ off; what becomes of the polish is the API's to say. `confirmed`: the user was told what goes with it. */
   | { kind: "off-wishlist"; confirmed: boolean }
   /** Nothing to send. */
@@ -58,6 +61,22 @@ export class PolishKeepsChangingError extends Error {
   }
 }
 
+/** The bottles are not those that were there, nor those that were sent without an answer. `status`: a retry must not add to them. */
+export class CountChangedError extends Error {
+  readonly status = 409;
+  constructor(readonly current: Polish) {
+    super(COUNT_CHANGED_MESSAGE);
+    this.name = "CountChangedError";
+  }
+}
+
+/** The plan went through, although no answer said so. */
+function wasWritten(plan: SentPlan, before: Polish, after: Polish): boolean {
+  if (plan.kind === "off-wishlist") return hasLanded(plan, before, after);
+  if (plan.landed) return !isPolishUnchanged(before, after) && plan.landed(after);
+  return hasLanded({ kind: "update", patch: plan.patch }, before, after);
+}
+
 export function createPolishWrites(api: PolishWriteApi): ChangePolish {
   const inTurn = createTurns();
 
@@ -81,7 +100,9 @@ export function createPolishWrites(api: PolishWriteApi): ChangePolish {
         async failed(error, before, plan) {
           // No answer: it may have worked, and then saying that it failed would be wrong.
           const after = outcomeUnknown(error) ? await api.read(id).catch(() => null) : null;
-          if (after && hasLanded(plan.kind === "write" ? { kind: "update", patch: plan.patch } : plan, before, after)) return after;
+          if (after && wasWritten(plan, before, after)) return after;
+          const isCount = plan.kind === "write" && !plan.landed && plan.patch.quantity !== undefined;
+          if (after && isCount && !isPolishUnchanged(before, after)) throw new CountChangedError(after);
           throw error;
         },
         keepsChanging: (now) => new PolishKeepsChangingError(now),

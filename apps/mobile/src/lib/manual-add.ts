@@ -7,6 +7,9 @@ import {
   COLOR_FAMILY_LABELS,
   classifyColorFamily,
   parseScanPrefill,
+  POLISH_MAX_QUANTITY,
+  POLISH_NAME_MAX_LENGTH,
+  POLISH_NOTES_MAX_LENGTH,
   scanPrefillParams,
   typedName,
   type FinishName,
@@ -21,12 +24,6 @@ export { buildFinishOptions, dupesForNewShade, findOwnedSameShade, type FinishOp
 
 /** Route of the form. */
 export const MANUAL_ADD_PATHNAME = "/polishes/new" as const;
-
-/** Most bottles one add takes (the form's + stops here). */
-export const MAX_QUANTITY = 99;
-/** Longest notes the form accepts. */
-export const MAX_NOTES_LENGTH = 2000;
-const MAX_NAME_LENGTH = 200;
 
 /** What the form prefills from its route params. */
 export type ManualAddPrefill = ScanPrefill;
@@ -102,10 +99,10 @@ export function toggleFinish(selected: readonly FinishName[], finish: FinishName
   return selected.includes(finish) ? selected.filter((f) => f !== finish) : [...selected, finish];
 }
 
-/** Clamp the bottle count to 1…MAX_QUANTITY. */
+/** Clamp the bottle count to 1 to what the API takes. */
 export function clampQuantity(quantity: number): number {
   if (!Number.isFinite(quantity)) return 1;
-  return Math.max(1, Math.min(MAX_QUANTITY, Math.round(quantity)));
+  return Math.max(1, Math.min(POLISH_MAX_QUANTITY, Math.round(quantity)));
 }
 
 /** Tapping the current star clears the rating (web form behaviour). */
@@ -116,19 +113,23 @@ export function nextRating(current: number, tapped: number): number {
 export type ManualAddField = "brand" | "name" | "hex" | "quantity" | "rating" | "notes";
 export type ManualAddErrors = Partial<Record<ManualAddField, string>>;
 
+/** What the form for a new polish and "Edit details" say about a value the API does not take. */
+export const QUANTITY_ERROR = `Bottles must be 1–${POLISH_MAX_QUANTITY.toLocaleString("en-US")}.`;
+export const NOTES_ERROR = `Notes are limited to ${POLISH_NOTES_MAX_LENGTH.toLocaleString("en-US")} characters.`;
+
 /** Field errors; empty when the form can be saved. */
 export function validateManualAdd(form: ManualAddForm): ManualAddErrors {
   const errors: ManualAddErrors = {};
   if (!form.brand.trim()) errors.brand = "Enter the brand.";
-  else if (form.brand.trim().length > MAX_NAME_LENGTH) errors.brand = "Brand is too long.";
+  else if (form.brand.trim().length > POLISH_NAME_MAX_LENGTH) errors.brand = "Brand is too long.";
   if (!form.name.trim()) errors.name = "Enter the shade name.";
-  else if (form.name.trim().length > MAX_NAME_LENGTH) errors.name = "Shade name is too long.";
+  else if (form.name.trim().length > POLISH_NAME_MAX_LENGTH) errors.name = "Shade name is too long.";
   if (form.hex.trim() && !normalizeHexParam(form.hex)) errors.hex = "Use a 6-digit hex such as #C0392B.";
-  if (form.status === "owned" && (!Number.isInteger(form.quantity) || form.quantity < 1 || form.quantity > MAX_QUANTITY)) {
-    errors.quantity = `Bottles must be 1–${MAX_QUANTITY}.`;
+  if (form.status === "owned" && (!Number.isInteger(form.quantity) || form.quantity < 1 || form.quantity > POLISH_MAX_QUANTITY)) {
+    errors.quantity = QUANTITY_ERROR;
   }
   if (!Number.isInteger(form.rating) || form.rating < 0 || form.rating > 5) errors.rating = "Rating must be 0–5 stars.";
-  if (form.notes.length > MAX_NOTES_LENGTH) errors.notes = `Notes are limited to ${MAX_NOTES_LENGTH} characters.`;
+  if (form.notes.length > POLISH_NOTES_MAX_LENGTH) errors.notes = NOTES_ERROR;
   return errors;
 }
 

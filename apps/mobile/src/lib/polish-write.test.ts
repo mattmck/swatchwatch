@@ -77,6 +77,44 @@ describe("changePolish", () => {
     assert.equal((await change("7", () => ({ kind: "off-wishlist", confirmed: false }))).polish.status, null);
   });
 
+  /** The request never got there; another device rated the polish meanwhile. */
+  const unsent = (change: Partial<Polish>, now: Partial<Polish> = {}) => {
+    const row = { id: "7", name: "Coral", brand: "B", status: "owned", quantity: 2, updatedAt: "v0", ...now } as Polish;
+    let reads = 0;
+    return createPolishWrites({
+      read: async () => (++reads === 1 ? row : { ...row, ...change, updatedAt: "v1" }),
+      write: lost,
+      remove: lost,
+      session: () => () => true,
+    });
+  };
+
+  it("notes, a rating or a price that never got there are not saved because another device wrote something else", async () => {
+    for (const patch of [{ notes: "two coats" }, { rating: 4 }, { purchasePrice: 9.5, purchaseCurrency: "USD" }]) {
+      await assert.rejects(unsent({ rating: 2 })("7", () => ({ kind: "write", patch })), /lost/, Object.keys(patch).join());
+    }
+  });
+
+  it("an edit says itself what it needs to find", async () => {
+    const plan = { kind: "write", patch: { notes: "two coats" }, landed: (now: Polish) => now.notes === "two coats" } as const;
+    assert.equal((await unsent({ notes: "two coats" })("7", () => plan)).wrote, true);
+    await assert.rejects(unsent({ rating: 2 })("7", () => plan), /lost/);
+    await assert.rejects(unsent({ updatedAt: "v0" }, { notes: "two coats" })("7", () => ({ ...plan, landed: () => false })), /lost/);
+  });
+
+  it("a tried date whose answer was lost is looked up", async () => {
+    const plan = { kind: "write", patch: { triedAt: "2026-12-01" } } as const;
+    assert.equal((await unsent({ triedAt: "2026-12-01T00:00:00.000Z" })("7", () => plan)).wrote, true);
+  });
+
+  it("a count that is another one than was sent: says so, with the polish as it is", async () => {
+    await assert.rejects(unsent({ status: "owned", quantity: 4 }, { status: "destash" })("7", another), (error: Error & { current?: Polish }) => {
+      assert.equal(error.message, "This changed somewhere else. Check the count.");
+      assert.equal(error.current?.quantity, 4);
+      return outcomeUnknown(error) === false;
+    });
+  });
+
   it("fails when looking does not work either", async () => {
     const { change } = collection("owned", 1, { write: lost, read: (nth) => (nth === 2 ? lost() : undefined) });
     await assert.rejects(change("7", another), /lost/);

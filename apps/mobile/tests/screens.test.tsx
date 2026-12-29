@@ -589,6 +589,30 @@ describe("Rapid Add", () => {
     assert.match(screen.text(), /You now have 2 bottles/);
   });
 
+  /** Destash 2 becomes owned 3 by the tap here, and 4 by another device before the app can look. */
+  for (const { when, reads } of [{ when: "looked up", reads: [] }, { when: "not looked up either", reads: [2] }]) {
+    it(`another bottle whose answer was lost and which another device counted on from, ${when}, is not added twice`, async () => {
+      const { screen, sent, become, now } = await scan();
+      become({ status: "owned", quantity: 1 });
+      await screen.press("Add to collection");
+      become({ status: "destash", quantity: 2 });
+      let read = 0;
+      answerWith({ "PUT /polishes/50": () => (become({ quantity: 4 }), offline()), "GET /polishes/50": () => ((reads as number[]).includes(++read) ? offline() : now()) });
+      await screen.press("I bought another");
+      if (reads.length > 0) {
+        assert.match(screen.text(), /Can't reach SwatchWatch/);
+        await screen.press("I bought another");
+      }
+      assert.match(screen.text(), /This changed somewhere else\. Check the count\./);
+      await screen.press("I bought another");
+      assert.deepEqual([sent.map((body) => body.quantity), now().quantity], [[3], 4]);
+      assert.match(screen.text(), /You now have 4 bottles/);
+      answerWith({ "PUT /polishes/50": () => now() });
+      await screen.press("I bought another: Brand — Shade 50");
+      assert.equal(now().quantity, 5, "the next tap is another bottle");
+    });
+  }
+
   it("a plain Add still says which scan it came from", async () => {
     const { screen, sent } = await scan();
     await screen.press("Add to collection");

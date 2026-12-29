@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { PolishExpectation } from "../types/inventory";
-import type { Polish } from "../types/polish";
+import type { Polish, PolishUpdateRequest } from "../types/polish";
 import {
   changedPolish,
   conflictBody,
@@ -145,6 +145,20 @@ describe("hasLanded", () => {
     assert.equal(hasLanded(tried, before, after({ triedAt: "2026-12-01T00:00:00.000Z" })), true);
     assert.equal(hasLanded(tried, before, after({ triedAt: null })), false);
     assert.equal(hasLanded({ kind: "update", patch: { triedAt: null } }, before, after({ triedAt: null })), true);
+  });
+
+  it("never says yes about something it does not compare: another device wrote, and what was typed here is gone", () => {
+    const sent: PolishUpdateRequest[] = [{ notes: "two coats" }, { rating: 4 }, { purchasePrice: 9.5 }, { purchaseDate: "2026-12-01" }, { status: "owned", quantity: 1, notes: "two coats" }];
+    for (const patch of sent) {
+      assert.equal(hasLanded({ kind: "update", patch }, before, after({ rating: 2 })), false, Object.keys(patch).join());
+    }
+    assert.equal(hasLanded({ kind: "update", patch: { notes: undefined, triedAt: null } }, before, after({ triedAt: null })), true, "a field left out was not sent");
+  });
+
+  it("what only says how to write is no field of the polish", () => {
+    const patch: PolishUpdateRequest = { status: "owned", quantity: 2, captureId: "cap-1", quantityTyped: true, undoAdd: true, expected: { status: null } };
+    assert.equal(hasLanded({ kind: "update", patch }, polish({ status: null }), after({ quantity: 2 })), true);
+    assert.equal(hasLanded({ kind: "update", patch: { status: "archived", archiveReason: "used_up" } }, before, after({ status: "archived" })), true);
   });
 
   it("an undone archive may bring back more than was sent", () => {

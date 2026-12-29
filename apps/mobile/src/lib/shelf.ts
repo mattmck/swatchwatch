@@ -8,7 +8,7 @@
  * The shelf is persisted per user through `api-cache` (`readCache` / `writeCache`, wiped on
  * sign-out with the rest of the cache). No React or network here.
  */
-import { SHELF_MAX_ENTRIES, shelfEntryKey, shelfQuantity, shelfStatus, withShelfEntry, type Polish, type ShelfActed } from "swatchwatch-shared";
+import { heldBottles, SHELF_MAX_ENTRIES, shelfEntryKey, shelfQuantity, shelfStatus, withShelfEntry, type Polish, type ShelfActed } from "swatchwatch-shared";
 import type { RapidAddVerdict } from "./rapid-add";
 import { outdatedMessage } from "./status-change";
 
@@ -218,6 +218,21 @@ export interface ShelfWrite {
   quantity?: number;
   /** Why the tap did not do what its button said. */
   message?: string;
+}
+
+/** An "I bought another" that got no answer: the polish it was made from, and the count it asked for. */
+export interface UnansweredBottle {
+  before: Pick<Polish, "status" | "quantity">;
+  count: number;
+}
+
+/**
+ * Tapped again, `now` is neither what the first try was made from nor what it asked for: another device counted
+ * as well, and nobody can tell from the number whether the first try is in it.
+ */
+export function countedElsewhere(now: Pick<Polish, "status" | "quantity">, { before, count }: UnansweredBottle): boolean {
+  const same = (status: Polish["status"], quantity: number) => (now.status ?? null) === (status ?? null) && heldBottles(now) === quantity;
+  return !same(before.status, heldBottles(before)) && !same("owned", count);
 }
 
 /**

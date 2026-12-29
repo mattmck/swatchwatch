@@ -80,6 +80,9 @@ export async function writeFromWhatIsThere<Change>(
   }
 }
 
+/** A count was sent, the answer was lost, and there is another count now. For an app that can show no more than a line. */
+export const COUNT_CHANGED_MESSAGE = "This changed somewhere else. Check the count.";
+
 /** What was sent about a polish. `off-wishlist`: only the ♡ goes; `remove`: the polish leaves every list. */
 export type SentPolishChange = { kind: "update"; patch: PolishUpdateRequest } | { kind: "off-wishlist" } | { kind: "remove" };
 
@@ -92,11 +95,21 @@ export function isPolishUnchanged(before: Polish, after: Polish): boolean {
   );
 }
 
-/** `after` is what the change makes of `before`: it went through, although no answer said so. */
+/** What `hasLanded` compares, and what only says how to write: no field of the polish shows it. */
+const COMPARED = new Set<string>(["status", "quantity", "triedAt", "undoArchive"] satisfies (keyof PolishUpdateRequest)[]);
+const HOW_TO_WRITE = new Set<string>(["expected", "captureId", "quantityTyped", "undoAdd", "archiveReason"] satisfies (keyof PolishUpdateRequest)[]);
+
+/**
+ * `after` is what the change makes of `before`: it went through, although no answer said so. False for a patch
+ * with anything that is not compared here (notes, a rating, a price): that `after` was written to since says
+ * nothing about those, and the user would lose what they typed.
+ */
 export function hasLanded(change: SentPolishChange, before: Polish, after: Polish): boolean {
   if (isPolishUnchanged(before, after)) return false;
   if (change.kind === "off-wishlist") return after.status !== "wishlist";
   if (change.kind === "remove") return !after.status;
+  const sent = Object.entries(change.patch).filter(([key, value]) => value !== undefined && !HOW_TO_WRITE.has(key));
+  if (!sent.every(([key]) => COMPARED.has(key))) return false;
   const { status, quantity, undoArchive, triedAt } = change.patch;
   // The API knows better than the request what the polish was before its archive.
   if (undoArchive) return after.status !== "archived";

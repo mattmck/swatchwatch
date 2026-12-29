@@ -9,6 +9,37 @@ const value = (text: string) => {
 };
 
 describe("parsePriceInput", () => {
+  it("reads one separator as people mean it: a comma before three digits groups, a point never does", () => {
+    const DOT = "Use at most 2 decimal places. For thousands, type 1500.";
+    for (const [text, expected] of [
+      ["1,500", 1500],
+      ["12,345", 12345],
+      ["12.345", DOT],
+      ["9.999", DOT],
+      ["8.990", DOT],
+      ["1.500", DOT],
+      ["$1.500", DOT],
+      ["0.125", DOT],
+      ["1.234,56", 1234.56],
+      ["1,234.56", 1234.56],
+      ["1.000.000", 1000000],
+      ["1,000,000", 1000000],
+      ["12,5", 12.5],
+      ["12,50", 12.5],
+      ["0,99", 0.99],
+      [" $12.00 ", 12],
+      ["12.", 12],
+      [".5", 0.5],
+      ["12.3456", "Use at most 2 decimal places."],
+      ["12,3456", "Use at most 2 decimal places."],
+      ["0,500", "Use at most 2 decimal places."],
+      ["1234,567", "Use at most 2 decimal places."],
+      ["1,234.567", "Use at most 2 decimal places."],
+    ] as const) {
+      const parsed = parsePriceInput(text);
+      assert.equal(parsed.ok ? parsed.value : parsed.error, expected, text);
+    }
+  });
   it("parses dot and comma decimals", () => {
     assert.equal(value("12.50"), 12.5);
     assert.equal(value("12,50"), 12.5);

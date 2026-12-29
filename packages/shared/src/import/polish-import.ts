@@ -4,6 +4,7 @@
  * the API re-runs all of it on the uploaded text (it never trusts client-parsed rows).
  */
 import { POLISH_STATUSES, type PolishStatus } from "../types/inventory";
+import { parsePriceInput, PRICE_FORMAT_ERROR } from "../money/typed-price";
 import { POLISH_CSV_COLUMNS } from "../types/collection-export";
 import type { PolishImportRowValues } from "../types/polish-import";
 
@@ -338,7 +339,8 @@ function findCurrencyCode(text: string): { code: string; match: string } | undef
 const CURRENCY_SYMBOLS: Readonly<Record<string, string>> = { "€": "EUR", "£": "GBP", "¥": "JPY", "₩": "KRW", "₹": "INR" };
 
 /**
- * Price with optional currency symbol or code (`$12.50`, `12,50 €`, `USD 9.99`, `1,234.50`).
+ * Price with optional currency symbol or code (`$12.50`, `12,50 €`, `USD 9.99`, `1,234.50`). The number is
+ * read as in the forms (`parsePriceInput`): a price this refuses is a warning on its row, not a guess.
  * `$` is not mapped to a currency (USD, CAD, AUD, … all use it).
  */
 export function parseImportPrice(value: string): { value?: number; currency?: string; error?: string } {
@@ -357,21 +359,12 @@ export function parseImportPrice(value: string): { value?: number; currency?: st
     }
   }
   text = text.replace(/^\$|\$$/g, "").replace(/\s+/g, "");
-  let normalized: string;
-  if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(text)) {
-    normalized = text.replace(/,/g, ""); // 1,234.50
-  } else if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(text)) {
-    normalized = text.replace(/\./g, "").replace(",", "."); // 1.234,50
-  } else if (/^\d+,\d{1,2}$/.test(text)) {
-    normalized = text.replace(",", "."); // 12,50
-  } else if (/^\d+(\.\d{1,2})?$/.test(text)) {
-    normalized = text;
-  } else {
-    return { error: `price "${cleanImportText(value)}" is not a number` };
-  }
-  const amount = Number(normalized);
-  if (!Number.isFinite(amount)) return { error: `price "${cleanImportText(value)}" is not a number` };
-  return { value: Math.round(amount * 100) / 100, currency };
+  const problem = (what: string) => ({ error: `price "${cleanImportText(value)}"${what}` });
+  if (!/^[\d.,]+$/.test(text)) return problem(" is not a number");
+  const parsed = parsePriceInput(text);
+  if (parsed.ok) return parsed.value === null ? {} : { value: parsed.value, currency };
+  if (parsed.error === PRICE_FORMAT_ERROR) return problem(" is not a number");
+  return problem(`: ${parsed.error.charAt(0).toLowerCase()}${parsed.error.slice(1)}`);
 }
 
 /** Three-letter ISO 4217 code, or a currency symbol. Blank → undefined. */

@@ -83,7 +83,8 @@ describe("manual add form helpers", () => {
 
   it("clamps quantity and toggles rating", () => {
     assert.equal(clampQuantity(0), 1);
-    assert.equal(clampQuantity(150), 99);
+    assert.equal(clampQuantity(150), 150);
+    assert.equal(clampQuantity(12_000), 9999);
     assert.equal(clampQuantity(Number.NaN), 1);
     assert.equal(nextRating(3, 3), 0);
     assert.equal(nextRating(3, 5), 5);
@@ -114,7 +115,9 @@ describe("validateManualAdd", () => {
 
   it("limits rating and notes", () => {
     assert.ok(validateManualAdd(form({ rating: 6 })).rating);
-    assert.ok(validateManualAdd(form({ notes: "x".repeat(2001) })).notes);
+    assert.deepEqual(validateManualAdd(form({ notes: "x".repeat(10_000), quantity: 9999 })), {}, "what the API and the web take");
+    assert.equal(validateManualAdd(form({ notes: "x".repeat(10_001) })).notes, "Notes are limited to 10,000 characters.");
+    assert.equal(validateManualAdd(form({ quantity: 10_000 })).quantity, "Bottles must be 1–9,999.");
   });
 });
 

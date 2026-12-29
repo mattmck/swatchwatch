@@ -22,8 +22,11 @@ export function typedName(value: string | null | undefined): string {
 }
 
 /**
- * The owned polish with this brand and shade name, or null. The names are compared as the server does it, which
- * will take "Do You Lilac It" for the "Do You Lilac It?" they own (#1041): saving then adds to that one.
+ * The owned polish with this brand and shade name, or null. The name is compared by its key, as the server does
+ * (`shade.name_key`), which takes "Do You Lilac It" for the "Do You Lilac It?" they own (#1041). The rest of the
+ * server's rule (`packages/functions/src/lib/manual-add.ts`) is not here: a brand's other names, whether the picked
+ * finishes fit, and that two matches count as none. So the form can offer another bottle of a polish that saving
+ * does not add to.
  */
 export function findOwnedSameShade<P extends Pick<Polish, "status" | "brand" | "name">>(
   shade: { brand: string; name: string },

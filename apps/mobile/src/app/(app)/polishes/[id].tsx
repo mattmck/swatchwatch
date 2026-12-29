@@ -96,6 +96,7 @@ export default function PolishDetailScreen() {
   const thermal = useThermalWords();
   const isMounted = useIsMounted();
   const [editForm, setEditForm] = useState<PolishEditForm | null>(null);
+  const [offeredCurrency, setOfferedCurrency] = useState("");
   const [editErrors, setEditErrors] = useState<PolishEditErrors | undefined>(undefined);
   /** Why the last save did not work, said in the reopened sheet: the page behind it is not seen. */
   const [editFailure, setEditFailure] = useState<string | null>(null);
@@ -195,7 +196,9 @@ export default function PolishDetailScreen() {
     const locale = Intl.DateTimeFormat().resolvedOptions().locale;
     setEditErrors(undefined);
     setEditFailure(null);
-    setEditForm(initialEditForm(polish, defaultCurrency({ existing: polish.purchaseCurrency, lastUsed, locale })));
+    const currency = defaultCurrency({ existing: polish.purchaseCurrency, lastUsed, locale });
+    setOfferedCurrency(currency);
+    setEditForm(initialEditForm(polish, currency));
   }
 
   /** Optimistic save: show the edit at once, roll back (and reopen the sheet with the draft) on failure. */
@@ -219,7 +222,7 @@ export default function PolishDetailScreen() {
       // try of this form saved without an answer; not those set elsewhere since.
       const known = [placeOf(before), place, ...unansweredPlaces.current].includes(placeOf(now));
       changedMeanwhile = replacesPlace && !known;
-      return changedMeanwhile ? { kind: "nothing" } : { kind: "write", patch };
+      return changedMeanwhile ? { kind: "nothing" } : { kind: "write", patch, landed: (after) => isPatchSaved(after, patch) };
     })
       .then(({ polish: updated }) => {
         if (!changedMeanwhile && patch.purchaseCurrency && scope) void save(scope, LAST_CURRENCY_KEY, patch.purchaseCurrency);
@@ -486,7 +489,7 @@ export default function PolishDetailScreen() {
           </View>
         )}
       </ScrollView>
-      {editForm && <EditDetailsSheet visible polish={polish} initialForm={editForm} initialErrors={editErrors} failure={editFailure} onClose={() => setEditForm(null)} onSave={saveEdit} />}
+      {editForm && <EditDetailsSheet visible polish={polish} initialForm={editForm} offeredCurrency={offeredCurrency} initialErrors={editErrors} failure={editFailure} onClose={() => setEditForm(null)} onSave={saveEdit} />}
     </>
   );
 }

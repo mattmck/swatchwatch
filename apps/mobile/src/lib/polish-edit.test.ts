@@ -69,9 +69,9 @@ describe("edit form", () => {
     const base = polish();
     const ok = initialEditForm(base, "USD");
     assert.deepEqual(validateEditForm(ok, base, "2026-10-23"), {});
-    assert.ok(validateEditForm({ ...ok, price: "x" }, base, "2026-10-23").price);
+    assert.equal(validateEditForm({ ...ok, price: "x" }, base, "2026-10-23").price, "Enter a price such as 12.50.");
+    assert.equal(validateEditForm({ ...ok, price: "12.345" }, base, "2026-10-23").price, "Use at most 2 decimal places. For thousands, type 1500.");
     assert.ok(validateEditForm({ ...ok, purchaseDate: "2027-01-01" }, base, "2026-10-23").purchaseDate);
-    assert.ok(validateEditForm({ ...ok, notes: "x".repeat(2001) }, base, "2026-10-23").notes);
     assert.ok(validateEditForm({ ...ok, quantity: 0 }, base, "2026-10-23").quantity);
     // A saved rating and purchase date can be cleared.
     const saved = polish({ rating: 3, purchaseDate: "2026-01-01" });
@@ -154,6 +154,34 @@ describe("buildEditPatch", () => {
       purchaseCurrency: "USD",
       purchaseDate: "2026-03-04",
     });
+  });
+
+  it("sends no copy of a field nobody touched, whatever the form made of it to show it", () => {
+    const identity = { brand: "Holo Taco", name: "Scattered", color: "Pink" };
+    for (const [stored, shown] of [
+      [{ quantity: 150 }, 150],
+      [{ quantity: 9999 }, 9999],
+      [{ quantity: 0 }, 1],
+    ] as const) {
+      const p = polish(stored);
+      const form = initialEditForm(p, "USD");
+      assert.equal(form.quantity, shown);
+      assert.equal(buildEditPatch(form, p), null, `${stored.quantity} bottles, nothing changed`);
+      assert.deepEqual(buildEditPatch({ ...form, rating: 4 }, p), { ...identity, rating: 4 });
+    }
+    // A price without a currency is shown with one the user may never have looked at.
+    const p = polish({ purchasePrice: 10 });
+    const opened = initialEditForm(p, "USD");
+    assert.deepEqual(buildEditPatch({ ...opened, rating: 4 }, p, opened), { ...identity, rating: 4 });
+    assert.deepEqual(buildEditPatch({ ...opened, currency: "EUR" }, p, opened), { ...identity, purchasePrice: 10, purchaseCurrency: "EUR" });
+  });
+
+  it("a long note, as the web takes it, can be edited", () => {
+    const p = polish({ notes: "x".repeat(5000) });
+    const form = { ...initialEditForm(p, "USD"), notes: `${"x".repeat(5000)}!` };
+    assert.deepEqual(validateEditForm(form, p, "2026-10-23"), {});
+    assert.equal(buildEditPatch(form, p)?.notes?.length, 5001);
+    assert.equal(validateEditForm({ ...form, notes: "x".repeat(10_001) }, p, "2026-10-23").notes, "Notes are limited to 10,000 characters.");
   });
 
   it("sends the currency with the price when only the currency changed", () => {

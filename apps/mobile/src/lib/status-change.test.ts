@@ -54,6 +54,21 @@ describe("changeStatus", () => {
     assert.equal(store.quantity, 2);
   });
 
+  it("written, but the answer was lost and another device counted on from it: shows how many there are", async () => {
+    const { change, store } = collection(null, {
+      write: async () => {
+        Object.assign(store, { status: "owned", quantity: 4 });
+        throw Object.assign(new Error("lost"), { status: 0 });
+      },
+    });
+    const result = await change(polish(null), "owned", add);
+    assert.deepEqual([result.kind, result.kind === "outdated" && result.polish.quantity, result.kind === "outdated" && result.message], [
+      "outdated",
+      4,
+      "This changed somewhere else. Check the count.",
+    ]);
+  });
+
   it("sees a change made while the question was open", async () => {
     const { change, sent, store } = collection(null);
     const result = await change(polish(null), "wishlist", async () => {

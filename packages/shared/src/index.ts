@@ -86,6 +86,7 @@ export * from "./types/sources-admin";
 export * from "./types/barcodes-admin";
 export * from "./admin/sources-admin";
 export * from "./inventory/status";
+export * from "./inventory/limits";
 export * from "./inventory/polish-write";
 export * from "./inventory/off-wishlist";
 export * from "./color/dupe-words";

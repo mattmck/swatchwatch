@@ -418,7 +418,10 @@ for (const { name, phone, use } of SIZES) {
       await input.fill("  Court date ");
       api.renaming = "refuse";
       await page.keyboard.press("Enter");
+      // The API's own reason; the connection is fine.
       await expect(page.getByText("Couldn't rename this look")).toBeVisible();
+      await expect(page.getByText("name is not a name")).toBeVisible();
+      await expect(page.getByText("Check your connection and try again.")).toHaveCount(0);
       await expect(input).toHaveValue("  Court date ");
       await expect(input).toBeFocused();
       // Not reached: the name that was typed is not lost, also after a reload, and is sent again (#1088).
@@ -482,6 +485,8 @@ for (const { name, phone, use } of SIZES) {
       });
       await rename("Old look 1", "Court date");
       await expect(page.getByText("Couldn't rename this look")).toBeVisible();
+      await expect(page.getByText("This browser wouldn't store the new name.")).toBeVisible();
+      await expect(page.getByText("Check your connection and try again.")).toHaveCount(0);
       await expect(page.getByText("Now called Court date")).toHaveCount(0);
       await page.evaluate(() => (window as unknown as { restoreStorage: () => void }).restoreStorage());
       await item.getByRole("button", { name: "Cancel" }).click();
@@ -584,6 +589,30 @@ for (const { name, phone, use } of SIZES) {
       await expect(item).not.toContainText("New name not in your account yet");
       expect(api.renames).toEqual(["First try", "Court date"]);
       expect(api.saved.map((l) => l.name)).toEqual(["Court date"]);
+    });
+
+    test("a waiting name the account refuses is dropped and said once, not sent on every visit", async ({ page }) => {
+      const api = await mockApi(page);
+      const look = savedLook(1);
+      api.saved = [look];
+      api.renaming = "refuse";
+      await page.addInitScript((waiting) => {
+        if (sessionStorage.getItem("seeded")) return;
+        sessionStorage.setItem("seeded", "1");
+        localStorage.setItem("swatchwatch.looks.saved.v1", waiting);
+      }, JSON.stringify([{ ...look, name: "Court date", renamed: true, nameOnly: true }]));
+      await page.goto("/polishes/looks/?view=saved");
+      const item = page.getByRole("region", { name: "Saved looks" }).locator("ul > li");
+      await expect(page.getByText("Couldn't rename Old look 1 to Court date")).toBeVisible();
+      await expect(page.getByText("name is not a name")).toBeVisible();
+      await expect(item.getByRole("heading", { name: "Old look 1" })).toBeVisible();
+      await expect(item).not.toContainText("New name not in your account yet");
+      const visited = page.waitForResponse((response) => /\/api\/looks$/.test(response.url()));
+      await page.reload();
+      await visited;
+      await expect(item.getByRole("heading", { name: "Old look 1" })).toBeVisible();
+      await expect(page.getByText("Couldn't rename Old look 1 to Court date")).toHaveCount(0);
+      expect(api.renames).toEqual(["Court date"]);
     });
 
     test("a new name the account did not take after an upload stays, says so, and is sent again", async ({ page }) => {
