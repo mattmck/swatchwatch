@@ -242,7 +242,8 @@ the PR what changes for those callers.
 
 **Where the track stands (2026-12-29, after pass 7).** The track met its stop rule in pass 6: the
 sixth audit found nothing worth another round of lanes. Since then the owner answered six of the
-questions in this list, and pass 7 built the answers (#1160, #1163, #1162). Nothing is running.
+questions in this list, and pass 7 built the answers (#1160, #1163, #1162). `dev-future` holds all
+of `dev` up to `23a32896` (fourth merge, #1167). Nothing is running.
 What is left is in this list, and it is yours: the decisions still open below, the join (see
 `docs/dev-future-join-plan.md`), and the follow-up issues named in the pass records. The records
 are "Pass 6" and "Pass 7" in section 10.
@@ -1159,6 +1160,34 @@ the answers are listed at the top of section 7). Three small lanes built them. `
 - If the deployed `BARCODE_PROMOTION_MIN_USERS` is ever above 0, listing candidates on an instance
   that has not loaded an override of 0 can still show them for a few seconds; sharing is refused.
 - The Settings card name, `retirement` / `dearly-departed`, and the two `dev` PRs (above).
-- `dev` gained two commits during this pass (#1161, #1164); the next merge of `origin/dev` is
-  recorded separately.
+- `dev` gained two commits during this pass (#1161, #1164); see the fourth merge below.
+
+### The fourth merge of `dev` (2026-12-29)
+
+**PR #1167, merged with a merge commit as `3293f83c`** (issue #1166): `dev` up to `23a32896`, two
+commits: #1161 (ingestion decodes a garbled name when several copies fit) and #1164 (an admin job
+that reads polish colors again with a newer AI model: `hex-reread` endpoint, script, Backfills
+entry, two Terraform variables for the deployment name). No new migration: the chain still has
+127 files, and the join still re-stamps 15. Record: `docs/agents/completed/1166-merge-dev-4.md`.
+
+- **Conflicts:** two docs (`docs/agents/hexes-and-images.md`, `packages/functions/README.md`),
+  both sides kept.
+- **One semantic conflict, fixed on top of the merge:** `dev`'s re-read had no guard for a thermal
+  whose two colors an admin checked, so it would have replaced the first color and undone the
+  check. It now leaves those out before the paid call and looks again under the row lock before
+  writing, the rule of the re-measure job (#1151). `dev` itself has no such guard and needs none,
+  because it has no second colors.
+- **Checked colors are safe:** the re-read skips every shade with a `vendor_hex`, so a color typed
+  in review (#1162) is never asked about or replaced.
+- **Verified:** CI green on the head; an independent review re-ran the merge and found the
+  committed one differs from git's own only in the two conflicted docs, and found no defect in the
+  fix; the coordinator checked the merge's parents and file set and ran the re-read and re-measure
+  unit tests (22 of 22). The lane ran the API suites on its own host in AI replay mode (382
+  passed), where the thermal cases run for both jobs.
+- **Not verified:** a real run of the re-read (paid; no recordings for replay); the Backfills tab
+  by eye; `terraform plan`.
+- **For the join:** `prod` has `HEX_DETECTION_SNAP_ENABLED=true` and no color model set. If `prod`
+  later gets the newer model, the snap step goes off first (`docs/agents/hexes-and-images.md`).
+  The Backfills tab's "Unchanged" hint for the re-read says "somebody changed it meanwhile"; that
+  count now also holds thermals somebody checked meanwhile.
 
