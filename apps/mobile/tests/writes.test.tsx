@@ -623,6 +623,10 @@ describe("Undo of a status button (#1142)", () => {
     return `${last.split(" ")[0]} ${JSON.stringify(how)}`;
   };
 
+  /** In the sheet: the screen behind it has a button of the same name. */
+  const choose = (status: string) =>
+    act(async () => [...document.querySelectorAll<HTMLElement>("[role=radio]")].find((el) => el.textContent === status)!.click());
+
   for (const { from, button, left, sent, says } of [
     { from: "owned", button: "Destash", left: ["destash", 3, "Bin 1"], sent: 'PUT {"status":"owned","quantity":3}', says: "Back in your collection, 3 bottles." },
     { from: "owned", button: "Archive (used up)", left: ["archived", 3, null], sent: 'PUT {"status":"owned","quantity":3,"undoArchive":true}', says: "Back in your collection, 3 bottles." },
@@ -644,6 +648,48 @@ describe("Undo of a status button (#1142)", () => {
       assert.equal(screen.button(UNDO), undefined, "once");
     });
   }
+
+  it("a status chosen on Edit details has the same Undo, which keeps what else was saved (#1152)", async () => {
+    for (const { from, choice, left, sent, says } of [
+      { from: "owned", choice: "Destash", left: ["destash", 3, "Bin 1"], sent: 'PUT {"status":"owned","quantity":3}', says: /Back in your collection, 3 bottles\./ },
+      { from: "owned", choice: "Archived", left: ["archived", 3, null], sent: 'PUT {"status":"owned","quantity":3,"undoArchive":true}', says: /Back in your collection, 3 bottles\./ },
+      { from: "destash", choice: "Owned", left: ["owned", 3, "Bin 1"], sent: 'PUT {"status":"destash","quantity":3}', says: /Back in Destash, 3 bottles\./ },
+      { from: "wishlist", choice: "Owned", left: ["owned", 1, null], sent: 'PUT {"status":"wishlist","quantity":3,"undoAdd":true}', says: /Back on your wishlist\./ },
+      { from: "archived", choice: "Wishlist", left: ["wishlist", 3, null], sent: 'DELETE {"offWishlist":true}', says: /Back in your archive\./ },
+    ] as const) {
+      const holds = from === "owned" || from === "destash";
+      const server = open({ ...OWN, status: from, storagePlace: holds ? BIN : null });
+      const screen = await start(server.api);
+      const before = server.now();
+      await screen.type("Notes", "two coats");
+      await choose(choice);
+      await screen.press("Save");
+      assert.deepEqual(place(server.now()), [...left, "two coats", 5], `${from} → ${choice}`);
+      assert.match(screen.text(), /Details saved\. /);
+      await screen.press(UNDO);
+      assert.deepEqual(place(server.now()), [...place(before).slice(0, 3), "two coats", 5]);
+      assert.equal(undoSent(screen), sent);
+      assert.match(screen.text(), says);
+      assert.equal(screen.button(UNDO), undefined, "once");
+      await unmount();
+    }
+  });
+
+  it("Edit details: refused once the polish was changed, and none for a save that moved nothing (#1152)", async () => {
+    const server = open({ ...OWN, status: "owned" });
+    const screen = await start(server.api);
+    await choose("Destash");
+    await screen.press("Save");
+    server.become({ notes: "from the web" });
+    await screen.press(UNDO);
+    assert.match(screen.text(), /was not moved back/);
+    assert.deepEqual([server.now().status, server.now().notes], ["destash", "from the web"]);
+    await screen.press("Edit details");
+    await screen.type("Notes", "two coats");
+    await screen.press("Save");
+    assert.match(screen.text(), /Details saved\./);
+    assert.equal(screen.button(UNDO), undefined);
+  });
 
   it("Remove from wishlist: back on it, whether it went to where it was before or off every list", async () => {
     for (const from of [undefined, { status: "owned", quantity: 3, storagePlace: BIN }] as const) {
