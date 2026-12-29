@@ -33,9 +33,9 @@ export default function CollectionScreen() {
   const theme = useTheme();
   const params = useLocalSearchParams<{ status?: string; untried?: string; family?: string; category?: string; place?: string; sort?: string }>();
   const { triedState, storagePlaces } = useEntryPoints();
-  const { places, known: placesKnown } = useStoragePlaces();
+  const { places, answered: placesAnswered } = useStoragePlaces();
   const [chosenView, setView] = useState<CollectionView>(() => parseCollectionParams(params));
-  const placeIsGone = !storagePlaces || (placesKnown && chosenView.place !== NO_PLACE && !places.some(({ id }) => id === chosenView.place));
+  const placeIsGone = !storagePlaces || (placesAnswered && chosenView.place !== NO_PLACE && !places.some(({ id }) => id === chosenView.place));
   const view = useMemo(() => {
     const tried = triedState ? chosenView : withoutUntried(chosenView);
     return placeIsGone ? withoutPlace(tried) : tried;

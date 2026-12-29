@@ -1,8 +1,9 @@
 /** Storage places (#1117) on the real screens: said, changed, undone, filtered by, and nothing of it with the feature off. */
-import { flags, kept, offline, refusal, render, settle, signOut, unmount, type Api } from "./render";
+import { flags, kept, later, offline, refusal, render, settle, signOut, unmount, type Api } from "./render";
 import { BASE, collectionOf, inApp, page, polish } from "./fixtures";
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
+import { act } from "react";
 import type { Polish, StoragePlaceAssignRequest, StoragePlaceRef } from "swatchwatch-shared";
 import CollectionScreen from "@/app/(app)/(tabs)/index";
 import PolishDetailScreen from "@/app/(app)/polishes/[id]";
@@ -103,7 +104,7 @@ describe("the polish screen", () => {
     await screen.press("Bin 3, 0 polishes");
     await settle();
     assert.match(document.body.textContent ?? "", /That place is not there any more\./);
-    assert.equal(screen.button("Bin 3, 0 polishes"), undefined);
+    assert.ok(screen.button("Bin 3, 0 polishes") === undefined);
     assert.ok(screen.button("Box, 0 polishes"));
     assert.equal(server.now().storagePlace, null);
   });
@@ -116,6 +117,39 @@ describe("the polish screen", () => {
     await screen.press("Bin 3, 0 polishes");
     assert.match(screen.text(), /Brand Shade 1 was not moved/);
     assert.doesNotMatch(screen.text(), /Lives in: Bin 3/);
+  });
+
+  it("keeps the sheet open while a place is being made, so that a failure is heard", async () => {
+    const save = later(null);
+    const failing = async () => {
+      await save.answer();
+      return refusal(500, { error: "x" })();
+    };
+    const screen = await open({ ...shelfOf(null, {}, []).api, "POST /storage-places": failing });
+    await screen.press("Choose where Shade 1 lives");
+    await screen.type("Name of the new place", "Bin 1");
+    await screen.press("Add and use it");
+    // Android back, or the sheet pulled down.
+    await act(async () => void document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await save.arrive();
+    assert.ok(screen.button("Add and use it") !== undefined, "the sheet is still there");
+    assert.ok(document.querySelector("[role=alert]") !== null, "and says what went wrong");
+  });
+
+  it("offers no other move while an Undo is on its way", async () => {
+    const server = shelfOf(BIN);
+    const undo = later({ moved: 1, already: 0, skipped: 0, undo: [] });
+    const assign = server.api["PUT /storage-places/assign"] as (url: URL, sent: unknown) => unknown;
+    const screen = await open({
+      ...server.api,
+      "PUT /storage-places/assign": (url: URL, sent: unknown) => ("moves" in (sent as object) ? undo.answer() : assign(url, sent)),
+    });
+    await screen.press("Change where Shade 1 lives");
+    await screen.press("Box, 0 polishes");
+    await screen.press("Undo the move");
+    assert.equal(screen.button("Change where Shade 1 lives")?.getAttribute("aria-disabled"), "true");
+    await undo.arrive();
+    assert.notEqual(screen.button("Change where Shade 1 lives")?.getAttribute("aria-disabled"), "true");
   });
 
   it("offers nothing for a polish the user does not have", async () => {
@@ -152,6 +186,14 @@ describe("the collection", () => {
     await settle();
     assert.ok(document.querySelector("[aria-label='Brand Shade 2']"));
     assert.doesNotMatch(screen.text(), /Filters \(1\)/);
+  });
+
+  it("goes by a link's place until an answer says that it is gone, not by a copy from before", async () => {
+    const saved = { "storage-places": { places: [{ ...BIN, count: 1 }], withoutPlace: 0 } };
+    const screen = await render(inApp(CollectionScreen), { api: { ...api, "GET /storage-places": offline }, saved, params: { place: "32" } });
+    await settle();
+    const lists = screen.requests.filter((request) => request.startsWith("GET /polishes?") && request.includes("sortBy"));
+    assert.match(lists.at(-1) ?? "", /place=32/, screen.requests.join("\n"));
   });
 
   it("keeps the places for offline, and sign-out takes them off the phone", async () => {

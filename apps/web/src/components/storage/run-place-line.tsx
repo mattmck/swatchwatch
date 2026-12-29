@@ -19,7 +19,7 @@ let takesFocus = false;
  */
 export function RunPlaceLine({ place }: { place: StoragePlaceRef | null }) {
   const [open, setOpen] = useState(false);
-  const { places, loading } = useStoragePlaces();
+  const { places, loading, failed } = useStoragePlaces();
   const lineRef = useRef<HTMLDivElement>(null);
   // Before the dialog looks for whoever opened it, which would be the nearest field: a phone's keyboard.
   useLayoutEffect(() => {
@@ -31,10 +31,10 @@ export function RunPlaceLine({ place }: { place: StoragePlaceRef | null }) {
   }, []);
   // Renamed or deleted since the tab was opened, here or on another device.
   useEffect(() => {
-    if (!place || !places || loading) return;
+    if (!place || !places || loading || failed) return;
     const now = places.find((other) => other.id === place.id) ?? null;
     if (now?.name !== place.name) runPlace.set(now);
-  }, [place, places, loading]);
+  }, [place, places, loading, failed]);
   return (
     <div
       ref={lineRef}

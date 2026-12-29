@@ -99,6 +99,8 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
       } catch (failure) {
         place = storagePlaceProblem(failure)?.place;
         if (!place) throw failure;
+        // Made on another device since the list was read: the page looks its places up there.
+        await storagePlaces.refresh();
       }
     }
     setNaming(false);
@@ -190,9 +192,16 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
               <Plus aria-hidden="true" /> New place
             </Button>
           )}
-          <Button asChild variant="link" className="px-1">
-            <Link href="/polishes/places">Manage places</Link>
-          </Button>
+          {/* Gone from the page, nobody would hear that the choice failed. */}
+          {busy ? (
+            <Button type="button" variant="link" className="px-1" disabled>
+              Manage places
+            </Button>
+          ) : (
+            <Button asChild variant="link" className="px-1">
+              <Link href="/polishes/places">Manage places</Link>
+            </Button>
+          )}
         </div>
       )}
     </div>

@@ -322,7 +322,8 @@ export function createStoragePlace(data: StoragePlaceCreateRequest): Promise<Sto
 /** Put polishes in a place, in none, or (with `moves`) back where they were. */
 export function assignStoragePlace(data: StoragePlaceAssignRequest): Promise<StoragePlaceAssignResponse> {
   return collectionWrite(apiRequest<StoragePlaceAssignResponse>("/storage-places/assign", { method: "PUT", body: data }), {
-    wrote: (answer) => answer.moved > 0,
+    // There already is news too: another device put it there, and the lists may show where it was.
+    wrote: (answer) => answer.moved + answer.already > 0,
   });
 }
 

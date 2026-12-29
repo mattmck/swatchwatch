@@ -64,6 +64,7 @@ describe("names", () => {
 
   it("suggests the next free number after the last place, and nothing without a number", () => {
     assert.equal(suggestPlaceName(places), "Bin 4");
+    for (const name of ["Bin 9999", "Bin 10000", "Bin 123456"]) assert.equal(suggestPlaceName([{ id: "1", name }]), "", name);
     assert.equal(suggestPlaceName([{ id: "9", name: "Bin 4" }, ...places]), "Bin 5");
     assert.equal(suggestPlaceName([{ id: "1", name: "In my bag" }]), "");
     assert.equal(suggestPlaceName([]), "");

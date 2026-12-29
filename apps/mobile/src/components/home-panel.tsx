@@ -94,9 +94,14 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
         const summary = summarizeCollection(owned, wishlist.total);
         setData({ owned, summary });
         // A pick used up, sold or removed since is not one to wear.
-        const stillOwned = new Set(owned.map((p) => p.id));
-        setPick((now) => (now && stillOwned.has(now.polish.id) ? now : null));
-        setPairings((now) => now.filter((p) => stillOwned.has(p.polish.id)));
+        const stillOwned = new Map(owned.map((p) => [p.id, p]));
+        // As it is now: it may have been moved to another place meanwhile (#1117).
+        const refreshed = <T extends { polish: Polish }>(shown: T): T[] => {
+          const polish = stillOwned.get(shown.polish.id);
+          return polish ? [{ ...shown, polish }] : [];
+        };
+        setPick((now) => (now && refreshed(now)[0]) ?? null);
+        setPairings((now) => now.flatMap(refreshed));
         if (scope) void save(scope, "home-summary", summary);
         setError(null);
       })

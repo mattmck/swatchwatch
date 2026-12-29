@@ -43,10 +43,10 @@ export function PlaceLine({ polish, onMoved }: { polish: Polish; onMoved: (place
   const [open, setOpen] = useState(false);
   const [said, setSaid] = useState<{ text: string; undo?: MoveUndo } | null>(null);
   const [undoing, setUndoing] = useState(false);
-  /** The sheet stays while its choice is on its way: closed, nobody would hear that it failed. */
-  const [moving, setMoving] = useState(false);
+  /** The sheet stays while its choice, or a new place, is on its way: closed, nobody would hear that it failed. */
+  const [sheetBusy, setSheetBusy] = useState(false);
   const close = () => {
-    if (!moving) setOpen(false);
+    if (!sheetBusy) setOpen(false);
   };
   const [error, setError] = useState<string | null>(null);
   if (!storagePlaces || !canHavePlace(polish.status)) return null;
@@ -54,10 +54,7 @@ export function PlaceLine({ polish, onMoved }: { polish: Polish; onMoved: (place
 
   /** Rejects when nothing was written: the sheet says so, because this line is behind it. */
   async function move(to: StoragePlaceRef | null) {
-    setMoving(true);
-    const answer = await assignStoragePlace({ shadeIds: [polish.id], storagePlaceId: to?.id ?? null }).finally(() => {
-      if (isMounted()) setMoving(false);
-    });
+    const answer = await assignStoragePlace({ shadeIds: [polish.id], storagePlaceId: to?.id ?? null });
     if (!isMounted()) return;
     setOpen(false);
     setError(null);
@@ -94,6 +91,7 @@ export function PlaceLine({ polish, onMoved }: { polish: Polish; onMoved: (place
           variant="outline"
           compact
           accessibilityLabel={place ? `Change where ${polish.name} lives` : `Choose where ${polish.name} lives`}
+          disabled={undoing}
           onPress={() => setOpen(true)}
         />
       </View>
@@ -110,7 +108,7 @@ export function PlaceLine({ polish, onMoved }: { polish: Polish; onMoved: (place
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
       <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
         {/* Mounted only while open, so every opening starts anew. */}
-        {open && <PlaceSheet name={`${polish.brand} ${polish.name}`} current={place} onPick={move} onClose={close} />}
+        {open && <PlaceSheet name={`${polish.brand} ${polish.name}`} current={place} onPick={move} onBusy={setSheetBusy} onClose={close} />}
       </Modal>
     </Card>
   );
@@ -120,11 +118,13 @@ function PlaceSheet({
   name,
   current,
   onPick,
+  onBusy,
   onClose,
 }: {
   name: string;
   current: StoragePlaceRef | null;
   onPick: (place: StoragePlaceRef | null) => Promise<void>;
+  onBusy: (busy: boolean) => void;
   onClose: () => void;
 }) {
   const theme = useTheme();
@@ -138,6 +138,7 @@ function PlaceSheet({
   async function run(work: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
+    onBusy(true);
     setError(null);
     try {
       await work();
@@ -147,6 +148,8 @@ function PlaceSheet({
       retry();
       setError(errorMessage(err, "That could not be saved. Try again."));
     } finally {
+      // Also when the sheet is closed by now: the next one starts free.
+      onBusy(false);
       if (isMounted()) setBusy(false);
     }
   }

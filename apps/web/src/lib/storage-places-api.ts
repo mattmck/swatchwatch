@@ -25,7 +25,11 @@ async function call<T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | 
     if (error instanceof DOMException && error.name === "TimeoutError") throw new TypeError("Failed to fetch");
     throw error;
   });
-  const body = await response.json().catch(() => ({ error: "Unknown error" }));
+  const body = await response.json().catch(() => {
+    // Cut off on the way: what it said is not known, which is no answer.
+    if (response.ok) throw new TypeError("Failed to fetch");
+    return { error: "Unknown error" };
+  });
   if (!response.ok) {
     const failure = new ApiError(response.status, body.error ?? "Request failed", body);
     noticeNoAccount(failure);

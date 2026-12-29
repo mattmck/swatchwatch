@@ -27,8 +27,12 @@ export function OwnedPlace({ shadeId, to }: { shadeId: string; to?: StoragePlace
   useEffect(() => {
     if (!storagePlaces) return;
     let cancelled = false;
+    let latest = 0;
     // Where it lives is an extra on this card: without an answer the card is as it was before places.
-    const read = () => void getPolish(shadeId).then((now) => !cancelled && setPolish(now), () => undefined);
+    const read = () => {
+      const mine = ++latest;
+      void getPolish(shadeId).then((now) => !cancelled && mine === latest && setPolish(now), () => undefined);
+    };
     read();
     const stop = onPlacesChanged(read);
     return () => {

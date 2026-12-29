@@ -21,6 +21,7 @@ const BRAND = "__TEST__PLACES__";
 const ADMIN = 2;
 
 let db;
+let connected = false;
 let unavailable = null;
 const users = {};
 const shades = [];
@@ -59,6 +60,7 @@ before(async () => {
   try {
     db = new Client(pgConfig());
     await db.connect();
+    connected = true;
     await newUser("ada");
     await newUser("bea");
     const listed = await api("/storage-places");
@@ -69,7 +71,7 @@ before(async () => {
 });
 
 after(async () => {
-  if (!db) return;
+  if (!connected) return;
   try {
     await db.query(`DELETE FROM app_user WHERE user_id = ANY($1::bigint[])`, [Object.values(users)]);
     // The shades of the merge test point at one another. Not swallowed: shades left behind would be in the first
@@ -464,10 +466,10 @@ async function scanned(name) {
   await linkCatalogBarcode(db, Number(shadeId), gtin);
   return { shadeId, gtin };
 }
-async function scan({ shadeId, gtin }) {
-  const started = await api("/capture/start", { method: "POST", body: { metadata: { source: "e2e", gtin, barcodeFormat: "ean_13" } } });
+async function scan({ shadeId, gtin }, user = "ada") {
+  const started = await api("/capture/start", { user, method: "POST", body: { metadata: { source: "e2e", gtin, barcodeFormat: "ean_13" } } });
   const { captureId } = started.json;
-  const checked = await api(`/capture/${captureId}/check`, { method: "POST" });
+  const checked = await api(`/capture/${captureId}/check`, { user, method: "POST" });
   assert.equal(checked.json?.match?.shadeId, shadeId, checked.text);
   return captureId;
 }
@@ -618,6 +620,12 @@ hostTest("two accounts merged: places of one name join, the rest move over", asy
   // Archived on the kept account in an old bin, owned and nowhere on the other: nowhere.
   await assign([both[2]], kept.bin.id, "kept");
   await put(both[2], { status: "archived" }, "kept");
+  // A second bottle, scanned before the merge. The merge changes the row, so its Undo, which knows only the old
+  // account's bin, is refused.
+  const scannedTwice = await scanned("Twice");
+  await api("/polishes", { user: "twin", method: "POST", body: { shadeId: scannedTwice.shadeId, storagePlaceId: twin.bin.id } });
+  const captureId = await scan(scannedTwice, "twin");
+  assert.equal((await api(`/capture/${captureId}/finalize`, { user: "twin", method: "POST", body: {} })).json.status, "matched");
 
   const merged = await api("/users-admin/merge", {
     user: ADMIN,
@@ -625,7 +633,10 @@ hostTest("two accounts merged: places of one name join, the rest move over", asy
     body: { sourceUserId: users.twin, targetUserId: users.kept },
   });
   assert.equal(merged.status, 200, merged.text);
-  assert.deepEqual((await places("kept")).places.map((place) => [place.name, place.count]), [["Bin 1", 2], ["Shelf", 1], ["Bag", 1]]);
+  assert.deepEqual((await places("kept")).places.map((place) => [place.name, place.count]), [["Bin 1", 3], ["Shelf", 1], ["Bag", 1]]);
+  const undone = await api(`/capture/${captureId}/undo`, { user: "kept", method: "POST" });
+  assert.deepEqual([undone.status, undone.json.code], [409, "changed_since"], undone.text);
+  assert.equal((await read(scannedTwice.shadeId, "kept")).storagePlace?.id, kept.bin.id, "the bin its own was joined to");
   assert.equal((await read(both[0], "kept")).storagePlace.id, kept.shelf.id, "the kept account's place wins");
   assert.equal((await read(both[1], "kept")).storagePlace.id, kept.bin.id, "else the other's");
   assert.equal((await read(onlyTwin, "kept")).storagePlace.id, kept.bin.id);

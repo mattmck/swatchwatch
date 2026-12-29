@@ -133,11 +133,16 @@ export default function PolishDetailClient({
   );
   // Moved to another place, here or by a toast's Undo (#1117). Read again as a whole: `updatedAt` changed too,
   // and Remove asks about the polish as it is on the page.
+  const placeReadRef = useRef(0);
   useEffect(
     () =>
       onPlacesChanged(() => {
+        const mine = ++placeReadRef.current;
         getPolish(id).then(
           (now) => {
+            // Two moves in a row: the answers can come in the other order.
+            if (mine !== placeReadRef.current) return;
+            changedRef.current = now;
             setPolish((current) => (current?.id === id ? { ...current, ...now } : current));
             const ctx = currentCacheContext();
             if (ctx && isOwnedPolish(now)) writePolishDetail(ctx, now);

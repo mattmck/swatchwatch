@@ -64,8 +64,11 @@ export default function PlacesPage() {
   const [deleting, setDeleting] = useState<string | null>(null);
   /** The order that still has to be sent, while an earlier one is on its way: two at once could land in turn. */
   const orderRef = useRef<{ busy: boolean; next: string[] | null }>({ busy: false, next: null });
+  /** Counts the other changes: an answer about the order from before one of them is out of date. */
+  const editsRef = useRef(0);
 
   async function create(name: string) {
+    editsRef.current += 1;
     // Said here and not only by the server: the place is on this very page.
     const taken = findPlaceByName(places ?? [], name);
     if (taken) throw new Error(`You already have a place called ${taken.name}.`);
@@ -78,6 +81,7 @@ export default function PlacesPage() {
   }
 
   async function rename(place: StoragePlace, name: string) {
+    editsRef.current += 1;
     const taken = findPlaceByName(places ?? [], name);
     if (taken && taken.id !== place.id) throw new Error(`You already have a place called ${taken.name}.`);
     if (name !== place.name) {
@@ -109,12 +113,15 @@ export default function PlacesPage() {
     order.busy = true;
     try {
       let saved = null;
+      let edits = editsRef.current;
       while (order.next) {
         const ids = order.next;
         order.next = null;
+        edits = editsRef.current;
         saved = await orderStoragePlaces(ids);
       }
-      if (saved) storagePlaces.put(saved);
+      if (saved && edits === editsRef.current) storagePlaces.put(saved);
+      else if (saved) void storagePlaces.refresh();
     } catch (error) {
       order.next = null;
       // The list then shows the order there is, whichever that is.
@@ -128,6 +135,7 @@ export default function PlacesPage() {
   async function remove(place: StoragePlace) {
     if (!(await confirm({ ...deletePlaceQuestion(place), confirmLabel: "Delete place", destructive: true }))) return;
     setDeleting(place.id);
+    editsRef.current += 1;
     try {
       const answer = await deleteStoragePlace(place.id);
       storagePlaces.put(answer);

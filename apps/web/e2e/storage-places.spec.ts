@@ -548,6 +548,84 @@ test("a lost answer is looked up before anything is said", async ({ page, reques
   await expect(toast(page).filter({ hasText: "1 polish put back" })).toBeVisible();
 });
 
+test("a place narrows the list to what the user has there, and nothing longer than that", async ({ page, request }) => {
+  const [bin] = await make(request, "Bin 1");
+  await api(request, "/storage-places/assign", "PUT", { shadeIds: ids.slice(0, 2), storagePlaceId: bin.id });
+  // Without a status in the address: an archived polish lives nowhere, so it leaves this list too.
+  await page.goto(`/polishes/?place=${bin.id}`);
+  await expect(page.getByText("2 polishes", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: `More actions for ${BRAND} ${NAMES[0]}` }).click();
+  await page.getByRole("menuitemradio", { name: "Archived" }).click();
+  await expect(page.getByText("1 polish", { exact: true }).first()).toBeVisible();
+  await expect(row(page, 0)).toHaveCount(0);
+  // "Search the whole catalog" is not about the bin any more.
+  // A polish of the seeded catalog: the search is a loose one, and this file's names are all alike.
+  await page.goto(`/polishes/?status=owned&place=${bin.id}&q=${encodeURIComponent("Big Apple Red")}`);
+  await page.getByRole("button", { name: "Search the whole catalog" }).click();
+  await expect(page.getByRole("link", { name: "Big Apple Red" }).first()).toBeVisible();
+  await expect(page).not.toHaveURL(/place=/);
+});
+
+test("a place made on another device can be named here, and Rapid Add keeps it", async ({ page, request }) => {
+  await make(request, "Bin 1");
+  await page.goto("/rapid-add/");
+  const run = page.getByTestId("run-place");
+  await run.getByRole("button").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "New place" }).click();
+  await make(request, "Bin 2");
+  await dialog.getByRole("button", { name: "Add and use it" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(run).toContainText("Putting these in: Bin 2");
+  await page.waitForTimeout(800);
+  await expect(run).toContainText("Putting these in: Bin 2");
+});
+
+test("an answer that comes late does not bring back what was before", async ({ page, request }) => {
+  await make(request, "Bin 1", "Bin 2");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/storage-places/order", async (route) => {
+    const response = await route.fetch();
+    await held;
+    return route.fulfill({ response });
+  });
+  await page.goto("/polishes/places/");
+  await page.getByRole("button", { name: "Move Bin 2 up" }).click();
+  await page.getByRole("button", { name: "More for Bin 1" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name").fill("Top drawer");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  release();
+  await page.waitForTimeout(800);
+  await expect(page.getByTestId("place-row")).toContainText(["Bin 2", "Top drawer"]);
+
+  // The polish's page: the read after the first move is slower than the one after its Undo.
+  let reads = 0;
+  let slow = () => {};
+  const first = new Promise<void>((resolve) => (slow = resolve));
+  await page.goto(`/polishes/detail/?id=${ids[0]}`);
+  const line = page.getByTestId("place-line");
+  await expect(line).toContainText("no place yet");
+  await page.route(new RegExp(`/api/polishes/${ids[0]}$`), async (route) => {
+    reads += 1;
+    if (reads > 1) return route.fallback();
+    const response = await route.fetch();
+    await first;
+    return route.fulfill({ response });
+  });
+  await line.getByRole("button").click();
+  await dialog.getByRole("button", { name: /^Bin 2/ }).click();
+  await expect.poll(() => reads).toBe(1);
+  await toast(page).getByRole("button", { name: "Undo" }).click();
+  await expect(toast(page).filter({ hasText: "put back" })).toBeVisible();
+  slow();
+  await page.waitForTimeout(800);
+  await expect(line).toContainText("no place yet");
+});
+
 test("a page that fails to load keeps what is ticked, and a move cannot be left half way", async ({ page, request }) => {
   await make(request, "Bin 1");
   await page.goto(`${LIST}&pageSize=10`);
@@ -614,6 +692,7 @@ test("a name that is being saved keeps its dialog open, until it is there or the
   await dialog.getByRole("button", { name: "Add and use it" }).click();
   await page.keyboard.press("Escape");
   await expect(dialog.getByRole("button", { name: /^Bin 1/ })).toBeDisabled();
+  await expect(dialog.getByRole("link")).toHaveCount(0);
   release();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId("place-line")).toContainText("Lives in: Bin 2");

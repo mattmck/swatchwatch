@@ -7,6 +7,7 @@ import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shar
 import {
   NO_PLACE,
   STORAGE_ASSIGN_MAX,
+  canHavePlace,
   emptySelection,
   isSelected,
   isSelectionFull,
@@ -460,8 +461,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   );
   const returnToHref = queryString ? `${pathname}?${queryString}` : pathname;
 
-  /** Select mode is on, as the last render left it. */
-  const selectingRef = useRef(false);
+  /** Select mode has just ended, and its step in the history is not gone yet. */
+  const modeEndingRef = useRef(false);
 
   // Persist list state in URL to support back/forward restoration.
   useEffect(() => {
@@ -479,9 +480,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
     };
     // Another tab can end select mode, which takes a step back in the history: written now, the new address
-    // would go with it.
-    if (selectingRef.current) write();
-    else backSteps.whenClosed(write);
+    // would go with it. At any other time it is written at once, also under an open dialog.
+    if (modeEndingRef.current) backSteps.whenClosed(write);
+    else write();
   }, [pathname, queryString, router, searchParamsString]);
 
   const statusPreset = statusPresetFor(statuses);
@@ -533,7 +534,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     (before: Polish["status"], after: Polish["status"]) => {
       pendingWritesRef.current -= 1;
       if (before !== after) placesDueRef.current = true;
-      const listed = (status: Polish["status"]) => statusesKey === "" || statusesKey.split(",").includes(status ?? "");
+      const listed = (status: Polish["status"]) =>
+        (statusesKey === "" || statusesKey.split(",").includes(status ?? "")) && (!placeFilter || canHavePlace(status));
       const moved = sortKey === "status" && before !== after;
       if (moved || listed(before) !== listed(after)) refreshDueRef.current = true;
       if (pendingWritesRef.current > 0) return;
@@ -544,7 +546,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       refreshDueRef.current = false;
       setRefreshTick((tick) => tick + 1);
     },
-    [statusesKey, sortKey, features.storagePlaces]
+    [statusesKey, sortKey, placeFilter, features.storagePlaces]
   );
 
   /** Marks this page's own changes, which its list shows already (`notifyPolishChanged`). */
@@ -828,7 +830,11 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     onEnd: () => focusNext("#select-polishes"),
   });
   useLayoutEffect(() => {
-    selectingRef.current = selecting;
+    if (!selecting) return;
+    return () => {
+      modeEndingRef.current = true;
+      backSteps.whenClosed(() => (modeEndingRef.current = false));
+    };
   }, [selecting]);
   const [movingOpen, setMovingOpen] = useState(false);
   // Kept while the dialog closes, when nothing is ticked any more.
@@ -1061,7 +1067,14 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           place={placeFilter === NO_PLACE ? null : (placeName ?? undefined)}
           elsewhere={elsewhere}
           onShowBoth={showBoth}
-          onSearchCatalog={statuses.length > 0 ? () => setStatuses([]) : undefined}
+          onSearchCatalog={
+            statuses.length > 0 || placeFilter
+              ? () => {
+                  setStatuses([]);
+                  setPlaceFilter("");
+                }
+              : undefined
+          }
         />
       )}
 

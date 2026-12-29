@@ -354,7 +354,7 @@ function MatchRow({
     <View style={{ gap: theme.spacing(1.5) }}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${polish.brand} ${polish.name}, ${matchPercent(match.distance)}% match`}
+        accessibilityLabel={`${polish.brand} ${polish.name}, ${matchPercent(match.distance)}% match${placeName(polish) ? `, lives in ${placeName(polish)}` : ""}`}
         onPress={() => router.push({ pathname: "/polishes/[id]", params: { id: polish.id } })}
         style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(3) }}
       >

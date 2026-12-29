@@ -9,7 +9,7 @@
  *   Undo of the archive brings it back; nothing shows, counts or filters by it meanwhile.
  * - A place's name is the user's own words: never in telemetry, a log or an error message.
  * - Rows before places, everywhere: a save locks its inventory row and then, through the foreign key, the
- *   place. The writes here lock in that order too, and run through `retryDeadlocks`.
+ *   place. The writes here lock the user, then in that order too, and run through `retryDeadlocks`.
  */
 import type { QueryResult, QueryResultRow } from "pg";
 import {
@@ -42,7 +42,7 @@ export const isPlaceDeletedMeanwhile = (error: unknown): boolean => {
 };
 
 type Client = {
-  query<R extends QueryResultRow = any>(text: string, values?: unknown[]): Promise<QueryResult<R>>;
+  query<R extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]): Promise<QueryResult<R>>;
 };
 
 /** Handlers answer 404 (`place_not_found`) or 409 with `message` and `code`. */
@@ -281,6 +281,8 @@ export async function movePolishes(
   moves: readonly { shadeId: number; placeId: number | null }[],
   { onlyFrom, archivedToo = false }: { onlyFrom?: number | null; archivedToo?: boolean } = {}
 ): Promise<StoragePlaceAssignResponse> {
+  // A delete of a place reads who lives there and then empties it: nothing moves in between the two.
+  await client.query(LOCK_USER_SQL, [userId]);
   const wanted = new Map(moves.map((move) => [String(move.shadeId), move.placeId === null ? null : String(move.placeId)]));
   const { rows } = await client.query<{ shadeId: string; placeId: string | null; placed: boolean }>(LOCK_ROWS_SQL, [
     userId,
