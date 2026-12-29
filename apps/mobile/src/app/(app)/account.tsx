@@ -1,7 +1,7 @@
 import { usePreventRemove } from "expo-router";
 import { useReducer, useRef } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
-import { ACCOUNT_DELETE_CONFIRMATION, ACCOUNT_DELETE_IDENTITY_NOTE } from "swatchwatch-shared";
+import { ACCOUNT_DELETE_CONFIRMATION, ACCOUNT_DELETE_IDENTITY_NOTE, deletedWithAccount } from "swatchwatch-shared";
 import { deleteAccount } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
 import { FormInput } from "@/components/polish-form-fields";
@@ -13,14 +13,8 @@ import {
   runAccountDeletion,
   signOutAfterDeletion,
 } from "@/lib/account-deletion";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
-
-const DELETED_ITEMS = [
-  "Your collection and wishlist",
-  "Your mani log and wear history",
-  "Your nail and mani photos",
-  "Your saved looks, and every wishlist or look link you shared",
-];
 
 /**
  * Delete account (web: `/account` and its dialog, #539). Two confirmations, the second typed; the
@@ -30,6 +24,7 @@ const DELETED_ITEMS = [
 export default function DeleteAccountScreen() {
   const theme = useTheme();
   const { user, signOut } = useAuth();
+  const { storagePlaces } = useUserFeatures();
   const [state, dispatch] = useReducer(accountDeletionReducer, INITIAL_ACCOUNT_DELETION);
   /** Set at the tap, before the next render, so a double tap sends one request. */
   const sending = useRef(false);
@@ -81,7 +76,7 @@ export default function DeleteAccountScreen() {
             </AppText>
             <AppText>This permanently deletes everything you have saved in SwatchWatch. It cannot be undone.</AppText>
             <View style={{ gap: theme.spacing(1) }}>
-              {DELETED_ITEMS.map((item) => (
+              {deletedWithAccount({ storagePlaces }).map((item) => (
                 <View key={item} style={{ flexDirection: "row", gap: theme.spacing(2) }}>
                   <AppText variant="small" accessible={false}>
                     •

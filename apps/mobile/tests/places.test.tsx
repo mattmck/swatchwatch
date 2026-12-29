@@ -6,6 +6,7 @@ import { afterEach, describe, it } from "node:test";
 import { act } from "react";
 import type { Polish, StoragePlaceAssignRequest, StoragePlaceRef } from "swatchwatch-shared";
 import CollectionScreen from "@/app/(app)/(tabs)/index";
+import DeleteAccountScreen from "@/app/(app)/account";
 import PolishDetailScreen from "@/app/(app)/polishes/[id]";
 
 afterEach(unmount);
@@ -206,6 +207,15 @@ describe("the collection", () => {
     await signOut();
     assert.deepEqual(await copies(), []);
   });
+});
+
+it("deleting the account names the places, only with the feature on (#1152)", async () => {
+  for (const on of [true, false]) {
+    const screen = await render(inApp(DeleteAccountScreen), { api: { ...BASE, ...(on ? {} : { "GET /config/flags": off }) } });
+    assert.match(screen.text(), /Your collection and wishlist/);
+    assert.equal(/The places you keep them in/.test(screen.text()), on);
+    await unmount();
+  }
 });
 
 it("with the feature off nothing of it shows or is asked for", async () => {
