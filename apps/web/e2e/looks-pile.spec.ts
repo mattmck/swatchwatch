@@ -282,6 +282,11 @@ for (const { name: size, phone, ...use } of [
       await asked;
       await expect(inStrip(page)).toHaveCount(2);
       await expect(strip(page)).not.toContainText("left out");
+
+      // Nor of a pile with nothing else in it.
+      await page.goto(pileUrl("Pilepink"));
+      await expect(page.getByText("There are no looks to make from this pile.")).toBeVisible();
+      await expect(page.getByText(/that you own|marked Destash/)).toHaveCount(0);
     });
 
     test("taking bottles out changes the address, Back brings them back, down to one and none", async ({ page }) => {

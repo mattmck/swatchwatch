@@ -858,9 +858,11 @@ function LooksPageContent() {
             </>
           }
         >
-          {pile.destash > 0
-            ? "Polishes marked Destash are not used for looks, and there is nothing else in this pile."
-            : "There is nothing in this pile that you own, so there are no looks to make from it."}
+          {destash === null
+            ? "There are no looks to make from this pile."
+            : pile.destash > 0
+              ? "Polishes marked Destash are not used for looks, and there is nothing else in this pile."
+              : "There is nothing in this pile that you own, so there are no looks to make from it."}
         </Notice>
       ) : pile.polishes.length < PILE_MIN ? (
         <Notice
