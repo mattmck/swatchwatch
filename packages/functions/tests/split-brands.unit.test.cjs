@@ -135,6 +135,15 @@ describe("parseSplitBrandBody", () => {
 });
 
 describe("vendor aliases of the stores with two spellings", () => {
+  it("name Olive & June's own short form in the migration and the seed", () => {
+    const read = (file) => readFileSync(path.join(__dirname, file), "utf8");
+    const alias = '"O&J": "Olive & June"';
+    assert.ok(read("../migrations/20261228231000000_olive-and-june-oj-alias.sql").split("-- Down Migration")[0].includes(alias));
+    const seed = read("../../../docs/seed_data_sources.sql");
+    const from = seed.indexOf("'OliveAndJuneShopify',");
+    assert.ok(seed.slice(from, seed.indexOf("::jsonb", from)).includes(alias));
+  });
+
   it("are the same in the migration and the seed", () => {
     const read = (file) => readFileSync(path.join(__dirname, file), "utf8");
     const up = read("../migrations/20261227002300000_split-brand-vendor-aliases.sql").split("-- Down Migration")[0];
