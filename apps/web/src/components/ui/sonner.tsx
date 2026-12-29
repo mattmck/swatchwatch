@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, FocusEvent } from "react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
 // Sonner's own style sheet is more specific than a class: its colors are set through its variables,
@@ -42,24 +42,39 @@ const OFFSET = {
   left: "calc(var(--safe-left) + 1rem)",
 };
 
+/**
+ * An open dialog takes the focus back from everything outside it, with listeners on the document that come after
+ * React's. A toast may keep it, so that the keyboard reaches its Undo (Alt+T, then Tab): the dialog does not hear
+ * of a focus that goes there (`components/ui/dialog.tsx` has the other half).
+ */
+const keepFocus = {
+  onFocus: (event: FocusEvent) => event.nativeEvent.stopImmediatePropagation(),
+  // From the list of toasts to a toast, and from there to its button.
+  onBlur: (event: FocusEvent) => {
+    if (event.currentTarget.contains(event.relatedTarget)) event.nativeEvent.stopImmediatePropagation();
+  },
+};
+
 export function Toaster(props: ToasterProps) {
   const { toastOptions, ...rest } = props;
   return (
-    <Sonner
-      // An open dialog turns off the pointer for everything outside it; a toast stays usable.
-      className="toaster group pointer-events-auto"
-      position="bottom-right"
-      offset={OFFSET}
-      mobileOffset={OFFSET}
-      style={STYLE}
-      toastOptions={{
-        ...toastOptions,
-        classNames: {
-          ...BASE_CLASSNAMES,
-          ...(toastOptions?.classNames ?? {}),
-        },
-      }}
-      {...rest}
-    />
+    <div className="contents" {...keepFocus}>
+      <Sonner
+        // An open dialog turns off the pointer for everything outside it; a toast stays usable.
+        className="toaster group pointer-events-auto"
+        position="bottom-right"
+        offset={OFFSET}
+        mobileOffset={OFFSET}
+        style={STYLE}
+        toastOptions={{
+          ...toastOptions,
+          classNames: {
+            ...BASE_CLASSNAMES,
+            ...(toastOptions?.classNames ?? {}),
+          },
+        }}
+        {...rest}
+      />
+    </div>
   );
 }

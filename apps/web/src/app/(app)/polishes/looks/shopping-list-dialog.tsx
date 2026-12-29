@@ -21,8 +21,8 @@ import { FindShadeLink, PolishLink } from "./look-card";
 export interface ShoppingListProps {
   /** `returnTo` for polish detail and color search links (this page with its vibe, seed and swaps). */
   returnTo: string;
-  /** Shade ids already put on the wishlist from this page. */
-  wishlisted: ReadonlySet<string>;
+  /** Shades put on the wishlist (true) or taken off it (false) since the look was loaded. */
+  wishlisted: ReadonlyMap<string, boolean>;
   /** True while a shade's add-guard check or save is in flight. */
   isPending: (shadeId: string) => boolean;
   onWishlist: (item: ShoppingItem) => void;
@@ -45,7 +45,7 @@ export function ShoppingItems({
     <>
       <ul className="divide-y divide-border">
         {items.map((item) => {
-          const onList = item.polish?.status === "wishlist" || (item.shadeId !== null && wishlisted.has(item.shadeId));
+          const onList = wishlisted.get(item.shadeId ?? "") ?? item.polish?.status === "wishlist";
           const idle = !onList && !(item.shadeId !== null && isPending(item.shadeId));
           return (
             <li key={`${item.role}-${item.label}`} className="space-y-1.5 py-3">

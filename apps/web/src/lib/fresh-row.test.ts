@@ -6,9 +6,9 @@ import { collectionActionRequest } from "./collection-actions";
 import {
   changedElsewhereMessage,
   changeFreshPolish,
+  changeWithUndo,
   EarlierChangeFailedError,
   notWrittenMessage,
-  offWishlistMessage,
   PolishChangedError,
 } from "./fresh-row";
 import { quantityChangeUpdate } from "./inventory-status";
@@ -26,7 +26,7 @@ const polish = (overrides: Partial<Polish>): Polish => ({
 });
 
 /** An API that holds one polish and writes down what it is told to do. */
-function server(row: Polish, photo = false) {
+function server(row: Polish) {
   const writes: string[] = [];
   return {
     writes,
@@ -38,7 +38,6 @@ function server(row: Polish, photo = false) {
         writes.push(`PUT ${JSON.stringify(body)}`);
         return { ...row, ...body } as Polish;
       },
-      getNailPhoto: async () => ({ photo: photo ? ({} as never) : null }),
       deletePolish: async (_id: string | number, how: object = {}) => {
         writes.push(`DELETE ${JSON.stringify(how)}`);
         return { message: "", id: "70" };
@@ -98,7 +97,6 @@ describe("changeFreshPolish", () => {
         log.push(`wrote ${row.quantity}`);
         return row;
       },
-      getNailPhoto: async () => ({ photo: null }),
       deletePolish: async () => ({ message: "", id: "70" }),
     };
     const more = (now: Polish) => ({ method: "update" as const, body: quantityChangeUpdate(now, 1) });
@@ -130,11 +128,12 @@ describe("changeFreshPolish", () => {
   it("undoes an add only while nothing was added to the polish since", async () => {
     const added = polish({ status: "owned", quantity: 1, inventoryItemId: "70" });
     const undo = ({ api }: ReturnType<typeof server>) =>
-      changeFreshPolish(added, () => ({ method: "delete" }), { api, untouched: true });
+      changeFreshPolish(added, () => ({ method: "delete" }), { api, untouchedSince: added });
     const since = [
       server({ ...added, quantity: 2 }),
       server({ ...added, notes: "from Angela", updatedAt: "2026-01-01T00:00:05.000Z" }),
-      server(added, true),
+      // Its nail photo changes nothing but this (`nail-photos.ts`).
+      server({ ...added, updatedAt: "2026-01-01T00:00:06.000Z" }),
     ];
     for (const changed of since) {
       await assert.rejects(undo(changed), PolishChangedError);
@@ -157,13 +156,6 @@ describe("changeFreshPolish", () => {
     const keeps = { ...api, deletePolish: async () => ({ message: "", id: "70", polish: kept }) };
     const now = await changeFreshPolish(wished, unwish, { api: keeps });
     assert.equal(now, kept);
-    assert.deepEqual(offWishlistMessage(now), {
-      title: "Back in your archive",
-      description: "OPI Big Apple Red is off your wishlist, with everything on it.",
-    });
-    assert.equal(offWishlistMessage(polish({ status: "owned", quantity: 3 }))?.title, "Back in your collection, 3 bottles");
-    assert.equal(offWishlistMessage(polish({ status: "destash", quantity: 1 }))?.title, "Back in Destash, 1 bottle");
-    assert.equal(offWishlistMessage(polish({ status: null })), null);
   });
 
   it("asks before the ♡ takes what the user wrote, names it, and leaves the polish alone on a no", async () => {
@@ -173,7 +165,6 @@ describe("changeFreshPolish", () => {
     const { api } = server(wished);
     const guarded = {
       ...api,
-      getNailPhoto: async () => ({ photo: null }),
       deletePolish: async (_id: string | number, how: { confirmed?: boolean } = {}) => {
         sent.push(how);
         if (!how.confirmed) throw new ApiError(409, "no", { code: "polish_has_details", details: ["notes", "photo"] });
@@ -220,7 +211,6 @@ function racing(first: Polish, meanwhile: (Partial<Polish> | null)[]) {
         row = { ...row, ...fields, updatedAt: `${row.updatedAt}!` } as Polish;
         return row;
       },
-      getNailPhoto: async () => ({ photo: null }),
       deletePolish: async () => {
         throw refuse();
       },
@@ -271,7 +261,6 @@ describe("changeFreshPolish, when the answer is lost", () => {
         return after;
       },
       updatePolish: () => Promise.reject(error),
-      getNailPhoto: async () => ({ photo: null }),
       deletePolish: () => Promise.reject(error),
     };
   }
@@ -309,7 +298,6 @@ describe("changeFreshPolish, when the answer is lost", () => {
         }
         return row;
       },
-      getNailPhoto: async () => ({ photo: null }),
       deletePolish: () => Promise.reject(lost),
     };
     const shown = row;
@@ -354,7 +342,6 @@ describe("changeFreshPolish, after a change of the user's own failed", () => {
           row = { ...row, ...body, updatedAt: `${row.updatedAt}+` } as Polish;
           return row;
         },
-        getNailPhoto: async () => ({ photo: null }),
         deletePolish: () => Promise.reject(down),
       },
     };
@@ -428,7 +415,6 @@ describe("changeFreshPolish, for a removal the user said yes to", () => {
     const api = {
       getPolish: async () => row,
       updatePolish: () => Promise.reject(new Error("unused")),
-      getNailPhoto: async () => ({ photo: null }),
       deletePolish: async (_id: string | number, how: PolishDeleteRequest = {}) => {
         sent.push(how);
         if (how.expected?.updatedAt !== row.updatedAt) throw new ApiError(409, "changed", { code: "polish_changed", polish: row });
@@ -460,5 +446,29 @@ describe("changedElsewhereMessage", () => {
       description: "It was changed somewhere else, so nothing was changed here.",
     });
     assert.match(changedElsewhereMessage(polish({ status: null })).title, /no longer in your collection or on your wishlist$/);
+  });
+});
+
+describe("changeWithUndo", () => {
+  it("gives back the polish the change was made from, which the row need not have shown", async () => {
+    const shown = polish({ id: "undo", status: "owned", quantity: 1 });
+    const { api } = server({ ...shown, quantity: 4, updatedAt: "2026-01-02T00:00:00.000Z" });
+    const { before, polish: now, canUndo } = await changeWithUndo(shown, wish, { api });
+    assert.deepEqual([before.quantity, now.status, canUndo], [4, "wishlist", true]);
+  });
+
+  it("has no Undo once the user's own details were deleted with it", async () => {
+    const wished = polish({ id: "undo-asked", status: "wishlist", quantity: 0, notes: "for spring" });
+    const { api } = server(wished);
+    const asks = {
+      ...api,
+      deletePolish: async (_id: string | number, how: PolishDeleteRequest = {}) => {
+        if (!how.confirmed) throw new ApiError(409, "no", { code: "polish_has_details", details: ["notes"] });
+        return { message: "", id: "70" };
+      },
+    };
+    const off = (now: Polish) => collectionActionRequest(now, { kind: "remove-from-wishlist" });
+    const { polish: now, canUndo } = await changeWithUndo(wished, off, { api: asks, ask: async () => true });
+    assert.deepEqual([now.status, canUndo], [null, false]);
   });
 });

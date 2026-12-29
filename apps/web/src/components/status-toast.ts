@@ -28,20 +28,20 @@ interface StatusToastOptions extends StatusChangeKind {
   /** False when the change deleted something that does not come back (the user was asked). */
   canUndo?: boolean;
   /** Where the change was made, for the telemetry of its Undo. */
-  source: "quick-action" | "menu";
+  source: Parameters<typeof statusChangeEvent>[2];
 }
 
 /**
- * "Moved to your wishlist", with Undo: said after every change of status made from a row (#1133). What it says and
- * what its Undo sends are shared with the Expo app (`packages/shared/src/inventory/status-undo.ts`). Undo puts back
- * the status, the bottles and the place, once, and only while nobody changed the polish since. The page on screen
- * by then hears of it through `onPolishChanged`.
+ * "Moved to your wishlist", with Undo: said after every change of status made with one tap, on a list, a map, a
+ * shopping list or the polish's page (#1133, #1142). What it says and what its Undo sends are shared with the Expo
+ * app (`packages/shared/src/inventory/status-undo.ts`). Undo puts back the status, the bottles and the place, once,
+ * and only while nobody changed the polish since. The page on screen by then hears of it through `onPolishChanged`.
+ * Says nothing when the status is the one from before: another bottle, or a "no" to the question before details go.
  */
 export function showStatusToast({ before, polish, offWishlist, canUndo = true, source }: StatusToastOptions): void {
+  if ((polish.status ?? null) === (before.status ?? null)) return;
   if (polish.status === "archived" && holdsBottles(before.status)) {
-    // What the API recorded, which the toast offers to correct.
-    const reason = before.status === "destash" ? "decluttered" : "used_up";
-    showArchivedToast({ polish, reason });
+    showArchivedToast({ polish, from: before.status });
     return;
   }
 

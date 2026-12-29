@@ -97,7 +97,7 @@ function KeepClearOfToasts({ contentRef }: { contentRef: React.RefObject<HTMLEle
 
 /**
  * On top of Radix: focus goes back to whatever opened the dialog, also without a `DialogTrigger`
- * (`lib/dialog-focus.ts`), a toast can be used while the dialog is open without closing it, and the dialog
+ * (`lib/dialog-focus.ts`), a toast can be used while the dialog is open without closing it, with the keyboard too, and the dialog
  * makes room for one that would lie over it (`lib/toast-room.ts`).
  */
 function DialogContent({
@@ -106,6 +106,7 @@ function DialogContent({
   showCloseButton = true,
   onCloseAutoFocus,
   onInteractOutside,
+  onBlur,
   onClickCapture,
   ref,
   ...props
@@ -145,6 +146,11 @@ function DialogContent({
         onInteractOutside={(event) => {
           if (event.target instanceof Element && event.target.closest("[data-sonner-toaster]")) event.preventDefault()
           onInteractOutside?.(event)
+        }}
+        onBlur={(event) => {
+          onBlur?.(event)
+          // The focus trap would take it back before it arrives (`components/ui/sonner.tsx`).
+          if (event.relatedTarget?.closest("[data-sonner-toaster]")) event.nativeEvent.stopImmediatePropagation()
         }}
         {...props}
       >

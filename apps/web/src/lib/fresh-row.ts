@@ -1,5 +1,4 @@
 import {
-  backWhereItWas,
   conflictBody,
   createTurns,
   hasLanded,
@@ -14,7 +13,7 @@ import {
   type SentPolishChange,
 } from "swatchwatch-shared";
 import { askBeforeRemoval, type RemovalQuestion } from "./removal-question";
-import { deletePolish, getNailPhoto, getPolish, updatePolish } from "./api";
+import { deletePolish, getPolish, updatePolish } from "./api";
 import { optimisticPolish, type CollectionActionRequest } from "./collection-actions";
 
 /**
@@ -57,7 +56,7 @@ const inTurn = createTurns();
 /** The last change of a polish that got no answer, and could not be looked up: it may have been written. */
 const unsettled = new Map<string, { before: Polish; change: CollectionActionRequest }>();
 
-const API = { getPolish, updatePolish, deletePolish, getNailPhoto };
+const API = { getPolish, updatePolish, deletePolish };
 
 /**
  * Reads the polish as it is now, and sends what `request` makes of that. Throws `PolishChangedError`
@@ -71,26 +70,23 @@ const API = { getPolish, updatePolish, deletePolish, getNailPhoto };
  * A ♡ switched off on a polish with something of the user's own, which was on no list before, asks first
  * (`ask`); "no" leaves it on the wishlist and gives it back as it is.
  *
- * `untouched` is for the Undo of an add, which deletes what is there: it stops when anything about the polish
- * was changed since `shown` (notes, rating, bottles, a wear), or it has a nail photo.
- *
- * `untouchedSince` is for a removal the user said yes to: the polish as it was when they were asked. When
- * anything about it was changed since (a note, a bottle, its nail photo) it stops, because the yes was not about that.
+ * `untouchedSince` is for an Undo, and for a removal the user said yes to: the polish as the change left it, or as
+ * it was when they were asked. When anything about it was changed since (a note, a bottle, its nail photo) it
+ * stops, because neither is about that.
  */
 export function changeFreshPolish(
   shown: Polish,
   request: (current: Polish) => CollectionActionRequest | null,
   {
-    untouched = false,
     untouchedSince,
     api = API,
     ask = askBeforeRemoval,
-  }: { untouched?: boolean; untouchedSince?: Polish; api?: typeof API; ask?: RemovalQuestion } = {}
+  }: { untouchedSince?: Polish; api?: typeof API; ask?: RemovalQuestion } = {}
 ): Promise<Polish> {
   const { id } = shown;
   return inTurn(id, async () => {
     try {
-      const now = await readAndChange(shown, request, untouched, untouched ? shown : untouchedSince, api, ask);
+      const now = await readAndChange(shown, request, untouchedSince, api, ask);
       failedFrom.delete(id);
       return now;
     } catch (error) {
@@ -105,10 +101,44 @@ export function changeFreshPolish(
   });
 }
 
+/** A change of a polish, with what the message about it needs for its Undo (`showStatusToast`). */
+export interface UndoableChange {
+  /** The polish as it was read right before the write, which a row need not show. */
+  before: Polish;
+  /** The polish as it is now. */
+  polish: Polish;
+  /** False when the user was asked, and something of theirs was deleted for good. */
+  canUndo: boolean;
+}
+
+/** `changeFreshPolish` for a change that may move the polish to another status: hand the answer to `showStatusToast`. */
+export async function changeWithUndo(
+  shown: Polish,
+  request: (current: Polish) => CollectionActionRequest | null,
+  { ask = askBeforeRemoval, ...options }: { untouchedSince?: Polish; api?: typeof API; ask?: RemovalQuestion } = {}
+): Promise<UndoableChange> {
+  let before = shown;
+  let canUndo = true;
+  const polish = await changeFreshPolish(
+    shown,
+    (now) => {
+      before = now;
+      return request(now);
+    },
+    {
+      ...options,
+      ask: (now, details) => {
+        canUndo = false;
+        return ask(now, details);
+      },
+    }
+  );
+  return { before, polish, canUndo };
+}
+
 async function readAndChange(
   shown: Polish,
   request: (current: Polish) => CollectionActionRequest | null,
-  untouched: boolean,
   untouchedSince: Polish | undefined,
   api: typeof API,
   ask: RemovalQuestion
@@ -129,10 +159,6 @@ async function readAndChange(
       throw isAsBeforeFailure ? new EarlierChangeFailedError(current) : new PolishChangedError(current);
     }
     if (untouchedSince && !isPolishUnchanged(untouchedSince, current)) {
-      throw new PolishChangedError(current);
-    }
-    // One whose photo was there already is not the bare polish that the add made.
-    if (untouched && current.inventoryItemId && (await api.getNailPhoto(current.inventoryItemId)).photo) {
       throw new PolishChangedError(current);
     }
     return request(current);
@@ -247,15 +273,4 @@ export function notWrittenMessage(error: PolishChangedError): { title: string; d
 export function notUndoneMessage(error: PolishChangedError, left: Pick<Polish, "status">): { title: string; description: string } {
   const isStillThere = (error.current.status ?? null) === (left.status ?? null);
   return isStillThere && !(error instanceof EarlierChangeFailedError) ? statusNotUndoneText(error.current) : notWrittenMessage(error);
-}
-
-/**
- * What became of a polish whose ♡ was switched off. Null when it is on no list now, which is what was asked
- * and what the row shows, and when it stays on the wishlist. Else it is back where it was before the ♡.
- */
-export function offWishlistMessage(
-  now: Pick<Polish, "brand" | "name" | "status" | "quantity">
-): { title: string; description: string } | null {
-  const title = backWhereItWas(now);
-  return title === null ? null : { title, description: `${now.brand} ${now.name} is off your wishlist, with everything on it.` };
 }

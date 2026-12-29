@@ -24,7 +24,9 @@ import { addColorHref, NoColorNote } from "@/components/no-color-note";
 import { Button } from "@/components/ui/button";
 import { ViewSwitch } from "@/components/view-switch";
 import { getCurrentUserId, getPolishDupes, listAllPolishes, listLookShares } from "@/lib/api";
-import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeWithUndo, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
+import { onPolishChanged } from "@/lib/polish-changes";
+import { showStatusToast } from "@/components/status-toast";
 import { readStoredSkinTone, writeStoredSkinTone } from "@/lib/looks-skin-tone";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -213,7 +215,12 @@ function LooksPageContent() {
   const [drawerId, setDrawerId] = useState<string | null>(null);
   // Keys the remembered skin tone per user; null (lookup failed) falls back to one shared key.
   const userIdRef = useRef<string | null>(null);
-  const [wishlisted, setWishlisted] = useState<ReadonlySet<string>>(() => new Set());
+  /** Shades put on the wishlist here (true), and those taken off it again by the message's Undo (false). */
+  const [wishlisted, setWishlisted] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  useEffect(
+    () => onPolishChanged(({ id, status }) => setWishlisted((current) => new Map(current).set(id, status === "wishlist"))),
+    []
+  );
   const { guardAdd, active: activeGuard, choose: chooseGuard, isChecking: isGuardChecking } = useAddGuard();
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [wishlistBusy, setWishlistBusy] = useState<ReadonlySet<string>>(() => new Set());
@@ -477,9 +484,9 @@ function LooksPageContent() {
       proceed: async () => {
         busy(true);
         try {
-          await changeFreshPolish(row, () => ({ method: "update", body: wishlistInsteadUpdate() }));
-          setWishlisted((current) => new Set(current).add(row.id));
-          toast.success("Added to wishlist", { description: `${row.brand} ${row.name} is on your wishlist.` });
+          const change = await changeWithUndo(row, () => ({ method: "update", body: wishlistInsteadUpdate() }));
+          setWishlisted((current) => new Map(current).set(row.id, true));
+          showStatusToast({ ...change, source: "quick-action" });
         } catch (error) {
           if (error instanceof PolishChangedError) {
             const { title, description } = notWrittenMessage(error);

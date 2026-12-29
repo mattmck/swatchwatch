@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ARCHIVE_REASONS, ARCHIVE_REASON_LABELS, isPolishUnchanged, type ArchiveReason, type Polish } from "swatchwatch-shared";
+import { ARCHIVE_REASONS, ARCHIVE_REASON_LABELS, isPolishUnchanged, type ArchiveReason, type Polish, type PolishStatus } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { changeFreshPolish, notUndoneMessage, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
 import { archiveReasonUpdate, bottlesText, undoArchiveUpdate } from "@/lib/inventory-status";
@@ -16,13 +16,8 @@ const ARCHIVED_TOAST_MS = 10_000;
 interface ArchivedToastOptions {
   /** The polish as it was archived. */
   polish: Polish;
-  /** Why it was archived, as the API recorded it: `used_up` out of the collection, `decluttered` out of Destash. */
-  reason?: ArchiveReason;
-  /**
-   * Called with the polish the API returned after a reason change or an undo. `onPolishChanged` tells the
-   * page on screen as well, which may be another one by then.
-   */
-  onUpdated?: (polish: Polish) => void;
+  /** Where it was before: the API recorded `used_up` for one out of the collection, `decluttered` out of Destash. */
+  from?: PolishStatus | null;
 }
 
 /**
@@ -30,14 +25,12 @@ interface ArchivedToastOptions {
  * archived by running out (− on the last bottle, or saving 0 bottles in the edit form) or from the
  * menu, or a Destash one from the menu. The API already recorded the reason; picking the other one corrects it.
  * Undo puts back what the API recorded with it, the status and every bottle there were (#1039), and only while
- * nothing but the reason was changed since (#1133).
+ * nothing but the reason was changed since (#1133). The page on screen by then hears of both through
+ * `onPolishChanged`.
  */
-export function showArchivedToast({ polish, reason, onUpdated }: ArchivedToastOptions): void {
+export function showArchivedToast({ polish, from = "owned" }: ArchivedToastOptions): void {
   const label = `${polish.brand} ${polish.name}`;
-  const told = (now: Polish) => {
-    onUpdated?.(now);
-    notifyPolishChanged(now);
-  };
+  const reason: ArchiveReason = from === "destash" ? "decluttered" : "used_up";
   /** The polish as this toast left it: archived, and with the reason that was picked in it. */
   let left = polish;
   /** The reason on its way: an Undo tapped meanwhile is about the polish with it. */
@@ -51,7 +44,7 @@ export function showArchivedToast({ polish, reason, onUpdated }: ArchivedToastOp
       return { method: "update", body: archiveReasonUpdate(next) };
     });
     if (isAsLeft) left = saved;
-    told(saved);
+    notifyPolishChanged(saved);
   }
 
   function saveReason(next: ArchiveReason): Promise<void> {
@@ -64,14 +57,14 @@ export function showArchivedToast({ polish, reason, onUpdated }: ArchivedToastOp
     await saving;
     changeFreshPolish(polish, (now) => ({ method: "update", body: undoArchiveUpdate(now) }), { untouchedSince: left })
       .then((restored) => {
-        told(restored);
+        notifyPolishChanged(restored);
         toast(restored.status === "destash" ? `${label} is marked Destash again` : `${label} is back in your collection`, {
           description: bottlesText(restored),
         });
       })
       .catch((err: unknown) => {
         if (err instanceof PolishChangedError) {
-          told(err.current);
+          notifyPolishChanged(err.current);
           const { title, description } = notUndoneMessage(err, left);
           toast(title, { description });
           return;
@@ -85,7 +78,7 @@ export function showArchivedToast({ polish, reason, onUpdated }: ArchivedToastOp
   }
   showPolishToast(polish.id, () =>
     toast.success("Archived", {
-      description: <ArchiveReasonPicker label={label} recorded={reason ?? "used_up"} onChoose={saveReason} onOutdated={told} />,
+      description: <ArchiveReasonPicker label={label} recorded={reason} onChoose={saveReason} onOutdated={notifyPolishChanged} />,
       duration: ARCHIVED_TOAST_MS,
       action: { label: "Undo", onClick: () => void undo() },
     })
