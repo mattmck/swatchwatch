@@ -124,6 +124,7 @@ Route → file (under `apps/web/`). Behaviour notes for every route: `docs/agent
 | `/rapid-add` | `src/app/rapid-add/page.tsx` |
 | `/w/?token=…` | `src/app/w/page.tsx` (shared wishlist) |
 | `/l/?token=…` | `src/app/l/page.tsx` (shared look) |
+| `/unsubscribe/?token=…` | `src/app/unsubscribe/page.tsx` |
 
 **Route groups:**
 - `(marketing)` — Public pages with glass header + footer (no sidebar)

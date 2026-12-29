@@ -97,7 +97,7 @@ for (const [id, exports] of Object.entries(mocks)) {
 }
 
 const { findOrLinkUser } = require("../dist/lib/auth");
-const startAccount = (externalId) => findOrLinkUser(externalId, undefined, "user", false, "Ada");
+const startAccount = (externalId) => findOrLinkUser(externalId, undefined, "user", false, { displayName: "Ada" });
 
 beforeEach(resetDb);
 

@@ -1,7 +1,16 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { AccountProfile } from "swatchwatch-shared";
-import { checkAccount, markAccountReady, noticeNoAccount, onNoAccount, readAccountReady } from "./account-gate";
+import {
+  checkAccount,
+  emailChoiceIsDue,
+  markAccountReady,
+  markEmailChoiceDue,
+  noticeNoAccount,
+  onNoAccount,
+  readAccountReady,
+  readEmailChoiceDue,
+} from "./account-gate";
 
 const profile = (displayName: string | null): AccountProfile => ({ userId: 7, email: "ada@example.com", displayName });
 const failure = (status: number, code?: string) => Object.assign(new Error("x"), { status, body: { code } });
@@ -18,9 +27,24 @@ function sources(overrides: Partial<Parameters<typeof checkAccount>[0]> = {}) {
       },
       tokenName: undefined,
       readyBefore: false,
+      askEmailNow: true,
       ...overrides,
     },
   };
+}
+
+function memoryStorage() {
+  const values = new Map<string, string>();
+  const storage = {
+    get length() {
+      return values.size;
+    },
+    key: (index: number) => [...values.keys()][index] ?? null,
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
+  };
+  return { storage, values };
 }
 
 const state = async (overrides: Partial<Parameters<typeof checkAccount>[0]>) =>
@@ -41,7 +65,11 @@ describe("checkAccount", () => {
 
   it("asks when the sign-in has no real name, even for a returning account", async () => {
     for (const tokenName of [undefined, "", "unknown", "ada@example.com"]) {
-      assert.equal(await state({ tokenName, readyBefore: true }), "needs-name", String(tokenName));
+      assert.deepEqual(
+        await checkAccount(sources({ tokenName, readyBefore: true }).args),
+        { state: "needs-setup", name: "", email: null, profile: profile(null) },
+        String(tokenName),
+      );
     }
   });
 
@@ -71,7 +99,7 @@ describe("checkAccount", () => {
     };
     for (const readyBefore of [false, true]) {
       const { args, saved } = sources({ load, tokenName: "Ada", readyBefore });
-      assert.deepEqual(await checkAccount(args), { state: "no-account", deleted: readyBefore });
+      assert.deepEqual(await checkAccount(args), { state: "no-account", deleted: readyBefore, emailChoiceFor: null });
       assert.deepEqual(saved, []);
     }
   });
@@ -87,18 +115,105 @@ describe("checkAccount", () => {
   });
 });
 
+describe("the question about email (#1081)", () => {
+  const unasked = (displayName: string | null): AccountProfile => ({ ...profile(displayName), emailPreferences: null });
+
+  it("is asked with the name filled in, and stores nothing by itself", async () => {
+    for (const [stored, tokenName, name] of [
+      ["Ada", "Someone Else", "Ada"],
+      [null, " Ada  Lovelace ", "Ada Lovelace"],
+      [null, "unknown", ""],
+    ] as const) {
+      const { args, saved } = sources({ load: async () => unasked(stored), tokenName });
+      assert.deepEqual(await checkAccount(args), {
+        state: "needs-setup",
+        name,
+        email: "ada@example.com",
+        profile: unasked(stored),
+      });
+      assert.deepEqual(saved, []);
+    }
+  });
+
+  it("does not interrupt someone who is using the app", async () => {
+    const args = { readyBefore: true, askEmailNow: false };
+    const named = sources({ ...args, load: async () => unasked("Ada") });
+    assert.deepEqual(await checkAccount(named.args), { state: "ready", profile: unasked("Ada") });
+    const claimed = sources({ ...args, load: async () => unasked(null), tokenName: "Ada" });
+    assert.equal((await checkAccount(claimed.args)).state, "ready");
+    assert.deepEqual(claimed.saved, ["Ada"]);
+  });
+
+  it("goes with the name when that has to be asked anyway", async () => {
+    const { args } = sources({ readyBefore: true, askEmailNow: false, load: async () => unasked(null) });
+    assert.deepEqual(await checkAccount(args), {
+      state: "needs-setup",
+      name: "",
+      email: "ada@example.com",
+      profile: unasked(null),
+    });
+  });
+
+  it("is not asked once answered, without an address, or while email is off", async () => {
+    const answered = { ...profile("Ada"), emailPreferences: { welcome: false, newsletter: false } };
+    for (const answer of [answered, { ...unasked("Ada"), email: null }, profile("Ada")]) {
+      assert.deepEqual(await checkAccount(sources({ load: async () => answer }).args), { state: "ready", profile: answer });
+      assert.equal(emailChoiceIsDue(answer), false);
+    }
+    assert.equal(emailChoiceIsDue(unasked("Ada")), true);
+  });
+
+  it("never holds up a returning person whose API cannot be reached", async () => {
+    const load = async () => {
+      throw failure(503);
+    };
+    for (const askEmailNow of [false, true]) {
+      assert.equal(await state({ load, readyBefore: true, askEmailNow }), "ready");
+    }
+  });
+
+  it("goes by the address in the refusal when there is no account yet", async () => {
+    const refusal = (emailChoiceFor: unknown) =>
+      Object.assign(new Error("x"), { status: 401, body: { code: "no_account", emailChoiceFor } });
+    for (const [sent, asked] of [["ada@example.com", "ada@example.com"], [undefined, null], ["", null], [7, null]]) {
+      const load = async () => {
+        throw refusal(sent);
+      };
+      assert.deepEqual(await checkAccount(sources({ load }).args), {
+        state: "no-account",
+        deleted: false,
+        emailChoiceFor: asked,
+      });
+    }
+  });
+
+  it("does not take the address from a refused save, only from the refused read", async () => {
+    const save = async () => {
+      throw Object.assign(new Error("x"), { status: 401, body: { code: "no_account", emailChoiceFor: "ada@example.com" } });
+    };
+    assert.deepEqual(await checkAccount(sources({ tokenName: "Ada", save }).args), {
+      state: "no-account",
+      deleted: true,
+      emailChoiceFor: null,
+    });
+  });
+
+  it("is remembered for the next visit per account, without the address", () => {
+    const { storage, values } = memoryStorage();
+    markEmailChoiceDue(storage, "a", true);
+    assert.equal(readEmailChoiceDue(storage, "a"), true);
+    assert.equal(readEmailChoiceDue(storage, "b"), false);
+    assert.deepEqual([...values], [["swatchwatch:email-choice-due:a", "1"]]);
+    markEmailChoiceDue(storage, "a", false);
+    assert.equal(readEmailChoiceDue(storage, "a"), false);
+    assert.equal(readEmailChoiceDue(null, "a"), false);
+    assert.doesNotThrow(() => markEmailChoiceDue(null, "a", true));
+  });
+});
+
 describe("account ready marker", () => {
   it("is per account, and survives blocked storage", () => {
-    const values = new Map<string, string>();
-    const storage = {
-      get length() {
-        return values.size;
-      },
-      key: (index: number) => [...values.keys()][index] ?? null,
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => void values.set(key, value),
-      removeItem: (key: string) => void values.delete(key),
-    };
+    const { storage, values } = memoryStorage();
     markAccountReady(storage, "a", true);
     assert.equal(readAccountReady(storage, "a"), true);
     assert.equal(readAccountReady(storage, "b"), false);

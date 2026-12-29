@@ -1,6 +1,6 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { getAccountProfile, saveDisplayName, startAccount } from "./account-api";
+import { getAccountProfile, saveAccount, saveDisplayName, startAccount } from "./account-api";
 import { onNoAccount } from "./account-gate";
 import { accountProfileStore } from "./account-profile-store";
 import { accountDeleteErrorMessage, ACCOUNT_DELETE_UNCONFIRMED_MESSAGE } from "./account-deletion";
@@ -69,16 +69,21 @@ describe("a sign-in whose account is gone", () => {
     await assert.rejects(deleteAccount(), { status: 401 });
   });
 
-  it("starts an account with the name, by POST", async () => {
+  it("starts an account with everything it was given, in one POST", async () => {
     setAccessToken("token");
     let sent: RequestInit | undefined;
     globalThis.fetch = async (_url, init) => {
       sent = init;
       return Response.json({ userId: 8, email: null, displayName: "Ada" });
     };
-    assert.equal((await startAccount("Ada")).userId, 8);
-    assert.equal(sent?.method, "POST");
-    assert.deepEqual(JSON.parse(String(sent?.body)), { displayName: "Ada" });
+    for (const account of [
+      { displayName: "Ada" },
+      { displayName: "Ada", emailPreferences: { welcome: false, newsletter: false }, emailWordingVersion: "v" },
+    ]) {
+      assert.equal((await startAccount(account)).userId, 8);
+      assert.equal(sent?.method, "POST");
+      assert.deepEqual(JSON.parse(String(sent?.body)), account);
+    }
   });
 });
 
@@ -168,6 +173,19 @@ describe("one user lookup per page load (#879)", () => {
 });
 
 describe("account profile calls", () => {
+  it("save a name, choices about email, or both, in one PATCH", async () => {
+    setAccessToken("token");
+    const sent: unknown[] = [];
+    globalThis.fetch = async (_url, init) => {
+      sent.push([init?.method, JSON.parse(String(init?.body))]);
+      return Response.json({ userId: 7, email: null, displayName: "Ada" });
+    };
+    const update = { displayName: "Ada", emailPreferences: { welcome: true, newsletter: true }, emailChoiceSource: "first_sign_in" } as const;
+    await saveAccount(update);
+    await saveDisplayName("Ada");
+    assert.deepEqual(sent, [["PATCH", update], ["PATCH", { displayName: "Ada" }]]);
+  });
+
   for (const [name, call] of [
     ["loading the profile", getAccountProfile],
     ["saving a name", () => saveDisplayName("Ada")],

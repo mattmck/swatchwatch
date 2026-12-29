@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { clearNameDraft, readNameDraft, writeNameDraft } from "./name-draft";
+import { clearNameDraft, readNameDraft, readWantsEmailDraft, writeNameDraft, writeWantsEmailDraft } from "./name-draft";
 
 function memoryStorage(): Storage {
   const items = new Map<string, string>();
@@ -27,6 +27,24 @@ describe("the name being typed on the first-run screen", () => {
     writeNameDraft(storage, "account-a", "Ada");
     writeNameDraft(storage, "account-a", "");
     assert.equal(readNameDraft(storage, "account-a"), "");
+  });
+
+  it("keeps an unticked box about email with it, cleared together", () => {
+    const storage = memoryStorage();
+    assert.equal(readWantsEmailDraft(storage, "account-a"), true);
+    writeWantsEmailDraft(storage, "account-a", false);
+    writeNameDraft(storage, "account-a", "Ada");
+    writeNameDraft(storage, "account-a", "");
+    assert.equal(readWantsEmailDraft(storage, "account-a"), false);
+    assert.equal(readWantsEmailDraft(storage, "account-b"), true);
+    writeNameDraft(storage, "account-a", "Ada");
+    writeWantsEmailDraft(storage, "account-a", true);
+    assert.equal(readWantsEmailDraft(storage, "account-a"), true);
+    assert.equal(readNameDraft(storage, "account-a"), "Ada");
+    writeWantsEmailDraft(storage, "account-a", false);
+    clearNameDraft(storage);
+    assert.equal(readWantsEmailDraft(storage, "account-a"), true);
+    assert.equal(readWantsEmailDraft(null, "account-a"), true);
   });
 
   it("does nothing when storage is blocked or holds something else", () => {

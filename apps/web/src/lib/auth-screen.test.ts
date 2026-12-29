@@ -41,7 +41,7 @@ describe("isSignInStartFailure", () => {
 
 describe("isPublicPage", () => {
   it("knows the folders of src/app that need no account; anything else waits for sign-in", () => {
-    for (const folder of ["(marketing)", "w", "l"]) assert.equal(isPublicPage(folder), true, folder);
+    for (const folder of ["(marketing)", "w", "l", "unsubscribe"]) assert.equal(isPublicPage(folder), true, folder);
     for (const folder of ["(app)", "(admin)", "rapid-add", "/_not-found", "", null]) assert.equal(isPublicPage(folder), false, String(folder));
   });
 });

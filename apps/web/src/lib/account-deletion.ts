@@ -1,5 +1,5 @@
 import { gettingStartedStorageKey } from "swatchwatch-shared";
-import { ACCOUNT_READY_KEY } from "./account-gate";
+import { ACCOUNT_READY_KEY, EMAIL_CHOICE_DUE_KEY } from "./account-gate";
 import { clearApiCache, clearCache } from "./api-cache";
 import { readDeviceAccount } from "./device-account";
 import { pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
@@ -34,6 +34,7 @@ const ACCOUNT_DATA_KEYS = [
   skinToneStorageKey(null),
   gettingStartedStorageKey(null),
   ACCOUNT_READY_KEY,
+  EMAIL_CHOICE_DUE_KEY,
 ];
 
 export function isAccountDataKey(key: string): boolean {

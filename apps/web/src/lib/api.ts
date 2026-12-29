@@ -191,7 +191,7 @@ async function handleResponse<T>(response: Response): Promise<T> {
  */
 const ACCOUNT_TIMEOUT_MS = 30_000;
 
-/** `GET` / `POST` / `PATCH /api/account`. Use `getAccountProfile`, or `startAccount` and `saveDisplayName` (`account-api.ts`). */
+/** `GET` / `POST` / `PATCH /api/account`. Use `getAccountProfile`, or `startAccount` and `saveAccount` (`account-api.ts`). */
 export async function accountRequest(init: { method?: "POST" | "PATCH"; body?: string }): Promise<AccountProfile> {
   const signal = AbortSignal.timeout(ACCOUNT_TIMEOUT_MS);
   const headers = await getAuthHeadersWithin(signal);
@@ -1710,6 +1710,23 @@ export async function getPublicWishlist(token: string): Promise<PublicWishlistRe
     referrerPolicy: "no-referrer",
   });
   return handleResponse<PublicWishlistResponse>(response);
+}
+
+// ── Email ───────────────────────────────────────────────────────────────────
+
+/**
+ * Turns optional email off for the person an email's unsubscribe link was made for (#1081). Anonymous,
+ * with the token in a header as for share links. Throws `ApiError` (404 for an unknown token).
+ */
+export async function unsubscribeFromEmail(token: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/email/unsubscribe`, {
+    method: "POST",
+    headers: { Authorization: `Share ${encodeURIComponent(token)}` },
+    cache: "no-store",
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+  });
+  await handleResponse<{ unsubscribed: true }>(response);
 }
 
 // ── Shareable looks ─────────────────────────────────────────────────────────

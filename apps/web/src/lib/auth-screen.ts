@@ -30,8 +30,8 @@ export function guardScreen({
   return hasAccount ? "sign-in-again" : "sign-in";
 }
 
-/** Folders of `src/app` whose pages anyone may read: landing, privacy and terms, a shared wishlist, a shared look. */
-const PUBLIC_FOLDERS: ReadonlySet<string> = new Set(["(marketing)", "w", "l"]);
+/** Folders of `src/app` whose pages anyone may read: landing, privacy and terms, a shared wishlist, a shared look, unsubscribe. */
+const PUBLIC_FOLDERS: ReadonlySet<string> = new Set(["(marketing)", "w", "l", "unsubscribe"]);
 
 /**
  * True for a page that needs no account, so it is shown without waiting for sign-in to start.

@@ -128,7 +128,7 @@ function authenticate(payload) {
 /** `POST /api/account`: what a sign-in without an account needs to get one. */
 function start(payload) {
   jwtPayload = payload;
-  return createAccount(request, context, "Ada");
+  return createAccount(request, context, { displayName: "Ada" });
 }
 
 beforeEach(() => {

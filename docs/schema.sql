@@ -659,6 +659,36 @@ CREATE TABLE user_external_identities (
 CREATE INDEX idx_user_external_identities_user_id
   ON user_external_identities(user_id);
 
+-- Optional site email (#1081; migration 20261228230000000_site-email). One row per account that
+-- answered (or that the owner answered for), and one row per email to send or sent.
+CREATE TABLE user_email_preference (
+  user_id BIGINT PRIMARY KEY REFERENCES app_user(user_id) ON DELETE CASCADE,
+  welcome_opt_in BOOLEAN NOT NULL,
+  newsletter_opt_in BOOLEAN NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('first_sign_in', 'account_page', 'unsubscribe', 'owner_set')),
+  wording_version TEXT,
+  unsubscribe_token TEXT NOT NULL UNIQUE DEFAULT replace(gen_random_uuid()::text, '-', ''),
+  decided_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE email_message (
+  email_message_id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'cancelled', 'failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  first_unclear_at TIMESTAMPTZ,
+  next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  provider_id TEXT,
+  error_code TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  finished_at TIMESTAMPTZ
+);
+
+CREATE UNIQUE INDEX email_message_one_welcome ON email_message (user_id) WHERE kind = 'welcome';
+CREATE INDEX email_message_due ON email_message (next_attempt_at) WHERE status = 'pending';
+
 -- System-wide settings. `ingestion` holds the global ingestion switches. Keys `runtime:<ENV_NAME>`
 -- are runtime setting overrides (lib/runtime-settings.ts, admin Settings tab): the value is a JSON
 -- string that replaces that Function App setting on every running instance.
