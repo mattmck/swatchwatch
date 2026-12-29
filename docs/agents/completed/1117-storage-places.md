@@ -18,6 +18,8 @@ Someone with hundreds of bottles in bins can say where each one lives, and see i
 - **A place goes in with the insert** in inventory mode, so its undo still removes exactly what it added. Undo of a save that took a polish out of the archive puts back the place it had there.
 - **The last choice of a place wins.** A move needs no condition; an Undo does, and leaves alone what was moved again.
 - **A place that is deleted during a run does not cost a bottle:** the save is sent again without one, under the same name, and the page says so.
+- **Nothing ticked is lost without a word.** While selecting, a whole card is the box, so a tap beside it opens nothing. Back, Escape or another tab end the mode with an Undo, and a selection is still there after another page or a reload.
+- **The numbers of a place** are of everything there, so a list of only owned or only Destash polishes says how many more are on the other one.
 - **The phone's bottom bar:** the select bar sticks above it, and toasts go to the top meanwhile, because at the end of a list they lay over the bar.
 
 ## For the owner

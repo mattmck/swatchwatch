@@ -319,6 +319,68 @@ hostTest("at most 100 places, and 250 polishes at once", async () => {
   assert.equal((await api("/storage-places/assign", { user: "bea", method: "PUT", body: { shadeIds: ids.slice(0, 1) } })).status, 400);
 });
 
+hostTest("a merged account above the limit can take a delete back, and nobody grows past the limit with it", async () => {
+  const seed = async (count) => {
+    await clear("bea");
+    await db.query(`INSERT INTO storage_place (user_id, name, position) SELECT $1, 'Bin ' || n, n - 1 FROM generate_series(1, $2::int) n`, [
+      users.bea,
+      count,
+    ]);
+    return (await places("bea")).places;
+  };
+  const send = (body) => api("/storage-places", { user: "bea", method: "POST", body });
+  const before = await seed(130);
+  const [polish] = await hold(1, { user: "bea" });
+  assert.equal((await assign([polish], before[7].id, "bea")).json.moved, 1);
+  const { deleted } = (await api(`/storage-places/${before[7].id}`, { user: "bea", method: "DELETE" })).json;
+  const back = await send({ name: deleted.name, undoDelete: deleted.undo });
+  assert.equal(back.status, 201, back.text);
+  assert.deepEqual(back.json.places.map((place) => place.name), before.map((place) => place.name), "where it was");
+  assert.equal((await read(polish, "bea")).storagePlace.name, "Bin 8");
+  assert.equal((await send({ name: "One more" })).json.code, "too_many_places", "a new place has no more room than before");
+
+  // The most that two full accounts can bring.
+  await seed(199);
+  const undoDelete = { position: 0, shadeIds: [] };
+  const both = await Promise.all([1, 2].map((n) => send({ name: `Made up ${n}`, undoDelete })));
+  assert.deepEqual(both.map((answer) => answer.status).sort(), [201, 409]);
+  assert.equal((await places("bea")).places.length, 200);
+});
+
+hostTest("a place deleted while a save is under way answers as a place that is gone", async () => {
+  await clear();
+  const other = new Client(pgConfig());
+  await other.connect();
+  /** The place's row is deleted, and the commit waits until the save has asked for it. */
+  const during = async (place, run) => {
+    await other.query("BEGIN");
+    await other.query(`DELETE FROM storage_place WHERE storage_place_id = $1`, [place.id]);
+    const answer = run();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await other.query("COMMIT");
+    return answer;
+  };
+  const gone = (answer) => assert.deepEqual([answer.status, answer.json?.code], [404, "place_not_found"], answer.text);
+  try {
+    const [held] = await hold(1);
+    const two = await create("Two");
+    gone(await during(two, () => put(held, { storagePlaceId: two.id })));
+    const three = await create("Three");
+    const added = await newShade("Raced");
+    gone(await during(three, () => api("/polishes", { method: "POST", body: { shadeId: added, storagePlaceId: three.id } })));
+    assert.equal((await read(added)).status, null, "nothing is saved, so the app can save it again without a place");
+    const four = await create("Four");
+    const polish = await scanned("Raced scan");
+    const captureId = await scan(polish);
+    gone(await during(four, () => api(`/capture/${captureId}/finalize`, { method: "POST", body: { storagePlaceId: four.id } })));
+    const second = await api(`/capture/${captureId}/finalize`, { method: "POST", body: {} });
+    assert.equal(second.json.status, "matched", second.text);
+    assert.deepEqual([(await read(polish.shadeId)).quantity, await rowPlace(polish.shadeId)], [1, null]);
+  } finally {
+    await other.end();
+  }
+});
+
 hostTest("where a polish lives through its statuses", async () => {
   await clear();
   const [bin, box] = [await create("Bin"), await create("Box")];
@@ -350,6 +412,25 @@ hostTest("where a polish lives through its statuses", async () => {
   // On the wishlist and off again: back where it was, place and all.
   assert.equal((await put(id, { status: "wishlist" })).json.storagePlace, null);
   assert.equal((await api(`/polishes/${id}`, { method: "DELETE", body: { offWishlist: true } })).json.polish.storagePlace.id, bin.id);
+
+  // "I own it" on the wishlist, taken back, and the heart off: the same bin still, whatever the polish was in between.
+  for (const put2nd of [{}, { storagePlaceId: box.id }]) {
+    await put(id, { status: "wishlist" });
+    await put(id, { status: "owned", ...put2nd });
+    await put(id, { status: "wishlist", undoAdd: true });
+    const back = await api(`/polishes/${id}`, { method: "DELETE", body: { offWishlist: true } });
+    assert.equal(back.json.polish.storagePlace?.id, bin.id, back.text);
+  }
+  // The bin deleted meanwhile: no place. Deleted and brought back, which is another id: that one.
+  await put(id, { status: "wishlist" });
+  const { deleted } = (await api(`/storage-places/${bin.id}`, { method: "DELETE" })).json;
+  const again2 = (await api("/storage-places", { method: "POST", body: { name: "Bin", undoDelete: deleted.undo } })).json.place;
+  assert.equal((await api(`/polishes/${id}`, { method: "DELETE", body: { offWishlist: true } })).json.polish.storagePlace.id, again2.id);
+  bin.id = again2.id;
+  const [other] = await hold(1, { storagePlaceId: (await create("Short-lived")).id });
+  await put(other, { status: "wishlist" });
+  await api(`/storage-places/${(await places()).places.find((place) => place.name === "Short-lived").id}`, { method: "DELETE" });
+  assert.equal((await api(`/polishes/${other}`, { method: "DELETE", body: { offWishlist: true } })).json.polish.storagePlace, null);
 
   // Bought again: a new bottle, which nobody has put anywhere.
   await put(id, { status: "archived" });

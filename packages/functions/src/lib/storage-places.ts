@@ -25,6 +25,22 @@ import {
   type StoragePlacesResponse,
 } from "swatchwatch-shared";
 
+/**
+ * The most places a user can have after taking a delete back: what two full accounts bring when an admin merges
+ * them (`mergePlaces`). A merged account can so undo a delete above the cap, and since a request can only say
+ * that it is an Undo, this is also as far as anybody gets with made-up ones.
+ */
+const STORAGE_PLACES_UNDO_MAX = 2 * STORAGE_PLACES_MAX;
+
+/** The foreign key of `user_inventory_item.storage_place_id`. */
+const PLACE_FOREIGN_KEY = "fk_user_inventory_storage_place";
+
+/** Postgres refused a write because its place was deleted between the lookup and the foreign key's own. */
+export const isPlaceDeletedMeanwhile = (error: unknown): boolean => {
+  const { code, constraint } = (error ?? {}) as { code?: string; constraint?: string };
+  return code === "23503" && constraint === PLACE_FOREIGN_KEY;
+};
+
 type Client = {
   query<R extends QueryResultRow = any>(text: string, values?: unknown[]): Promise<QueryResult<R>>;
 };
@@ -139,7 +155,7 @@ export async function createPlace(
     `SELECT storage_place_id::text AS id, position FROM storage_place WHERE user_id = $1 ORDER BY position, lower(name), storage_place_id`,
     [userId]
   );
-  if (rows.length >= STORAGE_PLACES_MAX) throw new StoragePlaceError("too_many_places");
+  if (rows.length >= (undoDelete ? STORAGE_PLACES_UNDO_MAX : STORAGE_PLACES_MAX)) throw new StoragePlaceError("too_many_places");
   const created = await client.query<{ id: string }>(
     `INSERT INTO storage_place (user_id, name, position) VALUES ($1, $2, $3) RETURNING storage_place_id::text AS id`,
     [userId, name, rows.length === 0 ? 0 : rows[rows.length - 1].position + 1]
@@ -296,7 +312,10 @@ export async function movePolishes(
 
 /**
  * The place a save names, checked before the save writes anything: 404 for one that is not the caller's.
- * The write itself still looks it up (`OWN_PLACE_SQL`). Not locked: the row comes first.
+ * The write itself still looks it up (`OWN_PLACE_SQL`). Not locked, because the row comes first, so it can be
+ * deleted before the write: that leaves the polish without a place, as if it had been deleted just after, or, when
+ * the delete is not committed yet, fails on the foreign key with nothing saved (`isPlaceDeletedMeanwhile`), which
+ * is answered as a place that is gone.
  */
 export async function assertOwnPlace(client: Client, userId: number, placeId: number | null | undefined): Promise<void> {
   if (placeId === null || placeId === undefined) return;

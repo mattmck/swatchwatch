@@ -140,4 +140,40 @@ test.describe("inventory mode", () => {
       api.sent.filter((c) => c.path.endsWith("/auto-add") || c.method === "PUT").map((c) => c.body?.storagePlaceId);
     await expect.poll(placed).toEqual(["31", "32", "31"]);
   });
+
+  test("a bottle is put where the run was when its photo was taken, also when the check answers later", async ({ page }) => {
+    await installFakeCamera(page);
+    const api = await mockInventoryApi(page, { bottles: [{ shade: "1" }, { shade: "2" }] });
+    await mockPlaces(page, { inventoryMode: true });
+    let checks = 0;
+    let answer = () => {};
+    let held = new Promise<void>((resolve) => (answer = resolve));
+    let fails = false;
+    await page.route("**/api/capture/*/check", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      checks += 1;
+      await held;
+      return fails ? route.fulfill({ status: 500, json: { error: "x" } }) : route.fallback();
+    });
+    await page.goto("/rapid-add/");
+    await page.getByRole("switch", { name: "Inventory mode" }).click();
+    await choose(page, "Bin 3");
+    // The last bottle of Bin 3, and on to the next bin while it is being looked up.
+    await showBottle(page, 1);
+    await expect.poll(() => checks).toBe(1);
+    await choose(page, "Bin 4");
+    answer();
+    await expect(page.getByRole("status").filter({ hasText: nameOf("1") })).toBeVisible();
+    await expect.poll(() => api.sent.filter((c) => c.path.endsWith("/auto-add")).map((c) => c.body?.storagePlaceId)).toEqual(["31"]);
+
+    // The same for one whose lookup fails, which then waits.
+    held = new Promise<void>((resolve) => (answer = resolve));
+    fails = true;
+    await showBottle(page, 2);
+    await expect.poll(() => checks).toBe(2);
+    await choose(page, "Bin 3");
+    answer();
+    await page.getByRole("button", { name: "Review 1 waiting" }).first().click();
+    await expect(page.getByText("Goes in: Bin 4")).toBeVisible();
+  });
 });

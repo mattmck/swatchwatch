@@ -38,6 +38,9 @@ export function togglePageSelected(selection: Selection, pageIds: readonly strin
   return { ...selection, ids: [...new Set([...selection.ids, ...pageIds])].slice(0, selection.max) };
 }
 
+/** Said when the mode ended with something ticked, beside the Undo. */
+export const selectionClearedText = (count: number) => (count === 1 ? "1 polish was ticked." : `${count} polishes were ticked.`);
+
 /** "8 selected", and that it is as many as one go takes. */
 export function selectionText(selection: Selection): string {
   const count = selection.ids.length;

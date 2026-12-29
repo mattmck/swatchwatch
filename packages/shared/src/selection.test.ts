@@ -5,6 +5,7 @@ import {
   isSelected,
   isSelectionFull,
   pageSelectionState,
+  selectionClearedText,
   selectionText,
   togglePageSelected,
   toggleSelected,
@@ -46,5 +47,6 @@ describe("select mode", () => {
 
   it("says how many", () => {
     assert.equal(selectionText(pick(10, "1", "2")), "2 selected");
+    assert.deepEqual([1, 40].map(selectionClearedText), ["1 polish was ticked.", "40 polishes were ticked."]);
   });
 });

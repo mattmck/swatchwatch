@@ -62,7 +62,7 @@ async function autoAddTwice(captureId: string, shadeId: string, to: StoragePlace
  * sight as soon as the user is known again.
  */
 export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf: ScanShelf, actions: VerdictActions) {
-  const { captureMode, bottleSequence, sessionRef, framesRef, runRef, frameLimit, setFrameLimit, setCameraFlash } = scan;
+  const { captureMode, bottleSequence, sessionRef, scanPlaceRef, framesRef, runRef, frameLimit, setFrameLimit, setCameraFlash } = scan;
   const { shelf, shelfRef, shelfKey, dispatchShelf, setShelfError } = scanShelf;
   const features = useUserFeatures();
   const available = features.inventoryMode && captureMode.ready && bottleSequence && shelfKey !== null && shelfKey !== shelfStorageKey(null);
@@ -153,6 +153,9 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
     frames: framesRef.current.length,
   });
 
+  /** Where this bottle came from. A scan brought back after a reload has no photo of its own: where the run is. */
+  const scannedAt = () => (scanPlaceRef.current === undefined ? runPlace.get() : scanPlaceRef.current);
+
   function hold(entry: ShelfEntry, facts: ReturnType<typeof scanFacts>) {
     const again = waitingTwin(shelfRef.current.entries, entry);
     dispatchShelf({ type: "run_result", entry });
@@ -205,7 +208,7 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
                 reason,
                 readSoFar: check.readSoFar,
                 brandConflict: check.brandConflict,
-                place: runPlace.get(),
+                place: scannedAt(),
               });
               setNextBottle(true);
               actions.leaveBottle(barcode);
@@ -216,7 +219,7 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
               const { captureId, barcode } = sessionRef.current;
               if (!captureId) return;
               const facts = scanFacts();
-              const entry = checkFailedEntry({ captureId, run: currentRun(), now: Date.now(), readSoFar: scan.readSoFar, place: runPlace.get() });
+              const entry = checkFailedEntry({ captureId, run: currentRun(), now: Date.now(), readSoFar: scan.readSoFar, place: scannedAt() });
               setNextBottle(true);
               actions.leaveBottle(barcode);
               hold(entry, facts);

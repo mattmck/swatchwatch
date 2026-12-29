@@ -6,6 +6,7 @@ import { reportScanEnded } from "../lib/capture-failure";
 import { takeBackReviewSave } from "../lib/capture-review-save";
 import { CaptureSessionNotFoundError, CaptureSessionStateError, isValidUuid } from "../lib/capture-session";
 import { transaction } from "../lib/db";
+import { retryDeadlocks } from "../lib/deadlocks";
 import { internalServerError } from "../lib/errors";
 import { withCors } from "../lib/http";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
@@ -80,7 +81,9 @@ const takeBack = onCapture("capture.takeBack", async (captureId, request, userId
   if (typeof saveId !== "string" || !isValidUuid(saveId)) {
     return { status: 400, jsonBody: { error: "saveId must be a valid UUID" } };
   }
-  const { response, shadeId } = await transaction((client) => takeBackReviewSave(client, { userId, captureId, saveId }));
+  const { response, shadeId } = await retryDeadlocks(() =>
+    transaction((client) => takeBackReviewSave(client, { userId, captureId, saveId }))
+  );
   if (shadeId !== null) await invalidatePolishCachesForUser(userId, [shadeId]);
   return { status: 200, jsonBody: response };
 });

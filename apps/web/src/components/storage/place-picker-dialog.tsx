@@ -66,6 +66,10 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
   const [picking, setPicking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  /** Of the name form: the rows wait for it too. */
+  const [creating, setCreating] = useState(false);
+  const busy = picking !== null || creating;
+
   async function pick(place: StoragePlaceRef | null) {
     if (picking !== null) return;
     setPicking(place?.id ?? "");
@@ -134,7 +138,7 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
                 type="button"
                 className={ROW_CLASS}
                 aria-current={current?.id === place.id || undefined}
-                disabled={picking !== null}
+                disabled={busy}
                 onClick={() => void pick(place)}
               >
                 <Package className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -149,7 +153,7 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
               type="button"
               className={ROW_CLASS}
               aria-current={current === null || undefined}
-              disabled={picking !== null}
+              disabled={busy}
               onClick={() => void pick(null)}
             >
               <PackageX className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -170,6 +174,10 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
             initial={suggestPlaceName(places)}
             submitLabel="Add and use it"
             onSubmit={create}
+            onSaving={(saving) => {
+              setCreating(saving);
+              onSaving(saving);
+            }}
             onCancel={places.length > 0 ? () => setNaming(false) : undefined}
           />
         </div>
@@ -178,7 +186,7 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
           {full ? (
             <p className="text-sm text-muted-foreground">You have {places.length} places, as many as there can be.</p>
           ) : (
-            <Button type="button" variant="outline" disabled={picking !== null} onClick={() => setNaming(true)}>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setNaming(true)}>
               <Plus aria-hidden="true" /> New place
             </Button>
           )}

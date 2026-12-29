@@ -177,3 +177,36 @@ export function placeDeletedMessage(deleted: { name: string; count: number }): {
       : {}),
   };
 }
+
+/** The polishes of a place that a list leaves out, and the list they are on. */
+export interface PlacedElsewhere {
+  status: PolishStatus;
+  count: number;
+}
+
+/**
+ * A place counts what the user has there, owned and on the Destash list. A list of only one of the two shows fewer,
+ * and has to say where the others are. `there`: how many live in the place (or have none); `listed`: how many of
+ * them the list has, with no other filter on. No statuses: every polish.
+ */
+export function placedElsewhere(statuses: readonly PolishStatus[], there: number, listed: number): PlacedElsewhere | null {
+  const missing = statuses.length === 0 ? [] : PLACED_STATUSES.filter((status) => !statuses.includes(status));
+  const count = there - listed;
+  return missing.length === 1 && count > 0 ? { status: missing[0], count } : null;
+}
+
+const ON_LIST = (status: PolishStatus) => (status === "destash" ? "on your Destash list" : "in My Collection");
+
+/** Beside the number of a list that has some of them: "3 more are on your Destash list". */
+export const moreElsewhereText = ({ status, count }: PlacedElsewhere) =>
+  `${count.toLocaleString("en-US")} more ${count === 1 ? "is" : "are"} ${ON_LIST(status)}`;
+
+/** In place of a list that has none of them. `place`: its name, or null for the polishes without one. */
+export function allElsewhereMessage(place: string | null, elsewhere: PlacedElsewhere): { title: string; description: string } {
+  const listed = elsewhere.status === "destash" ? "owned" : "Destash";
+  const others = `${polishCount(elsewhere.count)} ${ON_LIST(elsewhere.status)}`;
+  const one = elsewhere.count === 1;
+  return place === null
+    ? { title: `Every ${listed} polish has a place`, description: `${others} ${one ? "has" : "have"} none.` }
+    : { title: `No ${listed} polish lives in ${place}`, description: `${others} ${one ? "does" : "do"}.` };
+}

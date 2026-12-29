@@ -7,6 +7,7 @@ import type { PoolClient } from "pg";
 import { isPolishStatus, type PolishDetailKind, type PolishExpectation, type PolishStatus } from "swatchwatch-shared";
 import { ARCHIVE_EVENT_TYPES, InventoryValidationError, WISHLISTED_EVENT_TYPE } from "./inventory";
 import { POLISH_MAX_QUANTITY } from "./polish-request";
+import { OWN_PLACE_SQL } from "./storage-places";
 
 type Client = Pick<PoolClient, "query">;
 
@@ -131,7 +132,9 @@ WHERE ui.user_id = $1
 
 /** $1 inventory_item_id. Where the polish was when it last went on the wishlist (`recordWishlisted`), in this row. */
 const SELECT_WISHLISTED_FROM_SQL = `SELECT ie.event_payload->>'previousStatus' AS status,
-       (ie.event_payload->>'previousQuantity')::int AS quantity
+       (ie.event_payload->>'previousQuantity')::int AS quantity,
+       ie.event_payload ? 'previousPlaceId' AS "knowsPlace",
+       ie.event_payload->>'previousPlaceId' AS "placeId"
 FROM inventory_event ie
 JOIN user_inventory_item ui ON ui.inventory_item_id = ie.inventory_item_id
 WHERE ie.inventory_item_id = $1::bigint
@@ -140,7 +143,10 @@ WHERE ie.inventory_item_id = $1::bigint
 ORDER BY ie.created_at DESC, ie.inventory_event_id DESC
 LIMIT 1`;
 
-/** Remember where a polish was when it goes on the wishlist, so that taking it off puts it back there. */
+/**
+ * Remember where a polish was when it goes on the wishlist, so that taking it off puts it back there, in its bin
+ * too (#1117): the row keeps its place on the wishlist, but "I own it" and its Undo in between can change that.
+ */
 export async function recordWishlisted(
   client: Client,
   inventoryItemId: string,
@@ -149,7 +155,8 @@ export async function recordWishlisted(
   await client.query(
     `INSERT INTO inventory_event (inventory_item_id, user_id, shade_id, event_type, event_payload)
      SELECT ui.inventory_item_id, ui.user_id, ui.shade_id, '${WISHLISTED_EVENT_TYPE}',
-            jsonb_build_object('previousStatus', $2::text, 'previousQuantity', $3::int)
+            jsonb_build_object('previousStatus', $2::text, 'previousQuantity', $3::int,
+                               'previousPlaceId', ui.storage_place_id::text)
      FROM user_inventory_item ui
      WHERE ui.inventory_item_id = $1::bigint`,
     [inventoryItemId, previous.status, previous.quantity]
@@ -189,7 +196,10 @@ export async function planRemoval(
   const from =
     row.status === "wishlist"
       ? (
-          await client.query<{ status: string | null; quantity: number | null }>(SELECT_WISHLISTED_FROM_SQL, [row.inventoryItemId])
+          await client.query<{ status: string | null; quantity: number | null; knowsPlace: boolean; placeId: string | null }>(
+            SELECT_WISHLISTED_FROM_SQL,
+            [row.inventoryItemId]
+          )
         ).rows[0]
       : undefined;
   const known = isPolishStatus(from?.status) && from.status !== "wishlist";
@@ -204,11 +214,23 @@ export async function planRemoval(
     if (row.details.length > 0 && !confirmed) throw new PolishHasDetailsError(row.details);
     return "delete";
   }
+  // The bin it was in. When that one is gone, the row's own, which a delete emptied, and its Undo filled again
+  // with the new id. An event from before places leaves the row's as it is.
   await client.query(
     `UPDATE user_inventory_item
-     SET status = $3, quantity = COALESCE($4::int, quantity), updated_at = now()
+     SET status = $3, quantity = COALESCE($4::int, quantity),
+         storage_place_id = CASE WHEN $5::boolean AND $6::bigint IS NULL THEN NULL
+                                 ELSE COALESCE(${OWN_PLACE_SQL("$2", "$6")}, storage_place_id) END,
+         updated_at = now()
      WHERE inventory_item_id = $1::bigint AND user_id = $2`,
-    [row.inventoryItemId, userId, known ? from.status : "archived", known ? from.quantity : null]
+    [
+      row.inventoryItemId,
+      userId,
+      known ? from.status : "archived",
+      known ? from.quantity : null,
+      known && from.knowsPlace,
+      known ? from.placeId : null,
+    ]
   );
   await client.query(`DELETE FROM inventory_event WHERE inventory_item_id = $1::bigint AND event_type = '${WISHLISTED_EVENT_TYPE}'`, [
     row.inventoryItemId,

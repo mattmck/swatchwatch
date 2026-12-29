@@ -1,10 +1,11 @@
 import type { HttpResponseInit } from "@azure/functions";
 import type { StoragePlaceErrorResponse } from "swatchwatch-shared";
 import { parseIdText } from "./polish-request";
-import { StoragePlaceError } from "./storage-places";
+import { isPlaceDeletedMeanwhile, StoragePlaceError } from "./storage-places";
 
 /** The answer to a request that names a place that is not the caller's, or a name they have already; else null. */
-export function storagePlaceAnswer(error: unknown): HttpResponseInit | null {
+export function storagePlaceAnswer(thrown: unknown): HttpResponseInit | null {
+  const error = isPlaceDeletedMeanwhile(thrown) ? new StoragePlaceError("place_not_found") : thrown;
   if (!(error instanceof StoragePlaceError)) return null;
   const body: StoragePlaceErrorResponse = {
     error: error.message,

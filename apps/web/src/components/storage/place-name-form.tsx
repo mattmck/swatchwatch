@@ -16,12 +16,15 @@ export function PlaceNameForm({
   savingLabel = "Saving…",
   onSubmit,
   onCancel,
+  onSaving,
 }: {
   initial?: string;
   submitLabel: string;
   savingLabel?: string;
   onSubmit: (name: string) => Promise<void>;
   onCancel?: () => void;
+  /** For what it is in, which must not close meanwhile: nobody would hear that it failed. */
+  onSaving?: (saving: boolean) => void;
 }) {
   const id = useId();
   const [value, setValue] = useState(initial);
@@ -39,10 +42,13 @@ export function PlaceNameForm({
       return;
     }
     setSaving(true);
+    onSaving?.(true);
     setError(null);
     try {
       await onSubmit(parsed.name);
+      onSaving?.(false);
     } catch (failure) {
+      onSaving?.(false);
       setError(loadErrorMessage(failure, "That could not be saved. Try again."));
       setSaving(false);
     }

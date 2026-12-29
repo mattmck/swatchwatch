@@ -53,6 +53,13 @@ export default function PlacesPage() {
   const { confirm, dialog: confirmDialog } = useConfirm();
   /** "new", or the place that gets another name. */
   const [naming, setNaming] = useState<"new" | StoragePlace | null>(null);
+  // The dialog stays until the name is saved or the reason is said.
+  const [savingName, setSavingName] = useState(false);
+  const closeNaming = () => {
+    if (savingName) return false;
+    setNaming(null);
+    return true;
+  };
   const [said, setSaid] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
   /** The order that still has to be sent, while an earlier one is on its way: two at once could land in turn. */
@@ -266,7 +273,7 @@ export default function PlacesPage() {
         </>
       )}
 
-      <Dialog open={naming !== null} onOpenChange={(open) => !open && setNaming(null)}>
+      <Dialog open={naming !== null} onOpenChange={(open) => !open && void closeNaming()} onBack={closeNaming}>
         <DialogContent className="sm:max-w-sm" aria-describedby={undefined}>
           <DialogHeader className="text-left">
             <DialogTitle className="pr-8">{naming === "new" || naming === null ? "New place" : `Rename ${naming.name}`}</DialogTitle>
@@ -276,6 +283,7 @@ export default function PlacesPage() {
               initial={naming === "new" ? suggestPlaceName(places) : naming.name}
               submitLabel={naming === "new" ? "Add place" : "Save"}
               onSubmit={(name) => (naming === "new" ? create(name) : rename(naming, name))}
+              onSaving={setSavingName}
               onCancel={() => setNaming(null)}
             />
           )}

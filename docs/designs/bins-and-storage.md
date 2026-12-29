@@ -262,6 +262,9 @@ Where it differs from the text above:
 - **A merge takes the other row's place only when it was shown.** Today's rule for a new column would have
   brought back the old bin of an archived row.
 - **The cap of 100 is for making places.** Two merged accounts can have more, and keep them.
+- **An Undo of a delete may pass that cap,** up to 200, or a merged account could not take a delete back.
+- **Select mode** can also be left with Escape and the phone's Back. Ticked polishes are not asked about: they are
+  given back by an Undo, and by coming back to the list.
 - **A bottle that waits in inventory mode goes where the run was when it was scanned,** not where it is when the
   question is answered, which can be a bin later.
 - **"Put it in Bin 3" is also on the review pass,** where inventory mode asks about a polish she owns.

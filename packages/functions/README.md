@@ -263,7 +263,7 @@ Requires **Azure Functions Core Tools v4 (>= 4.16)** installed globally: `brew t
 | `GET` | `/api/polishes/{id}/dupes` | `getPolishDupes` | `dupes.ts` | ✅ Live |
 | `POST` | `/api/polishes/dupes` | `batchPolishDupes` | `dupes.ts` | ✅ Live |
 | `GET` | `/api/storage-places` | `list` | `storage-places.ts`, `lib/storage-places.ts` | ✅ Live (#1117; `StoragePlacesResponse`: the caller's places in their order, each with how many `owned` / `destash` polishes live there, and `withoutPlace`) |
-| `POST` | `/api/storage-places` | `create` | `storage-places.ts` | ✅ Live (`{ name }`; 201 with the place and all of them; 409 `place_name_taken` with the `place` that has the name, 409 `too_many_places` at 100. `undoDelete`, as a delete's answer gave it, puts the place back where it was with the polishes that still have none) |
+| `POST` | `/api/storage-places` | `create` | `storage-places.ts` | ✅ Live (`{ name }`; 201 with the place and all of them; 409 `place_name_taken` with the `place` that has the name, 409 `too_many_places` at 100. `undoDelete`, as a delete's answer gave it, puts the place back where it was with the polishes that still have none, for a merged account also above 100, up to 200) |
 | `PATCH` | `/api/storage-places/{id}` | `rename` | `storage-places.ts` | ✅ Live (`{ name }`; 409 `place_name_taken` with the `place` that has it; 404 `place_not_found` for any id that is not the caller's, here and below) |
 | `DELETE` | `/api/storage-places/{id}` | `remove` | `storage-places.ts` | ✅ Live (the polishes stay, without a place; `deleted` says how many, and what `undoDelete` takes) |
 | `PUT` | `/api/storage-places/order` | `order` | `storage-places.ts` | ✅ Live (`{ ids }` in the new order, all or nothing; a place left out follows as it was) |

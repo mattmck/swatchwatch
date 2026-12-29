@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   STORAGE_PLACE_NAME_MAX_LENGTH,
+  allElsewhereMessage,
   canHavePlace,
   completeOrder,
   deletePlaceQuestion,
   findPlaceByName,
   livesInText,
+  moreElsewhereText,
   moveInOrder,
   moveUndoneMessage,
   movedMessage,
@@ -14,6 +16,7 @@ import {
   parseStoragePlaceName,
   placeDeletedMessage,
   placeOfPolish,
+  placedElsewhere,
   suggestPlaceName,
 } from "./storage-places";
 import { POLISH_CSV_COLUMNS } from "./types/collection-export";
@@ -146,5 +149,29 @@ describe("the export's Place column", () => {
   it("is the last one, and the importer leaves it alone", () => {
     assert.equal(POLISH_CSV_COLUMNS.at(-1)?.key, "place");
     assert.equal(matchImportHeader("Place"), null);
+  });
+});
+
+describe("a place's polishes that a list leaves out", () => {
+  it("are the ones of the other status, and only while the list has a status", () => {
+    assert.deepEqual(placedElsewhere(["owned"], 12, 9), { status: "destash", count: 3 });
+    assert.deepEqual(placedElsewhere(["destash", "archived"], 12, 0), { status: "owned", count: 12 });
+    assert.equal(placedElsewhere(["owned"], 9, 9), null);
+    assert.equal(placedElsewhere(["owned"], 8, 9), null, "the two numbers can be from different moments");
+    assert.equal(placedElsewhere([], 12, 9), null);
+    assert.equal(placedElsewhere(["owned", "destash"], 12, 9), null);
+  });
+
+  it("are named with their list", () => {
+    assert.equal(moreElsewhereText({ status: "destash", count: 3 }), "3 more are on your Destash list");
+    assert.equal(moreElsewhereText({ status: "owned", count: 1 }), "1 more is in My Collection");
+    assert.deepEqual(allElsewhereMessage("Bin 1", { status: "owned", count: 9 }), {
+      title: "No Destash polish lives in Bin 1",
+      description: "9 polishes in My Collection do.",
+    });
+    assert.deepEqual(allElsewhereMessage(null, { status: "destash", count: 1 }), {
+      title: "Every owned polish has a place",
+      description: "1 polish on your Destash list has none.",
+    });
   });
 });

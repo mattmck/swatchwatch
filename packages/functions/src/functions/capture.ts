@@ -2468,7 +2468,8 @@ async function finalizeCapture(
       };
       return { status: 200, jsonBody: response };
     }
-    // Before the match is looked for. A place deleted from here on just leaves the bottle without one.
+    // Before the match is looked for. One deleted while it is leaves the bottle without a place, or, deleted in the
+    // very moment of the save, answers 404 like this check, with nothing saved (`isPlaceDeletedMeanwhile`).
     await assertOwnPlace({ query }, userId, placeId);
     const finalizeStartedAt = new Date().toISOString();
     const finalizeRunId = randomUUID();

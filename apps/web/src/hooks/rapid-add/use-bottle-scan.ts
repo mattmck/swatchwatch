@@ -19,6 +19,7 @@ import {
   type CaptureFrameType,
   type FinishName,
   type StickyHints,
+  type StoragePlaceRef,
 } from "swatchwatch-shared";
 import { dismissCapture, listAllPolishes, startCapture } from "@/lib/api";
 import { trackEvent } from "@/lib/telemetry";
@@ -201,6 +202,11 @@ export function useBottleScan() {
    * for as soon as a photo is taken, and the server plans each answer from the photos before it.
    */
   const uploadChainRef = useRef<Promise<void>>(Promise.resolve());
+  /**
+   * Where the run was when this bottle was last photographed or its barcode read (#1117); undefined before that.
+   * Its result can come after the user has gone on to the next bin.
+   */
+  const scanPlaceRef = useRef<StoragePlaceRef | null | undefined>(undefined);
   /** Bumped when a scan is abandoned, so a slow request of the old scan never lands on the next one. */
   const scanRef = useRef(0);
   /** Changes when the user leaves a bottle: a photo the camera is still reading stays behind (#854). */
@@ -290,6 +296,7 @@ export function useBottleScan() {
   /** The current scan is abandoned: a fresh session, photos and prompts for the next bottle. */
   function resetScan() {
     scanRef.current += 1;
+    scanPlaceRef.current = undefined;
     shelfSavedRef.current.clear();
     sessionPromiseRef.current = null;
     // The next scan's photos do not wait behind a request of this one.
@@ -381,6 +388,7 @@ export function useBottleScan() {
     sessionRef,
     sessionPromiseRef,
     scanRef,
+    scanPlaceRef,
     scanDispatch,
     ensureSession,
     resetScan,

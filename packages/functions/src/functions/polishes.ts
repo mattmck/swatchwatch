@@ -1983,7 +1983,7 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
 
     // #270: the item and its private nail photo (image_asset rows) are deleted in one transaction;
     // the photo blobs are deleted only after it commits, so a failure leaves both untouched.
-    const { deletedId, kept, nailPhotoBlobUrls } = await transaction(async (client) => {
+    const { deletedId, kept, nailPhotoBlobUrls } = await retryDeadlocks(() => transaction(async (client) => {
       // Lock the caller's row first: a concurrent nail-photo PUT locks it too, so it cannot attach
       // a new photo between the detach and the delete.
       await client.query(
@@ -2006,7 +2006,7 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
         [shadeId, userId]
       );
       return { deletedId: result.rows[0]?.id ?? null, kept: false, nailPhotoBlobUrls: blobUrls };
-    });
+    }));
 
     await deleteNailPhotoBlobs(nailPhotoBlobUrls, context);
 

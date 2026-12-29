@@ -1,6 +1,7 @@
 "use client";
 
 import { Archive, Droplets, Heart, Package, SearchX } from "lucide-react";
+import { allElsewhereMessage, type PlacedElsewhere } from "swatchwatch-shared";
 import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import { AddPolishMenu } from "@/components/add-polish-menu";
 import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
@@ -20,7 +21,8 @@ export function PolishesEmptyState({
   onClearFilters,
   onSearchCatalog,
   place,
-  onDestash,
+  elsewhere,
+  onShowBoth,
 }: {
   kind: PolishesEmptyStateKind;
   /** Switch to every polish (All) and focus the search box. */
@@ -30,8 +32,9 @@ export function PolishesEmptyState({
   onSearchCatalog?: () => void;
   /** With kind `place`: its name, or null for the polishes that live nowhere. */
   place?: string | null;
-  /** With kind `place`: there are polishes there, all on the Destash list, which this list leaves out. */
-  onDestash?: () => void;
+  /** With kind `place`: the polishes there that are on the list this one is not (`placedElsewhere`). */
+  elsewhere?: PlacedElsewhere | null;
+  onShowBoth?: () => void;
 }) {
   // Only the empty collection is an onboarding step (the user owns nothing there).
   const browse = () => {
@@ -80,15 +83,9 @@ export function PolishesEmptyState({
         />
       );
     case "place":
-      if (onDestash) {
+      if (elsewhere && place !== undefined) {
         return (
-          <EmptyState
-            icon={Package}
-            title={place ? `Only Destash polishes live in ${place}` : "Only Destash polishes have no place"}
-            description="My Collection leaves those out."
-            actionLabel="Show them too"
-            onAction={onDestash}
-          />
+          <EmptyState icon={Package} {...allElsewhereMessage(place, elsewhere)} actionLabel="Show them too" onAction={onShowBoth} />
         );
       }
       return place === null ? (

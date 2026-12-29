@@ -92,10 +92,11 @@ Inventory status model (#261). Every `user_inventory_item` row has one status; "
 | `parseStoragePlaceName`, `isSamePlaceName`, `findPlaceByName`, `suggestPlaceName` | A name as it is stored, whether two are the same place, and "Bin 4" after "Bin 3" |
 | `moveInOrder`, `completeOrder`, `parsePlaceFilter`, `NO_PLACE` | The order of the places and the `place=` filter |
 | `livesInText`, `movedMessage`, `moveUndoneMessage`, `deletePlaceQuestion`, `placeDeletedMessage`, `polishCount` | What both apps say |
+| `placedElsewhere(statuses, there, listed)`, `moreElsewhereText`, `allElsewhereMessage` | How many polishes of a place a list of only owned or only Destash polishes leaves out, and the words for it |
 
 ### `selection.ts` (select mode on a list, #1117)
 
-`Selection` with `emptySelection(max)`, `toggleSelected`, `togglePageSelected`, `pageSelectionState`, `isSelected`, `isSelectionFull` and `selectionText`. Pure, and it knows nothing about what is done with the ticked rows.
+`Selection` with `emptySelection(max)`, `toggleSelected`, `togglePageSelected`, `pageSelectionState`, `isSelected`, `isSelectionFull`, `selectionText` and `selectionClearedText`. Pure, and it knows nothing about what is done with the ticked rows.
 
 ### `types/manicure.ts`
 

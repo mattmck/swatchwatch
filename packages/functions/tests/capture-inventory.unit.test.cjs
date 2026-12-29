@@ -188,6 +188,8 @@ function inventoryQuery(sql, params) {
   }
 
   if (/^\s*INSERT/i.test(text)) {
+    // What Postgres says when the place goes between its lookup and the foreign key's.
+    if (state.brokenKey) throw Object.assign(new Error("violates foreign key constraint"), { code: "23503", constraint: state.brokenKey });
     const values = insertedRow(text, params);
     const candidate = {
       id: state.nextId++,
@@ -467,6 +469,29 @@ describe("capture finalize — barcode (SKU) match inventory write", () => {
     });
     assertMatched(await finalize());
     assert.deepEqual(rowsOf(CALLER), [{ userId: CALLER, skuId: SKU_ID, shadeId: SHADE_ID, quantity: 2 }]);
+  });
+});
+
+describe("capture finalize — a place deleted meanwhile (#1117)", () => {
+  beforeEach(() => {
+    process.env.AUTH_DEV_BYPASS = "true";
+  });
+  afterEach(() => {
+    delete process.env.AUTH_DEV_BYPASS;
+  });
+
+  it("answers as for a place that is gone, with nothing saved", async () => {
+    resetState();
+    state.brokenKey = "fk_user_inventory_storage_place";
+    const answer = await finalize();
+    assert.deepEqual([answer.status, answer.jsonBody.code], [404, "place_not_found"], JSON.stringify(answer.jsonBody));
+    assert.deepEqual(rowsOf(CALLER), []);
+  });
+
+  it("keeps any other broken reference an error of ours", async () => {
+    resetState();
+    state.brokenKey = "user_inventory_item_shade_id_fkey";
+    assert.equal((await finalize()).status, 500);
   });
 });
 
