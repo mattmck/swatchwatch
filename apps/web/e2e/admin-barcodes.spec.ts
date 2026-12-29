@@ -249,6 +249,7 @@ test("sharing switched off is said, and a part that fails to load can be tried a
     },
   });
   await expect(page.getByText("Switched off. A code that one person")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Settings tab" })).toHaveAttribute("href", /^\/admin\/?\?tab=settings$/);
   await expect(page.getByRole("heading", { name: "Codes for two polishes" })).toHaveCount(0);
   await expect(page.getByRole("alert").filter({ hasText: "The list could not be loaded. Try again." })).toBeVisible();
   failing = false;

@@ -43,6 +43,7 @@ const SETTING_KEYS = [
   "CATALOG_REFRESH_ENABLED",
   "CAPTURE_FRAMES_PER_HOUR",
   "HEX_DETECTION_CONCURRENCY",
+  "BARCODE_PROMOTION_MIN_USERS",
 ];
 const envBefore = {};
 for (const key of [...SETTING_KEYS, "AUTH_DEV_BYPASS", "WEBSITE_INSTANCE_ID", "WEBSITE_HOSTNAME"]) {
@@ -59,8 +60,10 @@ const {
   normalizeRuntimeSettingValue,
   refreshRuntimeSettings,
   resetRuntimeSettingsRefreshForTests,
+  runtimeIntegerSetting,
 } = require("../dist/lib/runtime-settings");
 const { FEATURE_FLAGS, isFeatureEnabled } = require("../dist/lib/feature-flags");
+const { promotionMinUsers } = require("../dist/lib/barcodes-admin");
 require("../dist/functions/settings-admin");
 
 after(() => {
@@ -280,6 +283,94 @@ function txRecorder(stored) {
   return statements;
 }
 const audits = (statements) => statements.filter((s) => /INSERT INTO admin_audit_event/.test(s.sql));
+
+describe("BARCODE_PROMOTION_MIN_USERS (#1159)", () => {
+  const KEY = "BARCODE_PROMOTION_MIN_USERS";
+  const setting = findRuntimeSetting(KEY);
+
+  it("is off by default and takes 0 or a whole number from 2 to 1000", () => {
+    assert.equal(setting.defaultValue, "0");
+    assert.equal(promotionMinUsers({}), null);
+    for (const raw of ["0", 0, "2", 3, " 1000 "]) {
+      assert.deepEqual(normalizeRuntimeSettingValue(setting, raw), { value: String(raw).trim() });
+    }
+    for (const raw of ["1", 1, "-1", "2.5", "1001", "", "three", "true", true, null, "4006381333931"]) {
+      assert.deepEqual(normalizeRuntimeSettingValue(setting, raw), { error: `${KEY} must be 0 (off) or a whole number from 2 to 1000` }, JSON.stringify(raw));
+    }
+  });
+
+  it("uses the override, else the deployed value, else 0, without a restart", async () => {
+    queryMock = async () => overrideRows({ [KEY]: "3" });
+    await refreshRuntimeSettings({ force: true });
+    assert.equal(promotionMinUsers(), 3);
+
+    queryMock = async () => overrideRows({ [KEY]: "0" });
+    await refreshRuntimeSettings({ force: true });
+    assert.equal(promotionMinUsers(), null);
+
+    queryMock = async () => ({ rows: [] });
+    await refreshRuntimeSettings({ force: true });
+    assert.equal(promotionMinUsers(), null);
+
+    assert.equal(promotionMinUsers({ [KEY]: "5" }), 5, "the deployed value applies when nothing overrides it");
+    assert.equal(runtimeIntegerSetting(KEY, { [KEY]: "1" }), 0, "a deployed value that is not valid is off");
+  });
+
+  it("reads a stored override that is not valid as off, even where the deploy switched it on", () => {
+    for (const stored of ["1", "lots", "-3", "2.5", 5000, true, null, { users: 3 }]) {
+      const env = { [KEY]: "3" };
+      applyRuntimeOverrides(new Map([[KEY, stored]]), env);
+      assert.equal(env[KEY], "0", JSON.stringify(stored));
+      assert.equal(promotionMinUsers(env), null, JSON.stringify(stored));
+    }
+  });
+
+  it("is listed with its range, and an override that is not valid is shown as 0", async () => {
+    queryMock = authedQuery(async () => overrideRows({ [KEY]: "lots" }));
+    const { label, description, ...listed } = (await call("settings-admin-list")).jsonBody.settings.find((entry) => entry.key === KEY);
+    assert.match(label, /people needed/);
+    assert.match(description, /admin still approves each code by hand/);
+    assert.deepEqual(listed, {
+      key: KEY,
+      group: "features",
+      type: "integer",
+      min: 0,
+      max: 1000,
+      minWhenOn: 2,
+      defaultValue: "0",
+      deployedValue: null,
+      overrideValue: "0",
+      effectiveValue: "0",
+      quotedByPrivacyPolicy: false,
+      updatedAt: "2026-12-28T10:00:00.000Z",
+      updatedBy: "admin@test.dev",
+    });
+  });
+
+  it("refuses 1 and saves 3 with who changed it", async () => {
+    const statements = txRecorder(undefined);
+    queryMock = authedQuery(async () => ({ rows: [] }));
+    const put = (value) => call("settings-admin-item", { method: "PUT", params: { key: KEY }, body: { value } });
+    assert.equal((await put("1")).status, 400);
+    assert.equal(statements.length, 0);
+
+    assert.equal((await put("3")).status, 200);
+    const [audit] = audits(statements);
+    assert.deepEqual(audit.params.slice(0, 2), [ADMIN, "setting.override"]);
+    assert.deepEqual(JSON.parse(audit.params[2]), { setting: KEY, value: { from: null, to: "3" } });
+  });
+
+  it("records the 0 that a damaged override gave when it is replaced or removed", async () => {
+    queryMock = authedQuery(async () => ({ rows: [] }));
+    const recorded = async (request) => {
+      const statements = txRecorder("lots");
+      assert.equal((await call("settings-admin-item", { params: { key: KEY }, ...request })).status, 200);
+      return audits(statements).map(({ params }) => [params[1], JSON.parse(params[2]).value]);
+    };
+    assert.deepEqual(await recorded({ method: "PUT", body: { value: "3" } }), [["setting.override", { from: "0", to: "3" }]]);
+    assert.deepEqual(await recorded({ method: "DELETE" }), [["setting.reset", { from: "0", to: null }]]);
+  });
+});
 
 describe("settings-admin routes", () => {
   it("registers the methods, with OPTIONS", () => {

@@ -55,7 +55,8 @@ These are not behind a flag. The owner should know them before releasing:
   `SHAREABLE_WISHLIST_ENABLED` and `SHAREABLE_LOOKS_ENABLED` must not read `true` in the `prod`
   environment (they did on 2026-12-26; the owner sets them). `dev`'s header-based share routes
   are removed after the join (owner decision).
-- **Sharing learned barcodes** is off (`BARCODE_PROMOTION_MIN_USERS` unset or 0).
+- **Sharing learned barcodes** is off (`BARCODE_PROMOTION_MIN_USERS` unset or 0, and no override of it
+  on the Settings tab, where an admin can change it since #1159).
 - **The landing page** keeps its line that the Gap Map is not in the beta yet (owner decision).
 - **New migrations** the beta's database will run: the ledger in `docs/dev-future-plan.md`,
   section 8. All are additive except the barcode corrections' Down.
@@ -125,6 +126,7 @@ answers 501); the four designs in `docs/designs/`; any brand source or permissio
 1. Okay this order, or change it.
 2. ~~Whether the data-loss fixes go to `dev` before the join.~~ Answered: yes; done as #1086.
 3. Whether the bottom bar goes to the beta with the join, or the header row stays for now.
-4. Two of the three questions at the top of `docs/dev-future-plan.md`, section 7: the install retry
-   on `dev`, and `BARCODE_PROMOTION_MIN_USERS`. The third, the force flags and the Settings tab, is
-   closed: the force flags were removed in #1157.
+4. One of the three questions at the top of `docs/dev-future-plan.md`, section 7: the install retry
+   on `dev`. The other two are closed. The force flags were removed in #1157.
+   `BARCODE_PROMOTION_MIN_USERS` on the Settings tab: answered yes (2026-12-29) and built in #1159;
+   it starts at 0, and whether to share learned barcodes at all is still open.
