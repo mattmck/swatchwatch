@@ -86,8 +86,12 @@ runs:
           # executed (exit 126, #1100), so what an earlier try or the cache left is removed first.
           for try in 1 2 3; do
             rm -rf "$core_tools_dir"
-            npm i -g --prefix "$core_tools_dir" "azure-functions-core-tools@$CORE_TOOLS_VERSION" --unsafe-perm true \
-              && core_tools_run && return 0
+            if npm i -g --prefix "$core_tools_dir" "azure-functions-core-tools@$CORE_TOOLS_VERSION" --unsafe-perm true; then
+              # What a Node app does not run on is nine tenths of it: 528 MB in the cache with, about 70 without.
+              (cd "$core_tools_dir/lib/node_modules/azure-functions-core-tools/bin" \
+                && rm -rf in-proc6 in-proc8 workers/java workers/powershell workers/python)
+              core_tools_run && return 0
+            fi
             echo "Try $try of 3 failed"; sleep 5
           done
           return 1
@@ -100,9 +104,10 @@ runs:
           cd apps/web || return 1
           if [ "$CHROMIUM_CACHED" = true ]; then
             # dpkg installs the stored packages without asking Ubuntu's mirror, the slowest of the
-            # downloads on a bad day (up to 7 minutes). "complete" is written after the last of them.
+            # downloads on a bad day (up to 7 minutes). Without unsafe-io it waits for the disk after each file.
+            # "complete" is written after the last package was stored.
             if [ -f "$packages_dir/complete" ] \
-              && { ! ls "$packages_dir"/*.deb > /dev/null 2>&1 || sudo dpkg --install "$packages_dir"/*.deb; } \
+              && { ! ls "$packages_dir"/*.deb > /dev/null 2>&1 || sudo dpkg --force-unsafe-io --install "$packages_dir"/*.deb; } \
               && chromium_runs; then
               echo "Chromium from the cache"; return 0
             fi
