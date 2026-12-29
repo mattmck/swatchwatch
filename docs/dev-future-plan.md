@@ -240,6 +240,12 @@ the PR what changes for those callers.
 
 ## 7. For the owner
 
+**Where the track stands (2026-12-29).** The track has met its stop rule: the sixth audit found
+nothing worth another round of lanes, and its small findings are merged (#1153). Nothing is
+running. `dev-future` is at `61278d33` and holds all of `dev` up to `f1db27c1`. What is left is
+in this list, and it is yours: the decisions below, the join (see `docs/dev-future-join-plan.md`),
+and the follow-up issues named in the last pass record. The record is "Pass 6" in section 10.
+
 **Waiting on the owner (written 2026-12-28, evening): three questions, first in this list**
 
 1. **The install retry on `dev`.** The CI split on `dev` (#1098) retries the Azure Functions Core
@@ -1020,3 +1026,70 @@ anything in Azure; the Expo package alignment on a device.
 
 **Started after this record:** the #1149 lane, and audit pass 6 on the merged line.
 
+### Pass 6 (2026-12-29): a fifth audit, two small lanes, and the stop
+
+**The audit.** A fresh-user audit of the merged line at `6a1bc7c4` (the sixth pass, the fifth
+audit). Verdict: not worth another round of lanes. Nothing high: no crash, no data loss, no
+access gap. Four medium findings, all small, and the rest polish; they fitted one lane.
+
+**Merged into `dev-future`.**
+
+- **#1151** (`fe7b4fd4`, closes #1149), the three minor points of the merge's code review:
+  `/unsubscribe` has this line's safe-area padding; the re-measure job locks the shade before
+  its guarded write, in one transaction, so it cannot undo a thermal's check through a race (a
+  test with two connections failed before and passes); the merge record says the exclusion as
+  the code has it.
+- **#1153** (`61278d33`, closes #1152), the audit's items 1 to 8 and 10: a status changed in the
+  edit form shows the usual message with Undo (Undo restores the move only: status, the count
+  from before the save, the place; what else was typed stays; no Undo for a polish that was on
+  no list, or when a lost save leaves it unknown which write moved the polish); Save goes back
+  to the polish page, never to the form; the thermal labeler's saved line sits above the editor;
+  the pile says "is marked Destash"; the inventory summary counts a bottle taken back as taken
+  back; Color Search's − and + name their polish; Enter takes the one place left in the picker;
+  the Expo "Edit details" has the same Undo; the delete-account list is shared and names the
+  places only while that feature is on. `?archived=1` and `lib/just-archived.ts` are gone. The
+  flaky `looks.spec.ts` test now waits for the first message to leave (a test fault, not a
+  product one). No server change and no migration.
+
+**Verified, and how.**
+
+- #1151: the coordinator read the diff; CI green.
+- #1153: CI green on the last head (`e7fbfb42`). Independent code review: no Undo defect; a
+  stale README line and one wording case were sent back and fixed. CodeRabbit: four minor
+  findings; three fixed (one after a second round: no Undo when a lost save is ambiguous), one
+  withdrawn. The coordinator's own run at `2bede154` on its own ports and database:
+  - 375 px: polish page, Edit, status to Destash and the note changed, Save: the polish page
+    with the message; the row read back as Destash, 3 bottles, the new note, Bin 1. Undo: owned,
+    3 bottles, Bin 1, the new note kept. Back went to the list, not the form. No sideways scroll.
+  - 1280 px: the form reloaded before Save: the message and Undo still shown. The note changed
+    through the API, then Undo: refused with its message, the row left as it was.
+  - A pile with one Destash polish: "1 polish in this pile is marked Destash, so it was left
+    out."
+  The last fix round (the README line and the pile wording) was read, not run.
+
+**Not verified.** The thermal labeler line, the Rapid Add summary, the Color Search button names,
+the place picker's Enter and the Expo screens: the lane's tests and CI only. A real phone,
+Safari, Firefox, a screen reader. The Back fix uses the browser's Navigation API; without it Back
+shows the polish page once more before the list. For #1151: a real iPhone, the job on real
+photos, the admin route's write end to end. The audit itself ran in Chromium on a desktop, on 20
+real shades and 604 made up, with no real camera, sign-in or email; its inventory runs tried to
+read photos 14 times and each was refused locally, so nothing was sent or paid.
+
+**Left open, as issues or notes, none of them laned.**
+
+- #1154: Save can go back to a stale polish page when the form's address was typed while on that
+  polish's page (found in the coordinator's run; rare; the save lands).
+- #1155: a `PUT` of status owned with quantity 3 on a wishlist row answered quantity 1 and no
+  place (seen in passing; not looked into).
+- #1126 (Expo CSV import does not say it replaces a count), #1127 (you-own-this by name ignores
+  brand aliases and the finish check).
+- Audit 5, items 10 to 12: import a Place column; search by finish or place; Back in the thermal
+  labeler. Audit 6, item 9: Tab order from Select to the first box at desktop (35 presses), and
+  three copy lines: "Every polish has a place" on an empty collection, "Have 60%, buy 0%", no
+  Account link on `/unsubscribe`. An archive's Undo still says "X is back in your collection",
+  unlike the other Undos.
+
+**The stop.** The task's rule is to stop only when a pass finds nothing worth doing, and to say
+so. This pass is that one: its audit's verdict was "not worth another round", and what it did
+find is merged. The track stops here. Nothing is parked beyond section 7 and the list above. The
+coordinator's two test databases are dropped and its lanes' worktrees removed.
