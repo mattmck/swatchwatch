@@ -75,6 +75,9 @@ export const RUNTIME_SETTINGS: readonly RuntimeSettingDefinition[] = [
   flag("BOTTLE_CAPTURE_ENABLED", "Guided bottle capture", "Rapid Add asks for more photos of a bottle and reads its label to find the polish.", "features", {
     quotedByPrivacyPolicy: true,
   }),
+  flag("EMAIL_ENABLED", "Site email", "People are asked about tips and news, and queued emails are sent. Needs a Resend key. Off: nobody is asked and nothing is sent.", "features", {
+    quotedByPrivacyPolicy: true,
+  }),
   flag("CATALOG_REFRESH_ENABLED", "Nightly catalog refresh", "The nightly timer queues one job for each source that can run.", "features"),
   flag("INGESTION_STRANDED_SWEEP_ENABLED", "Stranded job sweep", "The hourly timer recovers ingestion jobs that stopped making progress. Keep it on wherever the nightly refresh is on.", "features"),
   flag("HEX_DETECTION_BATCH_ENABLED", "Batch color detection", "Ingestion sends pictures to the batch deployment (cheaper, slower) and the poller collects the answers.", "hex-detection", {

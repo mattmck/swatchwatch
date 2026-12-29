@@ -1,10 +1,13 @@
 import { HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import type { PoolClient } from "pg";
 import { query, transaction } from "./db";
 import { trackEvent, trackException } from "./telemetry";
 import { isDevBypassEnabled, reportDevBypassRefusedIfNeeded } from "./runtime-env";
 import { isEmailVerifiedClaim } from "./email-claims";
-import { NO_ACCOUNT_CODE } from "swatchwatch-shared";
+import { saveEmailChoice, type EmailChoice } from "./email/preferences";
+import { isFeatureEnabled } from "./feature-flags";
+import { NO_ACCOUNT_CODE, type NoAccountErrorBody } from "swatchwatch-shared";
 
 export interface AuthResult {
   userId: number;
@@ -84,20 +87,33 @@ async function resolveAuthenticatedUser(
   return handleB2CToken(token, context);
 }
 
+/** What a person gives when they start an account. */
+export interface AccountStart {
+  displayName: string;
+  emailChoice?: EmailChoice | null;
+}
+
 /**
  * Create the account of a sign-in that has none, because the person asked for it. The only place
  * an `app_user` row is created. Safe to repeat and to run in parallel: a sign-in that already has
- * an account gets that one, with its stored name unchanged. Dev bypass only looks its user up.
+ * an account gets that one, with its stored name unchanged and the email choice saved (#1081).
+ * Account and choice are one transaction. Dev bypass creates nothing: it looks its user up and saves
+ * the choice.
  */
 export async function createAccount(
   request: HttpRequest,
   context: InvocationContext,
-  displayName: string
+  start: AccountStart
 ): Promise<AuthResult> {
   const token = bearerToken(request);
-  if (isDevBypassEnabled()) return rejectSuspended(await handleDevBypass(token, context));
+  if (isDevBypassEnabled()) {
+    const auth = rejectSuspended(await handleDevBypass(token, context));
+    const { emailChoice } = start;
+    if (emailChoice) await transaction((client) => saveEmailChoice(client, auth.userId, emailChoice));
+    return auth;
+  }
   reportDevBypassRefusedIfNeeded();
-  return rejectSuspended(await handleB2CToken(token, context, displayName));
+  return rejectSuspended(await handleB2CToken(token, context, start));
 }
 
 async function handleDevBypass(
@@ -311,13 +327,13 @@ async function verifyB2CToken(token: string, context: InvocationContext): Promis
 async function handleB2CToken(
   token: string,
   context: InvocationContext,
-  newAccountName?: string
+  start?: AccountStart
 ): Promise<AuthResult> {
   const { externalId, email, role, emailVerified } = await verifyB2CToken(token, context);
 
   context.log(`Auth B2C: oid=${externalId} role=${role}`);
 
-  const user = await findOrLinkUser(externalId, email, role, emailVerified, newAccountName);
+  const user = await findOrLinkUser(externalId, email, role, emailVerified, start);
   trackEvent("auth.success", { mode: "jwt", role, userId: user.userId });
 
   return { userId: user.userId, externalId, email, role: user.role, suspended: user.suspended };
@@ -447,16 +463,16 @@ async function findUnchangedUser(
 /**
  * The account of a verified sign-in: the one its external id is linked to, or the one with the same
  * proven email, which it is then linked to. Without either it throws `NoAccountError`, unless
- * `newAccountName` is given: then the account is created with that name. Only `createAccount` passes
- * it. Writes only when something changed or the account was last seen over an hour ago
- * (`findUnchangedUser`).
+ * `start` is given: then the account is created with that name. Only `createAccount` passes it.
+ * Writes only when something changed, the account was last seen over an hour ago
+ * (`findUnchangedUser`) or `start` carries an email choice.
  */
 export async function findOrLinkUser(
   externalId: string,
   email?: string,
   role: EntraRole = "user",
   emailVerified = false,
-  newAccountName?: string
+  start?: AccountStart
 ): Promise<ResolvedUser> {
   // An unverified email is attacker-controllable (anyone can claim any address at some
   // identity providers), so it is never trusted: it cannot link accounts, and it is not
@@ -470,12 +486,12 @@ export async function findOrLinkUser(
 
   const user = await (async () => {
     try {
-      const unchanged = await findUnchangedUser(externalId, normalizedEmail, role);
-      return unchanged ?? (await resolveUserWithLinkedIdentities(externalId, normalizedEmail, role, newAccountName));
+      const unchanged = start?.emailChoice ? null : await findUnchangedUser(externalId, normalizedEmail, role);
+      return unchanged ?? (await resolveUserWithLinkedIdentities(externalId, normalizedEmail, role, start));
     } catch (error: any) {
       // Backward-compatible fallback when the new table has not been migrated yet.
       if (error?.code === "42P01") {
-        return resolveUserLegacy(externalId, normalizedEmail, role, newAccountName);
+        return resolveUserLegacy(externalId, normalizedEmail, role, start);
       }
       throw error;
     }
@@ -507,9 +523,22 @@ async function resolveUserWithLinkedIdentities(
   externalId: string,
   email: string | null,
   role: EntraRole,
-  newAccountName?: string
+  start?: AccountStart
 ): Promise<ResolvedUser> {
-  return transaction(async (client) => {
+  let accountCreated = false;
+  const user = await transaction(async (client) => {
+    const found = await findOrCreate(client);
+    if (start?.emailChoice) {
+      // Before the choice is written: a suspended account may change nothing.
+      rejectSuspended(found);
+      await saveStartChoice(client, toAuthUserId(found.userId), start.emailChoice);
+    }
+    return found;
+  });
+  if (accountCreated) trackEvent("account.created");
+  return user;
+
+  async function findOrCreate(client: PoolClient): Promise<ResolvedUser> {
     const linkedIdentity = await client.query<{ userId: number }>(
       `SELECT u.user_id AS "userId"
        FROM user_external_identities uei
@@ -556,7 +585,8 @@ async function resolveUserWithLinkedIdentities(
       }
     }
 
-    if (newAccountName === undefined) throw noAccount();
+    if (!start) throw noAccount(email);
+    const { displayName } = start;
 
     let created = await insertNewUser(email || externalId);
     if (!created) {
@@ -587,7 +617,7 @@ async function resolveUserWithLinkedIdentities(
     }
 
     await upsertExternalIdentity(created.userId, externalId, email);
-    trackEvent("account.created");
+    accountCreated = true;
 
     return {
       userId: created.userId,
@@ -611,7 +641,7 @@ async function resolveUserWithLinkedIdentities(
                VALUES ($1, $2, $3, $4, $5)
                ON CONFLICT (external_id) DO NOTHING
                RETURNING user_id AS "userId", role`,
-              [externalId, email, handle, role, newAccountName]
+              [externalId, email, handle, role, displayName]
             );
           } catch (error: any) {
             if (error?.code === "42703") {
@@ -670,7 +700,7 @@ async function resolveUserWithLinkedIdentities(
       })();
 
       // The account was deleted after the lookup above (the update waited for that commit).
-      if (updated.rows.length === 0) throw noAccount();
+      if (updated.rows.length === 0) throw noAccount(email);
 
       await upsertExternalIdentity(userId, nextExternalId, nextEmail);
 
@@ -697,18 +727,31 @@ async function resolveUserWithLinkedIdentities(
         [userId, linkedExternalId, linkedEmail]
       );
     }
-  });
+  }
+}
+
+/**
+ * Saves the choice made with the start of an account; a failure undoes the start. Rethrown without
+ * its SQLSTATE: `findOrLinkUser` would take a 42P01 from here for a database without linked
+ * identities, and create the account after all.
+ */
+async function saveStartChoice(client: PoolClient, userId: number, choice: EmailChoice): Promise<void> {
+  try {
+    await saveEmailChoice(client, userId, choice);
+  } catch (error) {
+    throw new Error("Saving the email choice of a new start failed", { cause: error });
+  }
 }
 
 async function resolveUserLegacy(
   externalId: string,
   email: string | null,
   role: EntraRole,
-  newAccountName?: string
+  start?: AccountStart
 ): Promise<ResolvedUser> {
-  if (newAccountName === undefined) {
+  if (!start) {
     const known = await query(`SELECT 1 FROM app_user WHERE external_id = $1`, [externalId]);
-    if (known.rows.length === 0) throw noAccount();
+    if (known.rows.length === 0) throw noAccount(email);
   }
   const result = await (async () => {
     try {
@@ -753,16 +796,25 @@ export class AuthError extends Error {
 /** A good sign-in that has no account: never started one, or it was deleted. */
 export class NoAccountError extends AuthError {
   readonly code = NO_ACCOUNT_CODE;
+  /** Private, so that logging or serializing the error cannot show the address. */
+  readonly #provenEmail: string | null;
 
-  constructor() {
+  constructor(provenEmail: string | null = null) {
     super("There is no SwatchWatch account for this sign-in.");
     this.name = "NoAccountError";
+    this.#provenEmail = provenEmail;
+  }
+
+  /** The address the caller's own verified token proves, by the rule for storing one. */
+  provenEmail(): string | null {
+    return this.#provenEmail;
   }
 }
 
-function noAccount(): NoAccountError {
+/** `provenEmail`: the token's address if it may be stored, else null. Only ever sent to that caller. */
+function noAccount(provenEmail: string | null): NoAccountError {
   trackEvent("auth.failure", { reason: "no_account", mode: "jwt" });
-  return new NoAccountError();
+  return new NoAccountError(provenEmail);
 }
 
 /** The account was suspended by an admin (issue #45). The wrappers answer 403, not 401. */
@@ -808,7 +860,10 @@ export function authFailureResponse(
   }
   if (error instanceof NoAccountError) {
     // 401, not 403: a client that does not know the code then ends its session.
-    return { status: 401, jsonBody: { error: error.message, code: error.code } };
+    const body: NoAccountErrorBody = { error: error.message, code: error.code };
+    const emailChoiceFor = isFeatureEnabled("email") ? error.provenEmail() : null;
+    if (emailChoiceFor) body.emailChoiceFor = emailChoiceFor;
+    return { status: 401, jsonBody: body, headers: { "Cache-Control": "private, no-store" } };
   }
   if (error instanceof AuthError) {
     trackEvent("auth.failure", { wrapper, reason: error.message });

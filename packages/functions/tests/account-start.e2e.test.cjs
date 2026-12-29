@@ -9,15 +9,18 @@
  * metadata and keys are a stubbed `fetch`) against the real Postgres: concurrent requests are
  * concurrent transactions. No Functions host is needed.
  *
+ * Email choices made with the start (#1081) are covered here too: one transaction with the account.
+ *
  * Every case skips (not fails) when the database is missing, unless E2E_REQUIRE_HOST=true.
  *
  * Run: node --test tests/account-start.e2e.test.cjs (also part of npm run test:e2e).
  */
-const { test, before, after } = require("node:test");
+const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const Module = require("node:module");
 const path = require("node:path");
+const { inspect } = require("node:util");
 
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
 const RUN_ID = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -45,6 +48,7 @@ process.env.SHAREABLE_LOOKS_ENABLED = "true";
 process.env.IMAGE_PROXY_SIGNING_KEY ??= "e2e-account-start";
 delete process.env.REDIS_URL;
 delete process.env.APPLICATIONINSIGHTS_CONNECTION_STRING;
+delete process.env.EMAIL_ENABLED;
 
 const routes = {};
 const functionsMock = { app: { http: (name, options) => (routes[name] = options), storageQueue() {}, timer() {} } };
@@ -57,7 +61,20 @@ require("../dist/functions/account");
 require("../dist/functions/auth");
 const db = require("../dist/lib/db");
 
-const context = { log() {}, warn() {}, error() {}, invocationId: "e2e" };
+const preferences = require("../dist/lib/email/preferences");
+const { runEmailSender } = require("../dist/lib/email/sender");
+const telemetry = require("../dist/lib/telemetry");
+
+/** Everything the code logged or sent as telemetry in the current test. */
+let written = [];
+const write = (...args) => written.push(inspect(args, { depth: 6, showHidden: true }));
+telemetry.trackEvent = write;
+telemetry.trackException = write;
+const context = { log: write, warn: write, error: write, invocationId: "e2e" };
+beforeEach(() => {
+  written = [];
+  delete process.env.EMAIL_ENABLED;
+});
 const realFetch = globalThis.fetch;
 let jose;
 let key;
@@ -104,15 +121,15 @@ function person(label) {
   const externalId = `${EXTERNAL_ID_PREFIX}-${label}`;
   const email = `${externalId}@example.com`;
   let issued = Math.floor(Date.now() / 1000) - 600;
-  const token = () =>
-    new jose.SignJWT({ oid: externalId, email, preferred_username: email })
+  const token = (claims = {}) =>
+    new jose.SignJWT({ oid: externalId, email, preferred_username: email, ...claims })
       .setProtectedHeader({ alg: "RS256", kid: "k1" })
       .setIssuer(ISSUER)
       .setAudience(CLIENT_ID)
       .setIssuedAt((issued += 60))
       .setExpirationTime("1h")
       .sign(key);
-  return { externalId, token };
+  return { externalId, email, token };
 }
 
 async function call(token, method, body, route = "account") {
@@ -266,4 +283,218 @@ dbTest("every signed-in route gives a sign-in without an account the same answer
   assert.equal(flags.status, 200);
   assert.deepEqual(Object.keys(flags.body.features).sort(), [...USER_FEATURE_NAMES].sort());
   assert.deepEqual(await accountsOf(person("everywhere")), []);
+});
+
+const YES = { welcome: true, newsletter: true };
+const NO = { welcome: false, newsletter: false };
+const startWith = (token, emailPreferences, rest = {}) =>
+  call(token, "POST", { displayName: "Ada", emailPreferences, emailWordingVersion: "v1", ...rest });
+
+async function emailRowsOf(userId) {
+  const choices = await db.query(
+    `SELECT welcome_opt_in AS welcome, newsletter_opt_in AS newsletter, source, wording_version AS wording
+     FROM user_email_preference WHERE user_id = $1`,
+    [userId]
+  );
+  const messages = await db.query(`SELECT kind, status FROM email_message WHERE user_id = $1`, [userId]);
+  return { choices: choices.rows, messages: messages.rows };
+}
+const WELCOME = { kind: "welcome", status: "pending" };
+const accountsCounted = () => written.filter((entry) => entry.includes("'account.created'")).length;
+
+dbTest("the refusal names the caller's own proven address, only while email is on", async () => {
+  const ada = person("ask");
+  assert.equal("emailChoiceFor" in (await call(await ada.token(), "GET")).body, false);
+  process.env.EMAIL_ENABLED = "true";
+  const refused = await call(await ada.token(), "GET");
+  assertRefused(refused);
+  assert.equal(refused.body.emailChoiceFor, ada.email.toLowerCase());
+  const unproven = await call(await ada.token({ idp: "facebook.com" }), "GET");
+  assertRefused(unproven);
+  assert.equal("emailChoiceFor" in unproven.body, false);
+  assert.ok(written.length > 0);
+  assert.doesNotMatch(written.join("\n"), /@example\.com/i, "the address is in no log or telemetry");
+});
+
+dbTest("starting with a yes stores it and queues one welcome; the source is never the client's", async () => {
+  process.env.EMAIL_ENABLED = "true";
+  const ada = person("yes");
+  const started = await startWith(await ada.token(), YES, { emailChoiceSource: "account_page" });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  assert.deepEqual(started.body.emailPreferences, YES);
+  const { userId } = started.body;
+  assert.deepEqual(await emailRowsOf(userId), {
+    choices: [{ ...YES, source: "first_sign_in", wording: "v1" }],
+    messages: [WELCOME],
+  });
+  assert.equal(accountsCounted(), 1);
+  assert.deepEqual((await call(await ada.token(), "GET")).body.emailPreferences, YES);
+
+  // Asking again changes the choice, not the account, and queues nothing more.
+  const again = await startWith(await ada.token(), NO);
+  assert.equal(again.body.userId, userId);
+  assert.deepEqual(again.body.emailPreferences, NO);
+  await startWith(await ada.token(), YES);
+  assert.deepEqual((await emailRowsOf(userId)).messages, [WELCOME]);
+  assert.equal(accountsCounted(), 1, "an account is counted once, however often it is started");
+});
+
+dbTest("a start by a second sign-in with the same proven address saves the choice on that account", async () => {
+  process.env.EMAIL_ENABLED = "true";
+  const ada = person("linked");
+  const { userId } = (await start(await ada.token())).body;
+  const second = await startWith(await ada.token({ oid: `${ada.externalId}-second` }), YES);
+  assert.equal(second.body.userId, userId);
+  assert.deepEqual(second.body.emailPreferences, YES);
+  assert.deepEqual((await emailRowsOf(userId)).messages, [WELCOME]);
+});
+
+dbTest("starting without choices, as the phone does, asks later; email off ignores them", async () => {
+  const off = await startWith(await person("off").token(), { welcome: "bad" });
+  assert.equal(off.status, 200);
+  assert.equal("emailPreferences" in off.body, false);
+  assert.deepEqual(await emailRowsOf(off.body.userId), { choices: [], messages: [] });
+
+  process.env.EMAIL_ENABLED = "true";
+  const phone = await start(await person("phone").token());
+  assert.equal(phone.body.emailPreferences, null);
+  assert.deepEqual(await emailRowsOf(phone.body.userId), { choices: [], messages: [] });
+});
+
+dbTest("a start whose token proves no address keeps the choice and queues no welcome", async () => {
+  process.env.EMAIL_ENABLED = "true";
+  const started = await startWith(await person("unproven").token({ idp: "facebook.com" }), YES);
+  assert.equal(started.body.email, null);
+  const rows = await emailRowsOf(started.body.userId);
+  assert.equal(rows.choices.length, 1);
+  assert.deepEqual(rows.messages, []);
+});
+
+dbTest("unusable choices create nothing", async () => {
+  process.env.EMAIL_ENABLED = "true";
+  const ada = person("invalid");
+  for (const [emailPreferences, rest] of [
+    [{ welcome: "yes", newsletter: true }, {}],
+    [YES, { emailWordingVersion: "x".repeat(33) }],
+  ]) {
+    const response = await startWith(await ada.token(), emailPreferences, rest);
+    assert.equal(response.status, 400);
+    assert.equal(response.body.code, "invalid_email_preferences");
+  }
+  assert.deepEqual(await accountsOf(ada), []);
+});
+
+dbTest("starting several times at once with choices makes one account, one choice and one welcome", async () => {
+  process.env.EMAIL_ENABLED = "true";
+  for (const claims of [{}, { idp: "facebook.com" }]) {
+    const ada = person(`race-choice-${claims.idp ?? "proven"}`);
+    const token = await ada.token(claims);
+    const answers = await Promise.all(Array.from({ length: 6 }, () => startWith(token, YES)));
+    assert.deepEqual([...new Set(answers.map((a) => a.status))], [200], JSON.stringify(answers));
+    const ids = await accountsOf(ada);
+    assert.equal(ids.length, 1);
+    const rows = await emailRowsOf(ids[0]);
+    assert.equal(rows.choices.length, 1);
+    assert.deepEqual(rows.messages, claims.idp ? [] : [WELCOME]);
+  }
+});
+
+dbTest("a choice that cannot be written leaves no account behind", async () => {
+  process.env.EMAIL_ENABLED = "true";
+  const ada = person("rollback");
+  const real = preferences.saveEmailChoice;
+  try {
+    // 42P01 is also what makes sign-in fall back to the statements for an old database.
+    for (const code of [undefined, "42P01", "42703"]) {
+      preferences.saveEmailChoice = async (...args) => {
+        await real(...args);
+        throw Object.assign(new Error("write failed"), { code });
+      };
+      const response = await startWith(await ada.token(), YES);
+      assert.equal(response.status, 503, JSON.stringify(response.body));
+      assert.deepEqual(await accountsOf(ada), [], String(code));
+    }
+    assert.doesNotMatch(written.join("\n"), /account\.created/, "no account is counted");
+    assert.doesNotMatch(written.join("\n"), /@example\.com/i);
+  } finally {
+    preferences.saveEmailChoice = real;
+  }
+  assert.equal((await startWith(await ada.token(), YES)).status, 200);
+});
+
+dbTest("a suspended account is refused before its choice is written", async () => {
+  process.env.EMAIL_ENABLED = "true";
+  const ada = person("suspended");
+  const { userId } = (await startWith(await ada.token(), NO)).body;
+  await db.query(`UPDATE app_user SET suspended_at = now() WHERE user_id = $1`, [userId]);
+  const before = await emailRowsOf(userId);
+  for (const method of ["POST", "PATCH"]) {
+    const response = await call(await ada.token(), method, {
+      displayName: "Ada",
+      emailPreferences: YES,
+      emailChoiceSource: "account_page",
+    });
+    assert.equal(response.status, 403);
+    assert.equal(response.body.code, "account_suspended");
+  }
+  assert.deepEqual(await emailRowsOf(userId), before);
+});
+
+dbTest("PATCH stores a choice on the caller's account only", async () => {
+  process.env.EMAIL_ENABLED = "true";
+  const [ada, bo] = [person("patch-a"), person("patch-b")];
+  const a = (await start(await ada.token())).body.userId;
+  const b = (await start(await bo.token())).body.userId;
+  await db.query(`UPDATE app_user SET display_name = NULL WHERE user_id = $1`, [a]);
+  const response = await call(await ada.token(), "PATCH", {
+    userId: b,
+    emailPreferences: YES,
+    emailChoiceSource: "first_sign_in",
+  });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal(response.body.displayName, null);
+  assert.deepEqual(response.body.emailPreferences, YES);
+  assert.deepEqual((await emailRowsOf(a)).messages, [WELCOME]);
+  assert.deepEqual(await emailRowsOf(b), { choices: [], messages: [] });
+});
+
+dbTest("a no from the Account page while email is off cancels the welcome that was waiting", async () => {
+  process.env.EMAIL_ENABLED = "true";
+  const ada = person("off-page");
+  const { userId } = (await startWith(await ada.token(), YES)).body;
+  assert.deepEqual((await emailRowsOf(userId)).messages, [WELCOME]);
+
+  delete process.env.EMAIL_ENABLED;
+  const response = await call(await ada.token(), "PATCH", {
+    emailPreferences: NO,
+    emailChoiceSource: "account_page",
+    emailWordingVersion: "v2",
+  });
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  assert.equal("emailPreferences" in response.body, false);
+
+  process.env.EMAIL_ENABLED = "true";
+  assert.deepEqual((await call(await ada.token(), "GET")).body.emailPreferences, NO);
+  let sends = 0;
+  const report = await runEmailSender({
+    // The claim, the one statement without parameters, takes any due row: here only this account's.
+    query: (text, params) => {
+      if (params) return db.query(text, params);
+      const claim = text.replace("WHERE status = 'pending'", `WHERE user_id = ${userId} AND status = 'pending'`);
+      assert.notEqual(claim, text);
+      return db.query(claim);
+    },
+    send: async () => {
+      sends += 1;
+      return { outcome: "sent", providerId: null };
+    },
+    now: () => new Date(),
+    config: { from: "", webUrl: "", apiUrl: "", environment: "test", subjectPrefix: "" },
+  });
+  assert.deepEqual(report, { sent: 0, cancelled: 1, failed: 0, waiting: 0, problems: [] });
+  assert.equal(sends, 0);
+  assert.deepEqual(await emailRowsOf(userId), {
+    choices: [{ ...NO, source: "account_page", wording: "v2" }],
+    messages: [{ kind: "welcome", status: "cancelled" }],
+  });
 });

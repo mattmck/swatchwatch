@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "tsx --test \"src/**/*.test.ts\"",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test --project=app --project=gate"
   },
   "dependencies": {
     "@azure/msal-browser": "^5.32.0",

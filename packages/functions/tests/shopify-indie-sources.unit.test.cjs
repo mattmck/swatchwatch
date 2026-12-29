@@ -425,6 +425,8 @@ describe("clause-free brand stores (brand sources plan, Task 10)", () => {
       delete fromMigration.insertedByMigration;
       const seeded = metadataOf(SEED_SQL, name);
       if (ALIASED_LATER.includes(name)) delete seeded.vendorAliases;
+      // Migration 20261228231000000 added this one.
+      if (name === "OliveAndJuneShopify") delete seeded.vendorAliases["O&J"];
       assert.deepEqual(fromMigration, seeded, name);
     }
     assert.match(up, /EXCLUDED\.metadata - 'insertedByMigration'/);

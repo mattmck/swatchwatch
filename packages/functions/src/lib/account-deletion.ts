@@ -201,6 +201,9 @@ export const USER_OWNED_DELETES: ReadonlyArray<{ table: string; sql: string; cou
   // After the rows that point at it (#1117).
   { table: "storage_place", sql: `DELETE FROM storage_place WHERE user_id = $1` },
   { table: "user_submission", sql: `DELETE FROM user_submission WHERE user_id = $1` },
+  // Optional site email (#1081): what was queued or sent, and the yes or no.
+  { table: "email_message", sql: `DELETE FROM email_message WHERE user_id = $1` },
+  { table: "user_email_preference", sql: `DELETE FROM user_email_preference WHERE user_id = $1` },
   { table: "user_external_identities", sql: `DELETE FROM user_external_identities WHERE user_id = $1` },
 ];
 

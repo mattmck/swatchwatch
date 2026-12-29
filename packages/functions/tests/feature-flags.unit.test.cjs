@@ -63,6 +63,12 @@ describe("lib/feature-flags", () => {
     assert.equal(listPublicFeatureFlags({}).bottleCapture, false);
     assert.equal(isFeatureEnabled("bottleCapture", { SHAREABLE_LOOKS_ENABLED: "true" }), false);
   });
+
+  it("email is internal and on only for EMAIL_ENABLED=true", () => {
+    assert.equal(isFeatureEnabled("email", { EMAIL_ENABLED: "true" }), true);
+    assert.equal(isFeatureEnabled("email", { EMAIL_ENABLED: "1" }), false);
+    assert.equal(FEATURE_FLAGS.email.public, false);
+  });
 });
 
 describe("GET /api/config/flags", () => {

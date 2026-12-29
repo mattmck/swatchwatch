@@ -83,13 +83,13 @@ Azure list prices for Central US, 730 hours, with dev's usage of the last 14 day
 The database (B1ms) allows 50 connections, 35 of them for the app. Dev already peaked at 29 on 2026-12-25.
 
 Today the limit is simple: 3 instances x 10 connections = 30. Flex scales differently. All HTTP routes share one group,
-but **each timer and queue function gets its own instances**, and the instance limit applies to each group. We have 8
-such functions (6 timers, the ingestion worker and its poison queue).
+but **each timer and queue function gets its own instances**, and the instance limit applies to each group. We have 9
+such functions (7 timers, the ingestion worker and its poison queue).
 
 | Setting | Most instances at once | Connections |
 |---|---|---|
-| Pool of 10, as today | 1 always-ready + 1 extra HTTP + 8 others = 10 | 100: too many |
-| **Pool of 3** (`PG_POOL_MAX`) | 10 | **30: fits** |
+| Pool of 10, as today | 1 always-ready + 1 extra HTTP + 9 others = 11 | 110: too many |
+| **Pool of 3** (`PG_POOL_MAX`) | 11 | **33: fits** |
 
 So the plan starts with `maximum_instance_count = 1` and `PG_POOL_MAX = 3`.
 
@@ -106,8 +106,8 @@ If a pool of 3 is too slow, the alternative is a bigger database (B2s, about $56
 | What | Why it matters | What to do |
 |---|---|---|
 | New API address | The web app gets it at build time; the phone app has the dev address in `apps/mobile/eas.json` | Rebuild the web app; keep the old app answering until installed phone builds are replaced |
-| Timers and queue | With both apps running, each timer fires twice and both take ingestion jobs | `BACKGROUND_FUNCTIONS_DISABLED=true` on one app leaves all 8 out of it. Azure's own `AzureWebJobs.<name>.Disabled` does nothing on Linux for names with a hyphen, and all of ours have one |
-| Connections during the overlap | The old app alone may use 30 | Before the switch: old app at 2 instances (20) + new app without timers (6) = 26. After it: old app at 1 instance and a pool of 5 (5) + new app (30) = 35. Terraform refuses anything above 35 |
+| Timers and queue | With both apps running, each timer fires twice and both take ingestion jobs | `BACKGROUND_FUNCTIONS_DISABLED=true` on one app leaves all 9 out of it. Azure's own `AzureWebJobs.<name>.Disabled` does nothing on Linux for names with a hyphen, and all of ours have one |
+| Connections during the overlap | The old app alone may use 30 | Before the switch: old app at 2 instances (20) + new app without timers (6) = 26. After it: old app at 1 instance and a pool of 5 (5) + new app (33) = 38. Terraform refuses anything above 35, so **the switch as written here would now be refused** (the `email-sender` timer, #1081, added 3). One way is a pool of 2 for the old app (2 + 33 = 35); the owner decides when Flex is taken up again |
 | Local sign-in bypass | It is refused in Azure by looking for `WEBSITE_INSTANCE_ID` or `WEBSITE_HOSTNAME` | Confirm on dev that a `dev:1` token gets 401 before anything else |
 | CORS | The app relies on the platform CORS block (2026-10-23 outage) | Keep the same `cors` block; check a preflight and a real call |
 | App settings | Flex rejects or ignores `FUNCTIONS_WORKER_RUNTIME`, `FUNCTIONS_EXTENSION_VERSION`, `WEBSITE_RUN_FROM_PACKAGE` | Leave them out |

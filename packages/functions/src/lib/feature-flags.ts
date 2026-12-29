@@ -24,6 +24,8 @@ export const FEATURE_FLAGS = {
   catalogRefresh: { env: "CATALOG_REFRESH_ENABLED", public: false },
   /** Timer that recovers stranded ingestion jobs (#630); internal, never sent to clients. */
   ingestionStrandedSweep: { env: "INGESTION_STRANDED_SWEEP_ENABLED", public: false },
+  /** Site email (#1081): the question, the queueing and the sending; internal, never sent to clients. */
+  email: { env: "EMAIL_ENABLED", public: false },
   /** Leaves every timer and queue consumer out of this app (#885); see `background-functions.ts`. */
   backgroundFunctionsDisabled: { env: "BACKGROUND_FUNCTIONS_DISABLED", public: false },
   /**

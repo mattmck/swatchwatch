@@ -224,6 +224,25 @@ variable "catalog_refresh_enabled" {
   default     = false
 }
 
+variable "email_enabled" {
+  description = "Enable site email (EMAIL_ENABLED, #1081): queueing and sending. Off by default; before turning it on, set resend_api_key, and in prod update the privacy page first."
+  type        = bool
+  default     = false
+}
+
+variable "resend_api_key" {
+  description = "Resend sending-only API key, one per environment (RESEND_API_KEY, #1081). Stored in Key Vault; empty creates no secret."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "email_from" {
+  description = "Sender of site email, address@domain or Name <address@domain> (EMAIL_FROM, #1081)"
+  type        = string
+  default     = "SwatchWatch <hello@swatchwatch.app>"
+}
+
 variable "ingestion_job_queue_name" {
   description = "Azure Storage Queue name for ingestion jobs"
   type        = string

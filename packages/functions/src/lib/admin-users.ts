@@ -477,3 +477,36 @@ export async function loadAdminUserDetail(run: QueryFn, userId: number): Promise
     ),
   };
 }
+
+// Account merge, the two email tables (#1081).
+
+/**
+ * `$1` target, `$2` source user id. A merged account is never sent a kind of email twice: where the
+ * source was sent one, the target's row of that kind goes unless it was sent too. Run before the move.
+ */
+export const DELETE_UNSENT_TARGET_EMAIL_SQL = `
+  DELETE FROM email_message kept
+  WHERE kept.user_id = $1
+    AND kept.status <> 'sent'
+    AND EXISTS (
+      SELECT 1 FROM email_message source
+      WHERE source.user_id = $2 AND source.status = 'sent' AND source.kind = kept.kind
+    )`;
+
+/**
+ * `$1` target, `$2` source user id. Only sent email moves, and only a kind the target has no row
+ * of. Everything left behind is deleted with the source account.
+ */
+export const MOVE_SENT_EMAIL_SQL = `
+  UPDATE email_message source
+  SET user_id = $1
+  WHERE source.user_id = $2
+    AND source.status = 'sent'
+    AND NOT EXISTS (SELECT 1 FROM email_message kept WHERE kept.user_id = $1 AND kept.kind = source.kind)`;
+
+/** `$1` target, `$2` source user id. The target's own answer wins. */
+export const MOVE_EMAIL_PREFERENCE_SQL = `
+  UPDATE user_email_preference
+  SET user_id = $1
+  WHERE user_id = $2
+    AND NOT EXISTS (SELECT 1 FROM user_email_preference kept WHERE kept.user_id = $1)`;

@@ -80,6 +80,15 @@ Every flag below is read through `isFeatureEnabled()` in `src/lib/feature-flags.
 - `SOURCE_IMAGE_MAX_PER_PRODUCT` — max images (primary included) ingestion downloads and stores per product per run (default `8`, clamped 1–50; unset/empty/`0`/invalid = 8, no unlimited value). Keeps the primary, the image AI detection would choose (even past the cap), then vendor order; an already-stored image past the cap is reused; the rest are skipped (`imagesSkippedByCap`; `src/lib/product-image-cap.ts`).
 - `GALLERY_MAX_IMAGES_PER_SHADE` — max `source_gallery` images one product links per ingest, after near-duplicate skipping, in vendor order (unset/empty/`0`/invalid = unlimited, the default). Images past the cap are still stored; the AI detection image is always linked; lowering it unlinks the extras on the next ingest (`src/lib/gallery-dedupe.ts`).
 
+## Functions: site email
+
+- `EMAIL_ENABLED` (#1081, default `false`, internal: never in `GET /api/config/flags`) — can be overridden from the admin Settings tab, so email can be stopped without a deploy, but an instance that cannot load the overrides can miss that "off" once, so for a lasting off set the deployed value to `false` too; only while this is on does the `email-sender` timer send, and `/api/account` return, store and ask for email choices (`emailPreferences`, `emailChoiceFor`) and queue the welcome (while it is off, a `PATCH` still turns a stored choice off). Terraform-managed (`email_enabled`, from the `EMAIL_ENABLED` GitHub variable).
+- `RESEND_API_KEY` — Resend sending-only key, one per environment. A Key Vault reference, created by Terraform (`resend_api_key`, from the `RESEND_API_KEY` GitHub secret); no secret and an empty setting while that is empty.
+- `EMAIL_FROM` — the sender, `address@domain` or `Name <address@domain>`; anything else ends the timer run as failed. Terraform-managed (`email_from`, default `SwatchWatch <hello@swatchwatch.app>`).
+- `PUBLIC_WEB_URL` — web origin that links in emails start with. Terraform sets the environment's web address.
+- `EMAIL_ENVIRONMENT` (default `local`) — `dev` or `prod`, from the Terraform `environment`: subject prefix (none for `prod`) and part of the send-once key.
+- The one-click unsubscribe address is built from `WEBSITE_HOSTNAME`, which Azure sets.
+
 ## Functions: OCR, voice, cache, HTTP, telemetry
 
 - `AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT`, `AZURE_DOCUMENT_INTELLIGENCE_KEY` — label OCR (`src/lib/ocr.ts`); skipped when either is missing.
@@ -122,6 +131,7 @@ Every flag below is read through `isFeatureEnabled()` in `src/lib/feature-flags.
 - `ALERTS_ENABLED` — optional override for `TF_VAR_alerts_enabled` (default `true` for `prod`, `false` otherwise).
 - `TELEMETRY_ALERTS_ENABLED` — `false` removes the daily cap and telemetry stopped alerts where `ALERTS_ENABLED` is off (`TF_VAR_telemetry_alerts_enabled`, default `true` in every environment, #644).
 - `SHAREABLE_WISHLIST_ENABLED`, `SHAREABLE_LOOKS_ENABLED`, `BOTTLE_CAPTURE_ENABLED`, `HEX_DETECTION_BATCH_ENABLED`, `HEX_DETECTION_SNAP_ENABLED`, `CATALOG_REFRESH_ENABLED`, `INGESTION_STRANDED_SWEEP_ENABLED` — feature flags exported to the matching Terraform variables (default `false`).
+- `EMAIL_ENABLED` (variable, default `false`), `RESEND_API_KEY` (**secret**) and `EMAIL_FROM` (variable, default `SwatchWatch <hello@swatchwatch.app>`) — site email (#1081), exported as `TF_VAR_email_enabled`, `TF_VAR_resend_api_key` and `TF_VAR_email_from`. See Functions: site email.
 - `ENABLE_DOCUMENT_INTELLIGENCE` — `true` provisions the Document Intelligence account (`TF_VAR_enable_document_intelligence`, default `false`), which sets the Function App's `AZURE_DOCUMENT_INTELLIGENCE_*` settings and turns on label OCR; without it label frames are stored but never read.
 - `FUNCTION_APP_FLEX_ENABLED` (default `false`), `FUNCTION_APP_FLEX_BACKGROUND_ENABLED` (`false`), `FUNCTION_APP_FLEX_ALWAYS_READY` (`1`), `FUNCTION_APP_FLEX_MAX_INSTANCES` (`1`), `FUNCTION_APP_FLEX_PG_POOL_MAX` (`3`) — the Flex Consumption Function App (#885). Turning it on creates a paid resource; see `docs/flex-consumption-plan-2026-12.md`.
 - `BLOB_STORAGE_MAX_CONNECTIONS` — exported as `TF_VAR_blob_storage_max_connections` (default `16`), set on the Function App by Terraform.
