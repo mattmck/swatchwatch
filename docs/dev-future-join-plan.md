@@ -127,6 +127,7 @@ answers 501); the four designs in `docs/designs/`; any brand source or permissio
 2. ~~Whether the data-loss fixes go to `dev` before the join.~~ Answered: yes; done as #1086.
 3. Whether the bottom bar goes to the beta with the join, or the header row stays for now.
 4. One of the three questions at the top of `docs/dev-future-plan.md`, section 7: the install retry
-   on `dev`. The other two are closed. The force flags were removed in #1157.
+   on `dev`. The other two are closed. The force flags were removed in #1157; whether the
+   Settings tab's "Features" card gets another name is still open.
    `BARCODE_PROMOTION_MIN_USERS` on the Settings tab: answered yes (2026-12-29) and built in #1159;
    it starts at 0, and whether to share learned barcodes at all is still open.
