@@ -240,6 +240,37 @@ the PR what changes for those callers.
 
 ## 7. For the owner
 
+**Waiting on the owner (written 2026-12-28, evening): three questions, first in this list**
+
+1. **The install retry on `dev`.** The CI split on `dev` (#1098) retries the Azure Functions Core
+   Tools install up to three times. The first time a retry was needed (on this line, during
+   #1103) the second try left a `func` that could not run (exit 126). On `dev-future` a try now
+   counts only when `func --version` works; **`dev` still has the old lines.** The fix is a few
+   workflow lines, but it is a PR against `dev`, which needs the owner's word in the coordinator's
+   session.
+2. **Force flags and the Settings tab.** `dev`'s Settings tab (#1093) lists every flag that is an
+   app setting. This line's per-feature overrides (`FEATURE_*_ENABLED`) are left off it, because a
+   feature is switched on the Features tab and a second switch for the same thing would confuse
+   (the test that lists the settings excludes them, with that reason). Okay, or put them on the
+   Settings tab too? Its card is also called "Features", next to the Features tab: a new name for
+   one of them may help.
+3. **`BARCODE_PROMOTION_MIN_USERS` on the Settings tab?** Today it needs a deploy to change.
+
+**Owner decisions since the list below (2026-12-28, later)**
+
+- **Multi-color:** build it, two colors, thermals first; the owner labels the thermals and checks
+  them (#1070, merged as #1083). Then bins and storage places, then the pile.
+- **The data-loss fixes go to `dev` before the join:** "Yes, PR and merge", for that one PR
+  (#1086, merged into `dev` as `9f9f6266`). This answers item 0 below.
+- **The CI split goes to `dev` too:** "Yes, PR and merge", for that one PR (#1098, merged into
+  `dev` as `398ef2ae`).
+- **The rules the web and the Expo app both need move to `packages/shared`** as a lane (#1088).
+  From now on a lane that needs a rule in both apps writes it in `packages/shared` from the start.
+- **Cache the CI downloads:** yes, low priority (#1095).
+- **While labeling thermals** set the `multiColor` flag to "admins", then "everyone": search finds
+  a labeled thermal by its second color even with the flag off. The steps are under "The owner's
+  part" in `docs/agents/completed/1070-multi-color-thermals.md`.
+
 **Owner decisions, 2026-12-28** (answers to the lists below; where a row says otherwise, this wins)
 
 - **Prod is the invited beta: every new feature off there. `dev` may show every new feature.**
@@ -256,7 +287,8 @@ the PR what changes for those callers.
 - **Permission emails:** the owner sends them. The list is in `brand-source-research.md`,
   "Recommendation": groups 1 and 2 first (ILNP, KBShimmer; then Orly, Cracked Polish, Bee's Knees,
   Lights Lacquer, Starrily, Rogue Lacquer, Swamp Gloss, China Glaze, Holo Taco).
-- **CI:** split the browser suite across runners (#1056, running).
+- **CI:** split the browser suite across runners: done on this line (#1059, five runners) and on
+  `dev` (#1098, three).
 - **An iOS build:** the owner tests on a phone on 2026-12-28.
 - Still open: item 0 below (the data-loss fixes and the beta); the bottom bar on the beta path;
   inventory mode, voice and sharing learned barcodes (explained to the owner, no answer needed
@@ -350,7 +382,7 @@ its PR; say so to change one)
 | 37 | Barcodes (#1025): a shared code beats a user's own learned code on a scan (unchanged); adding a code by hand is not possible, because new barcode data is yours | As built |
 | 38 | Voice (#1025): on-device speech, Azure Speech (paid), or parked. `docs/voice-rapid-add-design.md` recommends on-device in the Expo app after a listening test with 50 names, which needs an iOS build | Parked; the route answers 501 |
 | 39 | Designs (#1027): thermals first for multi-color shades; "start from the pile" before places for bins; "New from your brands" with no following and no notifications for the launch radar; ask the eleven brands we already read without a full OK, leave OPI's, essie's and Sally Hansen's own sites alone, apply to Impact | Yours: build or not, send or not |
-| 40 | CI: the API E2E job reached 21 of 25 minutes (about 16 to 19 of it browser tests); the limit is now 40 (#1029). Splitting the browser suite across runners is the lasting fix and changes how many runners a PR uses | Limit raised; split not done |
+| 40 | CI: the API E2E job reached 21 of 25 minutes (about 16 to 19 of it browser tests); the limit is now 40 (#1029). Splitting the browser suite across runners is the lasting fix and changes how many runners a PR uses | Limit raised; split not done **Done 2026-12-28:** five runners on this line (#1059), three on `dev` (#1098); a PR is checked in about 5 to 9 minutes. Caching the downloads is #1095 |
 | 41 | Rapid Add (#1024): Add on the ordinary create card counts one more bottle when the polish turns out to be owned (as inventory mode's review does), and says so with a way to take it back. Before, the count was left alone and the card said the polish was new | Counts one more |
 | 42 | Mani log (#1024): Undo of a first log still leaves the polish "tried" (row 19), and the page explains why; should it become untried again? | Stays tried |
 | 43 | Merge (#1032): typing a polish you own by brand and name adds bottles and keeps its details (`dev`'s rule); adding it by id, or naming it for the wishlist or destash list, leaves it alone and says so; "Add another bottle" adds one; a retry adds nothing unless it carries a scan that saved nothing | As merged |
@@ -397,12 +429,35 @@ its PR; say so to change one)
 | `20261227111026000_manicure-look.sql` | #1021 | `manicure.look_key` and `look_name` (nullable) | Re-stamp if `dev` has later migrations |
 | `20261227140504028_barcode-corrections.sql` | #1025 | Who retired or moved a shared barcode and when; a table of dismissed promotion candidates; `barcode.*` audit actions. Down deletes retired rows | Re-stamp if `dev` has later migrations |
 | `20261228030000000_shade-vendor-hex-user-source.sql` | #1047 | `shade.vendor_hex_source` may be `user`; a backfill marks user-picked colors (row 49). Down clears the mark | Re-stamp if `dev` has later migrations |
+| `20261228230000000_multi-color-feature.sql` | #1083 | The `multiColor` row in `feature_flag`, **disabled** | Sorts after everything `dev` had on 2026-12-28. Keep the flag off for the beta |
+| `20261228230100000_shade-extra-color.sql` | #1083 | `shade_extra_color` (the second color of a thermal, with its role and OKLAB columns), `shade_extra_color_missing`, the "checked" columns | Additive |
+| `20261228230200000_shade-extra-color-checked-first.sql` | #1083 | `shade_extra_color.checked_first_hex`: the first color that was looked at when a pair was called right | Additive |
+| `20261228231500000_audit-actions-union.sql` | #1103 | Sets `admin_audit_event_action_check` to all 22 actions of both lines (`dev`'s `setting.*`, this line's `feature_flag.update` and `barcode.*`). Down deletes this line's audit rows | Must stay after the three migrations that rewrite the list. See the note below |
 
 **Order at the join (seen 2026-12-27).** `dev` has four migrations stamped `20261227002300000` to
 `20261227021700000`. They sort after this line's first (`20261226232106956_feature-flags`) and before
 the rest. A database that already ran `dev`'s will refuse the feature-flags migration as out of
 order unless the run allows it; CI builds a fresh database and will not show this. Re-stamping means
 new files, never an edit of a committed one, and the merge lane must settle it before any deploy.
+
+**Order after the second merge of `dev` (#1103, 2026-12-28).** `dev` gained migrations stamped
+`20261228210000000` to `20261228220400000` (new sources, a blocked mark, the runtime settings).
+What that means:
+
+- **The first nine files in this table now sort before migrations `dev` has run.** At the join
+  each needs a new stamp (a new file with the same content; the old one removed in the same PR,
+  since the join is the first time they reach `dev`'s databases).
+- **Two of them rewrite the audit-action list** (`feature-flags`, `barcode-corrections`) without
+  `dev`'s `setting.*`. On a database where the Settings tab was used they fail. Their re-stamped
+  copies need `setting.override` and `setting.reset` added (tried on a scratch database by the
+  merge lane).
+- **A `dev-future` developer's existing database:** one from before #1083 with no admin changes
+  recorded migrates in order. One that ran #1083's migrations stops before changing anything,
+  because `dev`'s new files sort before them: rebuild it. One that holds `feature_flag.update` or
+  `barcode.*` audit rows fails at `dev`'s `20261228220000000_runtime-setting-overrides`: rebuild
+  it, or use the SQL in `docs/agents/completed/1100-merge-dev.md`.
+- A fresh database runs the whole chain (122 files on 2026-12-28): up, down 15 and up again by the
+  merge lane, and up once by the coordinator.
 
 Still expected, only if chosen: hemisphere on the account (5.2); share link expiry (C-T6); store
 registrations (D3d); "Not for me" on the account (row 34). Each is listed here with its file name when it merges, and
@@ -629,8 +684,8 @@ passed with no flaky test; no page took over a second on the large catalog.
 | B. Color Search | #1044 | "No match" is said only from a new route, `GET /api/catalog/nearest-colors`, which finds the nearest polish the user does not own for each color on its own (the old page judged up to 24 colors on one page of 120 rows). The list shows the API's order; the browser ranks only the fully loaded owned collection. Failures say so with Try again; offline says so. Closes #1028 on the web | The final head: the route answered for two colors, 401 signed out, 400 for 129 colors; the page at 375 px showed the closest polish and the ranked list with no overflow. Not the large-catalog numbers | A late older answer hid a newer failure (CodeRabbit); my instruction to abort older requests stopped the list following a drag on a slow connection, and was reversed; a failure hidden with the panel folded; Back lost the picked color (reproduced on the old build). CodeRabbit: 5, all resolved |
 | C. Dupes, add form, import | #1046 | The near-dupe rule (decision rows 50 and 51); the add form says what is true and what the server did; a polish without a color says "No color yet. Add one"; the import review names every count it would lower, by the write's own lookup | The built rule on nine pairs: lavender and dusty rose, pale pink and pale grey, navy and black do not match; the same hex in the same finish stops; creme against glitter is only similar; order never matters. Not the add form or import in a browser | **Inventory mode added "similar" bottles on the first scan but held them after a pick, and the PR said neither**; the import review missed a count lowered through a catalog twin; the finish rule depended on list order; the tests did not pin the new limits |
 | E. Expo parity | #1045 | A mani keeps its look; Undo of a deleted mani; the Looks main-button rule; worn facts and rename; "Looks with this polish"; add-form messages from the server's answer; color search in the API's order (closes #1028); one write path | Nothing on a screen. CI (583 tests), the review | **A one-tap Undo said "undone" while the mani stayed**; **"Remove from wishlist" still deleted a purchase date, size or nail photo unasked**; "I own it" brought back an old count; "Copy list" carried the user's private name for a look |
-| D. Hidden pages in the new look | #1042 | Running when this record was written | — | — |
-| F. Expo follows the new rules | #1051 | Running when this record was written | — | — |
+| D. Hidden pages in the new look | #1054 | The Mani Log, Looks, Photo Match, the Gap Map, the account page and the admin tabs in the new look; one rule for Back: it closes the topmost dialog or the More sheet and stays on the page (`lib/back-step.ts`); 44 px targets at 320 px; active filters as chips | On the final head at 375 px, on the coordinator's own ports: Back with the mani form open and with the More sheet open closes it and stays; closing by button stays; title, bottom bar, no sideways overflow. Not driven: the delete-account sign-out, Looks, Photo Match, the Gap Map, the admin tabs (the agent's full browser run, 709 passed, and CI) | Nine findings, among them: "Delete my account" did not sign the user out (a new test deletes a throwaway user through the real API; the same shape fixed in two more places) |
+| F. Expo follows the new rules | #1053 | The Expo app sends the write condition, asks the server before a heart-off, and follows the near-dupe rule for every polish; a nail-photo write bumps `user_inventory_item.updated_at` (`touchItem`) so a stale row is refused | The server change read; CI. Nothing on a screen or a device | See the PR |
 
 On the release line too (by comparing code with `origin/dev`, never by running it): B1, B2, B3,
 the two Rapid Add count overwrites, the color-source wording, every Color Search defect above
@@ -652,3 +707,37 @@ local servers running. One agent ended its own hung test with a name pattern tha
 matched another session's run; briefs now say "by task id or your own process id, never a name
 pattern". A lane that changes a shared rule (the dupe grade, the write condition) names every
 consumer in its report, and the coordinator carries the list to the next lane.
+
+### Pass 4, the close (2026-12-28): two PRs to `dev`, multi-color, the second merge of `dev`
+
+| What | PR | Into | What changed | Verified by the coordinator | Not verified by the coordinator |
+|---|---|---|---|---|---|
+| CI split | #1059 | `dev-future` | Five E2E runners (inventory mode alone, four browser shards, the API suites on the last); the check is still named "API E2E" and is the verdict of the five | The checks and the workflow read | — |
+| Lanes D and F | #1054, #1053 | `dev-future` | See the pass 4 table above | See there | See there |
+| The data-loss port (#1071) | #1086 | **`dev`** (owner's word, that PR only) | B1, B2 and B3 fixed on the release line, no migration: archive Undo restores the count; a heart-off puts a polish back where it was and never deletes details unasked; a stale write is refused. The Expo app can remove a wishlist polish again. A nail photo added while the question is open is not deleted unnamed | Before the fix round, on a `dev`-built database: the three defects and an old client's request. After it: CI green on the final head, level with `dev`, no migration, `CLAUDE.md` untouched, the two required fixes read | The seven review fixes (the agent's tests and CI); the native question on a phone; anything deployed |
+| CI split for `dev` (#1097) | #1098 | **`dev`** (owner's word, that PR only) | Three runners; "API E2E" is their verdict; the Core Tools install retried up to three times; about half the wall time for 20 to 30 % more runner minutes | The workflow diff read (no reviewer had commented): conditions of the verdict job, no deploy or setting change; the deliberate red run explained; `CLAUDE.md` at 19,922 characters | — |
+| Multi-color, thermals first (#1070) | #1083 | `dev-future` | A second color for a thermal (`shade_extra_color`), labeled by an admin in Hex Labeling → "Thermals, two colors" (three lists, both points on the picture, swap, remove with Undo, a review mode, typed codes for a thermal with no picture); search by either color, counted once; two halves and the words "Purple when warm, blue when cold" on the web and in the Expo app; flag `multiColor`, off | On the coordinator's own database and ports: save two colors; too-close pair refused; Remove keeps the first color and clears the label's copy; Undo restores; a second Undo is refused; a non-admin gets 403; a user's own edit cannot set a second color; `nearHex` by either color, listed once; halves and the mark at 375 px; a no-picture thermal labeled by typed codes | Picking from a picture, Swap, the review mode, the page with the flag off, the Expo app, the picture-protection fix, `nearest-colors` (one request came back empty and was not chased) |
+| The second merge of `dev` (#1100) | #1103 | `dev-future` (a merge commit) | 29 commits of `dev`: the port, the Settings tab, accounts only on request, new sources, Key Vault changes, the CI split. 42 + 6 + 2 conflicted files. One new migration with both lines' audit actions; all 13 admin tabs; every signed-in route answers 401 `no_account` for a person without an account | It contains all of both lines; the chain of 122 migrations on a fresh database; the flag rows intact (`inventoryMode` and `multiColor` off); one audit row of each line's kind written; the workflow's triggers and names; `CLAUDE.md` at 19,739 characters; the two plan files untouched | The pages, the data-loss cases, the admin tabs (the agent's run at 375 and 1280 px, and CI's whole suite) |
+
+Found by review and fixed before merge, multi-color: Remove undid the whole promotion and could
+take away a hand-picked first color; a removed second color stayed on the label and could come
+back; the second color's picture was not protected from the gallery prune; a "checked" mark could
+go stale; the 15 thermals with no picture could not be labeled at all. The access-control review
+found nothing in either round. One low finding became #1112 (a saved change can answer with a
+generic error and no Undo).
+
+For the join, new: section 8's note on the nine re-stamps and the two audit-list migrations; and
+`docs/dev-future-join-plan.md`, "Added after the second merge of `dev`".
+
+Mistakes and process notes of this stretch. The coordinator's first look at lane D's build was at
+another session's app, which also answers on `localhost:3000`; nothing was written there, and
+every run since uses its own ports (web 3210, API 7210 with `--cors`) and checks the page title
+and the bottom bar first. A multi-color migration had the same timestamp as one on `dev` and
+sorted before it; it was re-stamped before merge: a lane now lists both lines' migrations before
+stamping its own. In the coordinator's multi-color run, a separate "promote the first color" step
+failed on a wrong field name, so Remove was tested against a first color promoted by the
+two-color save, not by the plain labeler. The usage limit stopped the session once, with no agent
+running; the pages of #1103 were therefore not driven by the coordinator.
+
+Started after this record: storage places (#1117), the shared-rules lane (#1088), #1112 and the
+CI caching (#1095). Then the pile, then the next audit.
