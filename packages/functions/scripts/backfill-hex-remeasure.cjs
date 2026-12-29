@@ -8,8 +8,9 @@
  *   ADMIN_BEARER_TOKEN=<admin access token, or dev:<adminUserId> with AUTH_DEV_BYPASS locally> \
  *   npm run backfill:hex-remeasure --workspace=swatchwatch-functions -- [--write] [--after <shadeId>] [--limit <1-300>] [--out report.json]
  *
- * Keep the --out report of a --write run: it holds every old color. Idempotent. On an error it
- * prints the --after value to resume from.
+ * Keep the --out report of a --write run: it holds every old color, and a run from the start
+ * refuses to replace it (use another --out file). Idempotent. On an error it prints the --after
+ * value to resume from.
  */
 const { openReport } = require("./backfill-report.cjs");
 const { requireKnownOptions } = require("./known-options.cjs");
