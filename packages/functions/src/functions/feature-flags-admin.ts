@@ -14,7 +14,7 @@ import { query, transaction } from "../lib/db";
 import { internalServerError } from "../lib/errors";
 import { withCors } from "../lib/http";
 import { trackEvent } from "../lib/telemetry";
-import { forgetFeatureRows, isFeatureForcedOn, parseFeatureUpdate } from "../lib/user-features";
+import { forgetFeatureRows, parseFeatureUpdate } from "../lib/user-features";
 
 /**
  * Admin Features tab (#969, all routes `withAdmin`).
@@ -27,7 +27,7 @@ const LABEL_SQL = (alias: string) =>
   `COALESCE(${alias}.email, ${alias}.handle, '#' || ${alias}.user_id::text)`;
 
 async function loadFeatures(): Promise<AdminFeatureFlag[]> {
-  const result = await query<Omit<AdminFeatureFlag, "name" | "forcedOn"> & { name: string }>(
+  const result = await query<Omit<AdminFeatureFlag, "name"> & { name: string }>(
     `SELECT f.name,
             f.enabled,
             f.audience,
@@ -55,7 +55,6 @@ async function loadFeatures(): Promise<AdminFeatureFlag[]> {
     updatedBy: null,
     ...byName.get(name),
     name,
-    forcedOn: isFeatureForcedOn(name),
   }));
 }
 

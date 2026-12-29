@@ -1,9 +1,10 @@
-import { FEATURE_FLAG_NAMES, type FeatureFlagsResponse, type UserFeatureName } from "swatchwatch-shared";
+import { FEATURE_FLAG_NAMES, type FeatureFlagsResponse } from "swatchwatch-shared";
 
 /**
  * Feature-flag registry (#313, decision D22): the one place that knows which env var backs a
  * flag and how it is parsed. Env-backed today; moving to Azure App Configuration later means
  * changing `isFeatureEnabled` only. Every flag fails closed: unset, empty or unrecognized = off.
+ * User-facing features (#969) are not here: their `feature_flag` row decides (`user-features.ts`).
  */
 interface FeatureFlagDefinition {
   /** Environment variable that turns the flag on. */
@@ -28,37 +29,9 @@ export const FEATURE_FLAGS = {
   email: { env: "EMAIL_ENABLED", public: false },
   /** Leaves every timer and queue consumer out of this app (#885); see `background-functions.ts`. */
   backgroundFunctionsDisabled: { env: "BACKGROUND_FUNCTIONS_DISABLED", public: false },
-  /**
-   * Overrides of the features stored in the `feature_flag` table (#969, `user-features.ts`): on
-   * forces the feature on for everyone, off leaves it to the table.
-   */
-  forceLooks: { env: "FEATURE_LOOKS_ENABLED", public: false },
-  forceTrendingLooks: { env: "FEATURE_TRENDING_LOOKS_ENABLED", public: false },
-  forcePhotoMatch: { env: "FEATURE_PHOTO_MATCH_ENABLED", public: false },
-  forceGapMap: { env: "FEATURE_GAP_MAP_ENABLED", public: false },
-  forceManiLog: { env: "FEATURE_MANI_LOG_ENABLED", public: false },
-  forceStats: { env: "FEATURE_STATS_ENABLED", public: false },
-  forceManualAdd: { env: "FEATURE_MANUAL_ADD_ENABLED", public: false },
-  forceInventoryMode: { env: "FEATURE_INVENTORY_MODE_ENABLED", public: false },
-  forceMultiColor: { env: "FEATURE_MULTI_COLOR_ENABLED", public: false },
-  forceStoragePlaces: { env: "FEATURE_STORAGE_PLACES_ENABLED", public: false },
 } as const satisfies Record<string, FeatureFlagDefinition>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;
-
-/** The override flag of each user-facing feature. */
-export const FEATURE_OVERRIDE_FLAGS: Record<UserFeatureName, FeatureFlagName> = {
-  looks: "forceLooks",
-  trendingLooks: "forceTrendingLooks",
-  photoMatch: "forcePhotoMatch",
-  gapMap: "forceGapMap",
-  maniLog: "forceManiLog",
-  stats: "forceStats",
-  manualAdd: "forceManualAdd",
-  inventoryMode: "forceInventoryMode",
-  multiColor: "forceMultiColor",
-  storagePlaces: "forceStoragePlaces",
-};
 
 export function parseFlagValue(raw: string | undefined, lenient = false): boolean {
   const value = raw?.trim().toLowerCase();

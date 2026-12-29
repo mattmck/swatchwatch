@@ -2,7 +2,6 @@ import type { AdminFeatureFlag } from "swatchwatch-shared";
 
 /** One line on who sees a feature right now, for the admin Features tab (#969). */
 export function featureStatusText(feature: AdminFeatureFlag): string {
-  if (feature.forcedOn) return "On for everyone: a server setting overrides this switch.";
   if (!feature.enabled) return "Off for everyone.";
   if (feature.audience === "everyone") return "On for everyone.";
   if (feature.audience === "admins") return "On for admins only.";

@@ -6,7 +6,7 @@ import { featureStatusText } from "./admin-features";
 describe("featureStatusText", () => {
   const text = (over: Partial<AdminFeatureFlag>) =>
     featureStatusText({
-      name: "looks", enabled: true, audience: "everyone", users: [], forcedOn: false, updatedAt: null, updatedBy: null, ...over,
+      name: "looks", enabled: true, audience: "everyone", users: [], updatedAt: null, updatedBy: null, ...over,
     });
   const person = { userId: 1, label: "a" };
 
@@ -18,8 +18,8 @@ describe("featureStatusText", () => {
     assert.match(text({ audience: "users" }), /nobody sees it/);
   });
 
-  it("off wins over the audience, and a server setting over both", () => {
+  it("off wins over the audience", () => {
     assert.equal(text({ enabled: false, audience: "admins" }), "Off for everyone.");
-    assert.match(text({ enabled: false, forcedOn: true }), /^On for everyone: a server setting/);
+    assert.equal(text({ enabled: false, audience: "users", users: [person] }), "Off for everyone.");
   });
 });

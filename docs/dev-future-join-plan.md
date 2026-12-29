@@ -98,7 +98,7 @@ answers 501); the four designs in `docs/designs/`; any brand source or permissio
   release, before the join. At the join `dev-future`'s versions of the same code win, except what
   `docs/agents/completed/1100-merge-dev.md` lists as taken from `dev`.
 - **The Settings tab and the Features tab** are both in the admin page after the join. The
-  per-feature force flags are not on the Settings tab (a question for the owner, below).
+  per-feature force flags are gone (#1157): a feature has one switch, on the Features tab.
 - **CI:** `dev` runs three E2E runners, this line five. After the join the five-runner workflow is
   the one that remains. `dev`'s copy of the install retry lacks the `func --version` check.
 - **Dependabot's #1036** conflicts with the workflow on `dev` and needs a rebase there.
@@ -125,5 +125,6 @@ answers 501); the four designs in `docs/designs/`; any brand source or permissio
 1. Okay this order, or change it.
 2. ~~Whether the data-loss fixes go to `dev` before the join.~~ Answered: yes; done as #1086.
 3. Whether the bottom bar goes to the beta with the join, or the header row stays for now.
-4. The three questions at the top of `docs/dev-future-plan.md`, section 7: the install retry on
-   `dev`, the force flags and the Settings tab, and `BARCODE_PROMOTION_MIN_USERS`.
+4. Two of the three questions at the top of `docs/dev-future-plan.md`, section 7: the install retry
+   on `dev`, and `BARCODE_PROMOTION_MIN_USERS`. The third, the force flags and the Settings tab, is
+   closed: the force flags were removed in #1157.

@@ -1,8 +1,8 @@
 /**
  * User-facing features (#969): which ones a caller sees. One row each in `feature_flag`, switched
- * in `/admin?tab=features` and reported by `GET /api/config/flags`. The app setting of
- * `FEATURE_OVERRIDE_FLAGS` set to `true` forces a feature on for everyone; otherwise the row and its
- * audience decide. Everything that cannot be read is off, and never fails or holds up the request.
+ * in `/admin?tab=features` and reported by `GET /api/config/flags`. The row and its audience alone
+ * decide; no app setting does (#1157). Everything that cannot be read is off, and never fails or
+ * holds up the request.
  */
 import type { HttpRequest, InvocationContext } from "@azure/functions";
 import {
@@ -11,12 +11,10 @@ import {
   USER_FEATURE_NAMES,
   type AdminFeatureFlagUpdateRequest,
   type FeatureAudience,
-  type UserFeatureName,
   type UserFeatures,
 } from "swatchwatch-shared";
 import { AuthError, authenticateRequestReadOnly } from "./auth";
 import { query } from "./db";
-import { FEATURE_OVERRIDE_FLAGS, isFeatureEnabled } from "./feature-flags";
 import { trackException } from "./telemetry";
 
 export interface FeatureRow {
@@ -42,19 +40,11 @@ export const FEATURE_ROWS_RETRY_MS = 2_000;
 /** Rapid Add waits for this endpoint's other flags, so a slow database may not hold it up. */
 export const FEATURE_LOOKUP_TIMEOUT_MS = 3_000;
 
-export function isFeatureForcedOn(name: UserFeatureName, env: NodeJS.ProcessEnv = process.env): boolean {
-  return isFeatureEnabled(FEATURE_OVERRIDE_FLAGS[name], env);
-}
-
-/** `rows` null: the table could not be read, so only forced features are on. */
-export function evaluateFeatures(
-  rows: readonly FeatureRow[] | null,
-  caller: FeatureCaller | null,
-  env: NodeJS.ProcessEnv = process.env
-): UserFeatures {
+/** `rows` null: the table could not be read, so every feature is off. */
+export function evaluateFeatures(rows: readonly FeatureRow[] | null, caller: FeatureCaller | null): UserFeatures {
   const byName = new Map((rows ?? []).map((row) => [row.name, row]));
   return Object.fromEntries(
-    USER_FEATURE_NAMES.map((name) => [name, isFeatureForcedOn(name, env) || isOnFor(byName.get(name), caller)])
+    USER_FEATURE_NAMES.map((name) => [name, isOnFor(byName.get(name), caller)])
   ) as UserFeatures;
 }
 
@@ -73,10 +63,10 @@ function isOnFor(row: FeatureRow | undefined, caller: FeatureCaller | null): boo
 }
 
 /** Whether the answer depends on who asks. When it does not, nobody is looked up. */
-export function needsCaller(rows: readonly FeatureRow[], env: NodeJS.ProcessEnv = process.env): boolean {
+export function needsCaller(rows: readonly FeatureRow[]): boolean {
   return USER_FEATURE_NAMES.some((name) => {
     const row = rows.find((candidate) => candidate.name === name);
-    return row?.enabled === true && row.audience !== "everyone" && !isFeatureForcedOn(name, env);
+    return row?.enabled === true && row.audience !== "everyone";
   });
 }
 
