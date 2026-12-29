@@ -93,7 +93,7 @@ answers 501); the four designs in `docs/designs/`; any brand source or permissio
   them, or they fail on any database where the Settings tab was used. The union migration
   (`20261228231500000_audit-actions-union`) then leaves the full list of 22.
 - **Step 3's "every row off" migration** must be stamped after all of these and must name every
-  row that exists then, `multiColor` and `storagePlaces` (if built) included.
+  row that exists then, `multiColor` and `storagePlaces` (built, #1122) included.
 - **The data-loss fixes are already on `dev`** (#1086), so the beta gets them with `dev`'s next
   release, before the join. At the join `dev-future`'s versions of the same code win, except what
   `docs/agents/completed/1100-merge-dev.md` lists as taken from `dev`.

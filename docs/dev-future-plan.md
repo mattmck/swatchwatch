@@ -256,6 +256,17 @@ the PR what changes for those callers.
    one of them may help.
 3. **`BARCODE_PROMOTION_MIN_USERS` on the Settings tab?** Today it needs a deploy to change.
 
+**Also for the owner, from storage places (#1117, 2026-12-29)**
+
+- **A sentence for the privacy page**, before the `storagePlaces` flag goes on for anyone but
+  admins: "The names of the places where you keep your polishes, and which polish is where."
+  The page is yours to approve; the feature stores exactly that.
+- **Who gets `storagePlaces`.** It is off. "Admins" lets you try one real bin first; the design
+  asks for one real pile and one real bin with Angela before it is called done.
+- **Caching CI downloads on `dev`.** `dev` has no run on push, so the cache this line uses
+  (#1121) would never be saved there. Porting it means a push run on `dev`: your decision, and a
+  PR against `dev`.
+
 **Owner decisions since the list below (2026-12-28, later)**
 
 - **Multi-color:** build it, two colors, thermals first; the owner labels the thermals and checks
@@ -433,6 +444,8 @@ its PR; say so to change one)
 | `20261228230100000_shade-extra-color.sql` | #1083 | `shade_extra_color` (the second color of a thermal, with its role and OKLAB columns), `shade_extra_color_missing`, the "checked" columns | Additive |
 | `20261228230200000_shade-extra-color-checked-first.sql` | #1083 | `shade_extra_color.checked_first_hex`: the first color that was looked at when a pair was called right | Additive |
 | `20261228231500000_audit-actions-union.sql` | #1103 | Sets `admin_audit_event_action_check` to all 22 actions of both lines (`dev`'s `setting.*`, this line's `feature_flag.update` and `barcode.*`). Down deletes this line's audit rows | Must stay after the three migrations that rewrite the list. See the note below |
+| `20261229012000000_storage-places.sql` | #1122 | `storage_place` (a user's named places, with an order) and `user_inventory_item.storage_place_id` (nullable) | Sorts after everything `dev` had on 2026-12-29. No backfill |
+| `20261229012100000_storage-places-feature.sql` | #1122 | The `storagePlaces` row in `feature_flag`, **disabled** | Keep the flag off at the join; the "every row off" migration must name it |
 
 **Order at the join (seen 2026-12-27).** `dev` has four migrations stamped `20261227002300000` to
 `20261227021700000`. They sort after this line's first (`20261226232106956_feature-flags`) and before
@@ -741,3 +754,60 @@ running; the pages of #1103 were therefore not driven by the coordinator.
 
 Started after this record: storage places (#1117), the shared-rules lane (#1088), #1112 and the
 CI caching (#1095). Then the pile, then the next audit.
+
+### Pass 4, the lanes after the close (2026-12-28 to 29): four PRs, then the pile
+
+Merged into `dev-future`, each squash-merged with CI green:
+
+| PR | What | Issue |
+|---|---|---|
+| #1120 | A saved thermal change still answers 200 with its Undo when the read-back fails; four faults of the same shape in `capture.ts` | #1112 (closed) |
+| #1121 | CI caches the E2E runners' downloads: Core Tools pinned at 4.17.0 and trimmed to 68 MB, Chromium and its apt packages (212 MB); Azurite is not cached; saved only on push to `dev-future` | #1095 |
+| #1124 | One copy of the rules the web and the Expo app share: about 100 functions in 30 files under `packages/shared/src` | #1088 |
+| #1122 | Storage places: named places, select mode on My Collection, "Move to…", the `place=` filter, the Places page, "Putting these in" in Rapid Add; flag `storagePlaces`, off | #1117 |
+
+**The rule for every later lane** (from #1088): a rule both apps need is written in
+`packages/shared` from the start, with its tests there, and the apps re-export it. The section
+"For later lanes" in `docs/agents/completed/1088-shared-rules.md` has the detail.
+
+**What the coordinator verified, and how.**
+
+- **#1120, #1121:** both diffs read. Not verified: that a push run saves the cache and a later PR
+  reads it.
+- **#1124:** the landing check (`hasLanded`) and the price parser read. On the coordinator's own
+  ports and database at 375 px: a polish with 3 bottles, a note and a rating archived from its row
+  menu, Undo, and the row read back as owned, 3, note and rating intact; the add form refuses
+  12.345 with the parser's sentence and saves nothing. The review had found that the Expo edit
+  could say "Details saved." when nothing was, that 12.345 was read as 12345, and that the Expo
+  edit sheet cut 150 bottles to 99; all fixed before merge.
+- **#1122, the API,** as two users at an earlier head: another user's place answers 404 or an
+  empty list on rename, delete, assign, order, filter, a polish save and the Undo of a move, with
+  no row changed; assigning three held and one unheld polish moves 3 and skips 1; the filter;
+  delete; Undo of a delete.
+- **#1122, the pages,** at the merged head: with the flag off `/polishes/places` says "This isn't
+  available yet" and My Collection has no Select button. With it on, at 375 px: a first place
+  made, Select, two cards ticked by tapping the card, "Move to…" Bin 1, the rows read back with
+  the place, the toast with Undo, Back ends the select mode and stays on the page, no sideways
+  scroll. At 1280 px: the place under each name, the "Any place" filter, the Places page's
+  counts, "Lives in: Bin 1" on the polish page. The remembered place for a wishlist round trip is
+  written by the server and checked again through `OWN_PLACE_SQL` (read, not run).
+
+**Not verified.** Nothing in the Expo app on a phone or simulator, for any of the four. For
+#1124: the rename flows and the import. For #1122 in a browser: Undo of a move, rename, reorder
+and delete of a place, Rapid Add's "Putting these in", the Destash empty states; and a real
+phone's Back gesture, Safari and a screen reader.
+
+**Known limits of #1122.** Undo of a deleted place gives it a new id, so Rapid Add bottles still
+waiting for the old one are saved without a place, with a message. An account merged past 200
+places cannot undo a delete. If somebody else signs in from another tab, Rapid Add can show the
+earlier user's place name until the places load.
+
+**Follow-ups filed or noted.** #1126 (the Expo CSV import does not say it replaces a count).
+#1127 ("you own this" by name ignores brand aliases and the finish check; the new-polish dupe
+check ignores a thermal's second color; the Expo app drops a refused look name without saying
+so). `packages/functions` has no ESLint config, so nothing enforces `return await` in a `try`.
+The repository's Actions cache is over 10 GB, mostly a `node_modules` cache of about 970 MB per
+PR into `dev`. The Core Tools pin is raised by hand.
+
+**Started after this record:** the pile (#1130), "Slice 1" of `docs/designs/bins-and-storage.md`.
+Then audit pass 5.
