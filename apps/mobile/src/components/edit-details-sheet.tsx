@@ -13,6 +13,7 @@ import {
   draftFor,
   hasEditErrors,
   initialEditForm,
+  isCurrencyChosen,
   nextEditRating,
   placeOf,
   startsWithOneBottle,
@@ -91,7 +92,8 @@ function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failur
 
   const savedOptions = currencyOptions(polish.purchaseCurrency);
   const currencyChoices = !form.currency || savedOptions.includes(form.currency) ? savedOptions : [form.currency, ...savedOptions];
-  const priceNote = currencyNote(form.price, { currency: form.currency, chosen: form.currencyChosen });
+  const currencyChosen = isCurrencyChosen(form, polish);
+  const priceNote = currencyNote(form.price, { currency: form.currency, chosen: currencyChosen });
 
   function update<K extends keyof PolishEditForm>(field: K, value: PolishEditForm[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -220,7 +222,7 @@ function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failur
               value={form.price}
               onChangeText={(v) => {
                 update("price", v);
-                update("currency", currencyForPrice(v, { currency: form.currency, chosen: form.currencyChosen }, offeredCurrency));
+                update("currency", currencyForPrice(v, { currency: form.currency, chosen: currencyChosen }, offeredCurrency));
               }}
               placeholder="12.50"
               keyboardType="decimal-pad"
@@ -234,7 +236,7 @@ function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failur
                   label={code}
                   selected={form.currency === code}
                   onPress={() => {
-                    update("currencyChosen", true);
+                    update("currencyTapped", true);
                     update("currency", code);
                   }}
                 />
