@@ -1,14 +1,15 @@
 import {
-  COLOR_FAMILIES,
-  PRODUCT_CATEGORIES,
-  isColorFamily,
-  isProductCategory,
+  parseColorFamilyParam,
+  parseProductCategoryParam,
   type ColorFamily,
   type PolishFilters,
   type PolishStatus,
   type ProductCategory,
 } from "swatchwatch-shared";
 import { COLLECTION_PRESETS, type CollectionPreset } from "./status";
+
+/** Shared with the web (`packages/shared/src/constants/filter-params.ts`). */
+export { parseColorFamilyParam as parseFamilies, parseProductCategoryParam as parseCategories, toggleInOrder as toggleInList } from "swatchwatch-shared";
 
 /**
  * Collection tab view state (web: `/polishes` list state, `apps/web/src/lib/polish-list-url.ts`).
@@ -62,32 +63,6 @@ function presetFor(statuses: PolishStatus[]): StatusPresetKey | null {
   return match ? (match.key as StatusPresetKey) : null;
 }
 
-/** Families in canonical order; unknown values dropped, `gray` read as `grey` (web parity). */
-export function parseFamilies(value: string | null | undefined): ColorFamily[] {
-  if (!value) return [];
-  const wanted = new Set(
-    value
-      .split(",")
-      .map((part) => part.trim().toLowerCase())
-      .map((part) => (part === "gray" ? "grey" : part))
-      .filter(isColorFamily),
-  );
-  return COLOR_FAMILIES.filter((f) => wanted.has(f));
-}
-
-/** Categories in canonical order; `top-coat` / `top coat` spellings accepted like the API. */
-export function parseCategories(value: string | null | undefined): ProductCategory[] {
-  if (!value) return [];
-  const wanted = new Set(
-    value
-      .split(",")
-      .map((part) => part.trim().toLowerCase().replace(/[\s-]+/g, "_"))
-      .map((part) => (part === "topcoat" ? "top_coat" : part === "basecoat" ? "base_coat" : part === "toppers" ? "topper" : part))
-      .filter(isProductCategory),
-  );
-  return PRODUCT_CATEGORIES.filter((c) => wanted.has(c));
-}
-
 function flag(value: string | null | undefined): boolean {
   const v = value?.trim().toLowerCase();
   return v === "1" || v === "true";
@@ -112,8 +87,8 @@ export function parseCollectionParams(params: {
     preset,
     // Untried implies owned (a bare `?untried=1` is the owned preset).
     untried: flag(one(params.untried)) && preset === "owned",
-    families: parseFamilies(one(params.family)),
-    categories: parseCategories(one(params.category)),
+    families: parseColorFamilyParam(one(params.family)),
+    categories: parseProductCategoryParam(one(params.category)),
     sort: COLLECTION_SORTS.some((s) => s.key === sort) ? (sort as CollectionSortKey) : DEFAULT_COLLECTION_VIEW.sort,
   };
 }
@@ -121,13 +96,6 @@ export function parseCollectionParams(params: {
 /** Stable string for a view, used to notice a changed deep link. */
 export function collectionViewKey(view: CollectionView): string {
   return [view.preset, view.untried ? 1 : 0, view.families.join(","), view.categories.join(","), view.sort].join("|");
-}
-
-export function toggleInList<T>(list: readonly T[], value: T, order: readonly T[]): T[] {
-  const next = new Set(list);
-  if (next.has(value)) next.delete(value);
-  else next.add(value);
-  return order.filter((item) => next.has(item));
 }
 
 /** Switching away from owned clears the untried flag (untried = owned and never tried). */

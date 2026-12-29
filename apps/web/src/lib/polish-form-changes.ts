@@ -1,4 +1,6 @@
-import type { PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
+import { startsWithOneBottle, type PolishStatus, type PolishUpdateRequest } from "swatchwatch-shared";
+
+export { startsWithOneBottle } from "swatchwatch-shared";
 
 /** The form fields each request field comes from; `status` and `quantity` are decided below. */
 const SOURCES: Partial<Record<keyof PolishUpdateRequest, readonly string[]>> = {
@@ -40,13 +42,6 @@ export function changedPolishFields<F extends { status: PolishStatus; quantity: 
       return SOURCES[key as keyof PolishUpdateRequest]?.some(changed);
     })
   );
-}
-
-const holdsBottles = (status: PolishStatus | null | undefined) => status === "owned" || status === "destash";
-
-/** The polish was on the wishlist or archived, which hold no bottles whatever count they kept, and is to be owned. */
-export function startsWithOneBottle(loadedStatus: PolishStatus | null | undefined, status: PolishStatus): boolean {
-  return Boolean(loadedStatus) && !holdsBottles(loadedStatus) && holdsBottles(status);
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { PolishImportCandidate, PolishImportRow } from "swatchwatch-shared";
+import type { PolishImportCandidate, PolishImportRow } from "../types/polish-import";
 import {
   looksLikeText,
   lowersCount,
@@ -32,7 +32,7 @@ import {
   statusChoiceValue,
   tabCounts,
   undecidedStatusCount,
-} from "./polish-import";
+} from "./import-review";
 
 function candidate(shadeId: string, confidence = 0.8): PolishImportCandidate {
   return {

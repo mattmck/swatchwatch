@@ -5,18 +5,19 @@
  * something of the user's own only after they were asked. The app asks, and says where it went.
  */
 import {
+  backWhereItWas,
+  conflictBody,
   expectationOf,
+  outcomeUnknown,
   type Polish,
   type PolishDetailKind,
   type PolishExpectation,
   type PolishHasDetailsResponse,
-  type PolishStatus,
 } from "swatchwatch-shared";
-import { conflictBody, outcomeUnknown } from "./collection-writes";
 import { SIGNED_OUT, type ChangePolish } from "./polish-write";
-import { bottlesText } from "./saved-message";
-import { heldBottles } from "./status";
 import { outdatedMessage } from "./status-change";
+
+export { removalText } from "swatchwatch-shared";
 
 export type OffWishlist =
   | { kind: "cancelled" }
@@ -25,42 +26,10 @@ export type OffWishlist =
   /** It was not on the wishlist any more, so nothing was sent. */
   | { kind: "outdated"; polish: Polish; message: string };
 
-const BACK_IN: Record<Exclude<PolishStatus, "wishlist">, string> = {
-  owned: "Back in your collection",
-  destash: "Back in Destash",
-  archived: "Back in your archive",
-};
-
 /** Where a polish went. With the count, because that can be from months ago. */
 export function offWishlistMessage(now: Pick<Polish, "name" | "status" | "quantity">): string {
-  if (!now.status || now.status === "wishlist") return "Removed from your wishlist.";
-  const held = heldBottles(now);
-  return `${BACK_IN[now.status]}${held > 0 ? `, ${bottlesText(held)}` : ""}. ${now.name} is off your wishlist, with everything on it.`;
-}
-
-const NAMES: Record<Exclude<PolishDetailKind, "worn">, string> = {
-  rating: "rating",
-  notes: "notes",
-  tags: "tags",
-  size: "size",
-  price: "price",
-  dates: "purchase date",
-  tried: "tried date",
-  photo: "nail photo",
-};
-
-/** "Your notes and nail photo for it are deleted for good. Your mani log keeps the times you wore it." (web: `removalText`) */
-export function removalText(details: readonly PolishDetailKind[]): string {
-  const names = details.flatMap((kind) => (kind === "worn" ? [] : [NAMES[kind]]));
-  // The API said that there is something, and not what.
-  if (details.length === 0) return "Everything you wrote on it is deleted for good, and your nail photo of it.";
-  const listed = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-  return [
-    listed && `Your ${listed} for it ${names.length > 1 || listed === "notes" || listed === "tags" ? "are" : "is"} deleted for good.`,
-    details.includes("worn") && "Your mani log keeps the times you wore it.",
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const place = backWhereItWas(now);
+  return place === null ? "Removed from your wishlist." : `${place}. ${now.name} is off your wishlist, with everything on it.`;
 }
 
 const sameAs = (now: Polish, asked: PolishExpectation) => JSON.stringify(expectationOf(now)) === JSON.stringify(asked);

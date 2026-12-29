@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
+import { PRIVATE_IMAGE_PATH_PREFIX, privateImageOutcome } from "swatchwatch-shared";
 import { API_BASE_URL, getAuthHeaders } from "./api";
+
+export { privateImageOutcome as classifyPrivateImageResponse } from "swatchwatch-shared";
 
 /**
  * Owner-scoped private image ids minted by the Functions API (#227) look like
@@ -9,8 +12,6 @@ import { API_BASE_URL, getAuthHeaders } from "./api";
  *
  * Public catalog images keep `v2.` ids and render with a plain `<img>`.
  */
-const PRIVATE_IMAGE_PATH_PREFIX = "/api/images/v3.";
-
 /** Base used only to parse relative URLs; never fetched. */
 const RELATIVE_URL_BASE = "http://relative.invalid";
 const RELATIVE_URL_ORIGIN = new URL(RELATIVE_URL_BASE).origin;
@@ -37,9 +38,6 @@ export interface PrivateImageState {
   status: PrivateImageStatus;
   objectUrl: string | null;
 }
-
-/** Terminal states a single private-image load can end in. */
-export type PrivateImageOutcome = Extract<PrivateImageStatus, "ready" | "denied" | "error">;
 
 const IDLE_STATE: PrivateImageState = { status: "idle", objectUrl: null };
 const LOADING_STATE: PrivateImageState = { status: "loading", objectUrl: null };
@@ -88,17 +86,6 @@ export function squareImageUrl(url: string, size: number): string {
 
 /** After this a load that has not settled counts as failed, so a tile never spins for ever. */
 export const PRIVATE_IMAGE_TIMEOUT_MS = 30_000;
-
-/** Map an HTTP status from the image route to the load outcome. */
-export function classifyPrivateImageResponse(status: number): PrivateImageOutcome {
-  if (status >= 200 && status < 300) {
-    return "ready";
-  }
-  if (status === 401 || status === 403) {
-    return "denied";
-  }
-  return "error";
-}
 
 export interface PrivateImageLoaderDeps {
   fetch: (input: string, init: RequestInit) => Promise<Response>;
@@ -170,7 +157,7 @@ export function loadPrivateImage(
       const response = await deps.fetch(url, { headers, signal: controller.signal });
       if (closed) return;
 
-      const outcome = classifyPrivateImageResponse(response.status);
+      const outcome = privateImageOutcome(response.status);
       if (outcome !== "ready") {
         settle({ status: outcome, objectUrl: null });
         return;

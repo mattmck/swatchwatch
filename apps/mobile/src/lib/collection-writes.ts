@@ -6,9 +6,11 @@
  * the polish is not as the app read it changed nothing, but its answer holds the polish as it is (#1051):
  * the saved copies are old then, and every screen shows it as it is.
  */
-import type { Polish, PolishChangedResponse } from "swatchwatch-shared";
+import { changedPolish, outcomeUnknown, type Polish } from "swatchwatch-shared";
 import { currentSession, invalidateInventoryCaches } from "./api-cache";
 import { notifyCollectionChanged, type CollectionChange } from "./collection-events";
+
+export { outcomeUnknown } from "swatchwatch-shared";
 
 export interface CollectionWriteOptions<T> {
   /** The write is to the mani log. */
@@ -18,21 +20,6 @@ export interface CollectionWriteOptions<T> {
   /** For a request that does not always write; default: a success did. */
   wrote?: (result: T) => boolean;
 }
-
-/** The request may have been carried out although no answer came: only a 4xx says that nothing was written. */
-export function outcomeUnknown(error: unknown): boolean {
-  const status = (error as { status?: unknown } | null)?.status;
-  return typeof status !== "number" || status === 0 || status >= 500;
-}
-
-/** The body of a 409 with this `code`; null for any other failure. */
-export function conflictBody<T extends { code: string }>(error: unknown, code: T["code"]): Partial<T> | null {
-  const { status, body } = (error ?? {}) as { status?: unknown; body?: Partial<T> | null };
-  return status === 409 && body?.code === code ? body : null;
-}
-
-/** The polish as it is now, when the API refused a write because it is not as it was read. */
-export const changedPolish = (error: unknown): Polish | null => conflictBody<PolishChangedResponse>(error, "polish_changed")?.polish ?? null;
 
 export function createCollectionWrite(steps: {
   invalidate: (change: CollectionChange) => Promise<void>;

@@ -26,7 +26,7 @@ import type {
   Polish,
   PolishDupesResponse,
 } from "swatchwatch-shared";
-import { deriveCreateCard, resolveDisplayHex } from "swatchwatch-shared";
+import { bottleAnswer, parseScanPrefill, resolveDisplayHex, scanPrefillParams, type ScanPrefill } from "swatchwatch-shared";
 import { resolveAddGuard, shadeGuardKey, type AddGuardOutcome } from "./add-guard";
 import { dupeVerdict, type DupeVerdictKind } from "./dupes";
 import { isOwnedPolish } from "./inventory-status";
@@ -410,8 +410,7 @@ export function verdictFromCheck(
   return { kind: "unknown_barcode", gtin: barcode.gtin, ...(barcode.format ? { format: barcode.format } : {}) };
 }
 
-/** The most candidates the pick card lists. */
-export const PICK_CANDIDATE_MAX = 5;
+export { PICK_CANDIDATE_MAX } from "swatchwatch-shared";
 
 /**
  * The verdict for the bottle sequence (check-first): a match is `checked`; the candidates of a
@@ -422,22 +421,18 @@ export function verdictFromBottleCheck(
   check: CaptureCheckResponse,
   opts: { afterNoneOfThese: boolean; evidence: CaptureEvidenceSummary },
 ): CaptureVerdict {
-  if (check.outcome === "matched" && check.match) {
-    const checked = verdictFromCheck(check, null);
-    if (checked) return checked;
-  }
+  const answer = bottleAnswer(check, opts);
   const brandConflict = check.brandConflict ?? null;
-  // Only the candidate question is a pick list: a brand + shade question can carry weak
-  // global candidates that are not worth choosing from.
-  if (check.outcome === "needs_question" && check.questionKey === "candidate_select" && !opts.afterNoneOfThese) {
-    const candidates = check.candidates.filter((c) => c.shadeId).slice(0, PICK_CANDIDATE_MAX);
-    if (candidates.length > 0) return { kind: "pick", candidates, brandConflict, check };
+  switch (answer.kind) {
+    case "match":
+      return verdictFromCheck(check, null) ?? { kind: "add", evidence: opts.evidence };
+    case "pick":
+      return { kind: "pick", candidates: answer.candidates, brandConflict, check };
+    case "create":
+      return { kind: "create_card", card: answer.card, brandConflict };
+    case "none":
+      return { kind: "add", evidence: opts.evidence };
   }
-  // Weak candidates of a brand + shade question are not shown, so they do not keep the card away.
-  const listed = check.questionKey === "candidate_select";
-  const card = deriveCreateCard(check, { afterNoneOfThese: opts.afterNoneOfThese || !listed });
-  if (card) return { kind: "create_card", card, brandConflict };
-  return { kind: "add", evidence: opts.evidence };
 }
 
 /**
@@ -453,39 +448,13 @@ export function manualAddHref(evidence: {
   brand?: string;
   shadeName?: string;
 }): string {
-  const params = new URLSearchParams();
-  if (evidence.gtin) params.set("barcode", evidence.gtin);
-  if (evidence.gtin && evidence.format) params.set("barcodeFormat", evidence.format);
-  if (evidence.brand) params.set("brand", evidence.brand);
-  if (evidence.shadeName) params.set("name", evidence.shadeName);
-  if (evidence.captureId) params.set("capture", evidence.captureId);
+  const params = new URLSearchParams(scanPrefillParams({ ...evidence, name: evidence.shadeName }));
   params.set("returnTo", "/rapid-add");
   return `/polishes/new?${params}`;
 }
 
 /** What the add form prefills from a Rapid Add link (`manualAddHref`). */
-export function scanPrefillFromParams(params: URLSearchParams): {
-  barcode?: string;
-  barcodeFormat?: string;
-  brand?: string;
-  name?: string;
-  captureId?: string;
-} {
-  const prefill: ReturnType<typeof scanPrefillFromParams> = {};
-  const barcode = params.get("barcode")?.trim();
-  if (barcode && /^\d{8,14}$/.test(barcode)) {
-    prefill.barcode = barcode;
-    const format = params.get("barcodeFormat")?.trim();
-    if (format && /^[a-z0-9_]{1,16}$/i.test(format)) prefill.barcodeFormat = format;
-  }
-  const brand = params.get("brand")?.trim();
-  if (brand) prefill.brand = brand.slice(0, 200);
-  const name = params.get("name")?.trim();
-  if (name) prefill.name = name.slice(0, 200);
-  const captureId = params.get("capture")?.trim();
-  if (captureId && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(captureId)) prefill.captureId = captureId;
-  return prefill;
-}
+export const scanPrefillFromParams = (params: Pick<URLSearchParams, "get">): ScanPrefill => parseScanPrefill((param) => params.get(param));
 
 /** The most dupes the Rapid Add card lists (the API response is already best first). */
 export const NEAR_DUPE_CARD_MAX = 3;

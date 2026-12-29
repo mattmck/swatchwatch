@@ -19,9 +19,7 @@ import {
   parseGapCellParam,
   readableTextOn,
   squareLabel,
-  squareName,
   squareStyle,
-  squaresToFill,
 } from "../app/(app)/polishes/gaps/gaps-utils";
 import { parseColorSearchState } from "./color-search-url";
 
@@ -44,69 +42,12 @@ function polish(overrides: Partial<Polish>): Polish {
 const RED = "#8B1A1A"; // reds, medium dark
 const NAVY = "#1B2A4E"; // blues/teals
 
+// The map's rules are tested in `packages/shared/src/color/gap-map.test.ts`.
 describe("buildGapMap", () => {
-  it("counts every owned polish once, so the squares, the total and the lists agree", () => {
-    // Two different polishes of the very same color are two polishes.
-    const map = buildGapMap([
-      polish({ vendorHex: RED }),
-      polish({ vendorHex: RED.toLowerCase() }),
-      polish({ detectedHex: NAVY }),
-      polish({ vendorHex: RED, status: "wishlist" }),
-      polish({ vendorHex: RED, status: "archived" }),
-    ]);
-    assert.equal(map.placed.length, 3);
-    assert.equal(map.analysis.cells.reduce((sum, cell) => sum + cell.count, 0), 3);
-    for (const cell of map.analysis.cells) {
-      assert.equal(map.placed.filter((item) => item.squareKey === gapCellKey(cell)).length, cell.count);
-    }
-    assert.equal(map.states.size, 40);
-    assert.equal(map.states.get("reds:dark-medium"), "covered");
-    assert.equal([...map.states.values()].filter((state) => state === "none").length, map.analysis.missing.length);
-    assert.equal([...map.states.values()].filter((state) => state === "few").length, 1);
-  });
-
-  it("uses a color guessed from the name only without a measured one, and marks it", () => {
-    const map = buildGapMap([
-      polish({ name: "Measured", detectedHex: NAVY, nameHex: RED }),
-      polish({ name: "Guessed", nameHex: RED }),
-    ]);
-    assert.deepEqual(
-      map.placed.map((item) => [item.polish.name, item.squareKey, item.estimated]),
-      [["Guessed", "reds:dark-medium", true], ["Measured", "blues-teals:dark", false]]
-    );
-  });
-
-  it("reports polishes without a color instead of dropping them silently", () => {
-    const map = buildGapMap([polish({}), polish({ vendorHex: "red" }), polish({ vendorHex: RED })]);
-    assert.equal(map.withoutColor, 2);
-    assert.equal(map.placed.length, 1);
-  });
-});
-
-describe("squaresToFill", () => {
-  it("leaves out squares the catalog has only guessed colors, or nothing, for", () => {
-    const map = buildGapMap([polish({ vendorHex: RED })]);
-    const squares = {
-      "blues-teals:light": { available: 20, measured: 20 },
-      "greens:light": { available: 90, measured: 0 },
-      "yellows-golds:dark": { available: 0, measured: 0 },
-    };
-    assert.deepEqual(squaresToFill(map, squares).map(gapCellKey), ["blues-teals:light"]);
-  });
-  it("leaves out every square of a color family that is not for the user, and fills up with others", () => {
-    const map = buildGapMap([polish({ vendorHex: RED })]);
-    const few = { available: 10, measured: 10 };
-    const squares = Object.fromEntries(
-      LIGHTNESS_BAND_ORDER.flatMap((band) => [
-        [`yellows-golds:${band}`, { available: 90, measured: 90 }],
-        [`greens:${band}`, few],
-        [`blues-teals:${band}`, few],
-      ])
-    );
-    assert.ok(squaresToFill(map, squares).some((cell) => cell.hueFamily === "yellows-golds"));
-    const rest = squaresToFill(map, squares, ["yellows-golds"]);
-    assert.equal(rest.length, 6);
-    assert.ok(rest.every((cell) => cell.hueFamily !== "yellows-golds"));
+  it("puts the shared rules together: every polish on a square, the squares' states and what has no color", () => {
+    const map = buildGapMap([polish({ vendorHex: RED }), polish({ vendorHex: RED }), polish({ detectedHex: NAVY }), polish({})]);
+    assert.equal(map.analysis.cells.reduce((sum, cell) => sum + cell.count, 0), map.placed.length);
+    assert.deepEqual([map.placed.length, map.withoutColor, map.states.get("reds:dark-medium")], [3, 1, "covered"]);
   });
 });
 
@@ -116,9 +57,6 @@ describe("squares in words", () => {
     assert.equal(squareLabel({ ...cell, count: 3 }, "covered"), "Reds, dark: 3 owned");
     assert.equal(squareLabel({ ...cell, count: 1 }, "few"), "Reds, dark: 1 owned, just a few");
     assert.equal(squareLabel({ ...cell, count: 0 }, "none"), "Reds, dark: 0 owned, none yet");
-  });
-  it("names a square for a heading", () => {
-    assert.equal(squareName({ hueFamily: "blues-teals", lightnessBand: "medium-light" }), "Medium light blues/teals");
   });
 });
 
@@ -133,10 +71,6 @@ function themeColor(theme: ":root" | ".dark", token: string): string {
 }
 
 describe("contrast of the numbers on the map", () => {
-  it("measures contrast as WCAG does", () => {
-    assert.equal(Math.round(contrastRatio("#000000", "#FFFFFF")), 21);
-    assert.equal(contrastRatio("#777777", "#FFFFFF").toFixed(2), "4.48");
-  });
   it("is at least 4.5:1 on all 40 colors a covered square can have", () => {
     for (const hueFamily of HUE_FAMILY_ORDER) {
       for (const lightnessBand of LIGHTNESS_BAND_ORDER) {

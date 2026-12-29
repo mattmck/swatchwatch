@@ -7,8 +7,8 @@ import {
   COLOR_SOURCE_TEXT,
   countsForWear,
   knownColors,
+  quickLogRequest,
   resolveDisplayHex,
-  resolvePolishFinishes,
   resolveShownFinishes,
   type ColorSource,
   type Manicure,
@@ -58,7 +58,6 @@ import {
   isOwnedPolish,
   localIsoDate,
   POLISH_STATUS_LABELS,
-  quickLogRole,
   statusActionsFor,
   type StatusAction,
 } from "@/lib/status";
@@ -97,6 +96,7 @@ export default function PolishDetailScreen() {
   const thermal = useThermalWords();
   const isMounted = useIsMounted();
   const [editForm, setEditForm] = useState<PolishEditForm | null>(null);
+  const [offeredCurrency, setOfferedCurrency] = useState("");
   const [editErrors, setEditErrors] = useState<PolishEditErrors | undefined>(undefined);
   /** Why the last save did not work, said in the reopened sheet: the page behind it is not seen. */
   const [editFailure, setEditFailure] = useState<string | null>(null);
@@ -153,7 +153,6 @@ export default function PolishDetailScreen() {
   }
   if (!polish) return <CenteredState loading />;
 
-  const finishes = resolvePolishFinishes(polish);
   const shown = resolveShownFinishes(polish);
   const buyPriceLine = formatBuyPriceLine(polish);
   const purchaseLine = formatPurchaseLine(polish);
@@ -197,7 +196,9 @@ export default function PolishDetailScreen() {
     const locale = Intl.DateTimeFormat().resolvedOptions().locale;
     setEditErrors(undefined);
     setEditFailure(null);
-    setEditForm(initialEditForm(polish, defaultCurrency({ existing: polish.purchaseCurrency, lastUsed, locale })));
+    const currency = defaultCurrency({ existing: polish.purchaseCurrency, lastUsed, locale });
+    setOfferedCurrency(currency);
+    setEditForm(initialEditForm(polish, currency));
   }
 
   /** Optimistic save: show the edit at once, roll back (and reopen the sheet with the draft) on failure. */
@@ -221,7 +222,7 @@ export default function PolishDetailScreen() {
       // try of this form saved without an answer; not those set elsewhere since.
       const known = [placeOf(before), place, ...unansweredPlaces.current].includes(placeOf(now));
       changedMeanwhile = replacesPlace && !known;
-      return changedMeanwhile ? { kind: "nothing" } : { kind: "write", patch };
+      return changedMeanwhile ? { kind: "nothing" } : { kind: "write", patch, landed: (after) => isPatchSaved(after, patch) };
     })
       .then(({ polish: updated }) => {
         if (!changedMeanwhile && patch.purchaseCurrency && scope) void save(scope, LAST_CURRENCY_KEY, patch.purchaseCurrency);
@@ -274,10 +275,7 @@ export default function PolishDetailScreen() {
     setBusy("mani");
     setActionError(null);
     try {
-      const { logged, isRepeat, undoable } = await logWithOneTap({
-        wornOn: localIsoDate(),
-        polishes: [{ shadeId: polish.id, role: quickLogRole(finishes) }],
-      });
+      const { logged, isRepeat, undoable } = await logWithOneTap(quickLogRequest(polish, localIsoDate()));
       const stat = logged.wearStats.find((s) => s.shadeId === polish.id);
       replace(polish.id, withWearStat(polish, logged.wearStats));
       setNotice(null);
@@ -491,7 +489,7 @@ export default function PolishDetailScreen() {
           </View>
         )}
       </ScrollView>
-      {editForm && <EditDetailsSheet visible polish={polish} initialForm={editForm} initialErrors={editErrors} failure={editFailure} onClose={() => setEditForm(null)} onSave={saveEdit} />}
+      {editForm && <EditDetailsSheet visible polish={polish} initialForm={editForm} offeredCurrency={offeredCurrency} initialErrors={editErrors} failure={editFailure} onClose={() => setEditForm(null)} onSave={saveEdit} />}
     </>
   );
 }

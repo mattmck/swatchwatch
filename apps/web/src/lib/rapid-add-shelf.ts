@@ -18,22 +18,27 @@
 import {
   deriveCreateCard,
   isStoppingDupe,
+  SHELF_MAX_ENTRIES,
+  shelfEntryKey,
+  shelfStatus,
+  withShelfEntry,
   type CaptureBrandConflict,
   type CaptureBrandRef,
   type CaptureOwnershipRelationship,
   type CreateCardModel,
   type PolishDupeHint,
+  type ShelfActed,
 } from "swatchwatch-shared";
 import type { SavedNotice } from "./bottle-rapid-add";
 import type { CaptureVerdict } from "./capture-verdict";
 import { HOLD_REASONS, type HoldReason } from "./inventory-mode";
 import { clearStoredScans } from "./rapid-add-resume";
 
+/** What both shelves have in common (`packages/shared/src/capture/shelf.ts`). Beyond the limit the oldest finished entries drop off (`isKeptEntry`). */
+export { formatShelfAge, SHELF_MAX_ENTRIES, shelfEntryKey, shelfQuantity, shelfStatus, type ShelfActed } from "swatchwatch-shared";
+
 /** The chip a shelf entry shows. `pick` and `create` are made by inventory mode only. */
 export type ShelfVerdict = "owned" | "wishlist" | "near_dupe" | "new" | "not_found" | "pick" | "create";
-
-/** What the user did with an entry from Rapid Add (the verdict card or the shelf). */
-export type ShelfActed = "added" | "wishlisted" | "bought_another";
 
 export interface ShelfDupe {
   /** `high` = close dupe, `medium` = near dupe (the dupe finder grades). */
@@ -120,9 +125,6 @@ const UNKNOWN_VERDICTS: ReadonlySet<ShelfVerdict> = new Set(["not_found", "pick"
 
 export const EMPTY_SHELF: ShelfState = { entries: [], repeatKey: null, currentKey: null };
 
-/** The most entries kept; the oldest finished ones drop off beyond it (`isKeptEntry`). */
-export const SHELF_MAX_ENTRIES = 100;
-
 export const SHELF_STORAGE_PREFIX = "swatchwatch.rapid-add.shelf";
 
 /** A stored shelf not changed for this long is dropped when read (#527). */
@@ -131,12 +133,6 @@ export const SHELF_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /** Per-user localStorage key; without a user id, one shared key (cleared on sign-out too). */
 export function shelfStorageKey(userId: string | null | undefined): string {
   return userId ? `${SHELF_STORAGE_PREFIX}:${userId}` : SHELF_STORAGE_PREFIX;
-}
-
-export function shelfEntryKey(input: { gtin?: string; captureId?: string | null }): string | null {
-  if (input.gtin) return `gtin:${input.gtin}`;
-  if (input.captureId) return `capture:${input.captureId}`;
-  return null;
 }
 
 /**
@@ -351,13 +347,7 @@ export type ShelfAction =
   /** Bottles that wait stay, and with `run` those it can still undo. */
   | { type: "cleared"; run?: string | null };
 
-function replaceEntry(state: ShelfState, key: string, update: (entry: ShelfEntry) => ShelfEntry): ShelfState {
-  const index = state.entries.findIndex((entry) => entry.key === key);
-  if (index < 0) return state;
-  const entries = state.entries.slice();
-  entries[index] = update(entries[index]);
-  return { ...state, entries };
-}
+const replaceEntry = (state: ShelfState, key: string, update: (entry: ShelfEntry) => ShelfEntry): ShelfState => withShelfEntry(state, key, update);
 
 /** Not dropped to make room: a bottle that waits, and one this run can still undo. */
 export function isKeptEntry(entry: Pick<ShelfEntry, "hold" | "auto" | "run">, run: string | null | undefined): boolean {
@@ -595,16 +585,6 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
   }
 }
 
-/**
- * Where an entry stands now, after any action: an added entry counts as owned, a wishlisted one
- * as wishlist.
- */
-export function shelfStatus(entry: Pick<ShelfEntry, "verdict" | "acted">): ShelfVerdict {
-  if (entry.acted === "added" || entry.acted === "bought_another") return "owned";
-  if (entry.acted === "wishlisted") return "wishlist";
-  return entry.verdict;
-}
-
 export interface ShelfCounts {
   total: number;
   owned: number;
@@ -643,19 +623,6 @@ export const SHELF_VERDICT_LABELS: Record<ShelfVerdict, string> = {
   create: "Not in the catalog",
 };
 
-/**
- * The bottle count a shelf action sets, from the polish as it is now, for an entry without a scan the server
- * could count by. The entry's own count can be days old, and counting from it would lower the count or miss
- * a bottle. A wishlist or archived polish holds no bottles, whatever count it kept; one in Destash does.
- */
-export function shelfQuantity(
-  current: { status?: string | null; quantity?: number | null },
-  action: "add" | "bought_another",
-): number {
-  const held = current.status === "owned" || current.status === "destash" ? Math.max(current.quantity ?? 1, 1) : 0;
-  return action === "bought_another" ? held + 1 : Math.max(held, 1);
-}
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A scan the server knows, by whose name it can count a save once and take it back. */
 export const isUuid = (captureId: string | null | undefined): captureId is string => UUID_RE.test(captureId ?? "");
@@ -678,15 +645,6 @@ export function shelfQuickActions(
   if (!entry.shadeId) return entry.captureId && !entry.acted ? ["add"] : [];
   if (status === "wishlist") return ["add"];
   return ["add", "wishlist"];
-}
-
-/** "just now", "2 min ago", "1 h ago" for the entry's time line. */
-export function formatShelfAge(then: number, now: number): string {
-  const seconds = Math.max(0, Math.round((now - then) / 1000));
-  if (seconds < 45) return "just now";
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  return `${Math.round(minutes / 60)} h ago`;
 }
 
 // ── localStorage ────────────────────────────────────────────────────────────────────────────

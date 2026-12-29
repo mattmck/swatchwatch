@@ -5,17 +5,22 @@
  * (`expected`): the API writes only while it still holds. When it does not, the API answers with the polish
  * as it is, and the change is decided again from that. Changes of one polish run one after another: two
  * quick taps on another bottle are two bottles. When the answer to a write is lost, the polish is read
- * again before anything is said.
+ * again before anything is said. That loop is shared with the web (`packages/shared/src/inventory/polish-write.ts`);
+ * who may still write is decided here.
  */
 import {
-  expectationOf,
+  COUNT_CHANGED_MESSAGE,
+  createTurns,
+  hasLanded,
+  isPolishUnchanged,
+  outcomeUnknown,
+  writeFromWhatIsThere,
   type Polish,
   type PolishDeleteRequest,
   type PolishDeleteResponse,
-  type PolishStatus,
+  type PolishExpectation,
   type PolishUpdateRequest,
 } from "swatchwatch-shared";
-import { changedPolish, outcomeUnknown } from "./collection-writes";
 
 export interface PolishWriteApi {
   read: (id: string) => Promise<Polish>;
@@ -26,11 +31,14 @@ export interface PolishWriteApi {
 }
 
 export type PolishPlan =
-  | { kind: "write"; patch: PolishUpdateRequest }
+  /** `landed`: the polish has what was sent. For a patch with more than `hasLanded` compares, which an edit is. */
+  | { kind: "write"; patch: PolishUpdateRequest; landed?: (now: Polish) => boolean }
   /** The ♡ off; what becomes of the polish is the API's to say. `confirmed`: the user was told what goes with it. */
   | { kind: "off-wishlist"; confirmed: boolean }
   /** Nothing to send. */
   | { kind: "nothing" };
+
+type SentPlan = Exclude<PolishPlan, { kind: "nothing" }>;
 
 export interface PolishWrite {
   /** The polish as it is now. */
@@ -53,35 +61,26 @@ export class PolishKeepsChangingError extends Error {
   }
 }
 
-/** More than two changes in a row between a read and its write are no accident. */
-const MAX_TRIES = 3;
+/** The bottles are not those that were there, nor those that were sent without an answer. `status`: a retry must not add to them. */
+export class CountChangedError extends Error {
+  readonly status = 409;
+  constructor(readonly current: Polish) {
+    super(COUNT_CHANGED_MESSAGE);
+    this.name = "CountChangedError";
+  }
+}
 
-const statusOf = (polish: Pick<Polish, "status">): PolishStatus | null => polish.status ?? null;
-
-/** The change is there although no answer said so: the status it was to have, else the count. */
-function arrived(plan: Exclude<PolishPlan, { kind: "nothing" }>, before: Polish, after: Polish): boolean {
-  if (plan.kind === "off-wishlist") return statusOf(after) !== "wishlist";
-  const { status, quantity } = plan.patch;
-  if (status !== undefined && status !== statusOf(before)) return status === statusOf(after);
-  return quantity !== undefined && quantity !== before.quantity && quantity === after.quantity;
+/** The plan went through, although no answer said so. */
+function wasWritten(plan: SentPlan, before: Polish, after: Polish): boolean {
+  if (plan.kind === "off-wishlist") return hasLanded(plan, before, after);
+  if (plan.landed) return !isPolishUnchanged(before, after) && plan.landed(after);
+  return hasLanded({ kind: "update", patch: plan.patch }, before, after);
 }
 
 export function createPolishWrites(api: PolishWriteApi): ChangePolish {
-  /** The last change of each polish that is still on its way. */
-  const last = new Map<string, Promise<unknown>>();
+  const inTurn = createTurns();
 
-  function inTurn<T>(id: string, change: () => Promise<T>): Promise<T> {
-    const run = (last.get(id) ?? Promise.resolve()).then(change, change);
-    last.set(id, run);
-    const done = () => {
-      if (last.get(id) === run) last.delete(id);
-    };
-    run.then(done, done);
-    return run;
-  }
-
-  async function send(id: string, plan: Exclude<PolishPlan, { kind: "nothing" }>, now: Polish): Promise<Polish> {
-    const expected = expectationOf(now);
+  async function send(id: string, plan: SentPlan, now: Polish, expected: PolishExpectation): Promise<Polish> {
     if (plan.kind === "write") return api.write(id, { ...plan.patch, expected });
     const answer = await api.remove(id, { offWishlist: true, ...(plan.confirmed ? { confirmed: true } : {}), expected });
     return answer.polish ?? { ...now, status: null };
@@ -90,27 +89,24 @@ export function createPolishWrites(api: PolishWriteApi): ChangePolish {
   /** Rejects when the polish could not be read (nothing was sent) or the write failed. */
   return function changePolish(id, planFor) {
     const sameSession = api.session();
-    return inTurn(id, async () => {
-      let now = await api.read(id);
-      for (let tries = 1; ; tries += 1) {
-        if (!sameSession()) throw new Error(SIGNED_OUT);
-        const plan = planFor(now);
-        if (plan.kind === "nothing") return { polish: now, wrote: false };
-        try {
-          return { polish: await send(id, plan, now), wrote: true };
-        } catch (error) {
-          const changed = changedPolish(error);
-          if (changed) {
-            if (tries === MAX_TRIES) throw new PolishKeepsChangingError(changed);
-            now = changed;
-            continue;
-          }
+    return inTurn(id, async () =>
+      writeFromWhatIsThere<SentPlan>(await api.read(id), {
+        decide(now) {
+          if (!sameSession()) throw new Error(SIGNED_OUT);
+          const plan = planFor(now);
+          return plan.kind === "nothing" ? null : plan;
+        },
+        send: (now, plan, expected) => send(id, plan, now, expected),
+        async failed(error, before, plan) {
           // No answer: it may have worked, and then saying that it failed would be wrong.
           const after = outcomeUnknown(error) ? await api.read(id).catch(() => null) : null;
-          if (after && arrived(plan, now, after)) return { polish: after, wrote: true };
+          if (after && wasWritten(plan, before, after)) return after;
+          const isCount = plan.kind === "write" && !plan.landed && plan.patch.quantity !== undefined;
+          if (after && isCount && !isPolishUnchanged(before, after)) throw new CountChangedError(after);
           throw error;
-        }
-      }
-    });
+        },
+        keepsChanging: (now) => new PolishKeepsChangingError(now),
+      }),
+    );
   };
 }

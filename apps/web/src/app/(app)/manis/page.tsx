@@ -9,7 +9,7 @@ import { CalendarHeart, Droplets, Pencil, Trash2, X } from "lucide-react";
 import type { Manicure, ManicureCreateRequest, ManicureMutationResponse, ManicureWearStat, Polish } from "swatchwatch-shared";
 import { isEstimatedDisplayHex } from "swatchwatch-shared";
 import { toast } from "sonner";
-import { ApiError, createManicure, listAllPolishes, listManicures } from "@/lib/api";
+import { ApiError, createManicure, getPolish, listAllPolishes, listManicures } from "@/lib/api";
 import { backSteps } from "@/lib/back-step";
 import {
   ManiChangedError,
@@ -18,6 +18,7 @@ import {
   findNotLoggable,
   notLoggableText,
   restoreRequest,
+  whatIsLostForGood,
 } from "@/lib/fresh-mani";
 import { notifyManisChanged, onManisChanged } from "@/lib/mani-changes";
 import {
@@ -89,7 +90,7 @@ async function restoreMani(deletedId: string, request: ManicureCreateRequest & {
     const refused = err instanceof ApiError && err.status < 500;
     // Without an answer it may be back all the same.
     if (!refused) notifyManisChanged();
-    const polish = refused ? await findNotLoggable(request.polishes.map((entry) => String(entry.shadeId))) : null;
+    const polish = refused ? await findNotLoggable(request.polishes.map((entry) => String(entry.shadeId)), getPolish).catch(() => null) : null;
     toast.error("The mani wasn't put back", {
       ...UNDO_TOAST,
       description: polish ? notLoggableText(polish) : maniErrorMessage(err, "Please try again."),
@@ -160,7 +161,8 @@ function ManisPageContent() {
   const [closedLogId, setClosedLogId] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   /** The mani a question is asked about, because deleting it could not be undone. */
-  const [askDelete, setAskDelete] = useState<Manicure | null>(null);
+  /** `isUnsure`: whether it could be put back is not known. */
+  const [askDelete, setAskDelete] = useState<{ manicure: Manicure; isUnsure: boolean } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const historyHeading = useRef<HTMLHeadingElement>(null);
 
@@ -276,21 +278,15 @@ function ManisPageContent() {
     refreshLog();
   }
 
-  /** What Undo would send, or null when the mani could not come back as it was. */
-  const undoOf = (manicure: Manicure) =>
-    restoreRequest(manicure, (id) => owned?.some((polish) => polish.id === id && canLogPolish(polish)) ?? false);
-
-  /** Delete at once when it can be put back; else ask. The collection here can be old, so its polishes are read. */
+  /** Delete at once when it can be put back; else ask, also when that could not be checked. */
   async function requestDelete(manicure: Manicure) {
-    const undo = undoOf(manicure);
-    if (!undo) return setAskDelete(manicure);
     setDeletingId(manicure.id);
-    if (await findNotLoggable(manicure.polishes.map((polish) => polish.shadeId))) {
-      setDeletingId(null);
-      refreshCollection();
-      return setAskDelete(manicure);
-    }
-    await handleDelete(manicure, undo);
+    const lost = await whatIsLostForGood(manicure, getPolish);
+    if (!lost) return handleDelete(manicure, restoreRequest(manicure));
+    setDeletingId(null);
+    // The collection here can be old: it did not know of the polish.
+    if (lost.kind === "polish") refreshCollection();
+    setAskDelete({ manicure, isUnsure: lost.kind === "unknown" });
   }
 
   /** `undo`: what puts it back; null when the user was told that nothing does. */
@@ -548,17 +544,19 @@ function ManisPageContent() {
       <ConfirmDialog
         question={
           askDelete && {
-            title: `Delete ${maniOf(askDelete.wornOn, todayIso)}?`,
+            title: `Delete ${maniOf(askDelete.manicure.wornOn, todayIso)}?`,
             text: `${
-              askDelete.photoImageId
+              askDelete.manicure.photoImageId
                 ? "Its photo is deleted too, and neither can be brought back."
-                : "It can't be brought back as it was."
+                : askDelete.isUnsure
+                  ? "We couldn't check whether it can be brought back, so you won't be able to undo this."
+                  : "It can't be brought back as it was."
             } Its polishes will count one wear less.`,
             confirm: "Delete",
             cancel: "Keep it",
           }
         }
-        onConfirm={() => askDelete && void handleDelete(askDelete, null)}
+        onConfirm={() => askDelete && void handleDelete(askDelete.manicure, null)}
         onCancel={() => setAskDelete(null)}
       />
     </div>

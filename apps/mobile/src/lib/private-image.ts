@@ -5,7 +5,9 @@
  * The fetch/auth half lives in `private-image-loader.ts`.
  */
 
-const PRIVATE_IMAGE_PATH_PREFIX = "/api/images/v3.";
+import { PRIVATE_IMAGE_PATH_PREFIX } from "swatchwatch-shared";
+
+export { privateImageOutcome as classifyPrivateImageStatus, type PrivateImageOutcome } from "swatchwatch-shared";
 
 /** Origin (`scheme://host[:port]`) of an absolute http(s) URL, lowercased, or null. */
 export function urlOrigin(url: string): string | null {
@@ -34,15 +36,6 @@ export function resolvePrivateImageUrl(url: string | null | undefined, apiBaseUr
   if (!path || !path.startsWith(PRIVATE_IMAGE_PATH_PREFIX)) return null;
   if (url.startsWith("/")) return `${apiOrigin}${url}`;
   return urlOrigin(url) === apiOrigin ? url : null;
-}
-
-export type PrivateImageOutcome = "ready" | "denied" | "error";
-
-/** HTTP status from the image route → load outcome (401/403 = not the owner or signed out). */
-export function classifyPrivateImageStatus(status: number): PrivateImageOutcome {
-  if (status >= 200 && status < 300) return "ready";
-  if (status === 401 || status === 403) return "denied";
-  return "error";
 }
 
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

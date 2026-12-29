@@ -365,67 +365,6 @@ describe("dupesForNewShade", () => {
     });
     assert.deepEqual(outcome, { kind: "proceed", reason: "no-dupes" });
   });
-
-  it("grades the entered hex against owned shades with the shared rule", () => {
-    const result = dupesForNewShade({ brand: "New", name: "One", hex: "#B0303A", finishes: ["creme"] }, [
-      owned({ id: "10", vendorHex: "#B1313B", name: "Near Twin" }),
-      owned({ id: "11", vendorHex: "#2050F0", name: "Blue" }),
-      owned({ id: "12", vendorHex: "#B0303A", name: "Wishlisted", status: "wishlist" }),
-    ]);
-    assert.ok(result);
-    assert.equal(result.target.displayHex, "#B0303A");
-    assert.deepEqual(result.dupes.map((d) => d.shadeId), ["10"], "only owned, only close");
-    assert.equal(result.dupes[0].grade, "high");
-    assert.equal(result.highCount, 1);
-    assert.equal(result.candidateCount, 2);
-  });
-
-  it("never warns about owned toppers or coats for a new color polish (#349)", () => {
-    const result = dupesForNewShade({ brand: "New", name: "Snow", hex: "#F4F4F2", finishes: ["creme"] }, [
-      owned({ id: "20", vendorHex: "#F4F4F3", name: "Clear Topper", productCategory: "topper", finishes: ["glitter"] }),
-      owned({ id: "21", vendorHex: "#F5F4F2", name: "Top Coat", productCategory: "top_coat" }),
-      owned({ id: "22", vendorHex: "#F3F4F2", name: "White Creme", productCategory: "color" }),
-    ]);
-    assert.ok(result);
-    assert.deepEqual(result.dupes.map((d) => d.shadeId), ["22"]);
-    assert.equal(result.candidateCount, 1);
-  });
-
-  it("grades admin-created finishes with the reference finish families", () => {
-    const shade = { brand: "New", name: "One", hex: "#B0303A", finishes: ["creme"] };
-    const pool = [owned({ id: "10", vendorHex: "#B1313B", name: "Velvet Twin", finishes: ["velvet"] })];
-
-    const builtIn = dupesForNewShade(shade, pool);
-    assert.equal(builtIn?.dupes[0].finishCompatibility, "unknown", "no family: not penalized");
-    assert.equal(builtIn?.dupes[0].grade, "high");
-
-    const noFamily = dupesForNewShade(shade, pool, { finishTypes: [{ name: "velvet", family: null }] });
-    assert.equal(noFamily?.dupes[0].finishCompatibility, "unknown");
-
-    const different = dupesForNewShade(shade, pool, { finishTypes: [{ name: "velvet", family: "matte" }] });
-    assert.equal(different?.dupes[0].finishCompatibility, "different");
-    assert.equal(different?.dupes[0].grade, "medium");
-
-    const compatible = dupesForNewShade(shade, pool, { finishTypes: [{ name: "velvet", family: "solid" }] });
-    assert.equal(compatible?.dupes[0].finishCompatibility, "compatible");
-    assert.equal(compatible?.dupes[0].grade, "high");
-  });
-
-  it("returns null when the user already owns the same brand + name", () => {
-    assert.equal(
-      dupesForNewShade({ brand: "brand ", name: "SHADE", hex: "#B0303A", finishes: [] }, [owned({ vendorHex: "#B0303A" })]),
-      null
-    );
-    // Typed as the server reads it: not a dupe of itself (#1041).
-    const lilac = owned({ name: "Do You Lilac It?", vendorHex: "#C8A2C8" });
-    assert.equal(dupesForNewShade({ brand: "Brand", name: "do you lilac it", hex: "#C8A2C8", finishes: [] }, [lilac]), null);
-  });
-
-  it("returns null for an unusable hex and an empty result when nothing is close", () => {
-    assert.equal(dupesForNewShade({ brand: "a", name: "b", hex: "nope", finishes: [] }, []), null);
-    const result = dupesForNewShade({ brand: "a", name: "b", hex: "#FFFFFF", finishes: [] }, [owned({ vendorHex: "#000000" })]);
-    assert.equal(result?.dupeCount, 0);
-  });
 });
 
 describe("telemetry + updates", () => {

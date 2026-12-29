@@ -37,7 +37,6 @@ import {
   sessionReducer,
   shouldCheckBarcodeFrame,
   stillFrameTarget,
-  summarizeFrames,
   surfaceAlreadyPending,
   withTimeout,
   type CaptureFrameEntry,
@@ -69,59 +68,9 @@ function question(overrides: Partial<CaptureQuestion>): CaptureQuestion {
   };
 }
 
-describe("framesReducer", () => {
-  it("adds frames as uploading and tracks success", () => {
-    let state = framesReducer([], { type: "added", frame: frame("a") });
-    assert.equal(state[0].status, "uploading");
-    assert.equal(state[0].attempts, 1);
-    state = framesReducer(state, { type: "upload_succeeded", localId: "a", frameId: "f1" });
-    assert.equal(state[0].status, "uploaded");
-    assert.equal(state[0].frameId, "f1");
-  });
-
-  it("keeps failed frames for retry and counts attempts", () => {
-    let state = framesReducer([], { type: "added", frame: frame("a") });
-    state = framesReducer(state, { type: "upload_failed", localId: "a", error: "offline" });
-    assert.equal(state[0].status, "failed");
-    assert.equal(state[0].error, "offline");
-    state = framesReducer(state, { type: "upload_started", localId: "a" });
-    assert.equal(state[0].status, "uploading");
-    assert.equal(state[0].attempts, 2);
-    assert.equal(state[0].error, undefined);
-  });
-
-  it("only retries failed frames and only removes failed frames", () => {
-    let state = framesReducer([], { type: "added", frame: frame("a") });
-    state = framesReducer(state, { type: "upload_succeeded", localId: "a", frameId: "f1" });
-    assert.equal(framesReducer(state, { type: "upload_started", localId: "a" })[0].attempts, 1);
-    assert.equal(framesReducer(state, { type: "removed", localId: "a" }).length, 1);
-    state = framesReducer(state, { type: "added", frame: frame("b") });
-    state = framesReducer(state, { type: "upload_failed", localId: "b", error: "x" });
-    assert.deepEqual(
-      framesReducer(state, { type: "removed", localId: "b" }).map((f) => f.localId),
-      ["a"],
-    );
-  });
-
-  it("ignores duplicates and frames beyond the limit", () => {
-    let state: CaptureFrameEntry[] = [];
-    for (let i = 0; i < MAX_CAPTURE_FRAMES + 2; i += 1) {
-      state = framesReducer(state, { type: "added", frame: frame(String(i)) });
-    }
-    assert.equal(state.length, MAX_CAPTURE_FRAMES);
-    assert.equal(canAddFrame(state), false);
-    assert.equal(framesReducer(state, { type: "added", frame: frame("0") }).length, MAX_CAPTURE_FRAMES);
-    assert.deepEqual(framesReducer(state, { type: "reset" }), []);
-  });
-
-  it("summarizes upload states", () => {
-    let state = framesReducer([], { type: "added", frame: frame("a") });
-    state = framesReducer(state, { type: "added", frame: frame("b") });
-    state = framesReducer(state, { type: "added", frame: frame("c") });
-    state = framesReducer(state, { type: "upload_succeeded", localId: "a", frameId: "1" });
-    state = framesReducer(state, { type: "upload_failed", localId: "b", error: "x" });
-    assert.deepEqual(summarizeFrames(state), { total: 3, uploading: 1, uploaded: 1, failed: 1 });
-  });
+it("canAddFrame: a scan takes no more photos than the API does", () => {
+  const frames = Array.from({ length: MAX_CAPTURE_FRAMES }, (_, i): CaptureFrameEntry => ({ ...frame(String(i)), status: "uploaded", attempts: 1 }));
+  assert.deepEqual([canAddFrame(frames.slice(1)), canAddFrame(frames)], [true, false]);
 });
 
 describe("sessionReducer / rapidAddPhase", () => {

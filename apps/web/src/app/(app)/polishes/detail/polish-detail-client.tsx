@@ -12,7 +12,7 @@ import {
   describeTwoColors,
   isEstimatedDisplayHex,
   isThermal,
-  isUntriedInventory,
+  withWearStat,
   knownColors,
   resolveDisplayHex,
   THERMAL_WORDS,
@@ -310,13 +310,7 @@ export default function PolishDetailClient({
 
   /** Apply the wear stats a mani log / undo returned (the API recomputes them server-side). */
   function applyWearStats(stats: ManicureWearStat[]) {
-    setPolish((current) => {
-      if (!current) return current;
-      const stat = stats.find((s) => s.shadeId === current.id);
-      if (!stat) return current;
-      const next = { ...current, wearCount: stat.wearCount, lastWornAt: stat.lastWornAt, triedAt: stat.triedAt };
-      return { ...next, isUntried: isUntriedInventory(next) };
-    });
+    setPolish((current) => current && withWearStat(current, stats));
   }
 
   /**

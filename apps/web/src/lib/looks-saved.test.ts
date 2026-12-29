@@ -36,18 +36,6 @@ const look: Look = {
   ],
 };
 
-describe("toSavedLook", () => {
-  it("keeps only what is needed to show and re-wear the look", () => {
-    const saved = toSavedLook(look, DEFAULT_VIBE, new Date("2026-10-18T10:00:00Z"));
-    assert.equal(saved.id, "office-neutral:12,-");
-    assert.equal(saved.savedAt, "2026-10-18T10:00:00.000Z");
-    assert.deepEqual(saved.steps, [
-      { role: "base", label: "Base", hex: "#E8D5C4", source: "owned", shadeId: "12", brand: "Brand", name: "Nude" },
-      { role: "accent", label: "Accent nail", hex: "#A8846A", source: "template" },
-    ]);
-  });
-});
-
 describe("saved look list", () => {
   it("adds newest first and dedupes by id", () => {
     const saved = toSavedLook(look, DEFAULT_VIBE, new Date(0));

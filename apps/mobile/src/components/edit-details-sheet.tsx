@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { resolvePolishFinishes, type FinishType, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
+import { POLISH_MAX_QUANTITY, resolvePolishFinishes, type FinishType, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
 import { listReferenceFinishTypes } from "@/api/client";
 import { buildFinishOptions } from "@/lib/manual-add";
 import { finishLabel } from "@/lib/finishes";
@@ -12,7 +12,7 @@ import {
   currencyOptions,
   draftFor,
   hasEditErrors,
-  MAX_QUANTITY,
+  initialEditForm,
   nextEditRating,
   placeOf,
   startsWithOneBottle,
@@ -38,6 +38,8 @@ export function EditDetailsSheet(props: {
   polish: Polish;
   /** Form to start from (the polish's values, or the draft of a save that failed). */
   initialForm: PolishEditForm;
+  /** The currency the sheet first offered for a polish without one: left alone, it is not the user's choice. */
+  offeredCurrency: string;
   /** Field errors to show on opening (e.g. the shade name of a rename the API refused). */
   initialErrors?: PolishEditErrors;
   /** Why the last save of this draft did not work. */
@@ -54,7 +56,7 @@ export function EditDetailsSheet(props: {
   );
 }
 
-function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSave }: Parameters<typeof EditDetailsSheet>[0]) {
+function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failure, onClose, onSave }: Parameters<typeof EditDetailsSheet>[0]) {
   const theme = useTheme();
   const [form, setForm] = useState<PolishEditForm>(initialForm);
   /** The polish the form was made from. When it is changed elsewhere the draft goes on from what it is now. */
@@ -96,7 +98,7 @@ function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSav
     const found = validateEditForm(form, polish, localIsoDate());
     setErrors(found);
     if (hasEditErrors(found)) return;
-    const patch = buildEditPatch(form, polish);
+    const patch = buildEditPatch(form, polish, initialEditForm(polish, polish.purchaseCurrency ?? offeredCurrency));
     if (!patch) {
       onClose();
       return;
@@ -188,12 +190,12 @@ function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSav
               label="Bottles"
               error={errors.quantity}
               hint={
-                startsWithOneBottle(polish, form)
+                startsWithOneBottle(polish.status, form.status)
                   ? "This polish held no bottles. Starting at 1; change it if you have more."
                   : "Out of this polish? Set its status to Archived."
               }
             >
-              <QuantityStepper value={form.quantity} max={MAX_QUANTITY} onChange={(next) => update("quantity", clampQuantity(next))} />
+              <QuantityStepper value={form.quantity} max={POLISH_MAX_QUANTITY} onChange={(next) => update("quantity", clampQuantity(next))} />
             </Field>
           )}
 

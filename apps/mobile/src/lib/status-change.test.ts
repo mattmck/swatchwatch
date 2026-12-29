@@ -54,6 +54,21 @@ describe("changeStatus", () => {
     assert.equal(store.quantity, 2);
   });
 
+  it("written, but the answer was lost and another device counted on from it: shows how many there are", async () => {
+    const { change, store } = collection(null, {
+      write: async () => {
+        Object.assign(store, { status: "owned", quantity: 4 });
+        throw Object.assign(new Error("lost"), { status: 0 });
+      },
+    });
+    const result = await change(polish(null), "owned", add);
+    assert.deepEqual([result.kind, result.kind === "outdated" && result.polish.quantity, result.kind === "outdated" && result.message], [
+      "outdated",
+      4,
+      "This changed somewhere else. Check the count.",
+    ]);
+  });
+
   it("sees a change made while the question was open", async () => {
     const { change, sent, store } = collection(null);
     const result = await change(polish(null), "wishlist", async () => {
@@ -92,7 +107,7 @@ describe("changeStatus", () => {
 
   it("a write whose answer was lost is looked up: done when it went through, failed when not", async () => {
     const lost = () => Promise.reject(Object.assign(new Error("lost"), { status: 0 }));
-    const through = collection(null, { write: () => ((through.store.status = "owned"), lost()) });
+    const through = collection(null, { write: () => (Object.assign(through.store, { status: "owned", quantity: 1 }), lost()) });
     assert.equal((await through.change(polish(null), "owned", add)).kind, "done");
     const failed = collection(null, { write: lost });
     await assert.rejects(failed.change(polish(null), "owned", add), /lost/);

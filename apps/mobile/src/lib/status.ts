@@ -1,23 +1,7 @@
-import type { Polish, PolishFilters, PolishStatus } from "swatchwatch-shared";
+import type { PolishFilters, PolishStatus } from "swatchwatch-shared";
 
-/** Display labels for inventory statuses (web: `POLISH_STATUS_LABELS`). */
-export const POLISH_STATUS_LABELS: Record<PolishStatus, string> = {
-  owned: "Owned",
-  wishlist: "Wishlist",
-  destash: "Destash",
-  archived: "Archived",
-};
-
-/** Ownership is `status === "owned"`, never `quantity` (CLAUDE.md, decision D5). */
-export function isOwnedPolish(polish: Pick<Polish, "status">): boolean {
-  return polish.status === "owned";
-}
-
-/** Only these two lists hold bottles; a wishlist or archived polish holds none, whatever count it kept. */
-export const holdsBottles = (status: PolishStatus | null | undefined): boolean => status === "owned" || status === "destash";
-
-/** Bottles in the drawer (web: `heldBottles`). */
-export const heldBottles = (polish: Pick<Polish, "status" | "quantity">): number => (holdsBottles(polish.status) ? Math.max(0, polish.quantity ?? 0) : 0);
+/** The rules both apps share (`packages/shared/src/inventory/status.ts`). */
+export { POLISH_STATUS_LABELS, heldBottles, holdsBottles, isOwnedPolish, localIsoDate, statusChangePatch } from "swatchwatch-shared";
 
 export interface CollectionPreset {
   key: "owned" | "untried" | "wishlist" | "destash" | "archived" | "all";
@@ -34,26 +18,6 @@ export const COLLECTION_PRESETS: readonly CollectionPreset[] = [
   { key: "archived", label: "Archived", filters: { status: ["archived"] } },
   { key: "all", label: "All mine", filters: { status: ["owned", "wishlist", "destash", "archived"] } },
 ];
-
-/** Today's date in the device time zone as `YYYY-MM-DD`. */
-export function localIsoDate(now: Date = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-/**
- * The PUT body for a status quick action (web: `statusChangePatch`). Owned and destash keep the bottles
- * there are, at least one; a wishlist or archived row holds none, whatever count it kept, so from there it
- * is exactly one (`docs/agents/inventory-and-wear.md`). Wishlist and archived leave the count alone.
- */
-export function statusChangePatch(
-  polish: Pick<Polish, "status" | "quantity">,
-  status: PolishStatus,
-): { status: PolishStatus; quantity?: number } {
-  return holdsBottles(status) ? { status, quantity: Math.max(1, heldBottles(polish)) } : { status };
-}
 
 /**
  * Status actions offered for a polish. Archived → wishlist only through an explicit Rebuy
@@ -96,9 +60,4 @@ export function statusActionsFor(status: PolishStatus | null | undefined): Statu
 /** The status itself and those its buttons offer: what the "Edit details" sheet lets one choose. */
 export function statusChoicesFor(status: PolishStatus): PolishStatus[] {
   return [status, ...statusActionsFor(status).flatMap((action) => (action.kind === "status" ? [action.status] : []))];
-}
-
-/** Role for a one-tap mani log (web: `defaultRoleFor`): toppers log as `topper`. */
-export function quickLogRole(finishes: readonly string[]): "topper" | "color" {
-  return finishes.some((f) => f.toLowerCase() === "topper") ? "topper" : "color";
 }

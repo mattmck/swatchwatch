@@ -1,14 +1,7 @@
 import {
-  DUPE_LIMITS,
-  buildFinishFamilyMap,
-  findDupes,
+  ADD_GUARD_TIMEOUT_MS,
   isStoppingDupe,
-  prepareDupeCandidates,
-  prepareDupeShade,
-  shadeNameKey,
-  type DupeShade,
-  type FinishFamilySource,
-  type Polish,
+  typedName,
   type PolishDupeHint,
   type PolishDupesResponse,
   type PolishStatus,
@@ -48,8 +41,8 @@ export type AddGuardSurface =
   | "looks"
   | "gap-map";
 
-/** Abandon the dupe check after this long and proceed with the add. */
-export const ADD_GUARD_TIMEOUT_MS = 2000;
+/** Shared with the Expo app: the time limit, and the check of a polish that does not exist yet. */
+export { ADD_GUARD_TIMEOUT_MS, dupesForNewShade } from "swatchwatch-shared";
 
 /** sessionStorage key holding the shade keys the user asked not to be warned about again. */
 export const ADD_GUARD_SESSION_KEY = "swatchwatch.add-guard.suppressed";
@@ -239,83 +232,7 @@ export function shadeGuardKey(shadeId: string | number): string {
 
 /** Suppression key for a brand-new shade (no id yet): brand + name, case-insensitive. */
 export function newShadeGuardKey(brand: string, name: string): string {
-  return `new:${normalizeName(brand)}|${normalizeName(name)}`;
-}
-
-function normalizeName(value: string | null | undefined): string {
-  return (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-// ── Brand-new shades (/polishes/new) ─────────────────────────────────────────────────────────
-
-/**
- * Dupes for a shade that does not exist yet, computed client-side from the entered hex and
- * finishes against the caller's owned shades (`GET /api/polishes?status=owned`) with the same
- * shared rule as the API (`prepareDupeShade` / `findDupes`). `options.finishTypes` are the reference
- * finish types (`useReferenceData`): their `family` grades admin-created finishes the way the API
- * does (#320); without them the built-in families apply. Returns null when the user already
- * owns a shade with the same brand and name (saving it is a quantity increase, not a dupe) or
- * when the entered hex is unusable.
- */
-export function dupesForNewShade(
-  shade: { brand: string; name: string; hex: string; finishes: readonly string[] },
-  owned: readonly Polish[],
-  options: { limit?: number; finishTypes?: readonly FinishFamilySource[] } = {}
-): PolishDupesResponse | null {
-  const limit = options.limit ?? DUPE_LIMITS.defaultLimit;
-  const brand = normalizeName(shade.brand);
-  // Compared as the server does it, which will take "Do You Lilac It" for the "Do You Lilac It?" they own.
-  const name = shadeNameKey(shade.name);
-  const ownedPool = owned.filter((polish) => polish.status === "owned");
-  if (
-    brand &&
-    name &&
-    ownedPool.some((polish) => normalizeName(polish.brand) === brand && shadeNameKey(polish.name) === name)
-  ) {
-    return null;
-  }
-
-  const target = prepareDupeShade({
-    shadeId: "new",
-    brand: shade.brand,
-    name: shade.name,
-    vendorHex: shade.hex,
-    finishes: [...shade.finishes],
-  });
-  if (!target) return null;
-
-  const candidates = prepareDupeCandidates(
-    ownedPool.map(
-      (polish): DupeShade => ({
-        shadeId: polish.id,
-        brand: polish.brand,
-        name: polish.name,
-        vendorHex: polish.vendorHex,
-        detectedHex: polish.detectedHex,
-        nameHex: polish.nameHex,
-        hexAgreement: polish.hexAgreement,
-        finish: polish.finish,
-        finishes: polish.finishes,
-        // A new shade is a color polish: owned toppers and coats are never its dupes (#349).
-        productCategory: polish.productCategory,
-      })
-    )
-  );
-  const { dupes, candidateCount } = findDupes(target, candidates, {
-    finishFamilies: buildFinishFamilyMap(options.finishTypes),
-  });
-  return {
-    target: {
-      shadeId: target.shadeId,
-      displayHex: target.displayHex,
-      displayHexSource: target.displayHexSource,
-      finishes: target.finishes,
-    },
-    dupes: dupes.slice(0, Math.max(1, limit)),
-    dupeCount: dupes.length,
-    highCount: dupes.filter((dupe) => dupe.grade === "high").length,
-    candidateCount,
-  };
+  return `new:${typedName(brand)}|${typedName(name)}`;
 }
 
 // ── Telemetry ────────────────────────────────────────────────────────────────────────────────

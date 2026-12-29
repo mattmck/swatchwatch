@@ -5,7 +5,7 @@
  * The address comes from the build-time variable `NEXT_PUBLIC_CONTACT_EMAIL`. When it is unset or
  * is not one plain address there is no link, and the menu leaves the item out.
  */
-import { FEEDBACK_SUBJECT, parseContactEmail } from "swatchwatch-shared";
+import { FEEDBACK_SUBJECT, feedbackMail, parseContactEmail } from "swatchwatch-shared";
 
 export { FEEDBACK_SUBJECT };
 
@@ -25,17 +25,7 @@ export function pagePathOnly(path: string): string {
   return path.split(/[?#]/, 1)[0] || "/";
 }
 
-/**
- * The prefilled message: two blank lines to write in, then the page it was opened from and, when
- * given, the build (`BUILD_ID`). Nothing about the user goes in; their mail app adds the sender.
- *
- * `email` must come from `parseFeedbackEmail`: it goes in as is, which is safe because that accepts
- * only characters that need no encoding in a `mailto:` address.
- */
+/** The prefilled message (`feedbackMail`), with the page it was opened from and, when given, the build (`BUILD_ID`). */
 export function feedbackMailto(email: string, pagePath: string, buildId?: string): string {
-  // RFC 6068: line breaks in a body are %0D%0A, and spaces are %20 (never "+").
-  const lines = ["", "", `Page: ${pagePathOnly(pagePath)}`];
-  if (buildId) lines.push(`Build: ${buildId}`);
-  const body = lines.join("\r\n");
-  return `mailto:${email}?subject=${encodeURIComponent(FEEDBACK_SUBJECT)}&body=${encodeURIComponent(body)}`;
+  return feedbackMail(email, [`Page: ${pagePathOnly(pagePath)}`, ...(buildId ? [`Build: ${buildId}`] : [])]);
 }

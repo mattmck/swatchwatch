@@ -1,12 +1,11 @@
 import type { LookWear, SavedLook, SavedLookReplaceOption, SavedLookStep } from "swatchwatch-shared";
 import {
+  namesToSend as waitingNames,
   MAX_SAVED_LOOKS,
   SAVED_LOOK_SHARED_CODE,
   SAVED_LOOKS_FULL_CODE,
-  savedLookKey,
   validateSavedLookInput,
 } from "swatchwatch-shared";
-import type { Look, Vibe } from "./looks";
 
 /**
  * Saved looks. The source of truth is the caller's `user_look` rows (`GET/POST/PATCH/DELETE /api/looks`).
@@ -31,6 +30,8 @@ export interface PendingLook extends SavedLook {
 }
 
 export { MAX_SAVED_LOOKS };
+/** Shared with the Expo app (`packages/shared/src/looks/saved-look.ts`). */
+export { addSavedLook, toSavedLook } from "swatchwatch-shared";
 export type { SavedLook, SavedLookStep };
 
 /**
@@ -44,32 +45,6 @@ export const SAVED_LOOKS_CACHE_KEY = "swatchwatch.looks.cache.v1";
 /** The pending list of one account (the MSAL account id; null without sign-in, as in dev bypass). */
 export function pendingLooksKey(accountId: string | null): string {
   return accountId ? `${SAVED_LOOKS_PENDING_KEY}:${accountId}` : SAVED_LOOKS_PENDING_KEY;
-}
-
-export function toSavedLook(look: Look, vibe: Vibe, now: Date): SavedLook {
-  const steps: SavedLookStep[] = look.steps.map((step) => ({
-    role: step.role,
-    label: step.label,
-    hex: step.hex,
-    source: step.source,
-    ...(step.polish ? { shadeId: step.polish.id, brand: step.polish.brand, name: step.polish.name } : {}),
-  }));
-  return {
-    id: savedLookKey(look.templateId, steps),
-    templateId: look.templateId,
-    name: look.name,
-    savedAt: now.toISOString(),
-    vibe,
-    steps,
-  };
-}
-
-/**
- * Newest first, deduped by id. Nothing is cut here: only the API knows whether the account is full,
- * and it asks which look to replace.
- */
-export function addSavedLook(list: readonly SavedLook[], look: SavedLook): SavedLook[] {
-  return [look, ...list.filter((l) => l.id !== look.id)];
 }
 
 /** `list` with the look of `next`'s key replaced by it, in the same place. */
@@ -119,10 +94,9 @@ export function looksToUpload(local: readonly PendingLook[], server: readonly Sa
   return local.filter((l) => !l.nameOnly && !onServer.has(l.id)).reverse();
 }
 
-/** The names chosen here that the account, holding `server`, does not have. */
+/** The names chosen here that the account, holding `server`, does not have (the shared rule, `waitingNames`). */
 export function namesToSend(local: readonly PendingLook[], server: readonly SavedLook[]): PendingLook[] {
-  const names = new Map(server.map((l) => [l.id, l.name]));
-  return local.filter((l) => l.renamed && names.has(l.id) && names.get(l.id) !== l.name);
+  return waitingNames(local.filter((l) => l.renamed), server);
 }
 
 /**

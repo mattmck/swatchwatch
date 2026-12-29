@@ -1,7 +1,17 @@
-import type { Manicure, ManicureCreateRequest, ManicureWearStat, Polish } from "swatchwatch-shared";
-import { ApiError, deleteManicure, getManicure, getPolish } from "./api";
+import {
+  isSameMani,
+  maniMatchesRequest,
+  outcomeUnknown,
+  type Manicure,
+  type ManicureCreateRequest,
+  type ManicureWearStat,
+  type Polish,
+} from "swatchwatch-shared";
+import { ApiError, deleteManicure, getManicure } from "./api";
 import { statusNow } from "./fresh-row";
-import { canLogPolish, maniMatchesRequest } from "./mani-log";
+
+/** What is the same mani, and what could not be put back: shared with the Expo app (`packages/shared/src/manis/mani.ts`). */
+export { findNotLoggable, isSameMani, restoreRequest, whatIsLostForGood } from "swatchwatch-shared";
 
 /**
  * Acting on a mani, or on a polish to wear, from a page that may be out of date (#1017): the log stays
@@ -42,17 +52,6 @@ export interface ManiDeleteOutcome {
 
 const isGone = (error: unknown) => error instanceof ApiError && error.status === 404;
 
-const asRequest = (mani: Manicure): ManicureCreateRequest => ({
-  wornOn: mani.wornOn,
-  notes: mani.notes,
-  polishes: [...mani.polishes].sort((a, b) => a.position - b.position).map(({ shadeId, role }) => ({ shadeId, role })),
-});
-
-/** Same date, notes and polishes. The photo is left out: `photo: true` compares that too. */
-export function isSameMani(a: Manicure, b: Manicure, { photo = false } = {}): boolean {
-  return maniMatchesRequest(a, asRequest(b)) && (!photo || a.photoImageId === b.photoImageId);
-}
-
 const API = { getManicure, deleteManicure };
 
 /** Deletes sent without an answer, by mani: one that is gone later on was deleted by them. */
@@ -77,7 +76,7 @@ export async function deleteShownMani(shown: Manicure, api = API): Promise<ManiD
     return { byUs: true, wearStats: (await api.deleteManicure(shown.id)).wearStats };
   } catch (error) {
     if (isGone(error)) return { byUs: unanswered.has(shown.id), wearStats: null };
-    if (error instanceof ApiError && error.status < 500) throw error;
+    if (!outcomeUnknown(error)) throw error;
     unanswered.add(shown.id);
     const nowGone = await api.getManicure(shown.id).then(() => false, isGone);
     if (nowGone) return { byUs: true, wearStats: null };
@@ -99,22 +98,6 @@ export async function readForUpdate(
   });
   if (isSameMani(current, shown) || sent.some((request) => maniMatchesRequest(current, request))) return current;
   throw new ManiChangedError(current);
-}
-
-/**
- * The request that puts a deleted mani back as it was, or null when that cannot be done: its photo is
- * deleted with it, and only polishes that are still owned can be logged. `loggable` is false for a
- * polish that is not, or that is not known to be.
- */
-export function restoreRequest(mani: Manicure, loggable: (shadeId: string) => boolean): ManicureCreateRequest | null {
-  if (mani.photoImageId || !mani.polishes.every((polish) => loggable(polish.shadeId))) return null;
-  return { ...asRequest(mani), ...(mani.look ? { look: mani.look } : {}) };
-}
-
-/** After the API refused to log these polishes: the first that cannot be worn as it is now, null when that is not why. */
-export async function findNotLoggable(shadeIds: readonly string[], read = getPolish): Promise<Polish | null> {
-  const now = await Promise.all(shadeIds.map((id) => read(id))).catch(() => []);
-  return now.find((polish) => !canLogPolish(polish)) ?? null;
 }
 
 /** "OPI Big Apple Red is archived, so it can't be logged as worn." An owned one that can't be is an accessory. */

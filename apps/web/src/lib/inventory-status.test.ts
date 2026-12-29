@@ -6,22 +6,10 @@ import {
   canRebuy,
   formStatusForSave,
   isArchivingChange,
-  isOwnedPolish,
   quantityChangeUpdate,
   rebuyUpdate,
   undoArchiveUpdate,
 } from "./inventory-status";
-
-describe("isOwnedPolish", () => {
-  it("is driven by status, not quantity", () => {
-    assert.equal(isOwnedPolish({ status: "owned" }), true);
-    assert.equal(isOwnedPolish({ status: "wishlist" }), false);
-    assert.equal(isOwnedPolish({ status: "destash" }), false);
-    assert.equal(isOwnedPolish({ status: "archived" }), false);
-    assert.equal(isOwnedPolish({ status: null }), false);
-    assert.equal(isOwnedPolish({}), false);
-  });
-});
 
 describe("quantityChangeUpdate", () => {
   it("adding a catalog or wishlist polish makes it owned with one bottle", () => {

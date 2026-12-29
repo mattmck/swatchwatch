@@ -74,6 +74,7 @@ import { generateHarmonyColors } from "../color/harmonies";
 import { isEstimatedDisplayHex } from "../color/estimated-hex";
 import { TOPPER_FINISHES } from "../color/pair-it";
 import { hexToOklab, oklabDistance, colorDistance, type OKLab } from "../color/oklab";
+import { isOwnedPolish } from "../inventory/status";
 import type { ManicurePolishRole } from "../types/manicure";
 import { resolveDisplayHex, resolvePolishFinishes, type Polish } from "../types/polish";
 import { resolveProductCategory } from "../constants/product-categories";
@@ -83,11 +84,6 @@ import { colorsCountedAs } from "./counts-as";
 import { describeLook } from "./describe";
 import { SKIN_TIE_BAND, skinToneAdjustment } from "./skin-tone";
 import { createSeededRandom, type RandomSource } from "./seeded-random";
-
-/** Ownership comes from `status`, never `quantity`. */
-function isOwnedPolish(polish: Pick<Polish, "status">): boolean {
-  return polish.status === "owned";
-}
 
 // ── Vibe ─────────────────────────────────────────────────────
 

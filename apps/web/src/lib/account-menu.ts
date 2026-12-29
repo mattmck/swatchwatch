@@ -3,7 +3,9 @@
  * Pure, so it is unit-tested in Node; `components/account-menu.tsx` adds the icons and renders it.
  */
 
-export type AccountMenuItemId = "feedback" | "privacy" | "terms" | "delete-account" | "sign-out";
+import { ACCOUNT_MENU_ENTRIES, type AccountMenuItemId } from "swatchwatch-shared";
+
+export type { AccountMenuItemId } from "swatchwatch-shared";
 export type AccountMenuAction = "send-feedback" | "sign-out";
 
 interface AccountMenuItemBase {
@@ -37,13 +39,14 @@ export interface AccountMenuContext {
 
 /** Every item, available or not, in display order. Sign out is always last. */
 export function allAccountMenuItems({ canSendFeedback, canSignOut }: AccountMenuContext): AccountMenuItem[] {
-  return [
-    { id: "feedback", label: "Send feedback", action: "send-feedback", available: canSendFeedback },
-    { id: "privacy", label: "Privacy", ...PRIVACY_ROUTE },
-    { id: "terms", label: "Terms", ...TERMS_ROUTE },
-    { id: "delete-account", label: "Delete account", ...DELETE_ACCOUNT_ROUTE },
-    { id: "sign-out", label: "Sign out", action: "sign-out", available: canSignOut },
-  ];
+  const does: Record<AccountMenuItemId, { available: boolean } & ({ href: string } | { action: AccountMenuAction })> = {
+    feedback: { action: "send-feedback", available: canSendFeedback },
+    privacy: PRIVACY_ROUTE,
+    terms: TERMS_ROUTE,
+    "delete-account": DELETE_ACCOUNT_ROUTE,
+    "sign-out": { action: "sign-out", available: canSignOut },
+  };
+  return ACCOUNT_MENU_ENTRIES.map((entry) => ({ ...entry, ...does[entry.id] }));
 }
 
 /** The items to render: the available ones, order kept. */

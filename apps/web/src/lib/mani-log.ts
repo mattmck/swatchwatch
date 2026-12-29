@@ -1,49 +1,42 @@
-import type {
-  Manicure,
-  ManicureCreateRequest,
-  ManicurePolish,
-  ManicurePolishRole,
-  ManicureWearStat,
-  Polish,
-} from "swatchwatch-shared";
 import {
+  addDays,
+  canLogAsWorn,
+  formatWornOn,
+  isManiFormChanged,
+  maniFormProblem,
+  manicurePolishHex,
   MANICURE_POLISH_ROLES,
+  MANICURE_ROLE_LABELS,
   MAX_MANICURE_NOTES_LENGTH,
   MAX_MANICURE_POLISHES,
-  canLogAsWorn,
-  resolveDisplayHex,
-  manicureRoleForCategory,
-  resolvePolishFinishes,
+  withWearStat,
+  type Manicure,
+  type ManicurePolishRole,
+  type ManicureWearStat,
+  type ManiFormValues,
+  type Polish,
 } from "swatchwatch-shared";
 import { loadErrorMessage } from "./offline";
 
-/** Display labels for manicure polish roles (issue #269). */
-export const MANICURE_ROLE_LABELS: Record<ManicurePolishRole, string> = {
-  base: "Base",
-  color: "Color",
-  accent: "Accent",
-  topper: "Topper",
-  other: "Other",
-};
+/** What the log and its form share with the Expo app (`packages/shared/src/manis/`). */
+export {
+  addDays,
+  buildManicureRequest,
+  defaultRoleFor,
+  entryFromManicurePolish,
+  entryFromPolish,
+  formatWornOn,
+  localIsoDate as toLocalIsoDate,
+  maniMatchesRequest,
+  manicurePolishHex,
+  MANICURE_ROLE_LABELS,
+  quickLogRequest,
+  type ManiEntry as ManiFormEntry,
+  type ManiFormValues,
+  type QuickLogCompanion,
+} from "swatchwatch-shared";
 
 export const MANICURE_ROLE_OPTIONS: ManicurePolishRole[] = [...MANICURE_POLISH_ROLES];
-
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** `YYYY-MM-DD` of `date` in the browser's local timezone (what "today" means to the user). */
-export function toLocalIsoDate(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-/** Calendar arithmetic on `YYYY-MM-DD` strings (UTC-based, so DST never skips a day). */
-export function addDays(isoDate: string, days: number): string {
-  const date = new Date(`${isoDate}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
 
 /** Monday of the week containing `isoDate`. */
 export function startOfWeek(isoDate: string): string {
@@ -172,31 +165,12 @@ const ROLE_DISPLAY_ORDER: Record<ManicurePolishRole, number> = {
   base: 4,
 };
 
-/** Display hex of a manicure polish (vendor > detected > name, like `resolveDisplayHex`). */
-export function manicurePolishHex(polish: Pick<ManicurePolish, "vendorHex" | "detectedHex" | "nameHex">): string | undefined {
-  return polish.vendorHex || polish.detectedHex || polish.nameHex || undefined;
-}
-
 /** Display hexes of a manicure's polishes, color/accent first, base coats last. */
 export function manicureHexes(manicure: Pick<Manicure, "polishes">): string[] {
   return [...manicure.polishes]
     .sort((a, b) => ROLE_DISPLAY_ORDER[a.role] - ROLE_DISPLAY_ORDER[b.role] || a.position - b.position)
     .map(manicurePolishHex)
     .filter((hex): hex is string => typeof hex === "string" && hex.length > 0);
-}
-
-/** "Today", "Yesterday", or e.g. "Mon, Oct 12" (with the year when it differs from today's). */
-export function formatWornOn(isoDate: string, todayIso: string): string {
-  if (isoDate === todayIso) return "Today";
-  if (isoDate === addDays(todayIso, -1)) return "Yesterday";
-  const date = new Date(`${isoDate}T00:00:00Z`);
-  return date.toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: isoDate.slice(0, 4) === todayIso.slice(0, 4) ? undefined : "numeric",
-    timeZone: "UTC",
-  });
 }
 
 /** Names one mani by its day in a sentence: "today's mani", "the mani from Mon, Oct 12". */
@@ -215,41 +189,6 @@ export function formatDateInWords(isoDate: string): string {
     year: "numeric",
     timeZone: "UTC",
   });
-}
-
-/** One polish picked in the "Log a mani" form. */
-export interface ManiFormEntry {
-  shadeId: string;
-  role: ManicurePolishRole;
-  brand: string;
-  name: string;
-  hex?: string;
-}
-
-/**
- * Role a polish gets when first picked, from its product category (#349,
- * `manicureRoleForCategory`): base coats and treatments as `base`, toppers and top coats as
- * `topper`, accessories as `other`. A color polish with a `topper` finish is a `topper` too
- * (catalogs not yet re-classified); every other color polish is `color`.
- */
-export function defaultRoleFor(polish: Pick<Polish, "finish" | "finishes" | "productCategory">): ManicurePolishRole {
-  const byCategory = manicureRoleForCategory(polish.productCategory) ?? "other";
-  if (byCategory !== "color") return byCategory;
-  return resolvePolishFinishes(polish).some((finish) => finish.toLowerCase() === "topper") ? "topper" : "color";
-}
-
-export function entryFromPolish(polish: Polish, role: ManicurePolishRole = defaultRoleFor(polish)): ManiFormEntry {
-  return { shadeId: polish.id, role, brand: polish.brand, name: polish.name, hex: resolveDisplayHex(polish) };
-}
-
-export function entryFromManicurePolish(polish: ManicurePolish): ManiFormEntry {
-  return {
-    shadeId: polish.shadeId,
-    role: polish.role,
-    brand: polish.brand,
-    name: polish.name,
-    hex: manicurePolishHex(polish),
-  };
 }
 
 /** Polishes offered by the picker: those that can be logged (`canLogPolish`), brand then name. */
@@ -271,13 +210,7 @@ export function filterPickable(polishes: Polish[], search: string): Polish[] {
 
 /** The polishes with the wear stats a mani write answered with, so what is on screen follows it. */
 export function applyWearStats(polishes: Polish[], stats: readonly ManicureWearStat[]): Polish[] {
-  const byShade = new Map(stats.map((stat) => [stat.shadeId, stat]));
-  return polishes.map((polish) => {
-    const stat = byShade.get(polish.id);
-    return stat
-      ? { ...polish, wearCount: stat.wearCount, lastWornAt: stat.lastWornAt, triedAt: stat.triedAt }
-      : polish;
-  });
+  return polishes.map((polish) => withWearStat(polish, stats));
 }
 
 const QUICK_PICKS_PER_GROUP = 4;
@@ -305,49 +238,25 @@ export function quickPicks(
   ].filter((group) => group.polishes.length > 0);
 }
 
-export interface ManiFormValues {
-  wornOn: string;
-  entries: ManiFormEntry[];
-  notes: string;
-}
-
-/** Client-side check mirroring the API rules; returns an error message or null. */
+/** Client-side check mirroring the API rules (`maniFormProblem`); returns an error message or null. */
 export function validateManiForm(values: ManiFormValues, todayIso: string): string | null {
-  if (!ISO_DATE_RE.test(values.wornOn)) return "Pick the date you wore it.";
-  if (values.wornOn > todayIso) return "The date can't be in the future.";
-  if (values.entries.length === 0) return "Pick at least one polish.";
-  if (values.entries.length > MAX_MANICURE_POLISHES) return `A mani can have at most ${MAX_MANICURE_POLISHES} polishes.`;
-  const seen = new Set<string>();
-  for (const entry of values.entries) {
-    const key = `${entry.shadeId}:${entry.role}`;
-    if (seen.has(key)) return `${entry.brand} ${entry.name} is listed twice as ${MANICURE_ROLE_LABELS[entry.role]}.`;
-    seen.add(key);
+  const problem = maniFormProblem(values, todayIso);
+  switch (problem?.kind) {
+    case undefined:
+      return null;
+    case "no-date":
+      return "Pick the date you wore it.";
+    case "future":
+      return "The date can't be in the future.";
+    case "no-polishes":
+      return "Pick at least one polish.";
+    case "too-many":
+      return `A mani can have at most ${MAX_MANICURE_POLISHES} polishes.`;
+    case "twice":
+      return `${problem.entry.brand} ${problem.entry.name} is listed twice as ${MANICURE_ROLE_LABELS[problem.entry.role]}.`;
+    case "long-notes":
+      return `Notes can be at most ${MAX_MANICURE_NOTES_LENGTH} characters.`;
   }
-  if (values.notes.trim().length > MAX_MANICURE_NOTES_LENGTH) {
-    return `Notes can be at most ${MAX_MANICURE_NOTES_LENGTH} characters.`;
-  }
-  return null;
-}
-
-/** Request body for create (and update: the polish list is replaced, notes cleared when blank). */
-export function buildManicureRequest(values: ManiFormValues): ManicureCreateRequest {
-  const notes = values.notes.trim();
-  return {
-    wornOn: values.wornOn,
-    notes: notes.length > 0 ? notes : null,
-    polishes: values.entries.map((entry) => ({ shadeId: entry.shadeId, role: entry.role })),
-  };
-}
-
-/** True when `manicure` already is what `request` asks for, so there is nothing to send. */
-export function maniMatchesRequest(manicure: Manicure, request: ManicureCreateRequest): boolean {
-  const polishes = [...manicure.polishes].sort((a, b) => a.position - b.position);
-  return (
-    manicure.wornOn === request.wornOn &&
-    manicure.notes === (request.notes ?? null) &&
-    polishes.length === request.polishes.length &&
-    polishes.every((polish, i) => polish.shadeId === String(request.polishes[i].shadeId) && polish.role === request.polishes[i].role)
-  );
 }
 
 /** Everything the mani form holds. */
@@ -357,14 +266,7 @@ export interface ManiDraft extends ManiFormValues {
 
 /** True when closing the form would lose something: `draft` differs from what it `start`ed with. */
 export function isManiDraftChanged(draft: ManiDraft, start: ManiDraft): boolean {
-  const picked = (values: ManiFormValues) => values.entries.map((entry) => `${entry.shadeId}:${entry.role}`).join();
-  return (
-    draft.wornOn !== start.wornOn ||
-    draft.notes.trim() !== start.notes.trim() ||
-    picked(draft) !== picked(start) ||
-    draft.photo.kind === "pending" ||
-    draft.photo.kind !== start.photo.kind
-  );
+  return isManiFormChanged(draft, start) || draft.photo.kind === "pending" || draft.photo.kind !== start.photo.kind;
 }
 
 /**
@@ -386,32 +288,6 @@ export function maniErrorMessage(error: unknown, fallback: string): string {
     return "That took too long. Check your connection and try again.";
   }
   return loadErrorMessage(error, fallback);
-}
-
-/** An extra polish logged alongside the main one (e.g. a "Pick for me" pairing). */
-export interface QuickLogCompanion {
-  id: string;
-  role: ManicurePolishRole;
-}
-
-/**
- * One-tap "Log today's mani" body for a polish, plus optional companions (pairings) in order.
- * Duplicate `shadeId:role` pairs are dropped, and the list is capped at `MAX_MANICURE_POLISHES`.
- */
-export function quickLogRequest(
-  polish: Pick<Polish, "id" | "finish" | "finishes">,
-  todayIso: string,
-  companions: readonly QuickLogCompanion[] = []
-): ManicureCreateRequest {
-  const seen = new Set<string>();
-  const polishes: ManicureCreateRequest["polishes"] = [];
-  for (const entry of [{ id: polish.id, role: defaultRoleFor(polish) }, ...companions]) {
-    const key = `${entry.id}:${entry.role}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    polishes.push({ shadeId: entry.id, role: entry.role });
-  }
-  return { wornOn: todayIso, polishes: polishes.slice(0, MAX_MANICURE_POLISHES) };
 }
 
 /** Whether a polish can be logged as worn: the API's rule (`canLogAsWorn`), so no control offers what it refuses. */

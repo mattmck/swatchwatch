@@ -1,4 +1,5 @@
-import { SKIN_DEPTHS, SKIN_UNDERTONES, skinToneFrom, type SkinDepth, type SkinTone, type SkinUndertone } from "./looks";
+import { parseSkinTone } from "swatchwatch-shared";
+import type { SkinDepth, SkinTone, SkinUndertone } from "./looks";
 
 export const SKIN_UNDERTONE_LABELS: Record<SkinUndertone, string> = { cool: "Cool", neutral: "Neutral", warm: "Warm" };
 export const SKIN_DEPTH_LABELS: Record<SkinDepth, string> = {
@@ -20,13 +21,7 @@ export function skinToneStorageKey(userId: string | null | undefined): string {
 export function parseStoredSkinTone(raw: string | null): SkinTone | null {
   if (!raw) return null;
   try {
-    const value: unknown = JSON.parse(raw);
-    if (typeof value !== "object" || value === null) return null;
-    const { undertone, depth } = value as Record<string, unknown>;
-    return skinToneFrom(
-      (SKIN_UNDERTONES as readonly unknown[]).includes(undertone) ? (undertone as SkinUndertone) : null,
-      (SKIN_DEPTHS as readonly unknown[]).includes(depth) ? (depth as SkinDepth) : null
-    );
+    return parseSkinTone(JSON.parse(raw));
   } catch {
     return null;
   }

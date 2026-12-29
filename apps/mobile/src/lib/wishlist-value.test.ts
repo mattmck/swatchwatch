@@ -2,36 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Polish } from "swatchwatch-shared";
 import { isInventoryCacheKey } from "./api-cache";
-import { slimWishlistRows, WISHLIST_VALUE_CACHE_KEY, wishlistValueView } from "./wishlist-value";
-
-describe("wishlistValueView", () => {
-  it("totals per currency, counts unpriced rows and never adds currencies", () => {
-    const view = wishlistValueView(
-      [
-        { buyPrice: 10, buyCurrency: "USD", buyPriceSeenAt: "2026-10-21T12:00:00Z" },
-        { buyPrice: 12.5, buyCurrency: "USD" },
-        { buyPrice: 20, buyCurrency: "EUR" },
-        {},
-      ],
-      "en-US",
-    );
-    assert.equal(view.line, "4 polishes · $22.50 (2 priced) + €20.00 (1) · 1 without a price");
-    assert.equal(view.asOf, "as of Oct 21, 2026");
-    assert.equal(view.hasPrices, true);
-  });
-
-  it("counts, never guesses, a polish without a price", () => {
-    const view = wishlistValueView([{ buyPrice: 4 }], "en-US");
-    assert.equal(view.line, "1 polish · 1 without a price");
-    assert.equal(view.hasPrices, false);
-  });
-
-  it("is quiet for an empty wishlist", () => {
-    const view = wishlistValueView([], "en-US");
-    assert.equal(view.line, "0 polishes");
-    assert.equal(view.summary, null);
-  });
-});
+import { slimWishlistRows, WISHLIST_VALUE_CACHE_KEY, wishlistStatsView } from "./wishlist-value";
 
 describe("slimWishlistRows", () => {
   it("keeps only the price fields", () => {
@@ -42,4 +13,9 @@ describe("slimWishlistRows", () => {
   it("is dropped with the other inventory caches", () => {
     assert.equal(isInventoryCacheKey(WISHLIST_VALUE_CACHE_KEY), true);
   });
+});
+
+it("the totals the server added up are shown like the rows'", () => {
+  const listPrices = { byCurrency: [{ currency: "USD", total: 22.5, count: 2 }], unpricedCount: 1, latestSeenAt: "2026-10-21T12:00:00Z" };
+  assert.equal(wishlistStatsView({ count: 3, listPrices }, "en-US").line, "3 polishes · $22.50 (2 priced) · 1 without a price");
 });
