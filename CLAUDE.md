@@ -42,7 +42,7 @@ You MUST read the matching topic file before working in its area; this file only
 | Finishes, finish catalog, product categories, accessories | `docs/agents/catalog-finishes-and-categories.md` |
 | Color families, color search / sort, harmonies, gaps, Looks color rules | `docs/agents/color.md` |
 | Vendor / detected / name hexes, hex labels, snap step, thumbnails, galleries | `docs/agents/hexes-and-images.md` |
-| Inventory status, wear stats, collection stats, wishlist value | `docs/agents/inventory-and-wear.md` |
+| Inventory status, storage places, wear stats, collection stats, wishlist value | `docs/agents/inventory-and-wear.md` |
 | Barcodes, capture API, Rapid Add bottle flow | `docs/agents/capture-barcodes-bottle.md` |
 | Ingestion, data sources, connectors, retailers, buy links, MakeupAPI | `docs/agents/ingestion-sources.md` |
 | Private media, nail / mani photos, capture frames, share links | `docs/agents/private-media-and-sharing.md` |
