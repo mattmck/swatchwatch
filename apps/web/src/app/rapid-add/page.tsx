@@ -10,8 +10,7 @@ import { useServerWarmUp } from "@/hooks/use-server-warm-up";
 import { focusNext } from "@/lib/focus-next";
 import { isKeptEntry } from "@/lib/rapid-add-shelf";
 import { trackEvent } from "@/lib/telemetry";
-import { RunPlaceLine } from "@/components/storage/run-place-line";
-import { useRunPlace } from "@/hooks/use-run-place";
+import { useRunPlaceLine } from "@/components/storage/run-place-line";
 import { useUserFeatures } from "@/lib/use-user-features";
 import { manualAddHref, verdictHeadline } from "@/lib/capture-verdict";
 import { autoShutterArrival, canAddFrame, frameCapMessage } from "@/lib/rapid-add-flow";
@@ -74,7 +73,7 @@ export default function RapidAddPage() {
   const review = useShelfReview(scanShelf, inventory);
   const view = useCaptureView(scan);
   const features = useUserFeatures();
-  const puttingIn = useRunPlace();
+  const putIn = useRunPlaceLine();
   const {
     captureMode,
     resuming,
@@ -325,7 +324,7 @@ export default function RapidAddPage() {
       <Card ref={cameraSectionRef} className="scroll-mt-2 py-3 md:py-6 landscape:[@media(max-height:500px)]:py-3">
         <CardContent className="space-y-3 px-3 md:space-y-4 md:px-6 landscape:[@media(max-height:500px)]:flex landscape:[@media(max-height:500px)]:flex-col">
           {batchBrandConfirmed && batchBrandField}
-          {puttingIn && <RunPlaceLine place={puttingIn} />}
+          {putIn.onTop}
 
           <InventoryRunBar
             inventory={inventory}
@@ -437,7 +436,7 @@ export default function RapidAddPage() {
       )}
 
       {/* Like the brand: below the camera until it is set, on top of it for as long as it is. */}
-      {features.storagePlaces && !puttingIn && <RunPlaceLine place={null} />}
+      {putIn.below}
       {!batchBrandConfirmed && batchBrandField}
 
       <ShelfList

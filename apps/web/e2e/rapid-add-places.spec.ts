@@ -42,7 +42,7 @@ test("a new bottle goes in the place, which is kept through a reload", async ({ 
   await page.goto("/rapid-add/");
   await expect(line(page)).toContainText("Putting these in: no place");
   await choose(page, "Bin 3");
-  // The line has moved above the camera, and the focus with it: not into a field, which opens a phone's keyboard.
+  // The focus is back on its button: not in a field, which opens a phone's keyboard.
   await expect(line(page).getByRole("button", { name: "Change where new bottles go" })).toBeFocused();
   await expect(line(page)).toBeInViewport();
   await page.reload();
@@ -53,6 +53,53 @@ test("a new bottle goes in the place, which is kept through a reload", async ({ 
   await expect.poll(() => api.sent.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([
     expect.objectContaining({ status: "owned", storagePlaceId: "31" }),
   ]);
+});
+
+for (const { size, viewport } of [
+  { size: "phone", viewport: { width: 375, height: 812 } },
+  { size: "small phone", viewport: { width: 320, height: 568 } },
+  { size: "desktop", viewport: { width: 1280, height: 800 } },
+]) {
+  test(`the line is in sight before the first bottle, and stays there: ${size} (#1134)`, async ({ page }, info) => {
+    await page.setViewportSize(viewport);
+    await mockRapidAddApi(page);
+    await mockPlaces(page);
+    await page.goto("/rapid-add/");
+    const camera = page.locator("video").locator("..");
+    await expect(line(page)).toContainText("Putting these in: no place");
+    await expect(line(page)).toBeInViewport({ ratio: 1 });
+    const top = async () => (await line(page).boundingBox())!.y;
+    expect(await top()).toBeLessThan((await camera.boundingBox())!.y);
+    const before = await top();
+    await page.screenshot({ path: info.outputPath("line-on-top.png") });
+    await choose(page, "Bin 3");
+    expect(Math.abs((await top()) - before)).toBeLessThan(4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  });
+}
+
+test("without any place the camera comes first; the first one is made there, and the line goes on top with it", async ({ page }) => {
+  await mockRapidAddApi(page);
+  await mockPlaces(page);
+  let places: typeof PLACES = [];
+  await page.route("**/api/storage-places", (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: { places, withoutPlace: 0 } });
+    places = [PLACES[0]];
+    return route.fulfill({ status: 201, json: { place: PLACES[0], places, withoutPlace: 0 } });
+  });
+  await page.goto("/rapid-add/");
+  const camera = page.locator("video").locator("..");
+  const isBelow = async () => ((await line(page).boundingBox())?.y ?? 0) > (await camera.boundingBox())!.y;
+  await expect.poll(isBelow).toBe(true);
+  await line(page).getByRole("button", { name: "Choose where new bottles go" }).click();
+  const dialog = page.getByRole("dialog", { name: "Where are you putting these?" });
+  await dialog.getByLabel("Name").fill("Bin 3");
+  await dialog.getByRole("button", { name: "Add and use it" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(line(page)).toContainText("Putting these in: Bin 3");
+  expect(await isBelow()).toBe(false);
+  await expect(line(page).getByRole("button", { name: "Change where new bottles go" })).toBeFocused();
+  await expect(line(page)).toBeInViewport();
 });
 
 test("without a place, and on the wishlist, nothing is said about one", async ({ page }) => {
