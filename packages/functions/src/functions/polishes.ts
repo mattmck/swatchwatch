@@ -23,7 +23,9 @@ import {
   type CollectionExportFormat,
   resolveProductCategory,
   NO_PLACE,
+  POLISH_IDS_MAX,
   parsePlaceFilter,
+  type PolishIdsResponse,
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { retryDeadlocks } from "../lib/deadlocks";
@@ -1113,6 +1115,11 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
   if (id === "export") {
     return exportCollection(request, context, userId);
   }
+  // For the same reason.
+  if (id === "ids") {
+    context.log("GET /api/polishes/ids");
+    return listPolishRows(request, context, userId, "ids");
+  }
 
   context.log("GET /api/polishes");
 
@@ -1191,7 +1198,38 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     }
   }
 
-  // Collection list
+  return listPolishRows(request, context, userId, "page");
+}
+
+/** The ids of everything a list finds, in its order: the page query without its columns and without pages. */
+async function readPolishIds(
+  parts: { where: string; orderBy: string; joins: string; distance?: { sql: string } },
+  params: Array<number | string | string[]>,
+  limit: number
+): Promise<PolishIdsResponse> {
+  const distance = parts.distance ? `, ${parts.distance.sql} AS "colorDistance"` : "";
+  const { rows } = await query<{ id: string; totalCount: string }>(
+    `SELECT s.shade_id::text AS id, COUNT(*) OVER() AS "totalCount"${distance}
+     FROM shade s${POLISH_JOINS}${parts.joins}
+     WHERE ${parts.where}
+     ORDER BY ${parts.orderBy}
+     LIMIT $${params.length + 1}`,
+    [...params, limit]
+  );
+  return { ids: rows.map((row) => row.id), total: rows.length > 0 ? parseInt(rows[0].totalCount, 10) : 0 };
+}
+
+/**
+ * The polish list. `page`: `GET /api/polishes`. `ids`: `GET /api/polishes/ids`, the ids of everything the same
+ * filters find (#1134). One function reads the filters for both, so the two never mean different polishes.
+ */
+async function listPolishRows(
+  request: HttpRequest,
+  context: InvocationContext,
+  userId: number,
+  answer: "page" | "ids"
+): Promise<HttpResponseInit> {
+  const requestOrigin = getRequestOrigin(request.url);
   try {
     const url = new URL(request.url);
 
@@ -1277,7 +1315,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       page,
       pageSize,
     });
-    const cachedList = await cacheGetJson<PolishListResponse>(listCacheKey);
+    // Ids are read every time: what is done with them is done to all of them.
+    const cachedList = answer === "page" ? await cacheGetJson<PolishListResponse>(listCacheKey) : null;
     if (cachedList) {
       return {
         status: 200,
@@ -1422,6 +1461,12 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       orderBy = `${NEAR_HEX_TIER_SQL} ASC, "colorDistance" ASC NULLS LAST, s.shade_id ASC`;
       distanceParams.push(...distance.params);
       paramIndex += distance.params.length;
+    }
+
+    if (answer === "ids") {
+      const limit = parsePagingNumber(url.searchParams.get("limit"), POLISH_IDS_MAX, POLISH_IDS_MAX);
+      const parts = { where: whereClause, orderBy, joins: extraColorJoin, distance };
+      return { status: 200, jsonBody: await readPolishIds(parts, [...params, ...distanceParams], limit) };
     }
 
     const result = await query<Polish & { totalCount: string }>(

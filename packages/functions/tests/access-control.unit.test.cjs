@@ -1050,6 +1050,7 @@ const USER_SCOPED_REQUESTS = [
     url: "http://localhost:7071/api/polishes/export?format=json",
     params: { id: "export" },
   },
+  { route: "polishes-list", method: "GET", url: "http://localhost:7071/api/polishes/ids?status=owned", params: { id: "ids" } },
   // Storage places (#1117); two real users are in storage-places.e2e.test.cjs.
   ...STORAGE_PLACE_REQUESTS,
   { route: "capture-start", method: "POST", url: "http://localhost:7071/api/capture/start", body: {} },

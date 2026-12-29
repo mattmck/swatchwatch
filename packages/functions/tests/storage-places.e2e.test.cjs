@@ -155,6 +155,63 @@ hostTest("nobody gets in without signing in", async () => {
   }
 });
 
+hostTest("the ids of a whole list: what its pages have, in their order, and nobody else's", async () => {
+  await clear();
+  await clear("bea");
+  const bin = await create("Bin 1");
+  const beas = await create("Bea's bin", "bea");
+  const held = await hold(7);
+  const [destash] = await hold(1, { status: "destash" });
+  const [wished] = await hold(1, { status: "wishlist" });
+  await assign([...held.slice(0, 4), destash, wished], bin.id);
+  // Bea has two of the same shades, in a place of her own.
+  for (const id of held.slice(0, 2)) {
+    assert.equal((await api("/polishes", { user: "bea", method: "POST", body: { shadeId: id, storagePlaceId: beas.id } })).status, 201);
+  }
+  const idsOf = async (query, user = "ada") => {
+    const answer = await api(`/polishes/ids?${query}`, { user });
+    assert.equal(answer.status, 200, answer.text);
+    return answer.json;
+  };
+  /** Every page of the list, three at a time. */
+  const paged = async (query, user = "ada") => {
+    const ids = [];
+    for (let page = 1; ; page += 1) {
+      const { polishes, total } = (await api(`/polishes?${query}&page=${page}&pageSize=3`, { user })).json;
+      ids.push(...polishes.map((polish) => polish.id));
+      if (ids.length >= total) return { ids, total };
+    }
+  };
+  for (const [query, count] of [
+    ["status=owned", 7],
+    [`place=${bin.id}`, 5],
+    [`place=${bin.id}&status=owned&sortBy=name&sortOrder=desc`, 4],
+    ["place=none&status=owned", 3],
+    ["status=owned,wishlist&sortBy=status&sortOrder=asc", 8],
+    [`status=owned&search=${encodeURIComponent(RUN_ID)}&sortBy=brand&sortOrder=asc`, 7],
+    ["status=archived", 0],
+  ]) {
+    const answer = await idsOf(query);
+    assert.equal(answer.total, count, query);
+    assert.deepEqual(answer, await paged(query), query);
+  }
+  assert.deepEqual(await idsOf("status=owned&limit=2&sortBy=name"), {
+    ids: (await paged("status=owned&sortBy=name")).ids.slice(0, 2),
+    total: 7,
+  });
+
+  // The same shades, asked for by Bea: her rows decide, and Ada's place finds nothing.
+  assert.deepEqual((await idsOf("status=owned", "bea")).ids.sort(), held.slice(0, 2).sort());
+  assert.deepEqual(await idsOf(`place=${bin.id}`, "bea"), { ids: [], total: 0 });
+  assert.deepEqual(await idsOf(`place=${beas.id}`), { ids: [], total: 0 });
+
+  // Read every time: a move shows at once.
+  await assign([held[6]], bin.id);
+  assert.equal((await idsOf(`place=${bin.id}`)).total, 6);
+  assert.equal((await api("/polishes/ids?place=bin")).status, 400);
+  assert.equal((await api("/polishes/ids", { user: null })).status, 401);
+});
+
 hostTest("a place: make, rename, order, fill, count and filter", async () => {
   await clear();
   const bin1 = await create("  Bin   1 ");

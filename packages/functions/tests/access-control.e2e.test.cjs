@@ -282,6 +282,7 @@ test("access control e2e: users cannot access or modify each other's data", asyn
       ["POST", "/capture/start"],
       ["GET", "/polishes/export?format=csv"],
       ["GET", "/polishes/export?format=json"],
+      ["GET", "/polishes/ids"],
     ]) {
       const res = await api(path, { method, body: method === "GET" || method === "DELETE" ? undefined : {} });
       assert.equal(res.status, 401, `${method} ${path} without auth → ${res.status}`);
