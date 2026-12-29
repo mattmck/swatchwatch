@@ -80,9 +80,33 @@ Each has a `docs/agents/completed/` entry saying what was verified and what was 
 The Expo app (it reads the same flags; a build shows what the flags allow); voice (the route
 answers 501); the four designs in `docs/designs/`; any brand source or permission.
 
+## Added after the second merge of `dev` (2026-12-28, #1103)
+
+- **Re-stamp nine migrations, not one.** `dev` now has migrations stamped up to
+  `20261228220400000`, later than this line's first nine (the ledger in `docs/dev-future-plan.md`,
+  section 8, down to `20261228030000000_shade-vendor-hex-user-source`). Each gets a new file with
+  a stamp after `dev`'s newest at the time of the join, in the same order; the old files are
+  removed in the join PR. The four from 2026-12-28 evening (`…230000000` to `…231500000`) already
+  sort after `dev`'s, as long as `dev` adds nothing later before the join: check again then.
+- **Two of the nine rewrite the audit-action list** (`feature-flags`, `barcode-corrections`) and
+  know nothing of `dev`'s `setting.override` and `setting.reset`. Their new copies must include
+  them, or they fail on any database where the Settings tab was used. The union migration
+  (`20261228231500000_audit-actions-union`) then leaves the full list of 22.
+- **Step 3's "every row off" migration** must be stamped after all of these and must name every
+  row that exists then, `multiColor` and `storagePlaces` (if built) included.
+- **The data-loss fixes are already on `dev`** (#1086), so the beta gets them with `dev`'s next
+  release, before the join. At the join `dev-future`'s versions of the same code win, except what
+  `docs/agents/completed/1100-merge-dev.md` lists as taken from `dev`.
+- **The Settings tab and the Features tab** are both in the admin page after the join. The
+  per-feature force flags are not on the Settings tab (a question for the owner, below).
+- **CI:** `dev` runs three E2E runners, this line five. After the join the five-runner workflow is
+  the one that remains. `dev`'s copy of the install retry lacks the `func --version` check.
+- **Dependabot's #1036** conflicts with the workflow on `dev` and needs a rebase there.
+
 ## Open for the owner
 
 1. Okay this order, or change it.
-2. Whether the data-loss fixes (#1047) go to `dev` before the join (`docs/dev-future-plan.md`,
-   section 7, item 0).
+2. ~~Whether the data-loss fixes go to `dev` before the join.~~ Answered: yes; done as #1086.
 3. Whether the bottom bar goes to the beta with the join, or the header row stays for now.
+4. The three questions at the top of `docs/dev-future-plan.md`, section 7: the install retry on
+   `dev`, the force flags and the Settings tab, and `BARCODE_PROMOTION_MIN_USERS`.
