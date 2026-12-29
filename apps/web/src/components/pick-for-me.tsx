@@ -29,6 +29,7 @@ import { getHarmonyTypeOptions } from "@/lib/color-harmonies";
 import { isOwnedPolish } from "@/lib/inventory-status";
 import { applyWearStats } from "@/lib/mani-log";
 import {
+  canBePicked,
   pickForMe,
   pushPickHistory,
   suggestPairings,
@@ -42,7 +43,7 @@ import { detailHref } from "@/lib/detail-href";
 import { useUserFeatures } from "@/lib/use-user-features";
 
 /** Where the pick UI is shown; sent with every telemetry event. */
-type PickSource = "dashboard" | "polishes";
+type PickSource = "dashboard" | "polishes" | "looks-pile";
 
 interface PickState {
   result: PickResult | null;
@@ -52,8 +53,14 @@ interface PickState {
   rerolled: boolean;
 }
 
-function draw(polishes: Polish[], history: string[], draw: number, rerolled: boolean): PickState {
-  const result = pickForMe(polishes, { now: Date.now(), random: Math.random, exclude: history });
+function draw(
+  polishes: Polish[],
+  history: string[],
+  draw: number,
+  rerolled: boolean,
+  among?: ReadonlySet<string>
+): PickState {
+  const result = pickForMe(polishes, { now: Date.now(), random: Math.random, exclude: history, among });
   return {
     result,
     history: result ? pushPickHistory(history, result.polish.id) : history,
@@ -63,7 +70,12 @@ function draw(polishes: Polish[], history: string[], draw: number, rerolled: boo
 }
 
 /** How the pick is made, without the wear history while the mani log is off. */
-function pickDescription({ maniLog }: UserFeatures): string {
+export function pickDescription({ maniLog }: UserFeatures, fromPile = false): string {
+  if (fromPile) {
+    return maniLog
+      ? "One polish from your pile, favoring untried shades and ones you haven't worn lately."
+      : "One polish from your pile, leaning toward colors you have fewer of.";
+  }
   return maniLog
     ? "A random owned polish, favoring untried shades, ones you haven't worn lately, and thin spots in your collection."
     : "A random polish you own, leaning toward colors you have fewer of.";
@@ -72,6 +84,8 @@ function pickDescription({ maniLog }: UserFeatures): string {
 interface PickForMePanelProps {
   /** The user's polishes; only `owned` ones are candidates. */
   polishes: Polish[];
+  /** Draw, and pair, only from these (ids): a pile on Looks (#1130). */
+  among?: ReadonlySet<string>;
   source: PickSource;
   /** A pick turned out to be archived or removed meanwhile: the list this was made from is out of date. */
   onOutdated?: () => void;
@@ -82,11 +96,11 @@ interface PickForMePanelProps {
  * Pick again (never repeats the last 3 picks), Pair it, and one-tap "Log today's mani" that
  * includes any shown pairings. Shows an empty state when the user owns nothing.
  */
-export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }: PickForMePanelProps) {
+export function PickForMePanel({ polishes: initialPolishes, among, source, onOutdated }: PickForMePanelProps) {
   const { finishTypes, harmonyTypes } = useReferenceData();
   const features = useUserFeatures();
   const [polishes, setPolishes] = useState<Polish[]>(() => initialPolishes.filter(isOwnedPolish));
-  const [state, setState] = useState<PickState>(() => draw(polishes, [], 1, false));
+  const [state, setState] = useState<PickState>(() => draw(polishes, [], 1, false, among));
   /** Polishes a log was refused for. */
   const dropped = useRef(new Set<string>());
   const [pairings, setPairings] = useState<PairSuggestion[] | null>(null);
@@ -128,7 +142,7 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
 
   function pickAgain() {
     setPairings(null);
-    setState((current) => draw(polishes, current.history, current.draw + 1, true));
+    setState((current) => draw(polishes, current.history, current.draw + 1, true, among));
   }
 
   /**
@@ -141,14 +155,14 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
     setPolishes((latest) => latest.filter(isLeft));
     setPairings(null);
     setState((shown) =>
-      shown.result?.polish.id === current.id ? draw(polishes.filter(isLeft), shown.history, shown.draw + 1, true) : shown
+      shown.result?.polish.id === current.id ? draw(polishes.filter(isLeft), shown.history, shown.draw + 1, true, among) : shown
     );
     onOutdated?.();
   }
 
   function pairIt() {
     if (!pick) return;
-    const suggestions = suggestPairings(pick.polish, polishes);
+    const suggestions = suggestPairings(pick.polish, among ? polishes.filter(({ id }) => among.has(id)) : polishes);
     setPairings(suggestions);
     trackEvent("pick_for_me_paired", { source, pairings: suggestions.length });
   }
@@ -186,7 +200,7 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
         <section aria-label="Pairings" className="rounded-lg border p-3">
           {pairings.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No close harmony in your collection for this one. Try it solo, or pick again.
+              No close harmony in your {among ? "pile" : "collection"} for this one. Try it solo, or pick again.
             </p>
           ) : (
             <ul className="space-y-2">
@@ -217,7 +231,7 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
       )}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" variant="outline" onClick={pickAgain} disabled={polishes.length <= 1}>
+        <Button type="button" size="sm" variant="outline" onClick={pickAgain} disabled={polishes.filter((candidate) => canBePicked(candidate) && (!among || among.has(candidate.id))).length <= 1}>
           <Shuffle className="size-4" aria-hidden />
           Pick again
         </Button>

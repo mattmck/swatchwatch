@@ -1,4 +1,4 @@
-import { includedPolishId } from "swatchwatch-shared";
+import { includedPolishId, pileIds, pileParam } from "swatchwatch-shared";
 import {
   DEFAULT_VIBE,
   LOOK_FINISHES,
@@ -23,7 +23,8 @@ import { formatLookSwaps, parseLookSwaps, type LookSwap } from "./looks-swaps";
  * URL state for `/polishes/looks`: `occasion`, `mood`, `finish` (omitted = any), `owned=1`,
  * `toppers=0` (Include toppers off, #386), `undertone` / `depth` (skin tone; either one sets the
  * other to its no-preference value, so `?undertone=warm` is warm + medium), `with` (a polish id: only looks
- * with that polish, #1015) and `seed` (Shuffle). Defaults are omitted so the bare
+ * with that polish, #1015), `pile` (polish ids: only looks from those, #1130) with `rest=1` (the rest of the
+ * collection may fill them up), and `seed` (Shuffle). A pile and one polish exclude each other: the pile wins. Defaults are omitted so the bare
  * route is the default vibe and links made before a field existed keep their meaning; back/forward
  * and shared links reproduce the same looks because the recommender is seeded.
  */
@@ -34,11 +35,15 @@ export interface LooksState {
   toppers: boolean;
   /** Id of the polish every look must have ("Looks with this polish"); null for any. */
   withPolish: string | null;
+  /** Ids of the pile the looks are made from; empty for the whole collection. Not yet checked for whose they are. */
+  pile: readonly string[];
+  /** The rest of the collection may fill up looks from the pile. */
+  rest: boolean;
 }
 
 export const DEFAULT_LOOKS_SEED = 1;
 
-export const DEFAULT_LOOKS_STATE: LooksState = { vibe: DEFAULT_VIBE, seed: DEFAULT_LOOKS_SEED, toppers: true, withPolish: null };
+export const DEFAULT_LOOKS_STATE: LooksState = { vibe: DEFAULT_VIBE, seed: DEFAULT_LOOKS_SEED, toppers: true, withPolish: null, pile: [], rest: false };
 
 function pick<T extends string>(values: readonly T[], raw: string | null): T | null {
   const value = raw?.trim().toLowerCase();
@@ -52,6 +57,7 @@ export function parseLooksState(params: ReadableParams): LooksState {
     pick<SkinUndertone>(SKIN_UNDERTONES, params.get("undertone")),
     pick<SkinDepth>(SKIN_DEPTHS, params.get("depth"))
   );
+  const pile = pileIds(params.get("pile"));
   return {
     vibe: {
       occasion: pick<LookOccasion>(LOOK_OCCASIONS, params.get("occasion")) ?? DEFAULT_VIBE.occasion,
@@ -62,7 +68,9 @@ export function parseLooksState(params: ReadableParams): LooksState {
     },
     seed: parsePositiveInt(params.get("seed"), DEFAULT_LOOKS_SEED),
     toppers: !(toppers === "0" || toppers === "false"),
-    withPolish: includedPolishId(params.get("with")),
+    withPolish: pile.length > 0 ? null : includedPolishId(params.get("with")),
+    pile,
+    rest: pile.length > 0 && params.get("rest")?.trim() === "1",
   };
 }
 
@@ -118,7 +126,10 @@ export function buildLooksQueryString(state: LooksState): string {
     params.set("undertone", state.vibe.skinTone.undertone);
     params.set("depth", state.vibe.skinTone.depth);
   }
-  if (state.withPolish) params.set("with", state.withPolish);
+  if (state.pile.length > 0) {
+    params.set("pile", pileParam(state.pile));
+    if (state.rest) params.set("rest", "1");
+  } else if (state.withPolish) params.set("with", state.withPolish);
   if (state.seed !== DEFAULT_LOOKS_SEED) params.set("seed", String(state.seed));
   return params.toString();
 }
@@ -128,14 +139,19 @@ export function buildLooksQueryString(state: LooksState): string {
  * recipient sees the same vibe built from their own collection, not this person's polishes.
  */
 export function lookShareUrl(origin: string, pathname: string, state: LooksState): string {
-  // Skin tone is personal, and the polish may be the user's own: both stay out of the copied link.
-  const qs = buildLooksQueryString({ ...state, withPolish: null, vibe: { ...state.vibe, skinTone: null } });
+  // Skin tone is personal, and the polish or the pile is the user's own: they stay out of the copied link.
+  const qs = buildLooksQueryString({ ...state, withPolish: null, pile: [], vibe: { ...state.vibe, skinTone: null } });
   return `${origin}${pathname}${qs ? `?${qs}` : ""}`;
 }
 
 /** "Looks with this polish", from the polish's page. */
 export function looksWithPolishHref(polishId: string): string {
   return `/polishes/looks?${buildLooksQueryString({ ...DEFAULT_LOOKS_STATE, withPolish: polishId })}`;
+}
+
+/** "Start a pile", from what is ticked in My Collection. */
+export function looksFromPileHref(ids: readonly string[]): string {
+  return `/polishes/looks?${buildLooksQueryString({ ...DEFAULT_LOOKS_STATE, pile: ids })}`;
 }
 
 /** The shareable link for a trend set: the recipient sees it built from their own collection. */

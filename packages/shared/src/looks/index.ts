@@ -10,3 +10,4 @@ export * from "./trends";
 export * from "./saved-look";
 export * from "./swaps";
 export * from "./included-polish";
+export * from "./pile";

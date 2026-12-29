@@ -1,6 +1,6 @@
 - ✅ Storage places, "which bin is it in?" (#1117, 2026-12-28, `dev-future`; migrations 20261229012000000_storage-places, 20261229012100000_storage-places-feature; feature `storagePlaces`, **off**)
 
-Someone with hundreds of bottles in bins can say where each one lives, and see it wherever the polish shows up. The rules are in `docs/agents/inventory-and-wear.md` (Storage places); the design, and where this differs from it, is `docs/designs/bins-and-storage.md`. The pile ("these eight, now show me looks") is not built.
+Someone with hundreds of bottles in bins can say where each one lives, and see it wherever the polish shows up. The rules are in `docs/agents/inventory-and-wear.md` (Storage places); the design, and where this differs from it, is `docs/designs/bins-and-storage.md`. The pile ("these eight, now show me looks") came after it: `1130-looks-from-a-pile.md`.
 
 **With the feature on:**
 

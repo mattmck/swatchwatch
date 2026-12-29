@@ -305,6 +305,23 @@ export function listsPlacedOnly(state: Pick<PolishesListState, "statuses" | "pla
   return state.placeFilter !== "" || (state.statuses.length > 0 && state.statuses.every(canHavePlace));
 }
 
+/**
+ * Whether the rows of this list can be ticked in select mode: when every one of them can be put somewhere, or, with
+ * no places to put them in, when every one can go in a pile (#1130), which takes owned polishes only.
+ */
+export function listsSelectableOnly(
+  state: Pick<PolishesListState, "statuses" | "placeFilter">,
+  { storagePlaces, looks }: { storagePlaces: boolean; looks: boolean }
+): boolean {
+  if (storagePlaces) return listsPlacedOnly(state);
+  return looks && state.statuses.length > 0 && state.statuses.every((status) => status === "owned");
+}
+
+/** Whether the list can hold an owned polish, which is what a pile is made of. */
+export function canHoldOwned(state: Pick<PolishesListState, "statuses">): boolean {
+  return state.statuses.length === 0 || state.statuses.includes("owned");
+}
+
 /** Whether the list can hold a polish with a place at all: not the wishlist, and not the archive. */
 export function canFilterByPlace(state: Pick<PolishesListState, "statuses">): boolean {
   return state.statuses.length === 0 || state.statuses.some(canHavePlace);

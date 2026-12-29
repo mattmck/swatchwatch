@@ -230,7 +230,10 @@ html:has([data-slot="dialog-content"]) [data-sonner-toaster] {
 /* Select mode's bar (`components/storage/selection-bar.tsx`) sticks above whatever covers the bottom: a row that
    gets the focus stops above it. */
 html:has([data-selection-bar]) {
-  scroll-padding-bottom: calc(var(--bottom-covered) + 5rem);
+  scroll-padding-bottom: calc(var(--bottom-covered) + 9.5rem);
+  @media (min-width: 40rem) {
+    scroll-padding-bottom: calc(var(--bottom-covered) + 6rem);
+  }
 }
 /* A menu or a list that was opened lies above a toast, which would cover its last choices. */
 html:has(:is([data-slot="dropdown-menu-content"], [data-slot="select-content"])) [data-sonner-toaster] {

@@ -1,16 +1,26 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Shuffle } from "lucide-react";
 import type { LookShareStatus, ManicureLook, ManicurePolishRole, Polish } from "swatchwatch-shared";
-import { TREND_MAX_DISTANCE, lookFillQueries, trendLookTemplates } from "swatchwatch-shared";
+import {
+  PILE_MIN,
+  TREND_MAX_DISTANCE,
+  bestContrastPair,
+  lookFillQueries,
+  needsPair,
+  noPairText,
+  pileLeftOver,
+  pileOf,
+  trendLookTemplates,
+} from "swatchwatch-shared";
 import { toast } from "sonner";
 import { BrandSpinner } from "@/components/brand-spinner";
 import { ErrorState } from "@/components/error-state";
 import { ManiLogForm } from "@/components/mani-log-form";
-import { NoColorNote } from "@/components/no-color-note";
+import { addColorHref, NoColorNote } from "@/components/no-color-note";
 import { Button } from "@/components/ui/button";
 import { ViewSwitch } from "@/components/view-switch";
 import { getCurrentUserId, getPolishDupes, listAllPolishes, listLookShares } from "@/lib/api";
@@ -44,6 +54,7 @@ import {
   buildLooksQueryString,
   lookColorLabHref,
   lookShareUrl,
+  looksWithPolishHref,
   parseLooksPlace,
   parseLooksState,
   trendShareUrl,
@@ -65,6 +76,9 @@ import { LookCard } from "./look-card";
 import { LookDrawer } from "./look-drawer";
 import { LookShareDialog, type LookShareTarget } from "./look-share-dialog";
 import { Notice, TryAgainButton } from "./notice";
+import { PilePair } from "./pile-pair";
+import { PilePickDialog } from "./pile-pick-dialog";
+import { ChangePileLink, PileStrip } from "./pile-strip";
 import { ReplaceLookDialog, type ReplaceRequest } from "./replace-look-dialog";
 import { SavedLookDialog } from "./saved-look-dialog";
 import { SavedLooks } from "./saved-looks";
@@ -84,10 +98,10 @@ export default function LooksPage() {
   );
 }
 
-/** A look being worn: the mani form's entries to start with, and what the mani keeps of the look. */
+/** A look being worn: the mani form's entries to start with, and what the mani keeps of the look (a pile's pair is none). */
 interface Wear {
   entries: { shadeId: string; role: ManicurePolishRole }[];
-  look: ManicureLook;
+  look?: ManicureLook;
 }
 
 const VIEW_INTROS: Record<LooksPlace["view"], string> = {
@@ -114,6 +128,10 @@ interface LooksAsk {
   templates?: readonly LookTemplate[];
   /** The polish every look must have. */
   include?: Polish;
+  /** The only polishes to use, instead of everything owned: a pile. */
+  from?: readonly Polish[];
+  /** Ids every look is built around, with the rest of the collection to fill it in. */
+  pile?: ReadonlySet<string>;
 }
 
 /** The user's owned polishes. A failed request is `error`, never an empty collection. */
@@ -161,6 +179,7 @@ function LooksPageContent() {
   const ownedById = useMemo(() => (owned ? new Map(owned.map((p) => [p.id, p])) : null), [owned]);
   const included = useIncludedPolish(state.withPolish, ownedById);
   const { polish: include } = included;
+  const [picking, setPicking] = useState(false);
   const saved = useSavedLooks();
   // Live share links by saved-look key; null until they are loaded or when SHAREABLE_LOOKS_ENABLED is off.
   const [shares, setShares] = useState<ReadonlyMap<string, LookShareStatus> | null>(null);
@@ -181,6 +200,11 @@ function LooksPageContent() {
   const { maniLog, trendingLooks } = useUserFeatures();
   // A link to the tab while its feature is off opens the first tab.
   const view = place.view === "trending" && !trendingLooks ? "vibe" : place.view;
+  // The pile, like the one polish of a link, belongs to For your vibe; the other tabs leave it in the address.
+  const fromPile = view === "vibe" && state.pile.length > 0;
+  const pile = useMemo(() => (fromPile && ownedById ? pileOf(state.pile, ownedById) : null), [fromPile, ownedById, state.pile]);
+  const pileById = useMemo(() => (pile ? new Map(pile.polishes.map((p) => [p.id, p])) : null), [pile]);
+  const pileIds = useMemo(() => new Set(pileById?.keys()), [pileById]);
   const trends = useTrendSets(view === "trending");
   const wantedTrend = trends.sets.find((set) => set.id === place.trendId);
   // A link to a set computed from new arrivals waits for them; one that has passed opens the first set.
@@ -257,12 +281,27 @@ function LooksPageContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** A new vibe or Shuffle: other looks, so the swaps made in these ones end. The tab stays. */
+  /**
+   * The state asked for last. The address follows a moment after a change is pushed, and `state` with it, so the next
+   * change is made from this: two bottles taken out quickly are both out.
+   */
+  const askedState = useRef(state);
+  const [navigating, startNavigating] = useTransition();
+  useEffect(() => {
+    if (!navigating) askedState.current = state;
+  }, [navigating, state]);
+
+  /** A new vibe, pile or Shuffle: other looks, so the swaps made in these ones end. The tab stays. */
   const setState = useCallback(
-    (next: LooksState, trigger: LooksTrigger) => {
+    (change: Partial<LooksState>, trigger: LooksTrigger) => {
+      const next = { ...askedState.current, ...change };
+      const nextKey = buildLooksQueryString(next);
+      // Asked for already, e.g. by a double tap: no second step in the history.
+      if (nextKey === buildLooksQueryString(askedState.current)) return;
+      askedState.current = next;
       const qs = buildLooksPageQuery(next, { ...place, swaps: [] });
-      triggerRef.current = { stateKey: buildLooksQueryString(next), trigger };
-      router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      triggerRef.current = { stateKey: nextKey, trigger };
+      startNavigating(() => router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
     },
     [pathname, place, router]
   );
@@ -270,15 +309,21 @@ function LooksPageContent() {
   /** What is open or swapped: replaces the URL, so Back still leaves the page. */
   const setPlace = useCallback(
     (next: Partial<LooksPlace>) => {
-      const qs = buildLooksPageQuery(state, { ...place, ...next });
+      const qs = buildLooksPageQuery(askedState.current, { ...place, ...next });
       router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     },
-    [pathname, place, router, state]
+    [pathname, place, router]
   );
 
   const ask = useMemo((): LooksAsk | null => {
     // The Saved tab shows no recommendation, so nothing is looked up for one.
     if (view === "saved") return null;
+    if (fromPile) {
+      if (!pile || pile.polishes.length < PILE_MIN) return null;
+      // Everything is owned already, so the catalog has nothing to fill.
+      const vibe = { ...state.vibe, ownedOnly: true };
+      return { key: stateKey, vibe, seed: state.seed, toppers: state.toppers, ...(state.rest ? { pile: pileIds } : { from: pile.polishes }) };
+    }
     if (view === "vibe") {
       // Without the polish the looks would be other ones: wait for it, or say that it is not there.
       if (included.status === "loading" || included.status === "error") return null;
@@ -294,13 +339,21 @@ function LooksPageContent() {
       toppers: state.toppers,
       templates: trendLookTemplates(openTrend),
     };
-  }, [view, openTrend, state, stateKey, included.status, include]);
+  }, [view, openTrend, state, stateKey, included.status, include, fromPile, pile, pileIds]);
 
   // Pass 1: owned polishes only. Its gaps decide which catalog rows to fetch.
   const ownedResult = useMemo(
     () =>
       owned && ask
-        ? recommendLooks({ polishes: owned, vibe: ask.vibe, seed: ask.seed, includeToppers: ask.toppers, templates: ask.templates, include: ask.include })
+        ? recommendLooks({
+            polishes: ask.from ?? owned,
+            vibe: ask.vibe,
+            seed: ask.seed,
+            includeToppers: ask.toppers,
+            templates: ask.templates,
+            include: ask.include,
+            pile: ask.pile,
+          })
         : null,
     [owned, ask]
   );
@@ -332,8 +385,12 @@ function LooksPageContent() {
   }, [owned, ownedResult, gaps.rows, ask]);
 
   const looks = useMemo(
-    () => (result && ownedById ? applyLookSwaps(result.looks, place.swaps, ownedById) : []),
-    [result, place.swaps, ownedById]
+    () => {
+      // A swap in the address cannot bring in a polish from outside the pile.
+      const allowed = ask?.from ? pileById : ownedById;
+      return result && allowed ? applyLookSwaps(result.looks, place.swaps, allowed) : [];
+    },
+    [result, ask, place.swaps, ownedById, pileById]
   );
   const drawerLook = looks.find((l) => l.templateId === drawerId) ?? null;
   const openLook = saved.looks.find((l) => l.id === place.openLook) ?? null;
@@ -348,20 +405,20 @@ function LooksPageContent() {
       looks: result.looks,
       shortfall: result.shortfall,
       ownedCount: result.ownedCount,
-      trigger: ask.templates ? "trend" : (explicit?.trigger ?? "vibe"),
+      trigger: ask.templates ? "trend" : (explicit?.trigger ?? (fromPile ? "pile" : "vibe")),
       includeToppers: ask.toppers,
     });
-  }, [result, gaps.settled, ask]);
+  }, [result, gaps.settled, ask, fromPile]);
 
   const { vibe, seed, toppers, withPolish } = state;
 
   function changeVibe(next: Vibe) {
     if (next.skinTone !== vibe.skinTone) writeStoredSkinTone(userIdRef.current, next.skinTone ?? null);
-    setState({ ...state, vibe: next }, "vibe");
+    setState({ vibe: next }, "vibe");
   }
 
   function changeToppers(next: boolean) {
-    setState({ ...state, toppers: next }, "vibe");
+    setState({ toppers: next }, "vibe");
   }
 
   function colorSearchOpened(look: Pick<Look, "templateId" | "ownedSteps" | "missingSteps">, surface: LooksSurface, position: number) {
@@ -371,7 +428,7 @@ function LooksPageContent() {
   function shuffle() {
     // A fresh seed per click; 1 is the default (omitted from the URL), so stay above it.
     const next = 2 + Math.floor(Math.random() * 1_000_000);
-    setState({ ...state, seed: next === seed ? next + 1 : next }, "shuffle");
+    setState({ seed: next === seed ? next + 1 : next }, "shuffle");
   }
 
   function swap(look: Look, stepIndex: number, polish: Polish) {
@@ -379,6 +436,18 @@ function LooksPageContent() {
     if (!recommended) return;
     setPlace({ swaps: withLookSwap(place.swaps, recommended, stepIndex, polish) });
     setSwapSaid({ key: ask?.key ?? "", text: `${look.name}, ${look.steps[stepIndex].label}: now ${polish.name}.` });
+  }
+
+  /** Another pile, as a step of its own in the history: Back has the one before. */
+  function changePile(ids: readonly string[]) {
+    // The last button of the strip goes with it.
+    if (ids.length === 0) contentRef.current?.focus({ preventScroll: true });
+    setState({ pile: ids }, "pile");
+  }
+
+  /** From the pile asked for last, without what was left out of it on screen. */
+  function takeOutOfPile(id: string) {
+    changePile(askedState.current.pile.filter((other) => other !== id && pileIds.has(other)));
   }
 
   /** Try again, with the focus on the content: the button goes away with its message. */
@@ -494,7 +563,7 @@ function LooksPageContent() {
 
   /** The mani is in the log, or may be: a saved look says when it was worn. */
   function worn() {
-    if (wear && saved.ids.has(wear.look.key)) saved.retry();
+    if (wear?.look && saved.ids.has(wear.look.key)) saved.retry();
   }
 
   async function removeLook(look: SavedLook): Promise<boolean> {
@@ -595,13 +664,24 @@ function LooksPageContent() {
       : looks.some((look) => look.steps.some(isEstimatedStep))
         ? "Couldn't check the catalog for a closer match to the polishes marked Estimated color."
         : null;
+  const lookPolishes = looks.flatMap((look) => look.steps).flatMap((step) => step.polish ?? []);
+  // A small pile may make no look, or only looks of one color: then the two that go together best are the answer.
+  const openQuestion = pile !== null && result !== null && needsPair(looks);
+  const pair = openQuestion ? bestContrastPair(pile.polishes) : null;
+  const shownFromPile = [...lookPolishes, ...(pair?.polishes ?? [])];
+  const leftOver =
+    pile && result
+      ? // With nothing on screen there is no "these" to be missing from.
+        pileLeftOver(pile.polishes, shownFromPile).filter(({ kind }) => shownFromPile.length > 0 || kind === "no-color" || kind === "not-a-color")
+      : [];
+  const pairSaid = pair ? `${pair.polishes[0].name} and ${pair.polishes[1].name} contrast best.` : "";
   const plural = `${looks.length} look${looks.length === 1 ? "" : "s"}`;
   const looksSaid =
     !settled || looks.length === 0
-      ? ""
+      ? pairSaid
       : view === "trending"
         ? `${openTrend?.title}: ${plural}.`
-        : `${plural}: ${looks.map((l) => l.name).join(", ")}.`;
+        : `${pairSaid} ${plural}: ${looks.map((l) => l.name).join(", ")}.`.trim();
   // One polish can be in several looks of a set: each counts once.
   const allPolishes = new Map(looks.flatMap((look) => look.steps).map((step) => [step.polish?.id ?? step.targetHex, step.source]));
   const ownedInLooks = [...allPolishes.values()].filter((source) => source === "owned").length;
@@ -615,7 +695,7 @@ function LooksPageContent() {
   // Fewer looks than there could be: a vibe always has three, a set as many as were composed for it.
   const possible = ask?.templates?.length ?? LOOK_COUNT;
   const anyPolishButton = (
-    <Button type="button" size="sm" variant="outline" onClick={() => setState({ ...state, withPolish: null }, "vibe")}>
+    <Button type="button" size="sm" variant="outline" onClick={() => setState({ withPolish: null }, "vibe")}>
       Show looks with any polish
     </Button>
   );
@@ -655,7 +735,7 @@ function LooksPageContent() {
             : `None of our looks has a place for ${include.name} by ${include.brand}${ownedOnly ? " with only polishes you own" : ""}.`}
       </Notice>
     ) : null;
-  const shortfallNotice = result && !ask?.include && ownedCount > 0 && looks.length < possible && (view === "vibe" || ownedOnly) && (
+  const shortfallNotice = result && !ask?.include && !fromPile && ownedCount > 0 && looks.length < possible && (view === "vibe" || ownedOnly) && (
     <Notice
       actions={
         ownedOnly && (
@@ -722,11 +802,83 @@ function LooksPageContent() {
                 onColorSearch={() => colorSearchOpened(look, "card", index)}
                 backdrop={vibe.skinTone ? skinToneBackdropFor(vibe.skinTone) : undefined}
                 onSwap={(stepIndex, polish) => swap(look, stepIndex, polish)}
+                pileOnly={ask?.from !== undefined}
               />
             );
           })}
         </div>
       )}
+    </>
+  );
+  const clearPileButton = (
+    <Button type="button" size="sm" variant="outline" onClick={() => changePile([])}>
+      Show looks from my whole collection
+    </Button>
+  );
+  /** What is said above the looks of a pile: the pair, why there is none, and who is left over. */
+  const pileArea = pile && (
+    <>
+      {pile.polishes.length === 0 ? (
+        <Notice
+          actions={
+            <>
+              <ChangePileLink pile={pile}>Choose polishes</ChangePileLink>
+              {clearPileButton}
+            </>
+          }
+        >
+          There is nothing in this pile that you own, so there are no looks to make from it.
+        </Notice>
+      ) : pile.polishes.length < PILE_MIN ? (
+        <Notice
+          actions={
+            <>
+              <ChangePileLink pile={pile}>Choose more</ChangePileLink>
+              <Button asChild size="sm" variant="outline" className="max-w-full">
+                <Link href={looksWithPolishHref(pile.polishes[0].id)}>
+                  <span className="truncate">Looks with {pile.polishes[0].name}</span>
+                </Link>
+              </Button>
+            </>
+          }
+        >
+          A pile needs at least {PILE_MIN} polishes, so that there is something to put together.
+        </Notice>
+      ) : pair ? (
+        <PilePair
+          pair={pair}
+          rest={state.rest}
+          returnTo={looksReturnTo}
+          onWear={
+            maniLog
+              ? () =>
+                  setWear({
+                    entries: [
+                      { shadeId: pair.polishes[0].id, role: "color" },
+                      { shadeId: pair.polishes[1].id, role: "accent" },
+                    ],
+                  })
+              : undefined
+          }
+        />
+      ) : openQuestion && looks.length === 0 ? (
+        <Notice actions={<ChangePileLink pile={pile}>Choose others</ChangePileLink>}>{noPairText(pile.polishes, state.rest)}</Notice>
+      ) : null}
+      {leftOver.map(({ kind, polishes, text }) => (
+        <div key={kind} data-testid="pile-left-over">
+          <p className="text-sm">{text}</p>
+          {kind === "no-color" &&
+            polishes
+              .filter((polish) => polish.ownSubmitted)
+              .map((polish) => (
+                <Button key={polish.id} asChild size="sm" variant="link" className="max-w-full px-0">
+                  <Link href={addColorHref(polish.id, looksReturnTo)}>
+                    <span className="truncate">Add a color for {polish.name}</span>
+                  </Link>
+                </Button>
+              ))}
+        </div>
+      ))}
     </>
   );
   const addPolishes = (
@@ -764,13 +916,13 @@ function LooksPageContent() {
         <div className="flex min-h-9 items-center justify-between gap-3">
           <h1 className="heading-page">Looks</h1>
           {view === "vibe" && (
-            <Button type="button" variant="outline" onClick={shuffle} disabled={!result}>
+            <Button type="button" variant="outline" onClick={shuffle} disabled={!result || (fromPile && looks.length === 0)}>
               <Shuffle aria-hidden />
               Shuffle
             </Button>
           )}
         </div>
-        <p className="text-muted-foreground">{VIEW_INTROS[view]}</p>
+        <p className="text-muted-foreground">{!fromPile ? VIEW_INTROS[view] : state.rest ? "Looks around the bottles you pulled out." : "Looks from only the bottles you pulled out."}</p>
       </div>
 
       <ViewSwitch
@@ -838,8 +990,21 @@ function LooksPageContent() {
           </TrendingSets>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+            {pile && (
+              <PileStrip
+                pile={pile}
+                rest={state.rest}
+                canUseRest={pile.polishes.length >= PILE_MIN}
+                onRestChange={(rest) => setState({ rest }, "pile")}
+                onRemove={takeOutOfPile}
+                onClear={() => changePile([])}
+                onPick={() => setPicking(true)}
+                returnTo={looksReturnTo}
+                className="lg:col-span-2"
+              />
+            )}
             <aside aria-label="Choose a vibe" className="min-w-0 lg:sticky lg:top-6 lg:self-start">
-              <VibeSelector vibe={vibe} onChange={changeVibe} toppers={toppers} onToppersChange={changeToppers} />
+              <VibeSelector vibe={vibe} onChange={changeVibe} toppers={toppers} onToppersChange={changeToppers} fromPile={fromPile} />
             </aside>
 
             <section
@@ -847,15 +1012,17 @@ function LooksPageContent() {
               aria-busy={ownedStatus === "loading" || (result !== null && !gaps.settled)}
               className="@container min-w-0 space-y-4"
             >
-              {result && ownedCount === 0 && emptyCollectionNotice}
+              {result && ownedCount === 0 && !fromPile && emptyCollectionNotice}
               {includeNotice}
               {shortfallNotice}
-              {included.status !== "error" && looksArea}
+              {pileArea}
+              {included.status !== "error" && (!pile || result !== null) && looksArea}
             </section>
           </div>
         )}
       </div>
 
+      {pile && <PilePickDialog open={picking} onOpenChange={setPicking} owned={owned ?? []} pile={pileIds} />}
       <LookDrawer
         look={drawerLook}
         vibe={ask?.vibe ?? vibe}
@@ -868,6 +1035,7 @@ function LooksPageContent() {
           if (!open) setDrawerId(null);
         }}
         onSwap={(stepIndex, polish) => drawerLook && swap(drawerLook, stepIndex, polish)}
+        pileOnly={ask?.from !== undefined}
         colorSearchHref={drawerLook ? lookColorLabHref(drawerLook.steps, looksReturnTo) : null}
         onColorSearch={() => {
           if (drawerLook) colorSearchOpened(drawerLook, "drawer", looks.indexOf(drawerLook));

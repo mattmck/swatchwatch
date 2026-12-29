@@ -38,6 +38,8 @@ interface LookDrawerProps {
   /** `/polishes/search` seeded with the look's palette (#386). */
   colorSearchHref: string | null;
   onColorSearch: () => void;
+  /** Only the polishes of a pile were looked at (#1130). */
+  pileOnly?: boolean;
 }
 
 /** "How to apply it" and the finish notes, for a recommended look and a saved one. */
@@ -90,6 +92,7 @@ export function LookDrawer({
   onSwap,
   colorSearchHref,
   onColorSearch,
+  pileOnly = false,
 }: LookDrawerProps) {
   // A swap takes the tapped button away: focus moves to that step's heading, which names the new polish.
   const swappedStep = useRef<number | null>(null);
@@ -150,7 +153,9 @@ export function LookDrawer({
                       <p className="py-1.5 text-sm text-muted-foreground">
                         {catalogStatus === "loading"
                           ? "Looking for more…"
-                          : catalogStatus === "failed" || vibe.ownedOnly
+                          : pileOnly
+                            ? "Nothing else in your pile comes this close."
+                            : catalogStatus === "failed" || vibe.ownedOnly
                             ? "You own nothing else this close."
                             : "Nothing else comes this close."}
                       </p>

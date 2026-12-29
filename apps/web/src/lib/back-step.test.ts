@@ -53,6 +53,11 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
     path: () => entries[at].path,
     state: () => entries[at].state,
     goBack,
+    /** The browser's Forward: the next entry is still there. */
+    goForward() {
+      at += 1;
+      listener();
+    },
     /** The page changes its own query. */
     setQuery(query: string) {
       const before = entries[at].path;
@@ -248,6 +253,25 @@ describe("backSteps", () => {
     browser.goBack();
     browser.settle();
     assert.deepEqual([browser.path(), browser.depth()], ["/polishes?page=3", 2]);
+  });
+
+  it("Forward to the page a link in it had led to is no Back: that page keeps its address (#1130)", () => {
+    const browser = fakeBrowser("/polishes?status=owned");
+    browser.steps.open(() => true)();
+    const left = browser.steps.open(() => true);
+    browser.goTo("/looks?pile=1,2");
+    left();
+    browser.settle();
+    // Back to the list, which has its ticks again at once.
+    let closed: (() => void) | undefined;
+    browser.goBack(() => (closed = browser.steps.open(() => assert.fail("nobody closed it"))));
+    assert.equal(browser.path(), "/polishes?status=owned");
+    browser.goForward();
+    assert.equal(browser.path(), "/looks?pile=1,2");
+    closed?.();
+    browser.settle();
+    browser.wait();
+    assert.deepEqual([browser.path(), browser.state()], ["/looks?pile=1,2", null]);
   });
 
   it("a reload that opens it again at once keeps its step", () => {
