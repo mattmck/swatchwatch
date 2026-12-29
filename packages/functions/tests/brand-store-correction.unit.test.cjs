@@ -237,6 +237,25 @@ describe("planBrandStoreCorrection", () => {
     assert.equal(planBrandStoreCorrection(shadeState(), record, [candidate(9), candidate(10)]).reason, "ambiguous_target");
   });
 
+  it("still decodes a name that is only garbled by HTML codes when several shades fit", () => {
+    // OPI 9831 beside a Nail Lacquer and an Infinite Shine copy under the clean name.
+    const garbled = shadeState({ brandId: 7, brand: "China Glaze", name: "It&apos;s a Girl!" });
+    const record = { ...CHINA_GLAZE, name: "It's a Girl!" };
+    const copies = [candidate(9, { name: "It's A Girl" }), candidate(10, { name: "It's A Girl!" })];
+    assert.deepEqual(planBrandStoreCorrection(garbled, record, copies), { action: "move", brandChanged: false, renamed: true });
+    assert.deepEqual(
+      planBrandStoreCorrection(garbled, { ...record, finish: "creme" }, copies),
+      { action: "move", brandChanged: false, renamed: true },
+      "also when the copies are only adoptable"
+    );
+    // One fitting copy is still merged into, and nothing else about an ambiguous target changes.
+    assert.equal(planBrandStoreCorrection(garbled, record, [copies[0]]).action, "merge");
+    assert.equal(planBrandStoreCorrection({ ...garbled, name: "Its a Girl" }, record, copies).reason, "ambiguous_target");
+    assert.equal(planBrandStoreCorrection({ ...garbled, name: "Boys &amp; Girls" }, record, copies).reason, "ambiguous_target");
+    assert.equal(planBrandStoreCorrection({ ...garbled, brandId: 167 }, record, copies).reason, "ambiguous_target");
+    assert.equal(planBrandStoreCorrection({ ...garbled, adminEdit: true }, record, copies).reason, "protected");
+  });
+
   it("adopts the single retailer shade whatever its finishes, and tells several apart by finishes (#552)", () => {
     const record = { ...CHINA_GLAZE, finish: "creme" };
     assert.deepEqual(planBrandStoreCorrection(shadeState(), record, [candidate(9, { finishesFit: false })]), {
