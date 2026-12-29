@@ -70,6 +70,8 @@ import { ErrorState } from "@/components/error-state";
 import { NailPhotoPanel } from "@/components/nail-photo-panel";
 import { LogManiButton } from "@/components/log-mani-button";
 import { WearHistoryPanel } from "@/components/wear-history-panel";
+import { PlaceLine } from "@/components/storage/place-line";
+import { onPlacesChanged } from "@/lib/storage-places-store";
 import { useUserFeatures } from "@/lib/use-user-features";
 import { looksWithPolishHref } from "@/lib/looks-url";
 import { AdminHexSipSection, AdminVendorHexSourceHint } from "@/components/admin-hex-sip-panel";
@@ -126,6 +128,22 @@ export default function PolishDetailClient({
         if (changed.id !== id) return;
         changedRef.current = changed;
         setPolish((current) => (current?.id === id ? { ...current, ...changed } : current));
+      }),
+    [id]
+  );
+  // Moved to another place, here or by a toast's Undo (#1117). Read again as a whole: `updatedAt` changed too,
+  // and Remove asks about the polish as it is on the page.
+  useEffect(
+    () =>
+      onPlacesChanged(() => {
+        getPolish(id).then(
+          (now) => {
+            setPolish((current) => (current?.id === id ? { ...current, ...now } : current));
+            const ctx = currentCacheContext();
+            if (ctx && isOwnedPolish(now)) writePolishDetail(ctx, now);
+          },
+          () => undefined
+        );
       }),
     [id]
   );
@@ -892,6 +910,8 @@ export default function PolishDetailClient({
               variant="button"
             />
           </div>
+
+      <PlaceLine polish={polish} disabled={offline} />
 
       {/* Admins only: sip a ground-truth hex from the catalog images (#351). Not mounted for others. */}
       <AdminHexSipSection key={`hex-sip-${polish.id}`} shadeId={polish.id} />

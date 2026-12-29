@@ -108,13 +108,19 @@ export const livesInText = (place: StoragePlaceRef | null) => `Lives in: ${place
 
 /**
  * What to say after a move. `to` null: the place was taken off. A polish that was not moved is named by the
- * reason, so "2 were not moved" never stands alone.
+ * reason, so "2 were not moved" never stands alone. `label`: the name of the one polish it was about.
  */
 export function movedMessage(
   answer: Pick<StoragePlaceAssignResponse, "moved" | "already" | "skipped">,
-  to: StoragePlaceRef | null
+  to: StoragePlaceRef | null,
+  label?: string
 ): { title: string; description?: string } {
   const { moved, already, skipped } = answer;
+  if (label && moved + already + skipped === 1) {
+    if (skipped) return { title: `${label} was not moved`, description: "It is not in your collection, so it has no place." };
+    const title = moved ? (to ? `Moved to ${to.name}` : "No place now") : to ? `Already in ${to.name}` : "It had no place";
+    return { title, description: label };
+  }
   const notes = [
     moved > 0 && already > 0 ? `${polishCount(already)} ${already === 1 ? "was" : "were"} there already.` : null,
     skipped > 0

@@ -112,6 +112,16 @@ describe("words", () => {
     });
   });
 
+  it("names the one polish it was about", () => {
+    const one = { moved: 1, already: 0, skipped: 0 };
+    assert.deepEqual(movedMessage(one, to, "OPI Big Apple Red"), { title: "Moved to Bin 3", description: "OPI Big Apple Red" });
+    assert.deepEqual(movedMessage(one, null, "OPI Big Apple Red"), { title: "No place now", description: "OPI Big Apple Red" });
+    assert.deepEqual(movedMessage({ moved: 0, already: 0, skipped: 1 }, to, "OPI Big Apple Red"), {
+      title: "OPI Big Apple Red was not moved",
+      description: "It is not in your collection, so it has no place.",
+    });
+  });
+
   it("does not call an undo complete when polishes were moved again since", () => {
     assert.deepEqual(moveUndoneMessage({ moved: 8, skipped: 0 }), { title: "8 polishes put back" });
     assert.equal(moveUndoneMessage({ moved: 6, skipped: 2 }).description, "2 polishes changed since, so they were left alone.");

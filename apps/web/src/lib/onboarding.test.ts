@@ -68,6 +68,12 @@ describe("polishesEmptyStateKind", () => {
     assert.equal(polishesEmptyStateKind({ ...base, categoryFilter: "topper" }), "filtered");
   });
 
+  it("says that a place is empty only when nothing else narrows the list (#1117)", () => {
+    assert.equal(polishesEmptyStateKind({ ...base, statuses: ["owned"], placeFilter: "31" }), "place");
+    assert.equal(polishesEmptyStateKind({ ...base, placeFilter: "none" }), "place");
+    assert.equal(polishesEmptyStateKind({ ...base, placeFilter: "31", search: "holo" }), "filtered");
+  });
+
   it("ignores a whitespace-only search", () => {
     assert.equal(polishesEmptyStateKind({ ...base, statuses: ["owned"], search: "  " }), "collection");
   });

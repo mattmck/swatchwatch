@@ -198,7 +198,7 @@
 
 /*
  * Toasts go to the top, below the header, where the bottom of the screen is in use (`ui/sonner.tsx`):
- * on Rapid Add at every width, for a phone held sideways has the shutter at the right. More of them
+ * in select mode, whose bar is there, and on Rapid Add at every width, for a phone held sideways has the shutter at the right. More of them
  * stack downwards there, away from the header, and they fade in and out in their place.
  */
 html:has([data-toasts-on-top]) [data-sonner-toaster] {
@@ -226,6 +226,11 @@ html:has([data-toasts-on-top]) [data-sonner-toaster] {
    less room for them (`use-room-for-toasts.ts`). */
 html:has([data-slot="dialog-content"]) [data-sonner-toaster] {
   --bottom-covered: var(--safe-bottom);
+}
+/* Select mode's bar (`components/storage/selection-bar.tsx`) sticks above whatever covers the bottom: a row that
+   gets the focus stops above it. */
+html:has([data-selection-bar]) {
+  scroll-padding-bottom: calc(var(--bottom-covered) + 5rem);
 }
 /* A menu or a list that was opened lies above a toast, which would cover its last choices. */
 html:has(:is([data-slot="dropdown-menu-content"], [data-slot="select-content"])) [data-sonner-toaster] {

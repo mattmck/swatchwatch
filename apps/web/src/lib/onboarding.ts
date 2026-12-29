@@ -60,12 +60,14 @@ export function shouldFocusSearch(params: Pick<URLSearchParams, "get">): boolean
 }
 
 /** Which `/polishes` empty state fits the current filters. */
-export type PolishesEmptyStateKind = "collection" | "wishlist" | "status" | "filtered" | "catalog";
+export type PolishesEmptyStateKind = "collection" | "wishlist" | "status" | "filtered" | "place" | "catalog";
 
 export function polishesEmptyStateKind(
   state: Pick<PolishesListState, "search" | "statuses" | "untried" | "toneFilter" | "finishFilter" | "familyFilter"> &
-    Partial<Pick<PolishesListState, "categoryFilter">>
+    Partial<Pick<PolishesListState, "categoryFilter" | "placeFilter">>
 ): PolishesEmptyStateKind {
+  // Nothing but the place narrows the list: the place itself is empty.
+  if (state.placeFilter && !hasActiveFilters({ ...state, statuses: [], placeFilter: "" })) return "place";
   // Any filter besides the status presets (search, untried, tone, finish, color family, category).
   if (hasActiveFilters({ ...state, statuses: [] })) return "filtered";
   const preset = statusPresetFor(state.statuses);

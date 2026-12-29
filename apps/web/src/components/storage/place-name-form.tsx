@@ -1,0 +1,88 @@
+"use client";
+
+import { useId, useState, type FormEvent } from "react";
+import { parseStoragePlaceName } from "swatchwatch-shared";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { loadErrorMessage } from "@/lib/offline";
+
+/**
+ * The name of a new or renamed place, with what is wrong with it said under the field. `onSubmit` gets the name as
+ * it will be stored; what it rejects with is shown here, and the text stays.
+ */
+export function PlaceNameForm({
+  initial = "",
+  submitLabel,
+  savingLabel = "Saving…",
+  onSubmit,
+  onCancel,
+}: {
+  initial?: string;
+  submitLabel: string;
+  savingLabel?: string;
+  onSubmit: (name: string) => Promise<void>;
+  onCancel?: () => void;
+}) {
+  const id = useId();
+  const [value, setValue] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    // It may be inside another form's page, which must not be sent too.
+    event.stopPropagation();
+    if (saving) return;
+    const parsed = parseStoragePlaceName(value);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSubmit(parsed.name);
+    } catch (failure) {
+      setError(loadErrorMessage(failure, "That could not be saved. Try again."));
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(event) => void submit(event)} className="space-y-2" noValidate>
+      <label htmlFor={id} className="text-sm font-medium">
+        Name
+      </label>
+      <Input
+        id={id}
+        value={value}
+        autoFocus
+        autoComplete="off"
+        enterKeyHint="done"
+        placeholder="Bin 1, top drawer, in my bag…"
+        aria-invalid={error !== null}
+        aria-describedby={error ? `${id}-error` : undefined}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => {
+          setValue(event.target.value);
+          setError(null);
+        }}
+      />
+      {error && (
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        {onCancel && (
+          <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+        <Button type="submit" disabled={saving}>
+          {saving ? savingLabel : submitLabel}
+        </Button>
+      </div>
+    </form>
+  );
+}

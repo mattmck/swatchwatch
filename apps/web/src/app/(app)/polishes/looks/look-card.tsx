@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { ThermalMark } from "@/components/thermal-mark";
 import { PolishTip, PolishSwatch, SwatchWords } from "@/components/polish-tip";
+import { PlaceTag } from "@/components/storage/place-tag";
 import Link from "next/link";
 import {
   Bookmark,
@@ -105,6 +106,7 @@ export function PolishLink({ polish, returnTo }: { polish: Polish; returnTo: str
         <ThermalMark polish={polish} />
       </span>
       <span className="truncate text-sm text-muted-foreground">{polish.brand}</span>
+      <PlaceTag polish={polish} />
       <EstimatedColorNote polish={polish} />
     </Link>
   );
