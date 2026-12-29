@@ -271,8 +271,8 @@ export interface ThermalLabelListResponse {
 /** Answer of `PUT|DELETE …/shades/{shadeId}/two-colors` and of `POST …/two-colors/undo` (body `{ undoId }`). */
 export interface ThermalColorsResponse {
   shadeId: string;
-  /** The second color users see now. */
-  extraColor: ShadeExtraColor | null;
+  /** The second color users see now. Left out when the change was saved but could not be read back (#1112). */
+  extraColor?: ShadeExtraColor | null;
   /** What Undo of this change needs; null when there is nothing to undo. */
   undoId: string | null;
 }

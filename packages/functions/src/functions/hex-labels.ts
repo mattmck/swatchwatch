@@ -40,7 +40,7 @@ import { isCatalogStorageUrl } from "../lib/blob-storage";
 import { toImageProxyUrl } from "../lib/image-proxy";
 import { readProductText } from "../lib/product-text";
 import { sourceKindRankSql } from "../lib/source-settings";
-import { trackEvent } from "../lib/telemetry";
+import { trackEvent, trackException } from "../lib/telemetry";
 import { oklabDistanceSql } from "../lib/near-hex";
 import { removeThermalColor, saveThermalColors, undoThermalColors, type ThermalStep } from "../lib/thermal-colors";
 import {
@@ -1275,7 +1275,12 @@ export async function setThermalNoPicture(
   }
 }
 
+/**
+ * The answer to a committed step. The change is saved whatever happens to the read after it, so a failed read
+ * leaves `extraColor` out and still answers 200 with the `undoId`: an error would say "not saved" and lose Undo (#1112).
+ */
 async function thermalStepAnswer(
+  context: InvocationContext,
   shadeId: number,
   step: ThermalStep,
   event: string,
@@ -1283,8 +1288,13 @@ async function thermalStepAnswer(
 ): Promise<HttpResponseInit> {
   if (!step.ok) return { status: step.status, jsonBody: { error: step.error } };
   trackEvent(event, { shadeId, adminUserId });
-  const { color } = await readExtraColor({ query } as unknown as Pick<PoolClient, "query">, shadeId);
-  const body: ThermalColorsResponse = { shadeId: String(shadeId), extraColor: color, undoId: step.undoId };
+  const body: ThermalColorsResponse = { shadeId: String(shadeId), undoId: step.undoId };
+  try {
+    body.extraColor = (await readExtraColor({ query } as unknown as Pick<PoolClient, "query">, shadeId)).color;
+  } catch (error) {
+    context.error("[hex-labels.two-colors] Saved, but the second color could not be read back:", error);
+    trackException(error, { handler: "hex-labels.two-colors-read-back", invocationId: context.invocationId, shadeId });
+  }
   return { status: 200, jsonBody: body };
 }
 
@@ -1305,7 +1315,7 @@ export async function changeThermalColors(
   try {
     if (request.method === "DELETE") {
       const step = await transaction((client) => removeThermalColor(client, shadeId, adminUserId));
-      return thermalStepAnswer(shadeId, step, "hex_label.thermal_removed", adminUserId);
+      return await thermalStepAnswer(context, shadeId, step, "hex_label.thermal_removed", adminUserId);
     }
     const parsed = parseHexLabelRequest({ ...(await readJsonObject(request)), shadeId });
     if (!parsed.ok) return { status: 400, jsonBody: { error: parsed.error } };
@@ -1323,7 +1333,7 @@ export async function changeThermalColors(
     );
     const written = saved as (LabelWrite & { ok: true }) | null;
     if (written) trackLabelSaved(prepared, written.label, written.previous !== null, adminUserId);
-    return thermalStepAnswer(shadeId, step, "hex_label.thermal_saved", adminUserId);
+    return await thermalStepAnswer(context, shadeId, step, "hex_label.thermal_saved", adminUserId);
   } catch (error) {
     if (error instanceof RequestBodyError) return { status: error.status, jsonBody: { error: error.message } };
     return internalServerError(context, error, "Failed to change the two colors", "hex-labels.two-colors");
@@ -1342,7 +1352,7 @@ export async function undoThermalColorsChange(
     const undoId = parseId((await readJsonObject(request)).undoId);
     if (undoId === null) return { status: 400, jsonBody: { error: "undoId is required" } };
     const step = await transaction((client) => undoThermalColors(client, shadeId, undoId, adminUserId));
-    return thermalStepAnswer(shadeId, step, "hex_label.thermal_undone", adminUserId);
+    return await thermalStepAnswer(context, shadeId, step, "hex_label.thermal_undone", adminUserId);
   } catch (error) {
     if (error instanceof RequestBodyError) return { status: error.status, jsonBody: { error: error.message } };
     return internalServerError(context, error, "Failed to undo", "hex-labels.two-colors-undo");
