@@ -281,7 +281,26 @@ jobs:
       - name: Start Azurite, install Core Tools and Chromium
         uses: ./.github/actions/setup-e2e-tools
         with:
-          save: ${{ github.event_name == 'push' }}
+          save: 'true'
+
+      - name: Measure (throwaway)
+        if: matrix.id == 'inventory'
+        run: |
+          cd "$RUNNER_TEMP"
+          d=~/.e2e-tools/core-tools/lib/node_modules/azure-functions-core-tools/bin
+          du -sm ~/.e2e-tools/* ~/.cache/ms-playwright "$d" "$d"/in-proc6 "$d"/in-proc8
+          sudo du -sm ~/.e2e-tools/chromium-packages; ls ~/.e2e-tools/chromium-packages
+          img=mcr.microsoft.com/azure-storage/azurite
+          docker images "$img"
+          time docker save "$img" -o azurite.tar
+          time zstd -T0 -q azurite.tar -o azurite.tar.zst
+          ls -l azurite.tar azurite.tar.zst
+          docker rm -f azurite; docker rmi "$img"
+          time docker pull -q "$img"
+          docker rmi "$img"
+          time (zstd -dq azurite.tar.zst -o a2.tar && docker load -i a2.tar)
+          docker run -d --name azurite -p 10000:10000 -p 10001:10001 -p 10002:10002 "$img" \
+            azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck --loose
 
       - name: Start the Functions host
         working-directory: packages/functions
