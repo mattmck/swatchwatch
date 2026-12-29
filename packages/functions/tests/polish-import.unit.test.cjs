@@ -676,6 +676,7 @@ describe("buildUpsertRequest", () => {
       archiveReason: undefined,
       purchaseDate: undefined,
       rating: undefined,
+      storagePlaceId: undefined,
       undoArchive: false,
     });
   });

@@ -200,6 +200,12 @@ export interface CaptureFrameResponse {
   readSoFar?: CaptureReadSummary;
 }
 
+/** The optional JSON body of `POST /api/capture/{captureId}/finalize`. */
+export interface CaptureFinalizeRequest {
+  /** Where the bottle goes (#1117), one of the caller's places. Never moves a polish they already have. */
+  storagePlaceId?: string | null;
+}
+
 export interface CaptureFinalizeResponse {
   captureId: string;
   status: CaptureStatus;
@@ -253,6 +259,8 @@ export interface CaptureAnswerRequest {
   answer?: unknown;
   /** Skip an optional photo instead of answering a question. */
   skipSurface?: BottleSurface;
+  /** As for `CaptureFinalizeRequest`: an answer can be what adds the polish. */
+  storagePlaceId?: string | null;
 }
 
 export interface CaptureAnswerResponse {
@@ -276,6 +284,8 @@ export interface CaptureDismissResponse {
 export interface CaptureAutoAddRequest {
   /** The shade the check matched; any other is refused. */
   shadeId: string;
+  /** Where the bottle goes (#1117), one of the caller's places. Never moves a polish they already have. */
+  storagePlaceId?: string | null;
 }
 
 /**

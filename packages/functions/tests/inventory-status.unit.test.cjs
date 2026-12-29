@@ -144,9 +144,19 @@ describe("lib/inventory — parseInventoryFields", () => {
       archiveReason: undefined,
       purchaseDate: undefined,
       rating: undefined,
+      storagePlaceId: undefined,
       undoArchive: false,
     });
     assert.deepEqual(parseInventoryFields(null).status, undefined);
+  });
+
+  it("takes the id of a place, or null for none (#1117)", () => {
+    assert.equal(parseInventoryFields({ storagePlaceId: "31" }).storagePlaceId, 31);
+    assert.equal(parseInventoryFields({ storagePlaceId: 31 }).storagePlaceId, 31);
+    assert.equal(parseInventoryFields({ storagePlaceId: null }).storagePlaceId, null);
+    for (const storagePlaceId of ["", "0", "-1", "Bin 3", "1 OR 1=1", 1.5, true, {}, ["31"], "1".repeat(16)]) {
+      assert.throws(() => parseInventoryFields({ storagePlaceId }), InventoryValidationError);
+    }
   });
 
   it("accepts every status value", () => {

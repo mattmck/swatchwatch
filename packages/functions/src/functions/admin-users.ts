@@ -12,6 +12,7 @@ import { query, transaction } from "../lib/db";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
 import { recomputeWearStats } from "../lib/manicure";
+import { mergedPlaceSql, mergePlaces } from "../lib/storage-places";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { RequestBodyError, readJsonObject } from "../lib/request-body";
 import { INVENTORY_STATUS_MERGE_PRIORITY } from "../lib/shade-review";
@@ -192,6 +193,9 @@ async function mergeUsers(
         [sourceUserId]
       );
 
+      // Before the rows move: from here on every row of the duplicate points at a place of the kept account.
+      await mergePlaces(client, sourceUserId, targetUserId);
+
       const mergeDuplicateInventory = await client.query(
         `UPDATE user_inventory_item target
          SET -- Bottles add up only when both rows say the same about them; otherwise the row whose
@@ -229,6 +233,7 @@ async function mergeUsers(
                ELSE target.purchase_currency
              END,
              purchase_price = COALESCE(target.purchase_price, source.purchase_price),
+             storage_place_id = ${mergedPlaceSql("target", "source")},
              -- The row is no longer as one save left it, so an undo of that save leaves it alone (#533).
              updated_at = now()
          FROM user_inventory_item source

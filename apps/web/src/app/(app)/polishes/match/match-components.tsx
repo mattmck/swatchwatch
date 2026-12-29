@@ -13,6 +13,7 @@ import {
 import { ColorDot } from "@/components/color-dot";
 import { ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
+import { PlaceTag } from "@/components/storage/place-tag";
 import Image from "next/image";
 import Link from "next/link";
 import type { ExtractedColor, MatchConfidence, PolishMatch } from "swatchwatch-shared";
@@ -668,6 +669,7 @@ export function MatchResultsList({
                   {polish.brand}
                   {polish.collection ? ` · ${polish.collection}` : ""}
                 </p>
+                <PlaceTag polish={polish} className="mt-0.5" />
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 @md:hidden">
                   <MatchScore match={match} />
                 </div>

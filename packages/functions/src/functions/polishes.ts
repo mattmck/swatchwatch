@@ -22,6 +22,8 @@ import {
   type ShadeIdentityTakenResponse,
   type CollectionExportFormat,
   resolveProductCategory,
+  NO_PLACE,
+  parsePlaceFilter,
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { retryDeadlocks } from "../lib/deadlocks";
@@ -76,6 +78,8 @@ import {
   recordWishlisted,
 } from "../lib/inventory-guard";
 import { readLearnedBarcode, readSavedRow, recordSaveUndo } from "../lib/capture-undo";
+import { assertOwnPlace, OWN_PLACE_SQL, PLACED_SQL, STORAGE_PLACE_JSON_SQL } from "../lib/storage-places";
+import { storagePlaceAnswer } from "../lib/storage-places-http";
 import { invalidateAllCollectionStats, invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { recomputeWearStats } from "../lib/manicure";
 import { VENDOR_HEX_SOURCE_USER } from "../lib/vendor-hex";
@@ -461,6 +465,7 @@ const POLISH_COLUMNS = `
     ui.notes,
     swatch_img.storage_url                       AS "swatchImageUrl",
     ui.tags,
+    ${STORAGE_PLACE_JSON_SQL} AS "storagePlace",
     ui.purchase_date                             AS "purchaseDate",
     ui.expiration_date                           AS "expirationDate",
     COALESCE(ui.created_at, s.created_at)        AS "createdAt",
@@ -598,6 +603,9 @@ export async function findOrCreateShade(
   return newShade.rows[0].shade_id;
 }
 
+/** The status an existing row gets from `upsertInventoryItem`: $10 the one asked for, $16 a scan's Wishlist. */
+const NEXT_STATUS_SQL = `CASE WHEN $10::text IS NULL OR ($16::boolean AND user_inventory_item.status = 'owned') THEN user_inventory_item.status ELSE EXCLUDED.status END`;
+
 /** $1 inventory_item_id, $2 event types, $3 hours. The event of the current archive, while it can be corrected. */
 const LATEST_ARCHIVE_EVENT_SQL = `
     SELECT inventory_event_id FROM inventory_event
@@ -691,6 +699,12 @@ async function applyArchiveEventPlan(
  * the number is that of the new ones, and `addBottle` (on a create, or on an update with a save's name)
  * gives exactly one.
  *
+ * Where it lives (`storagePlaceId`, #1117) is written with the row, in this statement, and only for a polish that
+ * is `owned` or `destash` after it. A scan and a create (`keepPlace`) never move one the user has: they say where
+ * new bottles go. A polish
+ * that comes out of the wishlist or the archive is a new bottle, so without a place in the request it has none;
+ * the Undo of an archive keeps the place it had.
+ *
  * Archiving also records the reason as an `inventory_event` (`used_up` / `decluttered`, see
  * `planArchiveEvent`) with the status and the count there were, and `undoArchive` puts exactly those
  * back, whatever `status` and `quantity` say; they count only when the archive is older than its event
@@ -711,7 +725,7 @@ export async function upsertInventoryItem(
   shadeId: number,
   body: PolishUpdateRequest,
   fields: InventoryFieldsUpdate,
-  options: { addBottle?: boolean; keepHeldCount?: boolean; keptIsNoCount?: boolean } = {}
+  options: { addBottle?: boolean; keepHeldCount?: boolean; keptIsNoCount?: boolean; keepPlace?: boolean } = {}
 ): Promise<{ inventoryItemId: string; status: PolishStatus; inserted: boolean } | undefined> {
   let quantity = body.quantity ?? null;
   const touchesArchive = fields.status === "archived" || fields.undoArchive;
@@ -735,14 +749,16 @@ export async function upsertInventoryItem(
       fields = { ...fields, status: before.status };
     }
   }
+  await assertOwnPlace(client, userId, fields.storagePlaceId);
   const insertStatus = fields.status ?? defaultStatusForNewItem(quantity === null ? null : Number(quantity));
   const result = await client.query<{ inventoryItemId: string; status: PolishStatus; inserted: boolean }>(
     `INSERT INTO user_inventory_item
        (user_id, shade_id, quantity, notes, purchase_date, expiration_date,
-        rating, tags, size_display, status, tried_at, purchase_price, purchase_currency)
+        rating, tags, size_display, status, tried_at, purchase_price, purchase_currency, storage_place_id)
      VALUES ($1, $2, COALESCE($3::int, CASE WHEN $15::text IN ('owned', 'destash') THEN 1 ELSE 0 END),
              $4, $5, $6, $7, $8, $9,
-             $15::text, $11::timestamptz, $12::numeric, $13::text)
+             $15::text, $11::timestamptz, $12::numeric, $13::text,
+             CASE WHEN $15::text IN ('owned', 'destash') THEN ${OWN_PLACE_SQL("$1", "$20")} END)
      -- The predicate makes the partial idx_user_inventory_unique_shade an arbiter too; without it two
      -- first adds at the same moment fail on that index.
      ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE SET
@@ -773,7 +789,14 @@ export async function upsertInventoryItem(
        tags              = CASE WHEN 'tags' = ANY($14::text[]) OR $8 IS NOT NULL THEN EXCLUDED.tags ELSE user_inventory_item.tags END,
        size_display      = CASE WHEN 'size' = ANY($14::text[]) OR $9 IS NOT NULL THEN EXCLUDED.size_display ELSE user_inventory_item.size_display END,
        -- $16: a scan's Wishlist never takes a bottle out of the collection.
-       status            = CASE WHEN $10::text IS NULL OR ($16::boolean AND user_inventory_item.status = 'owned') THEN user_inventory_item.status ELSE EXCLUDED.status END,
+       status            = ${NEXT_STATUS_SQL},
+       storage_place_id  = CASE
+                             WHEN ${NEXT_STATUS_SQL} NOT IN ('owned', 'destash') THEN user_inventory_item.storage_place_id
+                             -- $22: a scan or a create. The polish is on its shelf already.
+                             WHEN $22::boolean AND ${PLACED_SQL("user_inventory_item")} THEN user_inventory_item.storage_place_id
+                             WHEN $21::boolean THEN ${OWN_PLACE_SQL("$1", "$20")}
+                             WHEN $23::boolean OR ${PLACED_SQL("user_inventory_item")} THEN user_inventory_item.storage_place_id
+                           END,
        tried_at          = CASE WHEN 'triedAt' = ANY($14::text[]) THEN EXCLUDED.tried_at ELSE user_inventory_item.tried_at END,
        purchase_price    = CASE WHEN 'purchasePrice' = ANY($14::text[]) THEN EXCLUDED.purchase_price ELSE user_inventory_item.purchase_price END,
        purchase_currency = CASE WHEN 'purchaseCurrency' = ANY($14::text[]) THEN EXCLUDED.purchase_currency ELSE user_inventory_item.purchase_currency END,
@@ -800,6 +823,10 @@ export async function upsertInventoryItem(
       options.addBottle === true,
       options.keepHeldCount === true,
       options.keptIsNoCount === true && !fields.undoArchive,
+      fields.storagePlaceId ?? null,
+      fields.storagePlaceId !== undefined,
+      Boolean(body.captureId) || options.keepPlace === true,
+      fields.undoArchive,
     ]
   );
   const row = result.rows[0];
@@ -1210,6 +1237,11 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     if (!gapFilter.ok) {
       return { status: 400, jsonBody: { error: gapFilter.error } };
     }
+    const placeParam = url.searchParams.get("place");
+    const placeFilter = parsePlaceFilter(placeParam);
+    if (placeParam && !placeFilter) {
+      return { status: 400, jsonBody: { error: "place must be the id of a place, or none" } };
+    }
     const nearHexFilter = parseNearHexFilter(url.searchParams);
     if (!nearHexFilter.ok) {
       return { status: 400, jsonBody: { error: nearHexFilter.error } };
@@ -1233,6 +1265,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       ...(categoryFilter.categories.length > 0 ? { category: categoryFilter.categories.join(",") } : {}),
       ...(toneFilter.tone ? { tone: toneFilter.tone } : {}),
       ...(gapFilter.square ? { gap: gapFilter.square } : {}),
+      ...(placeFilter ? { place: placeFilter } : {}),
       ...(nearHexFilter.targets.length > 0 ? { nearHex: nearHexFilter.targets.join(",") } : {}),
       ...(withinFilter.within !== null ? { within: withinFilter.within } : {}),
       sortBy,
@@ -1354,6 +1387,19 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       conditions.push(`${GAP_SQUARE_SQL} = $${paramIndex}`);
       params.push(gapFilter.square);
       paramIndex++;
+    }
+
+    // Where it lives (#1117). Of polishes the user has only: an archived one is in no bin. `ui` is the
+    // caller's own row, so another user's place id finds nothing.
+    if (placeFilter) {
+      conditions.push(PLACED_SQL("ui"));
+      if (placeFilter === NO_PLACE) {
+        conditions.push(`ui.storage_place_id IS NULL`);
+      } else {
+        conditions.push(`ui.storage_place_id = $${paramIndex}::bigint`);
+        params.push(placeFilter);
+        paramIndex++;
+      }
     }
 
     const sortColumn = Object.hasOwn(SORT_COLUMNS, sortBy) ? SORT_COLUMNS[sortBy] : SORT_COLUMNS.createdAt;
@@ -1581,6 +1627,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         // An owned polish named again: `add` carries its whole count already, made under the row's lock.
         addBottle: settled.addBottle && !add.owned,
         keepHeldCount: !add.owned,
+        keepPlace: true,
       });
       // A re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [resolvedShadeId], { fillTriedAt: false });
@@ -1663,6 +1710,8 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     if (error instanceof CaptureSessionNotFoundError) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
+    const placeAnswer = storagePlaceAnswer(error);
+    if (placeAnswer) return placeAnswer;
     if (error instanceof CaptureSessionStateError) {
       return { status: 409, jsonBody: { error: "Capture session is cancelled" } };
     }
@@ -1871,6 +1920,8 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     if (error instanceof CaptureSessionNotFoundError) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
+    const placeAnswer = storagePlaceAnswer(error);
+    if (placeAnswer) return placeAnswer;
     if (error instanceof ReviewSaveRefusedError) {
       return { status: 409, jsonBody: { error: error.message, code: "save_taken_back" } };
     }
@@ -1932,7 +1983,7 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
 
     // #270: the item and its private nail photo (image_asset rows) are deleted in one transaction;
     // the photo blobs are deleted only after it commits, so a failure leaves both untouched.
-    const { deletedId, kept, nailPhotoBlobUrls } = await transaction(async (client) => {
+    const { deletedId, kept, nailPhotoBlobUrls } = await retryDeadlocks(() => transaction(async (client) => {
       // Lock the caller's row first: a concurrent nail-photo PUT locks it too, so it cannot attach
       // a new photo between the detach and the delete.
       await client.query(
@@ -1955,7 +2006,7 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
         [shadeId, userId]
       );
       return { deletedId: result.rows[0]?.id ?? null, kept: false, nailPhotoBlobUrls: blobUrls };
-    });
+    }));
 
     await deleteNailPhotoBlobs(nailPhotoBlobUrls, context);
 

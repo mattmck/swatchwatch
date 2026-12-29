@@ -97,8 +97,10 @@ export function createBackSteps(browser: () => Browser) {
     leaving = false;
     step = null;
     if (!wasOurs && !wasOpen && handlers.length === 0 && isStep()) {
-      // Back from a page that a link in it had led to: pass over the step, nothing is open there now.
+      // Back from a page that a link in it had led to: pass over the step, nothing is open there now. Its address
+      // comes along: the page may have changed it while the step was the current entry (select mode, #1117).
       leaving = true;
+      address = browser().address();
       browser().history.back();
       return;
     }
@@ -122,6 +124,7 @@ export function createBackSteps(browser: () => Browser) {
     if (step !== null || leaving || handlers.length > 0 || !isStep()) return;
     listen();
     leaving = true;
+    address = browser().address();
     browser().history.back();
   }
 

@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { canHavePlace } from "swatchwatch-shared";
 import { finalizeCapture, getCurrentUserId, getPolishDupeHints, getPolish, takeBackCaptureSave, updatePolish } from "@/lib/api";
+import { runPlace } from "@/lib/run-place";
 import { changeFreshPolish } from "@/lib/fresh-row";
 import { notifyPolishChanged } from "@/lib/polish-changes";
 import { undoCaptureSave } from "@/lib/rapid-add-api";
@@ -143,6 +145,12 @@ export function useScanShelf(scan: BottleScan) {
   }, [session.verdict, session.quantityRestored, session.captureId, shelfKey, trackShelf, checkShelfDupe, dupeCheckedRef]);
 
   /**
+   * A bottle that waited since a run goes where the run was when it was scanned: by now it can be at the next
+   * bin (#1117). Any other goes where the page says at the tap.
+   */
+  const goesTo = (entry: ShelfEntry) => (entry.run === undefined ? {} : { to: entry.place ?? null });
+
+  /**
    * The save of an entry whose scan the server knows. It is named, and the name is on the shelf before
    * it is sent: the server writes a named save once, counts from the polish as it is then, and can
    * take it back. False with a message when nothing was saved, or not what was asked.
@@ -170,13 +178,20 @@ export function useScanShelf(scan: BottleScan) {
     const acted = action === "add" ? "added" : action === "wishlist" ? "wishlisted" : "bought_another";
     if (!shadeId) {
       // A barcode product without a shade: its scan saves it, once however often it is asked.
-      const res = await withTimeout(finalizeCapture(captureId), MATCH_REQUEST_TIMEOUT_MS);
+      const res = await withTimeout(
+        runPlace.save((place) => finalizeCapture(captureId, place), goesTo(entry)),
+        MATCH_REQUEST_TIMEOUT_MS,
+      );
       if (res.status !== "matched") throw new Error("That scan needs another look. Scan it again.");
       dispatchShelf({ type: "acted", key, acted });
       return true;
     }
     const updated = await withTimeout(
-      updatePolish(shadeId, { status, captureId, saveId, ...(action === "bought_another" ? { addBottle: true } : {}) }),
+      runPlace.save(
+        (place) =>
+          updatePolish(shadeId, { status, captureId, saveId, ...(action === "bought_another" ? { addBottle: true } : action === "add" ? place : {}) }),
+        goesTo(entry),
+      ),
       QUICK_REQUEST_TIMEOUT_MS,
     );
     if (action === "wishlist" && updated.status === "owned") {
@@ -215,10 +230,16 @@ export function useScanShelf(scan: BottleScan) {
           return false;
         }
         const updated = await withTimeout(
-          changeFreshPolish(shown, (now) => ({
-            method: "update",
-            body: action === "wishlist" ? { status: "wishlist" } : { status: "owned", quantity: shelfQuantity(now, action) },
-          })),
+          runPlace.save((place) =>
+            changeFreshPolish(shown, (now) => ({
+              method: "update",
+              body:
+                action === "wishlist"
+                  ? { status: "wishlist" }
+                  : // No scan here, so it is this page that leaves a polish the user has where it is.
+                    { status: "owned", quantity: shelfQuantity(now, action), ...(canHavePlace(now.status) ? {} : place) },
+            })),
+          ),
           QUICK_REQUEST_TIMEOUT_MS,
         );
         dispatchShelf({
@@ -230,7 +251,7 @@ export function useScanShelf(scan: BottleScan) {
         notifyPolishChanged(updated);
       } else if (action === "add" && captureId) {
         // A barcode SKU without a shade: only its capture session can add it.
-        const res = await withTimeout(finalizeCapture(captureId), MATCH_REQUEST_TIMEOUT_MS);
+        const res = await withTimeout(runPlace.save((place) => finalizeCapture(captureId, place)), MATCH_REQUEST_TIMEOUT_MS);
         if (res.status !== "matched") throw new Error("That scan needs another look. Scan it again.");
         dispatchShelf({ type: "acted", key: entry.key, acted: "added" });
       } else {

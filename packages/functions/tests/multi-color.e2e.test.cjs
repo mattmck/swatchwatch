@@ -141,7 +141,7 @@ scenario("an admin labels both colors, everybody sees them, and one Undo takes b
     assert.deepEqual([polish.vendorHex, polish.extraColors], [PLUM, [{ hex: PINK, role: "warm" }]]);
   }
   const csv = await api("/polishes/export?format=csv", { as: "owner" });
-  assert.match(csv.text.split("\r\n")[0], /,Other colors$/);
+  assert.match(csv.text.split("\r\n")[0], /,Other colors,/);
   assert.match(csv.text, /#F4C2C2 \(warm\)/);
 
   const audit = await db.query(

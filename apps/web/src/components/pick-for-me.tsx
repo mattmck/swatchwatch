@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch } from "@/components/polish-tip";
+import { PlaceTag } from "@/components/storage/place-tag";
 import { AddPolishMenu } from "@/components/add-polish-menu";
 import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
 import { FinishBadges } from "@/components/finish-badges";
@@ -166,6 +167,7 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
             <ThermalMark polish={polish} />
           </Link>
           <p className="truncate text-sm text-muted-foreground">{polish.brand}</p>
+          <PlaceTag polish={polish} className="mt-0.5" />
           <FinishBadges polish={polish} finishTypes={finishTypes} max={3} className="mt-1" />
           {reasons.length > 0 && <p className="sr-only">Why: {reasons.map((r) => r.label).join(", ")}.</p>}
           <ul className="mt-2 flex flex-wrap gap-1.5" aria-hidden>
@@ -200,6 +202,7 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
                       <ThermalMark polish={pairing.polish} />
                     </Link>
                     <p className="truncate text-xs text-muted-foreground">{pairing.polish.brand}</p>
+                    <PlaceTag polish={pairing.polish} />
                   </div>
                   <Badge variant="secondary" className="shrink-0 text-xs font-normal">
                     {pairing.harmony === "topper"

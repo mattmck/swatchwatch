@@ -447,6 +447,8 @@ export function manualAddHref(evidence: {
   format?: string;
   brand?: string;
   shadeName?: string;
+  /** Where the bottle goes (#1117), when that was settled at its scan; null: nowhere. Left out: as Rapid Add says now. */
+  placeId?: string | null;
 }): string {
   const params = new URLSearchParams(scanPrefillParams({ ...evidence, name: evidence.shadeName }));
   params.set("returnTo", "/rapid-add");

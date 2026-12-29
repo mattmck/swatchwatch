@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import type { PolishStatus } from "swatchwatch-shared";
 import type { LockedCaptureSession } from "./capture-session";
-import { closeReviewSave, refuseReviewSave, ROW_BARE_SQL } from "./capture-review-save";
+import { closeReviewSave, refuseReviewSave, restoreRow, ROW_BARE_SQL, type RowBefore } from "./capture-review-save";
 import { isScanSaved, lockCaptureSession } from "./capture-session";
 
 /**
@@ -22,6 +22,8 @@ export interface SavedRow {
   quantity: number;
   updatedAt: string;
   wearCount: number;
+  /** Where it lives (#1117); a save that takes a polish out of the archive may put it somewhere else. */
+  storagePlaceId?: string | null;
 }
 
 export interface LearnedBarcode {
@@ -33,7 +35,7 @@ export interface LearnedBarcode {
 export interface SaveUndoRecord {
   shadeId: string;
   /** The row before the save; null when the save made it. */
-  before: { status: PolishStatus; quantity: number } | null;
+  before: RowBefore | null;
   after: SavedRow;
   /** The save created the caller's private shade. */
   createdShade: boolean;
@@ -49,6 +51,7 @@ export interface SaveUndoRecord {
 export type UndoClient = Pick<PoolClient, "query">;
 
 const ROW_COLUMNS = `status, quantity, wear_count AS "wearCount",
+       storage_place_id::text AS "storagePlaceId",
        to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS "updatedAt"`;
 
 /** $1 user_id, $2 shade_id. The caller's own row, locked for the surrounding transaction. */
@@ -207,7 +210,11 @@ export async function recordSaveUndo(
     shadeId: String(input.shadeId),
     before: repeat
       ? last.before
-      : input.before && { status: input.before.status, quantity: Number(input.before.quantity) },
+      : input.before && {
+          status: input.before.status,
+          quantity: Number(input.before.quantity),
+          storagePlaceId: input.before.storagePlaceId ?? null,
+        },
     after,
     createdShade: created,
     barcode: repeat ? last.barcode : (input.barcode ?? null),
@@ -233,6 +240,9 @@ export type UndoSaveResult =
       /** This request did it; false for a repeat of an undo that had landed. */
       now: boolean;
     };
+
+/** What the answer says of a row: where it was put back is on the polish. */
+const countOf = (row: RowBefore | null) => row && { status: row.status, quantity: row.quantity };
 
 /**
  * The count once one bottle is taken back from a row that was changed after the save counted it: one less
@@ -270,7 +280,7 @@ export async function undoCaptureSave(
   let { before } = record;
   if (record.undoneAt) {
     const { rowCount } = await client.query(`SELECT 1 FROM shade WHERE shade_id = $1`, [shadeId]);
-    return { kind: "undone", shadeId, restored: record.undoneAs ?? before, shadeDeleted: !rowCount, now: false };
+    return { kind: "undone", shadeId, restored: countOf(record.undoneAs ?? before), shadeDeleted: !rowCount, now: false };
   }
 
   // The shade before the inventory row, as an edit of the shade locks them.
@@ -291,10 +301,7 @@ export async function undoCaptureSave(
   }
 
   if (before) {
-    await client.query(
-      `UPDATE user_inventory_item SET status = $3, quantity = $4, updated_at = now() WHERE user_id = $1 AND shade_id = $2`,
-      [userId, shadeId, before.status, before.quantity]
-    );
+    await restoreRow(client, userId, { column: "shade_id", id: shadeId }, before);
   } else {
     await client.query(`DELETE FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2`, [userId, shadeId]);
   }
@@ -335,5 +342,5 @@ export async function undoCaptureSave(
       [session.id, userId]
     );
   }
-  return { kind: "undone", shadeId, restored: before, shadeDeleted, now: true };
+  return { kind: "undone", shadeId, restored: countOf(before), shadeDeleted, now: true };
 }

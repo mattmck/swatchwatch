@@ -25,6 +25,7 @@ import type {
   CaptureCheckResponse,
   CaptureTakeBackResponse,
   CaptureDismissResponse,
+  CaptureFinalizeRequest,
   CaptureFinalizeResponse,
   CaptureFrameRequest,
   CaptureFrameResponse,
@@ -340,6 +341,7 @@ export async function listPolishes(
   }
   if (filters?.status?.length) params.set("status", filters.status.join(","));
   if (filters?.untried) params.set("untried", "true");
+  if (filters?.place) params.set("place", filters.place);
   if (filters?.tone) params.set("tone", filters.tone);
   if (filters?.gap) params.set("gap", filters.gap);
   if (filters?.families?.length) params.set("family", filters.families.join(","));
@@ -1045,10 +1047,11 @@ export async function addCaptureFrameFromFile(
   });
 }
 
-export async function finalizeCapture(captureId: string): Promise<CaptureFinalizeResponse> {
+export async function finalizeCapture(captureId: string, data: CaptureFinalizeRequest = {}): Promise<CaptureFinalizeResponse> {
   const response = await fetch(`${API_BASE_URL}/capture/${captureId}/finalize`, {
     method: "POST",
-    headers: await getAuthHeaders(),
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify(data),
   });
   return handleResponse<CaptureFinalizeResponse>(response);
 }

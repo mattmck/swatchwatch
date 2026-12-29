@@ -15,6 +15,9 @@ import { skinToneStorageKey } from "./looks-skin-tone";
 import { inventoryModeStorageKey } from "./inventory-run";
 import { quickLogAttempts } from "./quick-log-attempts";
 import { leaveManualSave, takeManualSave } from "./rapid-add-shelf";
+import { createListSelections, LIST_SELECTIONS_KEY } from "./list-selections";
+import { runPlace } from "./run-place";
+import { storagePlaces } from "./storage-places";
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
   const values = new Map(Object.entries(initial));
@@ -55,6 +58,21 @@ const COPIES = {
 const keys = (storage: Storage) => Array.from({ length: storage.length }, (_, i) => storage.key(i)).sort();
 
 describe("claimDeviceForAccount", () => {
+  it("forgets the storage places and where Rapid Add was putting its bottles (#1117)", () => {
+    const places = { places: [{ id: "31", name: "Mum's bathroom", count: 1 }], withoutPlace: 0 };
+    storagePlaces.put(places);
+    runPlace.set({ id: "31", name: "Mum's bathroom" });
+    let told = 0;
+    const stop = runPlace.subscribe(() => (told += 1));
+    claimDeviceForAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }), "account-b");
+    assert.equal(storagePlaces.get().places, null);
+    assert.equal(told, 1);
+    storagePlaces.put(places);
+    clearLocalAccountData(memoryStorage());
+    assert.equal(storagePlaces.get().places, null);
+    stop();
+  });
+
   it("clears the previous account's copies when someone else signs in", () => {
     const storage = memoryStorage({ ...COPIES, [DEVICE_ACCOUNT_KEY]: "account-a" });
     claimDeviceForAccount(storage, "account-b");
@@ -162,6 +180,23 @@ describe("forgetDeviceAccount", () => {
     assert.equal(readSuppressedGuardKeys(session).size, 1, "the same person keeps them");
     claimDeviceForAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }), "account-b");
     assert.equal(readSuppressedGuardKeys(session).size, 0);
+  });
+
+  it("forgets what is ticked in a list, on sign-out and on a change of account (#1117)", (t) => {
+    const session = memoryStorage();
+    Object.assign(globalThis, { window: { sessionStorage: session } });
+    t.after(() => Reflect.deleteProperty(globalThis, "window"));
+    const deviceOf = (account: string) => memoryStorage({ [DEVICE_ACCOUNT_KEY]: account });
+    const selections = createListSelections(() => session, () => "account-a");
+
+    for (const leave of [() => forgetDeviceAccount(deviceOf("account-a")), () => claimDeviceForAccount(deviceOf("account-a"), "account-b")]) {
+      selections.write("owned|", ["1", "2"]);
+      claimDeviceForAccount(deviceOf("account-a"), "account-a");
+      assert.deepEqual(selections.read("owned|"), ["1", "2"], "the same person keeps it");
+      leave();
+      assert.deepEqual(selections.read("owned|"), []);
+      assert.ok(!session.getItem(LIST_SELECTIONS_KEY)?.includes("1"));
+    }
   });
 
   it("forgets the manis logged with one tap, on sign-out, a change of account and account deletion", (t) => {

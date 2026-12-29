@@ -198,6 +198,8 @@ export const USER_OWNED_DELETES: ReadonlyArray<{ table: string; sql: string; cou
   { table: "inventory_event", sql: `DELETE FROM inventory_event WHERE user_id = $1` },
   { table: "manicure", sql: `DELETE FROM manicure WHERE user_id = $1`, count: "manicures" },
   { table: "user_inventory_item", sql: `DELETE FROM user_inventory_item WHERE user_id = $1`, count: "inventoryItems" },
+  // After the rows that point at it (#1117).
+  { table: "storage_place", sql: `DELETE FROM storage_place WHERE user_id = $1` },
   { table: "user_submission", sql: `DELETE FROM user_submission WHERE user_id = $1` },
   { table: "user_external_identities", sql: `DELETE FROM user_external_identities WHERE user_id = $1` },
 ];

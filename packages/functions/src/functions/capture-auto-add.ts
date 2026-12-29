@@ -6,9 +6,11 @@ import { reportScanEnded } from "../lib/capture-failure";
 import { takeBackReviewSave } from "../lib/capture-review-save";
 import { CaptureSessionNotFoundError, CaptureSessionStateError, isValidUuid } from "../lib/capture-session";
 import { transaction } from "../lib/db";
+import { retryDeadlocks } from "../lib/deadlocks";
 import { internalServerError } from "../lib/errors";
 import { withCors } from "../lib/http";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
+import { readScanPlace, storagePlaceAnswer } from "../lib/storage-places-http";
 import { evaluateFeatures, loadFeatureRows } from "../lib/user-features";
 
 /**
@@ -45,6 +47,8 @@ function onCapture(
       if (error instanceof AutoAddRefusedError) {
         return { status: 409, jsonBody: { error: error.message, code: error.code } };
       }
+      const placeAnswer = storagePlaceAnswer(error);
+      if (placeAnswer) return placeAnswer;
       if (error instanceof AutoAddOffError) return { status: 403, jsonBody: { error: error.message } };
       return internalServerError(context, error, "Failed to save the scan", operation);
     }
@@ -59,12 +63,13 @@ const autoAdd = onCapture("capture.autoAdd", async (captureId, request, userId, 
     if (shadeId !== null) await invalidatePolishCachesForUser(userId, [shadeId]);
     return { status: 200, jsonBody: response };
   }
-  const { shadeId: requested } = await jsonBody<CaptureAutoAddRequest>(request);
+  const { shadeId: requested, storagePlaceId } = await jsonBody<CaptureAutoAddRequest>(request);
+  const placeId = readScanPlace(storagePlaceId);
   const shadeId = /^\d{1,15}$/.test(String(requested ?? "")) ? Number(requested) : 0;
   if (shadeId <= 0) return { status: 400, jsonBody: { error: "shadeId is required" } };
   const available = evaluateFeatures(await loadFeatureRows(), { userId, role: auth?.role ?? "user" }).inventoryMode;
   const { response, ended } = await transaction((client) =>
-    autoAddScan(client, { userId, captureId, shadeId, available })
+    autoAddScan(client, { userId, captureId, shadeId, available, storagePlaceId: placeId })
   );
   reportScanEnded(ended);
   if (response.result === "added") await invalidatePolishCachesForUser(userId, [shadeId]);
@@ -76,7 +81,9 @@ const takeBack = onCapture("capture.takeBack", async (captureId, request, userId
   if (typeof saveId !== "string" || !isValidUuid(saveId)) {
     return { status: 400, jsonBody: { error: "saveId must be a valid UUID" } };
   }
-  const { response, shadeId } = await transaction((client) => takeBackReviewSave(client, { userId, captureId, saveId }));
+  const { response, shadeId } = await retryDeadlocks(() =>
+    transaction((client) => takeBackReviewSave(client, { userId, captureId, saveId }))
+  );
   if (shadeId !== null) await invalidatePolishCachesForUser(userId, [shadeId]);
   return { status: 200, jsonBody: response };
 });

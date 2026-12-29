@@ -24,5 +24,8 @@ export function useUserFeatures(): UserFeatures {
   return useUserFeaturesState().features;
 }
 
+/** The same outside a component, e.g. for a save on its way. */
+export const currentUserFeatures = (): UserFeatures => store.get().features;
+
 /** Ask again now: a retry button, or the admin page after a change. */
 export const refreshUserFeatures = store.refresh;

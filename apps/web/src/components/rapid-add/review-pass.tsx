@@ -10,6 +10,8 @@ import { RunNoticeLine } from "@/components/rapid-add/inventory-mode";
 import { TapShield } from "@/components/rapid-add/verdict-card";
 import { ShelfError } from "@/components/rapid-add/scan-messages";
 import { Button } from "@/components/ui/button";
+import { OwnedPlace } from "@/components/storage/owned-place";
+import { useUserFeatures } from "@/lib/use-user-features";
 import type { InventoryRun } from "@/hooks/rapid-add/use-inventory-run";
 import type { ShelfReview } from "@/hooks/rapid-add/use-shelf-review";
 import { similarText } from "@/lib/dupes";
@@ -112,6 +114,7 @@ function WhatWasRead({ entry }: { entry: ShelfEntry }) {
 
 function Question({ entry, review, onScanAgain }: { entry: ShelfEntry; review: ShelfReview; onScanAgain: () => void }) {
   const { busy } = review;
+  const { storagePlaces } = useUserFeatures();
   const reason = entry.hold?.reason ?? "unknown";
   switch (reason) {
     case "pick":
@@ -176,7 +179,13 @@ function Question({ entry, review, onScanAgain }: { entry: ShelfEntry; review: S
               Scan it again
             </Button>
             <Button asChild variant="outline">
-              <Link href={manualAddHref({ gtin: entry.gtin, brand: entry.brand, shadeName: entry.shadeName, captureId: entry.captureId })}>
+              <Link href={manualAddHref({
+                  gtin: entry.gtin,
+                  brand: entry.brand,
+                  shadeName: entry.shadeName,
+                  captureId: entry.captureId,
+                  ...(storagePlaces ? { placeId: entry.place?.id ?? null } : {}),
+                })}>
                 Type it in
               </Link>
             </Button>
@@ -216,6 +225,7 @@ function Question({ entry, review, onScanAgain }: { entry: ShelfEntry; review: S
             {copy.ask(entry)}
             {entry.scanCount > 1 && ` You scanned it ${entry.scanCount} times.`}
           </p>
+          {reason === "owned" && entry.shadeId && <OwnedPlace shadeId={entry.shadeId} to={entry.place ?? null} />}
           <div className="flex flex-wrap gap-2 max-md:[&>*]:grow">
             {copy.noFirst ? [no, yes] : [yes, no]}
             {copy.wishlist && entry.shadeId && (
@@ -262,6 +272,7 @@ export interface ReviewPassProps {
  */
 export function ReviewPass({ review, inventory, entries }: ReviewPassProps) {
   const { step, current } = review;
+  const features = useUserFeatures();
   const reason = current?.hold?.reason ?? "unknown";
   /** Not cleared, and not answered in another tab or by its add having gone through after all. */
   const asks = current?.hold !== undefined && current.hold.state !== "done";
@@ -365,6 +376,9 @@ export function ReviewPass({ review, inventory, entries }: ReviewPassProps) {
               </p>
             )}
           </div>
+          {reason !== "owned" && features.storagePlaces && current.place && (
+            <p className="text-sm text-muted-foreground">Goes in: {current.place.name}</p>
+          )}
           <div className="space-y-3 text-sm">
             <Question
               entry={current}

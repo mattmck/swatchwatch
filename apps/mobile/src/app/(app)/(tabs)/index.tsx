@@ -1,5 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { NO_PLACE } from "swatchwatch-shared";
 import { ActivityIndicator, FlatList, RefreshControl, ScrollView, TextInput, View } from "react-native";
 import { useAuth } from "@/auth/auth-provider";
 import { HomePanel } from "@/components/home-panel";
@@ -14,6 +15,7 @@ import {
   parseCollectionParams,
   setPreset,
   toPolishFilters,
+  withoutPlace,
   withoutUntried,
   type CollectionView,
   type StatusPresetKey,
@@ -22,16 +24,22 @@ import { COLLECTION_PRESETS } from "@/lib/status";
 import { useRefreshOnCollectionChange } from "@/lib/use-collection-changes";
 import { usePagedPolishes } from "@/lib/use-paged-polishes";
 import { useEntryPoints } from "@/lib/use-user-features";
+import { useStoragePlaces } from "@/lib/use-storage-places";
 import { useWishlistValue } from "@/lib/use-wishlist-value";
 import { useTheme } from "@/theme/theme";
 
 /** Collection tab (web: `/polishes`): status presets, text filter, infinite scroll. */
 export default function CollectionScreen() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{ status?: string; untried?: string; family?: string; category?: string; sort?: string }>();
-  const { triedState } = useEntryPoints();
+  const params = useLocalSearchParams<{ status?: string; untried?: string; family?: string; category?: string; place?: string; sort?: string }>();
+  const { triedState, storagePlaces } = useEntryPoints();
+  const { places, answered: placesAnswered } = useStoragePlaces();
   const [chosenView, setView] = useState<CollectionView>(() => parseCollectionParams(params));
-  const view = useMemo(() => (triedState ? chosenView : withoutUntried(chosenView)), [chosenView, triedState]);
+  const placeIsGone = !storagePlaces || (placesAnswered && chosenView.place !== NO_PLACE && !places.some(({ id }) => id === chosenView.place));
+  const view = useMemo(() => {
+    const tried = triedState ? chosenView : withoutUntried(chosenView);
+    return placeIsGone ? withoutPlace(tried) : tried;
+  }, [chosenView, triedState, placeIsGone]);
   // A deep link (`/?family=red&untried=1`) replaces the view when its params change.
   const linkKey = collectionViewKey(parseCollectionParams(params));
   const [seenLinkKey, setSeenLinkKey] = useState(linkKey);
@@ -119,7 +127,7 @@ export default function CollectionScreen() {
             );
           })}
         </ScrollView>
-        <CollectionFilterBar view={view} onChange={setView} showUntried={triedState} />
+        <CollectionFilterBar view={view} onChange={setView} showUntried={triedState} places={places} />
         {!list.loading && !list.error && (
           <AppText variant="tiny" muted style={{ paddingHorizontal: theme.spacing(4) }} testID="collection-total">
             {list.total} {list.total === 1 ? "polish" : "polishes"}

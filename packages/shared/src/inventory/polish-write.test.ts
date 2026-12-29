@@ -148,7 +148,7 @@ describe("hasLanded", () => {
   });
 
   it("never says yes about something it does not compare: another device wrote, and what was typed here is gone", () => {
-    const sent: PolishUpdateRequest[] = [{ notes: "two coats" }, { rating: 4 }, { purchasePrice: 9.5 }, { purchaseDate: "2026-12-01" }, { status: "owned", quantity: 1, notes: "two coats" }];
+    const sent: PolishUpdateRequest[] = [{ notes: "two coats" }, { rating: 4 }, { purchasePrice: 9.5 }, { purchaseDate: "2026-12-01" }, { storagePlaceId: "31" }, { storagePlaceId: null, status: "owned" }, { status: "owned", quantity: 1, notes: "two coats" }];
     for (const patch of sent) {
       assert.equal(hasLanded({ kind: "update", patch }, before, after({ rating: 2 })), false, Object.keys(patch).join());
     }

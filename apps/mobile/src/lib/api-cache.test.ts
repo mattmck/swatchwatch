@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { cacheStorageKey, createApiCache, GAPS_CACHE_KEY, isExpired, isInventoryCacheKey, MAX_AGE_MS, type KeyValueStore } from "./api-cache";
+import { cacheStorageKey, createApiCache, GAPS_CACHE_KEY, isExpired, isInventoryCacheKey, MAX_AGE_MS, STORAGE_PLACES_CACHE_KEY, type KeyValueStore } from "./api-cache";
 
 function memoryStore(): KeyValueStore & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -80,7 +80,7 @@ describe("inventory invalidation", () => {
   it("drops the inventory-derived entries and nothing else", async () => {
     const store = memoryStore();
     const cache = createApiCache(store);
-    for (const key of ["polishes:{}", "home-summary", "collection-stats", GAPS_CACHE_KEY, "manis", "shelf", "user-features"]) {
+    for (const key of ["polishes:{}", "home-summary", "collection-stats", GAPS_CACHE_KEY, STORAGE_PLACES_CACHE_KEY, "manis", "shelf", "user-features"]) {
       await cache.write("12", key, 1);
     }
     store.data.set("other:home-summary", "keep");

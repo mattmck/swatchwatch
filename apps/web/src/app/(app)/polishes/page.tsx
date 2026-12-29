@@ -1,10 +1,25 @@
 "use client";
 
-import { Suspense, useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { Suspense, useState, useEffect, useMemo, useCallback, useLayoutEffect, useRef, type MouseEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
-import { isUntriedInventory, resolveDisplayHex } from "swatchwatch-shared";
+import {
+  NO_PLACE,
+  STORAGE_ASSIGN_MAX,
+  canHavePlace,
+  emptySelection,
+  isSelected,
+  isSelectionFull,
+  isUntriedInventory,
+  moreElsewhereText,
+  pageSelectionState,
+  placedElsewhere,
+  polishCount,
+  resolveDisplayHex,
+  togglePageSelected,
+  toggleSelected,
+} from "swatchwatch-shared";
 import { ApiError, getPolishDupes, listPolishes, recalcPolishHex } from "@/lib/api";
 import { type Undertone } from "@/lib/color-utils";
 import { Input } from "@/components/ui/input";
@@ -24,13 +39,21 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ArrowDown, ArrowUp, ArrowUpDown, Loader2, Search, SlidersHorizontal, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ListChecks, Loader2, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { ColorDot } from "@/components/color-dot";
 import { NoColorNote } from "@/components/no-color-note";
 import { ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch } from "@/components/polish-tip";
 import { LogManiButton } from "@/components/log-mani-button";
-import { useUserFeatures } from "@/lib/use-user-features";
+import { PlaceFilter, placeFilterName } from "@/components/storage/place-filter";
+import { PlacePickerDialog } from "@/components/storage/place-picker-dialog";
+import { PlaceTag } from "@/components/storage/place-tag";
+import { SelectBox, SelectionBar } from "@/components/storage/selection-bar";
+import { useListSelection } from "@/hooks/use-list-selection";
+import { useStoragePlaces } from "@/hooks/use-storage-places";
+import { moveShades, storagePlaces } from "@/lib/storage-places";
+import { onPlacesChanged } from "@/lib/storage-places-store";
+import { useUserFeatures, useUserFeaturesState } from "@/lib/use-user-features";
 import { WishlistShare } from "@/components/wishlist-share";
 import { WishlistValue } from "@/components/wishlist-value";
 import { CollectionQuickActions, type QuickActionSource } from "@/components/collection-quick-actions";
@@ -53,8 +76,12 @@ import { changeFreshPolish, notWrittenMessage, offWishlistMessage, PolishChanged
 import { notifyPolishChanged, onPolishChanged } from "@/lib/polish-changes";
 import {
   buildPolishesListQueryString,
+  canFilterByPlace,
   clampPageAfterLoad,
   countActiveFilters,
+  hasActiveFilters,
+  listsPlacedOnly,
+  normalizeStatuses,
   parsePolishesListState,
   statusPresetFor,
   toApiFilters,
@@ -63,6 +90,7 @@ import {
   type SortKey,
   type StatusPreset,
 } from "@/lib/polish-list-url";
+import { backSteps } from "@/lib/back-step";
 import { trackEvent } from "@/lib/telemetry";
 import { currentCacheContext, ownedListCacheQuery, readOwnedList, writeOwnedList } from "@/lib/api-cache";
 import { claimOfflineShown, isApiUnreachable, loadErrorMessage, savedCopyAgeBucket, unreachableMessage } from "@/lib/offline";
@@ -96,6 +124,7 @@ import { buildMsalConfig } from "@/lib/msal-config";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { detailHref } from "@/lib/detail-href";
+import { focusNext } from "@/lib/focus-next";
 
 const LIST_TITLES: Record<StatusPreset, string> = {
   all: "All Polishes",
@@ -208,6 +237,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const [refreshTick, setRefreshTick] = useState(0);
   const pendingWritesRef = useRef(0);
   const refreshDueRef = useRef(false);
+  const placesDueRef = useRef(false);
   const { finishTypes } = useReferenceData();
   const features = useUserFeatures();
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
@@ -230,6 +260,14 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   // Canonical comma-separated product categories (`color,topper`, #349); "" = every category.
   const [categoryFilter, setCategoryFilter] = useState<string>(initialState.categoryFilter);
   const selectedCategories = useMemo(() => parseProductCategoryParam(categoryFilter), [categoryFilter]);
+  // Where it lives (#1117). A link's place is kept until it is known whether the feature is on.
+  const [placeFilter, setPlaceFilter] = useState(initialState.placeFilter);
+  const { known: featuresKnown } = useUserFeaturesState();
+  const places = useStoragePlaces();
+  const goneFromPlaces = places.places !== null && !places.loading && placeFilterName(placeFilter, places.places) === null;
+  if (placeFilter && ((featuresKnown && !features.storagePlaces) || goneFromPlaces || !canFilterByPlace({ statuses }))) {
+    setPlaceFilter("");
+  }
   const [sortKey, setSortKey] = useState<SortKey>(initialState.sortKey);
   const [sortDirection, setSortDirection] = useState<SortDirection>(initialState.sortDirection);
   const statusesKey = statuses.join(",");
@@ -261,6 +299,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       finishFilter !== next.finishFilter ||
       familyFilter !== next.familyFilter ||
       categoryFilter !== next.categoryFilter ||
+      placeFilter !== next.placeFilter ||
       sortKey !== next.sortKey ||
       sortDirection !== next.sortDirection;
     const paginationChangedFromUrl = page !== next.page || pageSize !== next.pageSize;
@@ -283,6 +322,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     setFinishFilter(next.finishFilter);
     setFamilyFilter(next.familyFilter);
     setCategoryFilter(next.categoryFilter);
+    setPlaceFilter(next.placeFilter);
     setSortKey(next.sortKey);
     setSortDirection(next.sortDirection);
     setPage(next.page);
@@ -299,12 +339,13 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       finishFilter,
       familyFilter,
       categoryFilter,
+      placeFilter,
       sortKey,
       sortDirection,
       page: 1,
       pageSize: 0,
     }),
-    [debouncedSearch, statusesKey, untried, toneFilter, finishFilter, familyFilter, categoryFilter, sortKey, sortDirection]
+    [debouncedSearch, statusesKey, untried, toneFilter, finishFilter, familyFilter, categoryFilter, placeFilter, sortKey, sortDirection]
   );
 
   useEffect(() => {
@@ -401,7 +442,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   // last seen filters instead of a "did mount" flag, so React Strict Mode's second effect run on
   // mount cannot reset a restored page either (#348).
   const filtersKey = JSON.stringify([
-    debouncedSearch, statusesKey, untried, toneFilter, finishFilter, familyFilter, categoryFilter, sortKey, sortDirection,
+    debouncedSearch, statusesKey, untried, toneFilter, finishFilter, familyFilter, categoryFilter, placeFilter, sortKey, sortDirection,
   ]);
   const lastFiltersKeyRef = useRef(filtersKey);
   useEffect(() => {
@@ -420,6 +461,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   );
   const returnToHref = queryString ? `${pathname}?${queryString}` : pathname;
 
+  /** Select mode has just ended, and its step in the history is not gone yet. */
+  const modeEndingRef = useRef(false);
+
   // Persist list state in URL to support back/forward restoration.
   useEffect(() => {
     const nextQuery = queryString;
@@ -431,16 +475,19 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     // now would undo the navigation, and the two effects would then take turns without end.
     if (navigated) return;
 
-    lastWrittenQueryRef.current = nextQuery;
-
-    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, {
-      scroll: false,
-    });
+    const write = () => {
+      lastWrittenQueryRef.current = nextQuery;
+      router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
+    };
+    // Another tab can end select mode, which takes a step back in the history: written now, the new address
+    // would go with it. At any other time it is written at once, also under an open dialog.
+    if (modeEndingRef.current) backSteps.whenClosed(write);
+    else write();
   }, [pathname, queryString, router, searchParamsString]);
 
   const statusPreset = statusPresetFor(statuses);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const filterCount = countActiveFilters({ statuses, untried, toneFilter, finishFilter, familyFilter, categoryFilter });
+  const filterCount = countActiveFilters({ statuses, untried, toneFilter, finishFilter, familyFilter, categoryFilter, placeFilter });
 
   const handleSort = useCallback((key: SortKey) => {
     if (sortKey === key) {
@@ -486,14 +533,20 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const settleWrite = useCallback(
     (before: Polish["status"], after: Polish["status"]) => {
       pendingWritesRef.current -= 1;
-      const listed = (status: Polish["status"]) => statusesKey === "" || statusesKey.split(",").includes(status ?? "");
+      if (before !== after) placesDueRef.current = true;
+      const listed = (status: Polish["status"]) =>
+        (statusesKey === "" || statusesKey.split(",").includes(status ?? "")) && (!placeFilter || canHavePlace(status));
       const moved = sortKey === "status" && before !== after;
       if (moved || listed(before) !== listed(after)) refreshDueRef.current = true;
-      if (pendingWritesRef.current > 0 || !refreshDueRef.current) return;
+      if (pendingWritesRef.current > 0) return;
+      // A place counts what the user has in it: one archived, bought or wished for changes that number.
+      if (placesDueRef.current && features.storagePlaces) void storagePlaces.refresh();
+      placesDueRef.current = false;
+      if (!refreshDueRef.current) return;
       refreshDueRef.current = false;
       setRefreshTick((tick) => tick + 1);
     },
-    [statusesKey, sortKey]
+    [statusesKey, sortKey, placeFilter, features.storagePlaces]
   );
 
   /** Marks this page's own changes, which its list shows already (`notifyPolishChanged`). */
@@ -507,8 +560,21 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         pendingWritesRef.current += 1;
         // It may not belong in this list any more, by its status or as untried.
         refreshDueRef.current = true;
+        placesDueRef.current = true;
         settleWrite("owned", changed.status);
       }, sourceRef.current),
+    [settleWrite]
+  );
+
+  // Polishes were moved, or a place was renamed: here, or by a toast's Undo.
+  useEffect(
+    () =>
+      onPlacesChanged(() => {
+        // After the changes of rows that are on their way, like every other refresh.
+        pendingWritesRef.current += 1;
+        refreshDueRef.current = true;
+        settleWrite("owned", "owned");
+      }),
     [settleWrite]
   );
 
@@ -722,6 +788,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     setFinishFilter("all");
     setFamilyFilter("");
     setCategoryFilter("");
+    setPlaceFilter("");
   };
 
   // Empty collection/wishlist → every polish, with the search box ready to type in.
@@ -731,11 +798,108 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     requestAnimationFrame(() => searchInputRef.current?.focus());
   };
 
+  // A place's number is of everything there, owned and Destash, and this list may leave one of the two out. Only
+  // known while nothing else narrows the list, and with both numbers in.
+  const elsewhere =
+    placeFilter && hasLoaded && !loading && !error && !offline && places.places !== null && !places.loading &&
+    !hasActiveFilters({ ...listState, statuses: [], placeFilter: "" })
+      ? placedElsewhere(
+          statuses,
+          placeFilter === NO_PLACE ? places.withoutPlace : (places.places.find((place) => place.id === placeFilter)?.count ?? 0),
+          total
+        )
+      : null;
+  const showBoth = () => elsewhere && setStatuses((current) => normalizeStatuses([...current, elsewhere.status]));
+
+  // Select mode (#1117): only where every row is a polish the user has, so each one can be put somewhere. How it
+  // ends, and what survives that, is in `useListSelection`.
+  const placeName = placeFilter ? placeFilterName(placeFilter, places.places) : null;
+  const selectable = listsPlacedOnly({ statuses, placeFilter });
+  const canSelect = features.storagePlaces && !offline && !error && selectable;
+  const { selecting, selection, setSelection, ...selectMode } = useListSelection({
+    list: `${statusesKey}|${placeFilter}`,
+    selectable,
+    enabled: featuresKnown ? features.storagePlaces : null,
+    max: STORAGE_ASSIGN_MAX,
+    showList: (list) => {
+      const [statusList, place] = list.split("|");
+      setStatuses(statusList ? (statusList.split(",") as PolishStatus[]) : []);
+      setPlaceFilter(place);
+    },
+    // The bar and the boxes are gone, and the focus with them.
+    onEnd: () => focusNext("#select-polishes"),
+  });
+  useLayoutEffect(() => {
+    if (!selecting) return;
+    return () => {
+      modeEndingRef.current = true;
+      backSteps.whenClosed(() => (modeEndingRef.current = false));
+    };
+  }, [selecting]);
+  const [movingOpen, setMovingOpen] = useState(false);
+  // Kept while the dialog closes, when nothing is ticked any more.
+  const [movingCount, setMovingCount] = useState(0);
+  const pageIds = useMemo(() => pageItems.map((polish) => polish.id), [pageItems]);
+  const pageState = pageSelectionState(selection, pageIds);
+  const moveSelection = async (place: Parameters<typeof moveShades>[1]) => {
+    const [only] = selection.ids.length === 1 ? pageItems.filter((polish) => polish.id === selection.ids[0]) : [];
+    await moveShades(selection.ids, place, only && `${only.brand} ${only.name}`);
+    // Still in select mode: the next bin is the likely next step.
+    setSelection(() => emptySelection(STORAGE_ASSIGN_MAX));
+  };
+  /** While selecting, a polish is one large box: a tap beside the small one must not open its page. */
+  const tickRow = (polish: Polish) =>
+    selecting
+      ? {
+          onClick: (event: MouseEvent) => {
+            // The box answers for itself.
+            if (event.target instanceof Element && event.target.closest("label")) return;
+            setSelection((current) => toggleSelected(current, polish.id));
+          },
+        }
+      : {};
+  const selectBox = (polish: Polish) => {
+    const checked = isSelected(selection, polish.id);
+    return (
+      <SelectBox
+        label={`Select ${polish.brand} ${polish.name}`}
+        checked={checked}
+        disabled={!checked && isSelectionFull(selection)}
+        onChange={() => setSelection((current) => toggleSelected(current, polish.id))}
+      />
+    );
+  };
+  const selectPageBox = (
+    <SelectBox
+      label="Select all on this page"
+      checked={pageState === "all"}
+      mixed={pageState === "some"}
+      disabled={pageState !== "all" && isSelectionFull(selection)}
+      onChange={() => setSelection((current) => togglePageSelected(current, pageIds))}
+    />
+  );
+  const selectButton = canSelect && (
+    <Button
+      id="select-polishes"
+      type="button"
+      variant={selecting ? "secondary" : "outline"}
+      size="sm"
+      aria-pressed={selecting}
+      onClick={() => (selecting ? selectMode.stop() : selectMode.start())}
+    >
+      <ListChecks aria-hidden="true" />
+      Select
+    </Button>
+  );
+
   // In My Collection and Wishlist every polish has the status the heading names.
   const oneStatus = statuses.length === 1;
   const isWide = useMediaQuery("(min-width: 1024px)");
+  // The table has room for a column of its own from here on; below that the place is under the name.
+  const placeColumn = isAdmin ? "2xl:table-cell" : "xl:table-cell";
+  const underName = isAdmin ? "2xl:hidden" : "xl:hidden";
   const showEmptyState = hasLoaded && !error && pageItems.length === 0;
-  const emptyStateKind = polishesEmptyStateKind({ search, statuses, untried, toneFilter, finishFilter, familyFilter, categoryFilter });
+  const emptyStateKind = polishesEmptyStateKind({ search, statuses, untried, toneFilter, finishFilter, familyFilter, categoryFilter, placeFilter });
   // One Import button on the page: the header's, unless the empty state below has its own.
   const showHeaderImport = !(showEmptyState && emptyStateOffersImport(emptyStateKind));
 
@@ -744,7 +908,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   if (loading && !hasLoaded) {
     return (
       <div>
-        <h1 className="heading-page">{LIST_TITLES[statusPreset]}</h1>
+        <h1 className="heading-page">{placeName ?? LIST_TITLES[statusPreset]}</h1>
         <BrandSpinner label="Loading polishes…" />
       </div>
     );
@@ -770,13 +934,22 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="heading-page">{LIST_TITLES[statusPreset]}</h1>
+          <h1 className="heading-page break-words">{placeName ?? LIST_TITLES[statusPreset]}</h1>
           <p className="text-muted-foreground tabular-nums">
             {error ? "Not loaded" : `${total.toLocaleString()} ${total === 1 ? "polish" : "polishes"}`}
           </p>
         </div>
         <PolishesPageActions offline={offline} showImport={showHeaderImport} />
       </div>
+      {/* An empty list says it in its place. */}
+      {elsewhere && total > 0 && (
+        <p className="-mt-3 flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground">
+          {moreElsewhereText(elsewhere)}
+          <Button type="button" variant="link" size="sm" className="h-auto px-1 py-0 pointer-coarse:min-h-11" onClick={showBoth}>
+            Show them too
+          </Button>
+        </p>
+      )}
 
       {savedAt !== null && (
         <SavedCopyBanner savedAt={savedAt} subject="collection" retrying={loading} onRetry={retryNow} />
@@ -809,6 +982,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
             </Button>
           </div>
           <StatusPresets statuses={statuses} onStatusesChange={setStatuses} className="max-md:w-full" />
+          {isWide && selectButton && <span className="ml-auto">{selectButton}</span>}
         </div>
 
         {/* Narrow screens: folded behind the Filters button, so the list is on the first screen. */}
@@ -844,6 +1018,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                 ))}
               </SelectContent>
             </Select>
+            {features.storagePlaces && canFilterByPlace({ statuses }) && (
+              <PlaceFilter value={placeFilter} onChange={setPlaceFilter} state={places} />
+            )}
             {filterCount > 0 && (
               <Button
                 variant="ghost"
@@ -879,8 +1056,25 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         <PolishesEmptyState
           kind={emptyStateKind}
           onBrowseCatalog={browseCatalog}
-          onClearFilters={clearAllFilters}
-          onSearchCatalog={statuses.length > 0 ? () => setStatuses([]) : undefined}
+          onClearFilters={
+            emptyStateKind === "place"
+              ? () => {
+                  clearAllFilters();
+                  setStatuses(["owned"]);
+                }
+              : clearAllFilters
+          }
+          place={placeFilter === NO_PLACE ? null : (placeName ?? undefined)}
+          elsewhere={elsewhere}
+          onShowBoth={showBoth}
+          onSearchCatalog={
+            statuses.length > 0 || placeFilter
+              ? () => {
+                  setStatuses([]);
+                  setPlaceFilter("");
+                }
+              : undefined
+          }
         />
       )}
 
@@ -896,9 +1090,14 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         {!isWide && (
         <div>
           <div className="flex items-center gap-2 border-b border-border/60 py-2 pl-4 pr-3">
-            <span className="text-xs font-medium text-muted-foreground">Sort</span>
+            {/* In the place of the word, which the list beside it says too. */}
+            {selecting ? (
+              <span className="-ml-3">{selectPageBox}</span>
+            ) : (
+              <span className="text-xs font-medium text-muted-foreground">Sort</span>
+            )}
             <Select value={sortKey} onValueChange={(v) => setSortKey(v as SortKey)}>
-              <SelectTrigger className="h-8 w-[140px]" aria-label="Sort polishes by">
+              <SelectTrigger className={cn("h-8", selectButton ? "w-[118px]" : "w-[140px]")} aria-label="Sort polishes by">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -918,6 +1117,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
             >
               {sortDirection === "asc" ? <ArrowUp aria-hidden="true" /> : <ArrowDown aria-hidden="true" />}
             </Button>
+            {selectButton && <span className="ml-auto">{selectButton}</span>}
           </div>
           {pageItems.length === 0 ? null : (
             <ul className="divide-y divide-border/60" aria-label="Polishes">
@@ -928,30 +1128,41 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                 const displayHex = resolveDisplayHex(polish);
                 const isTopper = showsTopperSwatch(polish.productCategory);
                 return (
-                  <li key={polish.id} className="space-y-2 py-3 pl-4 pr-3" data-testid="polish-card">
+                  <li
+                    key={polish.id}
+                    className={cn("space-y-2 py-3 pl-4 pr-3", selecting && "cursor-pointer select-none has-[:checked]:bg-muted")}
+                    data-testid="polish-card"
+                    {...tickRow(polish)}
+                  >
                     {/* Tapping anywhere up here opens the polish: the name's link covers it. */}
                     <div className="relative flex items-start gap-3">
+                      {selecting && <span className="-ml-3 -mr-2 self-center">{selectBox(polish)}</span>}
                       <PolishSwatch polish={polish} size="lg" />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm text-muted-foreground">{polish.brand}</p>
-                        <Link
-                          href={`/polishes/detail?id=${polish.id}&returnTo=${encodeURIComponent(returnToHref)}`}
-                          className="break-words text-base font-semibold underline decoration-foreground/30 underline-offset-4 outline-none after:absolute after:inset-0 after:rounded-md hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring"
-                        >
-                          {polish.name}
-                        </Link>
+                        {selecting ? (
+                          <span className="break-words text-base font-semibold">{polish.name}</span>
+                        ) : (
+                          <Link
+                            href={`/polishes/detail?id=${polish.id}&returnTo=${encodeURIComponent(returnToHref)}`}
+                            className="break-words text-base font-semibold underline decoration-foreground/30 underline-offset-4 outline-none after:absolute after:inset-0 after:rounded-md hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                          >
+                            {polish.name}
+                          </Link>
+                        )}
                         <ThermalMark polish={polish} />
                         <ProductCategoryPill category={polish.productCategory} className="ml-1.5 align-middle" />
                         {/* Above the name's link, which covers the card. */}
                         <div className="relative z-10 w-fit empty:hidden">
-                          <NoColorNote polish={polish} returnTo={returnToHref} />
+                          {!selecting && <NoColorNote polish={polish} returnTo={returnToHref} />}
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1">
                           {!oneStatus && <StatusChip status={polish.status} />}
                           {features.maniLog && polish.isUntried && <UntriedBadge />}
                           <FinishBadges polish={polish} finishTypes={finishTypes} max={2} />
                         </div>
-                        {(polish.buyUrl || (dupeLabel && dupeHint?.best)) && (
+                        <PlaceTag polish={polish} className="mt-1" />
+                        {!selecting && (polish.buyUrl || (dupeLabel && dupeHint?.best)) && (
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2 [&_a]:relative [&_a]:z-10 [&_a]:after:absolute [&_a]:after:-inset-x-1 [&_a]:after:-bottom-2 [&_a]:after:-top-3">
                             {/* Above the name's link, with room around the small text for a finger. */}
                             <BuyFromBrandLink
@@ -985,6 +1196,8 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                         />
                       )}
                     </div>
+                    {/* While polishes are being ticked, a card is only that. */}
+                    {!selecting && (
                     <div className="flex flex-wrap items-center justify-end gap-1">
                       {displayHex && !isTopper && (
                         <Link
@@ -1017,6 +1230,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                       )}
                       {renderRowActions(polish)}
                     </div>
+                    )}
                   </li>
                 );
               })}
@@ -1032,6 +1246,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         <Table>
           <TableHeader className="sticky top-0 z-10">
             <TableRow className="border-b bg-card hover:bg-card">
+              {selecting && <TableHead className="w-10 pr-0">{selectPageBox}</TableHead>}
               <TableHead className="w-28" aria-sort={getAriaSort("status")}>
                 <button
                   type="button"
@@ -1090,10 +1305,11 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                   {renderSortIcon("collection")}
                 </button>
               </TableHead>
-              {isAdmin && (
+              {features.storagePlaces && <TableHead className={cn("hidden text-xs", placeColumn)}>Place</TableHead>}
+              {isAdmin && !selecting && (
                 <TableHead className="w-16 text-right text-xs">Admin</TableHead>
               )}
-              <TableHead className="w-40 text-right text-xs">Actions</TableHead>
+              {!selecting && <TableHead className="w-40 text-right text-xs">Actions</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1106,8 +1322,11 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                 return (
                   <TableRow
                     key={polish.id}
-                    className="hover:bg-muted/60"
+                    className={cn("hover:bg-muted/60", selecting && "cursor-pointer select-none")}
+                    data-state={selecting && isSelected(selection, polish.id) ? "selected" : undefined}
+                    {...tickRow(polish)}
                   >
+                    {selecting && <TableCell className="pr-0">{selectBox(polish)}</TableCell>}
                     <TableCell>
                       <div className="flex flex-wrap items-center gap-1">
                         <StatusChip status={polish.status} />
@@ -1118,7 +1337,15 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                       <PolishSwatch polish={polish} />
                     </TableCell>
               <TableCell>
-                      {polish.swatchImageUrl ? (
+                      {polish.swatchImageUrl && selecting ? (
+                        <SwatchThumbnail
+                          src={polish.swatchImageUrl}
+                          displaySize={40}
+                          alt=""
+                          hideWhenMissing
+                          className="h-10 w-10 rounded-md border object-cover"
+                        />
+                      ) : polish.swatchImageUrl ? (
                         <Link href={detailHref(polish.id, returnToHref)} tabIndex={-1} aria-hidden="true" className="inline-block">
                           {/* The name beside it is the same link, so this one is for the mouse only. */}
                           <SwatchThumbnail
@@ -1138,24 +1365,33 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                       {/* Name block (name + buy link), then the pills: right-aligned beside it where there is room (#350), below it otherwise, so a name is not broken word by word. */}
                       <div className={cn("flex flex-col gap-1 2xl:flex-row 2xl:items-start 2xl:gap-2", isAdmin ? "min-w-24" : "min-w-44")}>
                         <div className="min-w-0 flex-1">
-                          <Link
-                            href={detailHref(polish.id, returnToHref)}
-                            className="break-words font-semibold underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
-                          >
-                            {polish.name}
-                          </Link>
+                          {selecting ? (
+                            <span className="break-words font-semibold">{polish.name}</span>
+                          ) : (
+                            <Link
+                              href={detailHref(polish.id, returnToHref)}
+                              className="break-words font-semibold underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+                            >
+                              {polish.name}
+                            </Link>
+                          )}
                           <ThermalMark polish={polish} />
                           <ProductCategoryPill category={polish.productCategory} className="ml-1.5 align-middle" />
-                          <BuyFromBrandLink
-                            url={polish.buyUrl}
-                            brand={polish.brand}
-                            name={polish.name}
-                            price={isOwnedPolish(polish) ? null : polish}
-                            className="mt-0.5 flex w-fit"
-                          />
-                          <NoColorNote polish={polish} returnTo={returnToHref} />
+                          {!selecting && (
+                            <>
+                              <BuyFromBrandLink
+                                url={polish.buyUrl}
+                                brand={polish.brand}
+                                name={polish.name}
+                                price={isOwnedPolish(polish) ? null : polish}
+                                className="mt-0.5 flex w-fit"
+                              />
+                              <NoColorNote polish={polish} returnTo={returnToHref} />
+                            </>
+                          )}
+                          <PlaceTag polish={polish} className={cn("mt-0.5", underName)} />
                         </div>
-                        {dupeLabel && dupeHint?.best && (
+                        {!selecting && dupeLabel && dupeHint?.best && (
                           <div className="flex shrink-0 flex-wrap gap-1 2xl:ml-auto 2xl:justify-end">
                             <Link
                               href={dupeHref(dupeHint.best, returnToHref)}
@@ -1171,7 +1407,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                       </div>
                     </TableCell>
                     <TableCell className="text-center">
-                      {resolveDisplayHex(polish) && !showsTopperSwatch(polish.productCategory) && (
+                      {!selecting && resolveDisplayHex(polish) && !showsTopperSwatch(polish.productCategory) && (
                         <Link
                           href={`/polishes/search?color=${resolveDisplayHex(polish)!.replace("#", "")}`}
                           className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:text-primary pointer-coarse:size-11"
@@ -1187,7 +1423,12 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                     <TableCell className="hidden text-muted-foreground xl:table-cell">
                       {polish.collection ?? "\u2014"}
                     </TableCell>
-                    {isAdmin && (
+                    {features.storagePlaces && (
+                      <TableCell className={cn("hidden max-w-40", placeColumn)}>
+                        <PlaceTag polish={polish} className="text-sm" />
+                      </TableCell>
+                    )}
+                    {isAdmin && !selecting && (
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1">
                         <Button
@@ -1216,11 +1457,11 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                         </div>
                       </TableCell>
                     )}
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {renderRowActions(polish)}
-                      </div>
-                    </TableCell>
+                    {!selecting && (
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-1">{renderRowActions(polish)}</div>
+                      </TableCell>
+                    )}
                   </TableRow>
                 );
               })
@@ -1230,6 +1471,33 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         </div>
         )}
       </div>
+
+      {selecting && (
+        <SelectionBar selection={selection} onClear={() => setSelection(() => emptySelection(STORAGE_ASSIGN_MAX))} onDone={selectMode.stop}>
+          {/* Never `disabled`: the focus comes back to it from the dialog, with nothing ticked by then. */}
+          <Button
+            type="button"
+            size="sm"
+            aria-disabled={selection.ids.length === 0}
+            className="aria-disabled:opacity-50"
+            onClick={() => {
+              if (selection.ids.length === 0) return;
+              setMovingCount(selection.ids.length);
+              setMovingOpen(true);
+            }}
+          >
+            Move to…
+          </Button>
+        </SelectionBar>
+      )}
+      {features.storagePlaces && (
+        <PlacePickerDialog
+          open={movingOpen}
+          onOpenChange={setMovingOpen}
+          title={`Move ${polishCount(movingCount)}`}
+          onPick={moveSelection}
+        />
+      )}
 
       <AddGuardDialog guard={activeGuard} onChoice={chooseGuard} returnTo={returnToHref} />
 

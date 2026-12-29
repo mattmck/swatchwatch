@@ -18,7 +18,7 @@ export const OWNED = ["#D8BFAA", "#A8846A", "#C0392B", "#1F3A93", "#F4C2C2", "#1
 export const mani = (id: string, wornOn: string, name: string): Manicure =>
   ({ id, wornOn, notes: null, photoImageId: null, photoUrl: null, polishes: [{ ...polish("1", "#C0392B"), name, role: "color", position: 0, inventoryItemId: "1" }], createdAt: "", updatedAt: "" }) as unknown as Manicure;
 
-export const BASE: Api = { "GET /config/flags": flags() };
+export const BASE: Api = { "GET /config/flags": flags(), "GET /storage-places": { places: [], withoutPlace: 0 } };
 
 const holdsBottles = (status: unknown) => status === "owned" || status === "destash";
 

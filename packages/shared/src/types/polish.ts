@@ -3,6 +3,7 @@ import type { ColorFamily } from "../color/color-family";
 import type { ExtraColor, ThermalState } from "../color/extra-colors";
 import type { ProductCategory } from "../constants/product-categories";
 import type { ArchiveReason, PolishExpectation, PolishStatus } from "./inventory";
+import type { StoragePlaceRef } from "./storage-place";
 
 export interface Polish {
   /** Canonical shade identifier (global across all users) */
@@ -141,6 +142,11 @@ export interface Polish {
   buyPriceSeenAt?: string;
   /** The user's own tags; null when there are none. */
   tags?: string[] | null;
+  /**
+   * Where the user keeps it (#1117), for a polish they have (`owned`, `destash`); null for any other, and when
+   * it lives nowhere. Their own words: never on a shared page. Read it with `placeOfPolish`.
+   */
+  storagePlace?: StoragePlaceRef | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -343,6 +349,13 @@ export interface PolishCreateRequest {
   notes?: string | null;
   /** An empty list keeps the stored tags; `null` clears them. */
   tags?: string[] | null;
+  /**
+   * Where the user keeps it: the id of one of their places (404 `place_not_found` for any other), or `null` for
+   * none. Left out: as it is, and none for a polish that comes out of the wishlist or the archive. Written only
+   * for a polish that is `owned` or `destash` after the save; a create, or an update with a `captureId`, does not
+   * move one that was so before.
+   */
+  storagePlaceId?: string | null;
 }
 
 export type PolishUpdateRequest = Partial<PolishCreateRequest> & {
@@ -488,6 +501,8 @@ export interface PolishFilters {
   nearHex?: string[];
   /** With `nearHex`: only polishes at most this far (OKLAB, 0 to 1) from a target. */
   within?: number;
+  /** Only polishes the user has that live in this place (its id), or nowhere (`none`). */
+  place?: string;
   sortBy?:
     | "name"
     | "brand"

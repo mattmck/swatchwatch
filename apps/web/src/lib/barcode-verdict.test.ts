@@ -117,6 +117,14 @@ describe("scanPrefillFromParams", () => {
     assert.deepEqual(scanPrefillFromParams(new URLSearchParams("capture=nope")), {});
   });
 
+  it("carries where the bottle goes, when its scan settled that (#1117)", () => {
+    const read = (href: string) => scanPrefillFromParams(new URL(href, "https://example.test").searchParams).place;
+    assert.equal(read(manualAddHref({ placeId: "31" })), "31");
+    assert.equal(read(manualAddHref({ placeId: null })), "none");
+    assert.equal(read(manualAddHref({})), undefined);
+    assert.equal(read("/polishes/new?place=Bin%203"), undefined);
+  });
+
   it("ignores a barcode that is not digits", () => {
     assert.deepEqual(scanPrefillFromParams(new URLSearchParams("barcode=<script>&brand=OPI")), { brand: "OPI" });
   });

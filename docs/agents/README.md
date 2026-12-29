@@ -8,7 +8,7 @@ Index of the detailed agent instructions that `CLAUDE.md` points to. Read the ma
 | [`color.md`](color.md) | Color families, color-distance sort, estimated hexes, shared color utilities. |
 | `design.md` | Visual design of the web app: tokens, painted nail tips, type, motion |
 | [`hexes-and-images.md`](hexes-and-images.md) | Shade hexes and provenance, snap step, hex labels / promotion, catalog thumbnails and galleries. |
-| [`inventory-and-wear.md`](inventory-and-wear.md) | Inventory status rules, wear stats, collection stats, wishlist value. |
+| [`inventory-and-wear.md`](inventory-and-wear.md) | Inventory status rules, storage places, wear stats, collection stats, wishlist value. |
 | [`capture-barcodes-bottle.md`](capture-barcodes-bottle.md) | Barcodes (lookup, admin corrections, sharing learned codes) and the guided bottle recognition flow. |
 | [`ingestion-sources.md`](ingestion-sources.md) | Data sources, connectors, retailer / feed write rules, listing freshness, buy links, MakeupAPI, brand-store correction. |
 | [`private-media-and-sharing.md`](private-media-and-sharing.md) | Private user media, capture frames, shareable wishlist and looks. |
@@ -42,7 +42,7 @@ Documentation files listed here instead of in `CLAUDE.md` to keep it short (plan
 - `docs/plan-catalog-hygiene.md` — #347/#348/#349 catalog hygiene plan behind D23 (product categories, non-polish cleanup)
 - `docs/superpowers/specs/2026-10-24-multi-color-shades-design.md` — plan (not built) for thermal / magnetic / multichrome shades with 2–4 color stops rendered as a gradient, kept additive to the single display hex
 - `docs/designs/multi-color-shades.md` — design for a decision (#1026, not built): answers the October plan's four open questions, checks it against the code, and proposes a first slice: thermals get one hand-picked second color, shown and searchable
-- `docs/designs/bins-and-storage.md` — design for a decision (#1026, not built): "start from the pile" (Looks from exactly the chosen bottles), then a place per polish; what happens on archive, merge, export and sharing; how well Looks works from 3 to 15 bottles
+- `docs/designs/bins-and-storage.md` — design (#1026; places are built, #1117, the pile is not): "start from the pile" (Looks from exactly the chosen bottles), then a place per polish; what happens on archive, merge, export and sharing; how well Looks works from 3 to 15 bottles
 - `docs/designs/launch-radar.md` — design for a decision (#1026, not built): "New from your brands"; what the catalog knows about dates and how far to trust it, the rule for "new", and which brands it may cover
 - `docs/designs/brand-source-research.md` — #1026, #535: per brand, what the app has, the permission on record, what the brand's own pages say (URLs, read 2026-12-27), a recommended route, and three draft emails for the owner to send
 - `docs/roadmap-2026-10-to-12.md` — Oct–Dec 2026 roadmap: research, the four M2 sprints with status lines, §4 success metrics, §5 deferrals, §6 decisions

@@ -34,6 +34,7 @@ import {
   type CaptureFrameEntry,
 } from "@/lib/rapid-add-flow";
 import { guideRegionForFrame } from "@/lib/guide-region";
+import { runPlace } from "@/lib/run-place";
 import { assessFrameQuality, FRAME_QUALITY_WARNING_COPY } from "@/lib/camera";
 import type { ScannedBarcode } from "@/lib/barcode-scan";
 import type { CameraCaptureEvent } from "@/components/rapid-add/camera-capture";
@@ -59,6 +60,7 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
     dispatch,
     sessionRef,
     scanRef,
+    scanPlaceRef,
     ensureSession,
     frames,
     dispatchFrames,
@@ -244,6 +246,7 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
       }
       const current = sessionRef.current;
       if (rapidAddPhase(current) === "verdict" || rapidAddPhase(current) === "resolving") return;
+      scanPlaceRef.current = runPlace.get();
       if (event.barcode) {
         dispatch({ type: "barcode_detected", barcode: event.barcode });
         sessionRef.current = { ...sessionRef.current, barcode: event.barcode };
@@ -364,7 +367,7 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
         sendFrame(surfaceFrame, event.barcode ?? sessionRef.current.barcode);
       }
     },
-    [captureReadyRef, sessionRef, activeViewRef, bottleSequenceRef, framesRef, dropSupersededFrames, setQualityHint, dispatchFrames, setManualSurface, sendFrame, setCameraFlash, doneBarcodeRef, scrollToVerdict, scanNextRef, dispatch, scanRef, ensureSession, checkBarcode],
+    [captureReadyRef, sessionRef, activeViewRef, bottleSequenceRef, framesRef, dropSupersededFrames, setQualityHint, dispatchFrames, setManualSurface, sendFrame, setCameraFlash, doneBarcodeRef, scrollToVerdict, scanNextRef, dispatch, scanRef, scanPlaceRef, ensureSession, checkBarcode],
   );
   useEffect(() => {
     handleCaptureRef.current = handleCapture;

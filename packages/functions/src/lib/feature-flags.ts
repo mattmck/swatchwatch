@@ -39,6 +39,7 @@ export const FEATURE_FLAGS = {
   forceManualAdd: { env: "FEATURE_MANUAL_ADD_ENABLED", public: false },
   forceInventoryMode: { env: "FEATURE_INVENTORY_MODE_ENABLED", public: false },
   forceMultiColor: { env: "FEATURE_MULTI_COLOR_ENABLED", public: false },
+  forceStoragePlaces: { env: "FEATURE_STORAGE_PLACES_ENABLED", public: false },
 } as const satisfies Record<string, FeatureFlagDefinition>;
 
 export type FeatureFlagName = keyof typeof FEATURE_FLAGS;
@@ -54,6 +55,7 @@ export const FEATURE_OVERRIDE_FLAGS: Record<UserFeatureName, FeatureFlagName> = 
   manualAdd: "forceManualAdd",
   inventoryMode: "forceInventoryMode",
   multiColor: "forceMultiColor",
+  storagePlaces: "forceStoragePlaces",
 };
 
 export function parseFlagValue(raw: string | undefined, lenient = false): boolean {

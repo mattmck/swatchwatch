@@ -30,6 +30,7 @@ const HIDDEN_BY: Partial<Record<UserFeatureName, EntryPoint[]>> = {
   ],
   stats: ["homeUntried", "homeInsights", "manisCostPerWear"],
   manualAdd: ["searchManualAdd"],
+  storagePlaces: ["storagePlaces"],
 };
 
 describe("visibleEntryPoints", () => {

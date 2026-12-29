@@ -155,7 +155,14 @@ function bumpRow(row, text) {
   return skuFill;
 }
 
-function inventoryQuery(text, params) {
+function inventoryQuery(sql, params) {
+  // Where the bottle goes (#1117) is a lookup of the caller's own place; storage-places.e2e.test.cjs runs it.
+  const text = sql.replace(/\(SELECT own\.storage_place_id FROM storage_place own WHERE [^)]*\)/g, (lookup) => {
+    const [, placeParam, userParam] = lookup.match(/storage_place_id = \$(\d+)::bigint AND own\.user_id = \$(\d+)\)$/) ?? [];
+    assert.equal(Number(params[Number(userParam) - 1]), CALLER, "a place is looked up for the caller");
+    assert.ok(Number(placeParam) <= params.length, "the place is a bound parameter");
+    return "NULL";
+  });
   if (/^\s*SELECT/i.test(text)) {
     let rows = state.inventory.filter((row) => !row.uncommitted && evaluateWhere(whereClause(text), params, row));
     rows.sort((a, b) => a.createdAt - b.createdAt);
@@ -181,6 +188,8 @@ function inventoryQuery(text, params) {
   }
 
   if (/^\s*INSERT/i.test(text)) {
+    // What Postgres says when the place goes between its lookup and the foreign key's.
+    if (state.brokenKey) throw Object.assign(new Error("violates foreign key constraint"), { code: "23503", constraint: state.brokenKey });
     const values = insertedRow(text, params);
     const candidate = {
       id: state.nextId++,
@@ -460,6 +469,29 @@ describe("capture finalize — barcode (SKU) match inventory write", () => {
     });
     assertMatched(await finalize());
     assert.deepEqual(rowsOf(CALLER), [{ userId: CALLER, skuId: SKU_ID, shadeId: SHADE_ID, quantity: 2 }]);
+  });
+});
+
+describe("capture finalize — a place deleted meanwhile (#1117)", () => {
+  beforeEach(() => {
+    process.env.AUTH_DEV_BYPASS = "true";
+  });
+  afterEach(() => {
+    delete process.env.AUTH_DEV_BYPASS;
+  });
+
+  it("answers as for a place that is gone, with nothing saved", async () => {
+    resetState();
+    state.brokenKey = "fk_user_inventory_storage_place";
+    const answer = await finalize();
+    assert.deepEqual([answer.status, answer.jsonBody.code], [404, "place_not_found"], JSON.stringify(answer.jsonBody));
+    assert.deepEqual(rowsOf(CALLER), []);
+  });
+
+  it("keeps any other broken reference an error of ours", async () => {
+    resetState();
+    state.brokenKey = "user_inventory_item_shade_id_fkey";
+    assert.equal((await finalize()).status, 500);
   });
 });
 

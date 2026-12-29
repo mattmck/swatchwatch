@@ -24,13 +24,13 @@ The package is automatically linked via npm workspaces — no publishing require
 | `resolvePolishFinishes(polish)` | Finishes to display: `finishes` when non-empty, else `[finish]` (backward compatible) |
 | `resolveShownFinishes(polish)` | What to show: `{ finishes, guessed }`, the polish's own finishes, else `detectedFinishes` (read from the photo by the AI) with `guessed: true`. Forms keep using `resolvePolishFinishes`, so a guess is never saved |
 | `polishHasFinish(polish, finish)` | Case-insensitive membership check over `resolveShownFinishes` |
-| `PolishCreateRequest` | Required + optional fields for creating a polish (no id/userId/timestamps); accepts `finishes` (replace) and legacy `finish`, plus inventory `status`, `triedAt`, `purchasePrice`, `purchaseCurrency` (`null` clears the last three), `rating` and `purchaseDate` (`null` clears them on update), and create-only `barcode` / `barcodeFormat` (a Rapid Add scan remembered on the shade for the caller, #21) and optional `captureId` (the capture session this save came from, also on update; must be the caller's own; its outcome is recorded from the saved status) |
+| `PolishCreateRequest` | Required + optional fields for creating a polish (no id/userId/timestamps); accepts `finishes` (replace) and legacy `finish`, plus inventory `status`, `triedAt`, `purchasePrice`, `purchaseCurrency` (`null` clears the last three), `rating` and `purchaseDate` (`null` clears them on update), `storagePlaceId` (`null` for none; also on update, #1117), and create-only `barcode` / `barcodeFormat` (a Rapid Add scan remembered on the shade for the caller, #21) and optional `captureId` (the capture session this save came from, also on update; must be the caller's own; its outcome is recorded from the saved status) |
 | `PolishUpdateRequest` | `Partial<PolishCreateRequest>` (the id is the route param) plus `expected` (`PolishExpectation`: write only while the polish is as it was read), `undoAdd` and `quantityTyped`; `rating` / `purchaseDate` `null` clears the value |
 | `PolishDeleteRequest` / `PolishDeleteResponse` / `PolishChangedResponse` / `PolishHasDetailsResponse` | The optional body of `DELETE` (`offWishlist`, `confirmed`, `expected`) and its answer, with the polish as it is now for `offWishlist`; 409 `polish_changed` with the polish as it is (`expected` no longer held); 409 `polish_has_details` of a `DELETE` without `confirmed`, with `details` (`PolishDetailKind`, `POLISH_DETAIL_KINDS`) (#1039) |
 | `PolishSaved` / `PolishCreateResponse` | What `POST /api/polishes` did: `as` (`"catalog" \| "private"`), `alreadyHeld`, `anotherBottle` (its count went up) and `movedFrom` (the list it was on, when the save moved it); the response is the `Polish` plus `saved` |
 | `ShadeIdentityTakenResponse` | `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private shade (`Polish.ownSubmitted`) to a brand + name another visible shade already has (`error`, `code: "shade_identity_taken"`, `existingShadeId`); nothing was changed |
 | `PolishListResponse` | Paginated list: `{ polishes, total, page, pageSize }` |
-| `PolishFilters` | Query params: brand/finish/finishes/color/tags/search plus scope/availability (`not-owned` = everything the caller could add)/tone, `gap` (one gap map cell, `?gap=reds:dark`), `status` (`PolishStatus[]`), `untried`, `families` (`?family=`, any-of color families), `nearHex` (rank by OKLAB distance to the nearest of up to 24 hexes, replaces sort), `within` (with `nearHex`: nothing further away than this), sort, and pagination |
+| `PolishFilters` | Query params: brand/finish/finishes/color/tags/search plus scope/availability (`not-owned` = everything the caller could add)/tone, `gap` (one gap map cell, `?gap=reds:dark`), `status` (`PolishStatus[]`), `untried`, `families` (`?family=`, any-of color families), `place` (a storage place's id or `none`, #1117), `nearHex` (rank by OKLAB distance to the nearest of up to 24 hexes, replaces sort), `within` (with `nearHex`: nothing further away than this), sort, and pagination |
 | `Brand` | Canonical brand entity (`brand_id`, `name_canonical`) |
 | `Shade` | Canonical shade entity (`shade_id`, `brand_id`, `shade_name_canonical`, `finish`, `finishes`, `collection`, hex columns, `detected_hex_*` provenance, `hex_agreement`, etc.) |
 | `CatalogSearchResult` | Single search hit: shade with brand name, `finish`/`finishes`, `colorFamily`, similarity score, and optional `buyUrl` plus `buyPrice` / `buyCurrency` / `buyPriceSeenAt` (see `Polish.buyUrl`, `Polish.buyPrice`) |
@@ -79,6 +79,24 @@ Inventory status model (#261). Every `user_inventory_item` row has one status; "
 | `isUntriedInventory({ status, triedAt, productCategory })` | The one "untried" rule (#1003): an owned color polish or topper that was never tried; the SQL behind `Polish.isUntried` mirrors it |
 | `ARCHIVE_REASONS` / `ArchiveReason` / `ARCHIVE_REASON_LABELS` / `isArchiveReason(value)` | Why a polish was archived (D5c): `used_up` ("Used up") or `decluttered` ("Gave away"); sent as `archiveReason` and stored as the `inventory_event.event_type` |
 | `PolishExpectation` / `expectationOf(polish)` | How a polish was when the client read it (`status`, `null` for no list, `quantity?`, `updatedAt?`): the condition of a write (#1039) |
+
+### `types/storage-place.ts` and `storage-places.ts` (which bin a polish lives in, #1117)
+
+| Export | What it is |
+|---|---|
+| `StoragePlaceRef` (`Polish.storagePlace`), `StoragePlace`, `StoragePlacesResponse` | A place on a polish, with its count, and `GET /api/storage-places` |
+| `StoragePlaceCreateRequest`, `StoragePlaceRenameRequest`, `StoragePlaceOrderRequest`, `StoragePlaceAssignRequest`, `StoragePlaceMove`; `StoragePlaceSavedResponse` (create, rename), `StoragePlaceDeleteResponse`, `StoragePlaceAssignResponse` (a new order answers `StoragePlacesResponse`) | The routes' bodies. An answer's `undo` is what the request that takes it back sends |
+| `STORAGE_PLACE_ERROR_CODES`, `StoragePlaceErrorResponse` | `place_name_taken`, `too_many_places`, `place_not_found` |
+| `STORAGE_PLACE_NAME_MAX_LENGTH` (40), `STORAGE_PLACES_MAX` (100), `STORAGE_ASSIGN_MAX` (250), `STORAGE_UNDO_DELETE_MAX` (5000) | The limits |
+| `PLACED_STATUSES`, `canHavePlace(status)`, `placeOfPolish(polish)` | Only an `owned` or `destash` polish shows a place |
+| `parseStoragePlaceName`, `isSamePlaceName`, `findPlaceByName`, `suggestPlaceName` | A name as it is stored, whether two are the same place, and "Bin 4" after "Bin 3" |
+| `moveInOrder`, `completeOrder`, `parsePlaceFilter`, `NO_PLACE` | The order of the places and the `place=` filter |
+| `livesInText`, `movedMessage`, `moveUndoneMessage`, `deletePlaceQuestion`, `placeDeletedMessage` | What both apps say |
+| `placedElsewhere(statuses, there, listed)`, `moreElsewhereText`, `allElsewhereMessage` | How many polishes of a place a list of only owned or only Destash polishes leaves out, and the words for it |
+
+### `selection.ts` (select mode on a list, #1117)
+
+`Selection` with `emptySelection(max)`, `toggleSelected`, `togglePageSelected`, `pageSelectionState`, `isSelected`, `isSelectionFull`, `selectionText` and `selectionClearedText`. Pure, and it knows nothing about what is done with the ticked rows.
 
 ### `types/manicure.ts`
 
@@ -136,13 +154,13 @@ Collection export (#264), `GET /api/polishes/export`.
 
 | Export | Description |
 |--------|-------------|
-| `POLISH_CSV_COLUMNS` | The CSV column contract shared with the CSV import (#263): `{ key, header, importField }[]` in file order. Round-trip columns first (`Brand`→`brand`, `Shade name`→`name`, `Finishes`→`finish`, `Quantity`→`quantity`, `Status`→`status`, `Date tried`→`tried`, `Purchase price`→`price`, `Currency`→`currency`, `Purchase date`→`purchaseDate`, `Notes`→`notes`; each header is one the importer recognizes as a strong synonym), then export-only extras with `importField: null` (`Display hex`, `Collection`, `Rating`, `Tags`, `Size`, `Expiration date`, `Last worn`, `Wear count`, `Shade ID`, `Item ID`, `Created at`, `Updated at`, `Product category` (#349, appended last so earlier columns keep their positions)) |
+| `POLISH_CSV_COLUMNS` | The CSV column contract shared with the CSV import (#263): `{ key, header, importField }[]` in file order. Round-trip columns first (`Brand`→`brand`, `Shade name`→`name`, `Finishes`→`finish`, `Quantity`→`quantity`, `Status`→`status`, `Date tried`→`tried`, `Purchase price`→`price`, `Currency`→`currency`, `Purchase date`→`purchaseDate`, `Notes`→`notes`; each header is one the importer recognizes as a strong synonym), then export-only extras with `importField: null` (`Display hex`, `Collection`, `Rating`, `Tags`, `Size`, `Expiration date`, `Last worn`, `Wear count`, `Shade ID`, `Item ID`, `Created at`, `Updated at`, `Product category` (#349), `Other colors` (#1070), `Place` (#1117); new ones go last so earlier columns keep their positions) |
 | `POLISH_CSV_HEADERS` | Header row (`POLISH_CSV_COLUMNS[].header`) |
 | `PolishCsvColumn` / `PolishCsvColumnKey` / `PolishCsvImportField` | Column shape, column keys, and the importer field names a column can feed |
 | `POLISH_CSV_LIST_SEPARATOR` | `", "` — joins `Finishes` and `Tags` cells |
 | `COLLECTION_EXPORT_VERSION` | `1` — JSON envelope version; bump when a field is removed or changes meaning |
 | `COLLECTION_EXPORT_FORMATS` / `CollectionExportFormat` / `isCollectionExportFormat()` | `"csv" \| "json"` |
-| `CollectionExportItem` | One exported inventory row: a `Polish` subset (`inventoryItemId`, `shadeId`, `brand`, `name`, `color`, `finishes`, `collection`, `quantity`, `status`, `isUntried`, `triedAt`, `lastWornAt`, `wearCount`, `purchasePrice`, `purchaseCurrency`, `purchaseDate`, `expirationDate`, `size`, `rating`, `notes`, `tags`, the three hexes, `createdAt`, `updatedAt`) plus `displayHex`; no image URLs |
+| `CollectionExportItem` | One exported inventory row: a `Polish` subset (`inventoryItemId`, `shadeId`, `brand`, `name`, `color`, `finishes`, `collection`, `quantity`, `status`, `isUntried`, `triedAt`, `lastWornAt`, `wearCount`, `purchasePrice`, `purchaseCurrency`, `purchaseDate`, `expirationDate`, `size`, `rating`, `notes`, `tags`, the three hexes, `createdAt`, `updatedAt`) plus `displayHex` and `place` (the name, or null); no image URLs |
 | `CollectionExport` | JSON envelope `{ version: 1, exportedAt, statusFilter, itemCount, items }` |
 | `collectionExportFilename(format, at?)` | `swatchwatch-collection-YYYY-MM-DD.<format>` (UTC date) |
 
@@ -495,7 +513,7 @@ Looks (`/polishes/looks`) vocabulary and saved looks (`GET/POST/PATCH/DELETE /ap
 |---|---|
 | `FEATURE_FLAG_NAMES` | `["shareableWishlist", "shareableLooks", "bottleCapture"]` — the flags `GET /api/config/flags` reports (internal flags never appear) |
 | `PublicFeatureFlagName` | Union of `FEATURE_FLAG_NAMES` |
-| `USER_FEATURE_NAMES` / `UserFeatureName` / `USER_FEATURES` | The user-facing features switched in the admin page (#969): `looks`, `trendingLooks`, `photoMatch`, `gapMap`, `maniLog`, `stats`, `manualAdd`, `inventoryMode` and `multiColor` (both start off), with the label and description the admin reads |
+| `USER_FEATURE_NAMES` / `UserFeatureName` / `USER_FEATURES` | The user-facing features switched in the admin page (#969): `looks`, `trendingLooks`, `photoMatch`, `gapMap`, `maniLog`, `stats`, `manualAdd`, `inventoryMode`, `multiColor` and `storagePlaces` (these three start off), with the label and description the admin reads |
 | `FEATURE_AUDIENCES` / `FeatureAudience` / `FEATURE_MAX_USERS` | Who sees a feature that is on: `everyone`, `admins` or `users` (at most 200 listed people) |
 | `UserFeatures` | `Record<UserFeatureName, boolean>`; `allUserFeatures(on)`, `parseUserFeatures(raw)` (known names, on only for `true`) and `isUserFeatureName(value)` go with it |
 | `AdminFeatureFlag` / `AdminFeatureFlagListResponse` / `AdminFeatureFlagUpdateRequest` | `/api/feature-flags-admin` payloads |
@@ -626,7 +644,7 @@ The "add it as new" card for a bottle the catalog could not match. Pure.
 | `CaptureStartRequest` / `CaptureStartResponse` | Start capture session payloads; the response's optional `brandHint?` (`CaptureBrandHintEcho`) and `nextFrame?` exist only while `BOTTLE_CAPTURE_ENABLED` is on; the admin-only `labelDeployment?` names the deployment that reads the session's labels (evaluations, #625) and is echoed when accepted |
 | `CaptureFrameRequest` / `CaptureFrameResponse` | Add frame payloads (`imageId` or `imageBlobUrl`); the response's optional `check` is the read-only verdict for a `barcode` frame with a valid on-device decoded `quality.gtin` (#21), and `nextFrame?` the next photo ask (bottle flow) |
 | `CaptureGuideRegion` | `quality.guideRegion` on a bottle-flow surface frame: the preview outline the client drew as `{ x, y, w, h }` 0–1 fractions of the frame image as sent (not of the cropped preview); the server measures the glass color inside it and drops a printed name read far outside it. Web sends it for shutter/auto-shutter surface photos and the Expo app for shutter surface photos (`capture/guide-region.ts`); uploads send none |
-| `CaptureFinalizeResponse` | Finalize response with session status and optional question |
+| `CaptureFinalizeRequest` / `CaptureFinalizeResponse` | Optional `storagePlaceId`, where a new bottle goes (#1117; also on `CaptureAutoAddRequest` and `CaptureAnswerRequest`); finalize response with session status and optional question |
 | `CaptureStatusResponse` | Session status payload with confidence/accepted entity/question, and `nextFrame?` (bottle flow; `null` on a terminal session) |
 | `CaptureSessionOutcome` / `CAPTURE_SESSION_OUTCOMES` | How a session ended, weakest first: `abandoned`, `dismissed`, `wishlisted`, `added` (a stronger one replaces a weaker one) |
 | `CaptureAutoAddRequest` / `CaptureAutoAddResponse` / `CaptureAutoAddUndoResponse` | Inventory mode's add without a tap (`added` / `exists` / `undone`) and taking it back (`removed` / `one_less` / `kept` / `nothing`), #533 |

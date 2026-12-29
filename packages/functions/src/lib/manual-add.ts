@@ -178,6 +178,8 @@ export async function asAnotherBottle(
   const nextBody: PolishCreateRequest = { ...body, quantity };
   const nextFields: InventoryFieldsUpdate = { ...fields };
   delete nextFields.status;
+  // It stays where it is: naming a polish again does not move the ones on the shelf.
+  delete nextFields.storagePlaceId;
   if (held.notes) delete nextBody.notes;
   if (held.size) delete nextBody.size;
   if (held.tags?.length) delete nextBody.tags;

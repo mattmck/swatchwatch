@@ -1,3 +1,5 @@
+import { NO_PLACE, parsePlaceFilter } from "../storage-places";
+
 /**
  * What a scan hands to the add form (`/polishes/new` in both apps), as the params of a link (#1088). The barcode
  * is sent with the new polish so that the next scan of the bottle matches (remembered for this user only), and
@@ -10,9 +12,11 @@ export interface ScanPrefill {
   name?: string;
   /** Rapid Add session the form was opened from, recorded as added / wishlisted on save. */
   captureId?: string;
+  /** Where the bottle goes (#1117), settled at its scan: a storage place's id, or `none`. */
+  place?: string;
 }
 
-export type ScanPrefillParam = "barcode" | "barcodeFormat" | "brand" | "name" | "capture";
+export type ScanPrefillParam = "barcode" | "barcodeFormat" | "brand" | "name" | "capture" | "place";
 
 /** Longest brand or shade name the form takes over (the API's limit). */
 const MAX_NAME_LENGTH = 200;
@@ -24,6 +28,8 @@ export function scanPrefillParams(evidence: {
   brand?: string;
   name?: string;
   captureId?: string | null;
+  /** Null: nowhere. Left out: as Rapid Add says when the form is opened. */
+  placeId?: string | null;
 }): Partial<Record<ScanPrefillParam, string>> {
   const params: Partial<Record<ScanPrefillParam, string>> = {};
   if (evidence.gtin) params.barcode = evidence.gtin;
@@ -33,6 +39,7 @@ export function scanPrefillParams(evidence: {
   const name = evidence.name?.trim();
   if (name) params.name = name;
   if (evidence.captureId) params.capture = evidence.captureId;
+  if (evidence.placeId !== undefined) params.place = evidence.placeId ?? NO_PLACE;
   return params;
 }
 
@@ -52,5 +59,7 @@ export function parseScanPrefill(get: (param: ScanPrefillParam) => string | null
   if (name) prefill.name = name.slice(0, MAX_NAME_LENGTH);
   const captureId = read("capture");
   if (captureId && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(captureId)) prefill.captureId = captureId;
+  const place = parsePlaceFilter(read("place"));
+  if (place) prefill.place = place;
   return prefill;
 }

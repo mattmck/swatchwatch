@@ -60,6 +60,7 @@ export * from './functions/polish-imports';
 export * from './functions/private-matches';
 export * from './functions/reference';
 export * from './functions/stats';
+export * from './functions/storage-places';
 export * from './functions/voice';
 export * from './functions/wishlist-share';
 export * from './functions/looks';

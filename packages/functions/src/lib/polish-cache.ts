@@ -10,12 +10,15 @@ import {
  * Drop the caller's cached polish list pages, the detail entries of `shadeIds` (keys built in
  * `functions/polishes.ts`) and the caller's collection stats (`functions/stats.ts`). Used by
  * every write that changes what `GET /api/polishes*` or `GET /api/stats/collection` returns for
- * one user, including the mani log's wear stats.
+ * one user, including the mani log's wear stats. `"all"`: every polish of theirs, when a change is about
+ * more than a few or it is not known which (a storage place renamed or deleted).
  */
-export async function invalidatePolishCachesForUser(userId: number, shadeIds: number[] = []): Promise<void> {
+export async function invalidatePolishCachesForUser(userId: number, shadeIds: number[] | "all" = []): Promise<void> {
   await Promise.all([
     cacheDeleteByPrefix(`polishes:list:u:${userId}:`),
-    ...shadeIds.map((shadeId) => cacheDeleteByPrefix(`polishes:detail:u:${userId}:id:${shadeId}:`)),
+    ...(shadeIds === "all"
+      ? [cacheDeleteByPrefix(`polishes:detail:u:${userId}:`)]
+      : shadeIds.map((shadeId) => cacheDeleteByPrefix(`polishes:detail:u:${userId}:id:${shadeId}:`))),
     // A new version leaves the cached stats behind, one that a request is still computing included.
     cacheSetJson(collectionStatsVersionKey(userId), randomUUID(), COLLECTION_STATS_VERSION_TTL_SECONDS),
   ]);

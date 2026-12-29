@@ -6,6 +6,7 @@ import { Heart, History, ListChecks, Plus, Trash2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PolishTip } from "@/components/polish-tip";
 import { Badge } from "@/components/ui/badge";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { manualAddHref } from "@/lib/capture-verdict";
 import { detailHref } from "@/lib/detail-href";
 import { similarText } from "@/lib/dupes";
@@ -81,6 +82,7 @@ function useNow(intervalMs = 30_000): number {
 export function ShelfList(props: ShelfListProps) {
   const { entries, repeatKey, pendingKey, currentKey } = props;
   const now = useNow();
+  const { storagePlaces } = useUserFeatures();
   if (entries.length === 0) return null;
   const counts = shelfCounts(entries);
 
@@ -192,7 +194,15 @@ export function ShelfList(props: ShelfListProps) {
                           className="pointer-coarse:h-11"
                           onClick={() => props.onManualAdd(entry)}
                         >
-                          <Link href={manualAddHref({ gtin: entry.gtin, format: entry.format, brand: entry.brand, shadeName: entry.shadeName, captureId: entry.captureId })}>
+                          <Link href={manualAddHref({
+                              gtin: entry.gtin,
+                              format: entry.format,
+                              brand: entry.brand,
+                              shadeName: entry.shadeName,
+                              captureId: entry.captureId,
+                              // A bottle of a run belongs where the run was when it was scanned (#1117).
+                              ...(storagePlaces && entry.run !== undefined ? { placeId: entry.place?.id ?? null } : {}),
+                            })}>
                             Add manually
                           </Link>
                         </Button>

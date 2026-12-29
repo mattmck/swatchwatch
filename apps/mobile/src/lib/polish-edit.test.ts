@@ -156,6 +156,13 @@ describe("buildEditPatch", () => {
     });
   });
 
+  it("never says where the polish lives: that is the sheet of its own (#1117)", () => {
+    const placed = polish({ storagePlace: { id: "31", name: "Bin 3" } });
+    const patch = buildEditPatch({ ...initialEditForm(placed, "USD"), rating: 5 }, placed);
+    assert.equal(patch?.rating, 5);
+    assert.ok(!("storagePlaceId" in patch!) && !("storagePlace" in patch!));
+  });
+
   it("sends no copy of a field nobody touched, whatever the form made of it to show it", () => {
     const identity = { brand: "Holo Taco", name: "Scattered", color: "Pink" };
     for (const [stored, shown] of [

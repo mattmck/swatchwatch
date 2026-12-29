@@ -1,6 +1,7 @@
 "use client";
 
-import { Archive, Droplets, Heart, SearchX } from "lucide-react";
+import { Archive, Droplets, Heart, Package, SearchX } from "lucide-react";
+import { allElsewhereMessage, type PlacedElsewhere } from "swatchwatch-shared";
 import { PRIMARY_ADD_POLISH_OPTION } from "@/lib/add-polish-options";
 import { AddPolishMenu } from "@/components/add-polish-menu";
 import { EMPTY_STATE_PRIMARY_CLASS, EmptyState } from "@/components/empty-state";
@@ -19,6 +20,9 @@ export function PolishesEmptyState({
   onBrowseCatalog,
   onClearFilters,
   onSearchCatalog,
+  place,
+  elsewhere,
+  onShowBoth,
 }: {
   kind: PolishesEmptyStateKind;
   /** Switch to every polish (All) and focus the search box. */
@@ -26,6 +30,11 @@ export function PolishesEmptyState({
   onClearFilters: () => void;
   /** Same search and filters over every polish; given only while the list is limited to a status. */
   onSearchCatalog?: () => void;
+  /** With kind `place`: its name, or null for the polishes that live nowhere. */
+  place?: string | null;
+  /** With kind `place`: the polishes there that are on the list this one is not (`placedElsewhere`). */
+  elsewhere?: PlacedElsewhere | null;
+  onShowBoth?: () => void;
 }) {
   // Only the empty collection is an onboarding step (the user owns nothing there).
   const browse = () => {
@@ -71,6 +80,29 @@ export function PolishesEmptyState({
           description="Polishes you destash or archive from your collection land here."
           actionLabel="Show every polish"
           onAction={onBrowseCatalog}
+        />
+      );
+    case "place":
+      if (elsewhere && place !== undefined) {
+        return (
+          <EmptyState icon={Package} {...allElsewhereMessage(place, elsewhere)} actionLabel="Show them too" onAction={onShowBoth} />
+        );
+      }
+      return place === null ? (
+        <EmptyState
+          icon={Package}
+          title="Every polish has a place"
+          description="A polish you add without one shows up here."
+          actionLabel="Show my collection"
+          onAction={onClearFilters}
+        />
+      ) : (
+        <EmptyState
+          icon={Package}
+          title={place ? `Nothing lives in ${place} yet` : "Nothing lives here yet"}
+          description="In My Collection, tap Select, tick the polishes and move them here."
+          actionLabel="Show my collection"
+          onAction={onClearFilters}
         />
       );
     case "filtered":

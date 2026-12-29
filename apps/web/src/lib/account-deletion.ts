@@ -7,6 +7,8 @@ import { pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from 
 import { skinToneStorageKey } from "./looks-skin-tone";
 import { inventoryModeStorageKey } from "./inventory-run";
 import { quickLogAttempts } from "./quick-log-attempts";
+import { runPlace } from "./run-place";
+import { storagePlaces } from "./storage-places";
 import { clearAllShelves } from "./rapid-add-shelf";
 import { clearStickyHints } from "./sticky-hints-store";
 import { USER_FEATURES_STORAGE_KEY } from "./user-features-store";
@@ -50,12 +52,14 @@ export function isAccountDataKey(key: string): boolean {
 /**
  * Removes the deleted user's data from this browser: saved looks (pending and cached), skin tone,
  * the colors the Gap Map does not suggest, the getting-started checklist, the Rapid Add shelf and
- * inventory mode switch, the sticky brand hints, the manis logged with one tap and the saved API
+ * inventory mode switch, the sticky brand hints, the manis logged with one tap, the storage places and the saved API
  * responses. Never throws (storage can be blocked). Returns how many keys it removed itself.
  */
 export function clearLocalAccountData(storage: (AccountDataStore & Storage) | null | undefined): number {
   let removed = 0;
   quickLogAttempts.clear();
+  storagePlaces.clear();
+  runPlace.clear();
   try {
     clearAllShelves(storage);
     clearStickyHints(storage);

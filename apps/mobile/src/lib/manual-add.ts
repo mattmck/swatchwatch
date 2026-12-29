@@ -37,6 +37,7 @@ export function manualAddPrefillFromParams(params: {
   brand?: Param;
   name?: Param;
   capture?: Param;
+  place?: Param;
 }): ManualAddPrefill {
   return parseScanPrefill((param) => {
     const value = params[param];

@@ -4,8 +4,10 @@ import {
   countActiveFilters,
   DEFAULT_LIST_STATE,
   buildPolishesListQueryString,
+  canFilterByPlace,
   clampPageAfterLoad,
   hasActiveFilters,
+  listsPlacedOnly,
   normalizeStatuses,
   parsePolishesListState,
   parseStatusesParam,
@@ -17,6 +19,7 @@ import {
   toggleStatus,
 } from "./polish-list-url";
 import { POLISH_STATUS_LABELS } from "./inventory-status";
+import type { PolishStatus } from "swatchwatch-shared";
 
 const qs = (value: string) => new URLSearchParams(value);
 
@@ -60,7 +63,7 @@ describe("parsePolishesListState / buildPolishesListQueryString", () => {
   });
 
   it("round-trips every field", () => {
-    const query = "q=red&status=owned%2Cdestash&untried=1&tone=warm&finish=shimmer&family=red%2Cpink&category=color%2Ctopper&sort=status&dir=desc&page=3&pageSize=50";
+    const query = "q=red&status=owned%2Cdestash&untried=1&tone=warm&finish=shimmer&family=red%2Cpink&category=color%2Ctopper&place=31&sort=status&dir=desc&page=3&pageSize=50";
     const state = parsePolishesListState(qs(query));
     assert.deepEqual(state, {
       search: "red",
@@ -70,12 +73,23 @@ describe("parsePolishesListState / buildPolishesListQueryString", () => {
       finishFilter: "shimmer",
       familyFilter: "red,pink",
       categoryFilter: "color,topper",
+      placeFilter: "31",
       sortKey: "status",
       sortDirection: "desc",
       page: 3,
       pageSize: 50,
     });
     assert.equal(buildPolishesListQueryString(state), query);
+  });
+
+  it("keeps a place by its id, or the polishes that live nowhere, and drops anything else (#1117)", () => {
+    assert.equal(buildPolishesListQueryString(parsePolishesListState(qs("status=owned&place=none"))), "status=owned&place=none");
+    assert.equal(parsePolishesListState(qs("place=Bin%203")).placeFilter, "");
+    assert.equal(toApiFilters({ ...DEFAULT_LIST_STATE, placeFilter: "31" }).place, "31");
+    assert.equal("place" in toApiFilters(DEFAULT_LIST_STATE), false);
+    assert.equal(countActiveFilters({ ...DEFAULT_LIST_STATE, placeFilter: "none" }), 1);
+    assert.equal(hasActiveFilters({ ...DEFAULT_LIST_STATE, placeFilter: "31" }), true);
+    assert.equal(sameFilters(DEFAULT_LIST_STATE, { ...DEFAULT_LIST_STATE, placeFilter: "31" }), false);
   });
 
   it("canonicalizes legacy links to status (never writes scope/availability)", () => {
@@ -232,6 +246,26 @@ describe("clampPageAfterLoad (#348)", () => {
   it("goes back to page 1 when the loaded result is empty", () => {
     assert.equal(clampPageAfterLoad({ page: 5, total: 0, pageSize: 10, hasLoaded: true, loading: false }), 1);
     assert.equal(clampPageAfterLoad({ page: 1, total: 0, pageSize: 10, hasLoaded: true, loading: false }), null);
+  });
+});
+
+describe("where polishes can be put (#1117)", () => {
+  const list = (statuses: PolishStatus[], placeFilter = "") => ({ statuses, placeFilter });
+
+  it("selects only in a list whose every polish the user has", () => {
+    assert.equal(listsPlacedOnly(list(["owned"])), true);
+    assert.equal(listsPlacedOnly(list(["owned", "destash"])), true);
+    assert.equal(listsPlacedOnly(list([], "31")), true, "a place narrows the whole catalog to them");
+    assert.equal(listsPlacedOnly(list([])), false);
+    assert.equal(listsPlacedOnly(list(["owned", "wishlist"])), false);
+    assert.equal(listsPlacedOnly(list(["archived"])), false);
+  });
+
+  it("offers the filter wherever one of them can be", () => {
+    assert.equal(canFilterByPlace(list([])), true);
+    assert.equal(canFilterByPlace(list(["owned", "wishlist"])), true);
+    assert.equal(canFilterByPlace(list(["wishlist"])), false);
+    assert.equal(canFilterByPlace(list(["archived"])), false);
   });
 });
 

@@ -1,6 +1,9 @@
 # Bins and storage: design for a decision
 
-Status: **for the owner to decide; nothing built** (2026-12-27, issue #1026, `dev-future`).
+Status: **places are built (#1117, 2026-12-28, `dev-future`, behind the feature `storagePlaces`, off); the pile is
+not.** The owner chose places first, with the recommended answer to every other question. What was built and
+where it differs from this text is in the section "Built" at the end; everything before it is the design as it
+was decided on (2026-12-27, issue #1026).
 
 **In one line:** build two small things that share one "select polishes" mode: a place per polish
 ("Bin 3"), and a pile ("these eight, now show me looks"). Ship the pile first.
@@ -243,3 +246,30 @@ the dashboard stats (the places page has the counts), import of places, kinds of
 
 **Not checked for this document:** anything on a real phone, how other apps do it beyond the audit's notes,
 the dev or prod collections.
+
+## Built (#1117)
+
+"Slice 2", places, and the select mode of "Slice 1", which the pile will use: `SelectionBar` takes its actions as
+children, and the selection itself is in `packages/shared/src/selection.ts`. "Start a pile" is not on the bar.
+
+Where it differs from the text above:
+
+- **`assign` takes the Undo as well** (`moves` with `onlyFrom`), and `POST /api/storage-places` the Undo of a delete
+  (`undoDelete`): both have to be one request to be exact.
+- **A move carries no `expected`.** Which place is a choice, never made from an old copy.
+- **A polish that comes back from the archive without Undo has no place,** like one from the wishlist: it is a new
+  bottle, as its count says. The table above only spoke of the wishlist.
+- **A merge takes the other row's place only when it was shown.** Today's rule for a new column would have
+  brought back the old bin of an archived row.
+- **The cap of 100 is for making places.** Two merged accounts can have more, and keep them.
+- **An Undo of a delete may pass that cap,** up to 200, or a merged account could not take a delete back.
+- **Select mode** can also be left with Escape and the phone's Back. Ticked polishes are not asked about: they are
+  given back by an Undo, and by coming back to the list.
+- **A bottle that waits in inventory mode goes where the run was when it was scanned,** not where it is when the
+  question is answered, which can be a bin later.
+- **"Put it in Bin 3" is also on the review pass,** where inventory mode asks about a polish she owns.
+- **The picker is the app's ordinary dialog,** not a sheet from the bottom: it has a text field, which a phone's
+  keyboard would cover there.
+- **The desktop table's Place column** needs 1280 px (1536 px for admins, who have one column more); below that the
+  place is under the name, as on a phone.
+- **Expo:** no ordering, renaming or deleting, no select mode, and Rapid Add there does not ask where the bottles go.

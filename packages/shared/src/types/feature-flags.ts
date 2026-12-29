@@ -9,7 +9,7 @@ export type PublicFeatureFlagName = (typeof FEATURE_FLAG_NAMES)[number];
  * `USER_FEATURES`, a migration that inserts its row, and its override in the Functions registry
  * (`lib/feature-flags.ts`).
  */
-export const USER_FEATURE_NAMES = ["looks", "trendingLooks", "photoMatch", "gapMap", "maniLog", "stats", "manualAdd", "inventoryMode", "multiColor"] as const;
+export const USER_FEATURE_NAMES = ["looks", "trendingLooks", "photoMatch", "gapMap", "maniLog", "stats", "manualAdd", "inventoryMode", "multiColor", "storagePlaces"] as const;
 
 export type UserFeatureName = (typeof USER_FEATURE_NAMES)[number];
 
@@ -40,6 +40,10 @@ export const USER_FEATURES: Record<UserFeatureName, { label: string; description
     label: "Two colors for thermals",
     description:
       "Marks thermal polishes and shows both colors, cold and warm, of those labeled in Hex Labeling. Labeling works while this is off.",
+  },
+  storagePlaces: {
+    label: "Storage places",
+    description: "Which bin, box or drawer a polish lives in: on its page, in the lists and in Rapid Add.",
   },
 };
 

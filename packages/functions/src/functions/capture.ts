@@ -10,6 +10,7 @@ import {
   CaptureCheckCandidate,
   CaptureCheckResponse,
   CaptureDismissResponse,
+  CaptureFinalizeRequest,
   CaptureFinalizeResponse,
   CaptureFrameRequest,
   CaptureFrameRequestSpec,
@@ -90,9 +91,12 @@ import {
 } from "../lib/sticker-read";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { readJsonObject, RequestBodyError } from "../lib/request-body";
 import { EXTRA_COLORS_JSON_SQL } from "../lib/extra-color";
 import { evaluateFeatures, loadFeatureRows } from "../lib/user-features";
 import { rememberConfidentMatch } from "../lib/capture-auto-add";
+import { assertOwnPlace, OWN_PLACE_SQL } from "../lib/storage-places";
+import { readScanPlace, storagePlaceAnswer } from "../lib/storage-places-http";
 import { readLearnedBarcode, readSavedRow, recordSaveUndo } from "../lib/capture-undo";
 import { POLISH_MAX_QUANTITY } from "../lib/polish-request";
 import { trackEvent, trackException } from "../lib/telemetry";
@@ -1615,6 +1619,14 @@ const BOTTLE_IN_HAND_SQL = `CASE WHEN user_inventory_item.status IN ('wishlist',
            ELSE LEAST(user_inventory_item.quantity + 1, ${POLISH_MAX_QUANTITY}) END`;
 
 /**
+ * Its place then (#1117): a polish the user has stays where it is. One out of the wishlist or the archive is a new
+ * bottle, which lives where this scan puts it (`placeId`, a placeholder that may be NULL) or nowhere yet.
+ */
+const BOTTLE_PLACE_SQL = (userId: string, placeId: string) =>
+  `CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN ${OWN_PLACE_SQL(userId, placeId)}
+           ELSE user_inventory_item.storage_place_id END`;
+
+/**
  * Save the polish a scan matched: the bottle, the barcode it teaches, and what `undoCaptureSave` needs to
  * take the bottle back ("I didn't buy another"). No note is written: notes are the user's own. Runs under the session's lock.
  */
@@ -1627,12 +1639,13 @@ async function saveScanMatch(
     entityId: number;
     evidence: CaptureEvidence | null;
     barcodeVia?: BarcodeMatchVia;
-  }
+  },
+  placeId: number | null
 ): Promise<{ inventoryItemId: number; status: PolishStatus; shadeId: number | null }> {
   const { entityType, entityId, evidence, barcodeVia } = match;
   const shadeId = await shadeOfEntity(client, entityType, entityId);
   const before = shadeId === null ? null : await readSavedRow(client, userId, shadeId);
-  const saved = await addToInventoryFromMatch(client, userId, entityType, entityId);
+  const saved = await addToInventoryFromMatch(client, userId, entityType, entityId, placeId);
   const gtin = barcodeVia || !evidence?.gtin ? null : normalizeGtin(evidence.gtin, evidence.gtinFormat);
   const barcode = gtin && shadeId !== null ? await readLearnedBarcode(client, userId, gtin.gtin) : null;
   if (evidence) await rememberScannedBarcode(client, userId, session.id, evidence, entityType, entityId, barcodeVia);
@@ -1651,7 +1664,8 @@ async function addToInventoryFromMatch(
   client: PoolClient,
   userId: number,
   entityType: "shade" | "sku",
-  entityId: number
+  entityId: number,
+  placeId: number | null
 ): Promise<{ inventoryItemId: number; status: PolishStatus; shadeId: number | null }> {
   if (entityType === "sku") {
     const shadeId = await shadeOfEntity(client, entityType, entityId);
@@ -1677,10 +1691,11 @@ async function addToInventoryFromMatch(
              sku_id = COALESCE(sku_id, $3),
              -- Capturing a bottle means the caller has it: a wishlist/archived row becomes owned.
              status = CASE WHEN status IN ('wishlist', 'archived') THEN 'owned' ELSE status END,
+             storage_place_id = ${BOTTLE_PLACE_SQL("$2", "$4")},
              updated_at = now()
          WHERE inventory_item_id = $1 AND user_id = $2
          RETURNING status, shade_id AS "shadeId"`,
-        [existing.rows[0].id, userId, entityId]
+        [existing.rows[0].id, userId, entityId, placeId]
       );
       const row = bumped.rows[0];
       return { inventoryItemId: existing.rows[0].id, status: row?.status, shadeId: row?.shadeId ? Number(row.shadeId) : null };
@@ -1690,16 +1705,17 @@ async function addToInventoryFromMatch(
     // makes the partial idx_user_inventory_unique_shade an arbiter too; without it the race
     // fails on that index instead of bumping.
     const inserted = await client.query<{ id: number; status: PolishStatus }>(
-      `INSERT INTO user_inventory_item (user_id, sku_id, shade_id, quantity, status)
-       VALUES ($1, $2, $3, 1, 'owned')
+      `INSERT INTO user_inventory_item (user_id, sku_id, shade_id, quantity, status, storage_place_id)
+       VALUES ($1, $2, $3, 1, 'owned', ${OWN_PLACE_SQL("$1", "$4")})
        ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
          SET quantity = ${BOTTLE_IN_HAND_SQL},
              sku_id = COALESCE(user_inventory_item.sku_id, EXCLUDED.sku_id),
              status = CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 'owned'
                            ELSE user_inventory_item.status END,
+             storage_place_id = ${BOTTLE_PLACE_SQL("$1", "$4")},
              updated_at = now()
        RETURNING inventory_item_id AS id, status`,
-      [userId, entityId, shadeId]
+      [userId, entityId, shadeId, placeId]
     );
 
     return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status, shadeId };
@@ -1741,24 +1757,26 @@ async function addToInventoryFromMatch(
       `UPDATE user_inventory_item
        SET quantity = ${BOTTLE_IN_HAND_SQL},
            status = CASE WHEN status IN ('wishlist', 'archived') THEN 'owned' ELSE status END,
+           storage_place_id = ${BOTTLE_PLACE_SQL("$2", "$3")},
            updated_at = now()
        WHERE inventory_item_id = $1 AND user_id = $2
        RETURNING status`,
-      [existing.rows[0].id, userId]
+      [existing.rows[0].id, userId, placeId]
     );
     return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status, shadeId: entityId };
   }
 
   const inserted = await client.query<{ id: number; status: PolishStatus }>(
-    `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status)
-     VALUES ($1, $2, 1, 'owned')
+    `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status, storage_place_id)
+     VALUES ($1, $2, 1, 'owned', ${OWN_PLACE_SQL("$1", "$3")})
      ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
        SET quantity = ${BOTTLE_IN_HAND_SQL},
            status = CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 'owned'
                          ELSE user_inventory_item.status END,
+           storage_place_id = ${BOTTLE_PLACE_SQL("$1", "$3")},
            updated_at = now()
      RETURNING inventory_item_id AS id, status`,
-    [userId, entityId]
+    [userId, entityId, placeId]
   );
   return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status, shadeId: entityId };
 }
@@ -2431,6 +2449,11 @@ async function finalizeCapture(
   }
 
   try {
+    // Clients from before places (#1117) send no body.
+    const body: CaptureFinalizeRequest = request.headers.get("content-type")?.includes("json")
+      ? await readJsonObject(request, 1024)
+      : {};
+    const placeId = readScanPlace(body.storagePlaceId);
     const session = await getCaptureSession(captureId, userId);
     if (!session) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
@@ -2445,6 +2468,9 @@ async function finalizeCapture(
       };
       return { status: 200, jsonBody: response };
     }
+    // Before the match is looked for. One deleted while it is leaves the bottle without a place, or, deleted in the
+    // very moment of the save, answers 404 like this check, with nothing saved (`isPlaceDeletedMeanwhile`).
+    await assertOwnPlace({ query }, userId, placeId);
     const finalizeStartedAt = new Date().toISOString();
     const finalizeRunId = randomUUID();
     const outcome = await resolveCaptureSession(session, userId);
@@ -2481,7 +2507,7 @@ async function finalizeCapture(
       let ended: EndedCaptureSession | null = null;
       let shadeIds = savedShadeIds(outcome);
       const result = await writeScanResult(scan, userId, async (client, locked) => {
-        const saved = await saveScanMatch(client, locked, userId, outcome);
+        const saved = await saveScanMatch(client, locked, userId, outcome, placeId);
         const { inventoryItemId, status: savedStatus } = saved;
         if (saved.shadeId !== null) shadeIds = [saved.shadeId];
 
@@ -2623,6 +2649,9 @@ async function finalizeCapture(
     if (error instanceof CaptureSessionNotFoundError) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
+    if (error instanceof RequestBodyError) return { status: error.status, jsonBody: { error: error.message } };
+    const placeAnswer = storagePlaceAnswer(error);
+    if (placeAnswer) return placeAnswer;
     return internalServerError(context, error, "Failed to finalize capture", "capture.finalize");
   }
 }
@@ -3074,6 +3103,8 @@ async function answerCaptureQuestion(
     if (body?.answer === undefined) {
       return { status: 400, jsonBody: { error: "answer is required" } };
     }
+    const placeId = readScanPlace(body.storagePlaceId);
+    await assertOwnPlace({ query }, userId, placeId);
     if (jsonTooLarge(body.answer, CAPTURE_MAX_ANSWER_CHARS)) {
       return { status: 400, jsonBody: { error: "answer is too long" } };
     }
@@ -3190,7 +3221,7 @@ async function answerCaptureQuestion(
           entityType: "shade",
           entityId: selectedShadeId,
           evidence: answerEvidence,
-        });
+        }, placeId);
 
         await client.query(
           `UPDATE capture_session
@@ -3275,7 +3306,7 @@ async function answerCaptureQuestion(
           let endedByAnswer: EndedCaptureSession | null = null;
           let shadeIds = savedShadeIds(outcome);
           const result = await writeScanResult(scan, userId, async (client, locked) => {
-            const saved = await saveScanMatch(client, locked, userId, outcome);
+            const saved = await saveScanMatch(client, locked, userId, outcome, placeId);
             const { inventoryItemId, status: savedStatus } = saved;
             if (saved.shadeId !== null) shadeIds = [saved.shadeId];
             await client.query(
@@ -3360,6 +3391,8 @@ async function answerCaptureQuestion(
     if (error instanceof CaptureShadeNotFoundError) {
       return { status: 404, jsonBody: { error: "Shade not found" } };
     }
+    const placeAnswer = storagePlaceAnswer(error);
+    if (placeAnswer) return placeAnswer;
     return internalServerError(context, error, "Failed to answer capture question", "capture.answer");
   }
 }

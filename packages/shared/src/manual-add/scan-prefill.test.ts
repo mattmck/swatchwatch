@@ -25,6 +25,11 @@ describe("scan prefill", () => {
     });
   });
 
+  it("carries where the bottle goes, or that it goes nowhere, only when that is settled (#1117)", () => {
+    assert.deepEqual([scanPrefillParams({ placeId: "31" }), scanPrefillParams({ placeId: null }), scanPrefillParams({})], [{ place: "31" }, { place: "none" }, {}]);
+    assert.deepEqual([parse({ place: "31" }), parse({ place: "none" }), parse({ place: "Bin 3" })], [{ place: "31" }, { place: "none" }, {}]);
+  });
+
   it("drops what is malformed", () => {
     assert.deepEqual(parse({ barcode: "<script>", barcodeFormat: "ean_13", brand: "  ", capture: "nope" }), {});
     assert.deepEqual(parse({ barcode: "12345678", barcodeFormat: "ean-13!" }), { barcode: "12345678" });

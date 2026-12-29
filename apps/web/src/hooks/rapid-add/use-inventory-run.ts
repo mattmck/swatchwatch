@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CaptureAutoAddResponse } from "swatchwatch-shared";
+import type { CaptureAutoAddResponse, StoragePlaceRef } from "swatchwatch-shared";
 import { autoAddCapture, undoAutoAddCapture } from "@/lib/api";
 import { holdReasonForExisting, planInventoryMode, spokenName } from "@/lib/inventory-mode";
 import {
@@ -22,6 +22,7 @@ import {
 } from "@/lib/inventory-run";
 import { failureReason, QUICK_REQUEST_TIMEOUT_MS, withTimeout } from "@/lib/rapid-add-flow";
 import { shelfStorageKey, waitingTwin, type ShelfEntry } from "@/lib/rapid-add-shelf";
+import { runPlace } from "@/lib/run-place";
 import { speak } from "@/lib/speak";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { trackEvent } from "@/lib/telemetry";
@@ -36,8 +37,12 @@ export type UndoVia = "notice" | "shelf" | "summary";
 const FLASH_TONE = { added: "success", held: "info", error: "warning" } as const;
 
 /** Sent again once: the server adds one bottle per scan however often it is asked. A refusal is final. */
-async function autoAddTwice(captureId: string, shadeId: string): Promise<CaptureAutoAddResponse> {
-  const send = () => withTimeout(autoAddCapture(captureId, { shadeId }), QUICK_REQUEST_TIMEOUT_MS);
+async function autoAddTwice(captureId: string, shadeId: string, to: StoragePlaceRef | undefined): Promise<CaptureAutoAddResponse> {
+  const send = () =>
+    withTimeout(
+      runPlace.save((place) => autoAddCapture(captureId, { shadeId, ...place }), { to: to ?? null }),
+      QUICK_REQUEST_TIMEOUT_MS,
+    );
   try {
     return await send();
   } catch (error) {
@@ -57,7 +62,7 @@ async function autoAddTwice(captureId: string, shadeId: string): Promise<Capture
  * sight as soon as the user is known again.
  */
 export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf: ScanShelf, actions: VerdictActions) {
-  const { captureMode, bottleSequence, sessionRef, framesRef, runRef, frameLimit, setFrameLimit, setCameraFlash } = scan;
+  const { captureMode, bottleSequence, sessionRef, scanPlaceRef, framesRef, runRef, frameLimit, setFrameLimit, setCameraFlash } = scan;
   const { shelf, shelfRef, shelfKey, dispatchShelf, setShelfError } = scanShelf;
   const features = useUserFeatures();
   const available = features.inventoryMode && captureMode.ready && bottleSequence && shelfKey !== null && shelfKey !== shelfStorageKey(null);
@@ -148,6 +153,9 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
     frames: framesRef.current.length,
   });
 
+  /** Where this bottle came from. A scan brought back after a reload has no photo of its own: where the run is. */
+  const scannedAt = () => (scanPlaceRef.current === undefined ? runPlace.get() : scanPlaceRef.current);
+
   function hold(entry: ShelfEntry, facts: ReturnType<typeof scanFacts>) {
     const again = waitingTwin(shelfRef.current.entries, entry);
     dispatchShelf({ type: "run_result", entry });
@@ -162,7 +170,7 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
     setCameraFlash({ tone: "info", text: `Adding ${spokenName(entryName(entry))}…`, quiet: true });
     let answer: CaptureAutoAddResponse | null = null;
     try {
-      answer = await autoAddTwice(entry.captureId as string, shadeId);
+      answer = await autoAddTwice(entry.captureId as string, shadeId, entry.place);
     } catch {
       // It waits as "didn't go through"; whether it did is found out when it is answered.
     }
@@ -200,6 +208,7 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
                 reason,
                 readSoFar: check.readSoFar,
                 brandConflict: check.brandConflict,
+                place: scannedAt(),
               });
               setNextBottle(true);
               actions.leaveBottle(barcode);
@@ -210,7 +219,7 @@ export function useInventoryRun(scan: BottleScan, photos: ScanPhotos, scanShelf:
               const { captureId, barcode } = sessionRef.current;
               if (!captureId) return;
               const facts = scanFacts();
-              const entry = checkFailedEntry({ captureId, run: currentRun(), now: Date.now(), readSoFar: scan.readSoFar });
+              const entry = checkFailedEntry({ captureId, run: currentRun(), now: Date.now(), readSoFar: scan.readSoFar, place: scannedAt() });
               setNextBottle(true);
               actions.leaveBottle(barcode);
               hold(entry, facts);
