@@ -23,6 +23,7 @@ import { ContactSentence, LegalPage, LegalSection } from "@/components/legal-pag
  *   workspace itself is set to 30 days in Terraform);
  * - "Central US": `location`; processing outside the United States: the `GlobalStandard` Azure
  *   OpenAI deployment;
+ * - "Resend ... 30 days": how long our Resend plan keeps sent emails;
  * - share links and Rapid Add bottle photos exist only while `SHAREABLE_WISHLIST_ENABLED`,
  *   `SHAREABLE_LOOKS_ENABLED` and `BOTTLE_CAPTURE_ENABLED` are on.
  */
@@ -42,6 +43,7 @@ export default function PrivacyPage() {
         <ul>
           <li>We keep what you put in: your sign-in email, your collection and wishlist, and the photos you add.</li>
           <li>Everything is stored on Microsoft Azure in the United States.</li>
+          <li>Our emails are sent by Resend, which sees your email address, your name and the email.</li>
           <li>Photos you take in Rapid Add are read by Microsoft AI services so we can identify the bottle.</li>
           <li>There are no ads, and we do not sell your data.</li>
           <li>You can export your collection and delete your account yourself.</li>
@@ -65,6 +67,24 @@ export default function PrivacyPage() {
           </li>
           <li>your role (user or admin), when your account was created, and when each sign-in was last used.</li>
         </ul>
+
+        <h3>Emails we send you</h3>
+        <p>There are two kinds of email:</p>
+        <ul>
+          <li>
+            <strong>Important emails</strong> about your account, security, or changes to the
+            service. These are always on.
+          </li>
+          <li>
+            <strong>Tips and news</strong>: a welcome email, then occasional updates. These are
+            optional. You can turn them off at any time on the{" "}
+            <Link href="/account">Account page</Link> or from any of those emails.
+          </li>
+        </ul>
+        <p>
+          We store your choice about tips and news, when and where you made it, and a record of the
+          emails queued for you and whether they were sent.
+        </p>
 
         <h3>Your collection</h3>
         <p>
@@ -142,6 +162,11 @@ export default function PrivacyPage() {
           are not sent to these services.
         </p>
         <p>
+          <strong>Resend</strong> sends our emails. It receives your email address, your name and
+          the text of each email, in the United States, and keeps them for 30 days, also if you
+          delete your account in that time.
+        </p>
+        <p>
           We use no other analytics service and no advertising network. Fonts are served from our
           own site.
         </p>
@@ -197,7 +222,7 @@ export default function PrivacyPage() {
         <p>
           You can delete your account yourself on the <Link href="/account">Account page</Link>.
           This deletes your collection, wishlist, mani log, saved looks, share links, scanned
-          barcodes, scan history, imports, your photos and your account record. It cannot be undone.
+          barcodes, scan history, imports, your photos, your email choices and your account record. It cannot be undone.
         </p>
         <p>Some things are not deleted:</p>
         <ul>
@@ -251,7 +276,10 @@ export default function PrivacyPage() {
         <ul>
           <li>We do not show ads.</li>
           <li>We do not sell or rent your data.</li>
-          <li>We do not send marketing email.</li>
+          <li>
+            We do not send tips and news to anyone who has turned them off. They are on unless you
+            turn them off, at first sign-in, on the Account page or from any of those emails.
+          </li>
         </ul>
       </LegalSection>
 
