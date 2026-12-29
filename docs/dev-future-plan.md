@@ -490,6 +490,27 @@ What that means:
 - A fresh database runs the whole chain (122 files on 2026-12-28): up, down 15 and up again by the
   merge lane, and up once by the coordinator.
 
+**Order after the third merge of `dev` (#1148, 2026-12-29).** `dev` gained
+`20261228230000000_site-email`, `20261228231000000_olive-and-june-oj-alias` and
+`20261229050000000_ask-existing-accounts-about-email`. This supersedes the "first nine" above:
+
+- **All 15 files of this line now sort before a migration `dev` has run** (its newest is later
+  than the storage-places files). At the join every one of them needs a new stamp.
+- The two that rewrite the audit-action list (`feature-flags`, `barcode-corrections`) still need
+  `setting.override` and `setting.reset` added to their re-stamped copies. The merge lane tried
+  it on a scratch database at `dev`'s head with one `setting.override` row: as they are, the run
+  stops at `feature-flags`; with the two actions added, the normal command completes with the
+  same schema. None of `dev`'s three new files rewrites a list this line extended, so
+  `20261228231500000_audit-actions-union` stays the last word on the 22 actions.
+- Three files carry the stamp `20261228230000000` (`add-sinful-colors-source`,
+  `multi-color-feature`, `site-email`). node-pg-migrate runs them in name order and records each.
+- **A `dev-future` developer's existing database** (124 run) stops before changing anything:
+  "Not run migration 20261228230000000_site-email is preceding already run migration
+  20261228230100000_shade-extra-color". Make a new database, or run
+  `node-pg-migrate up --no-check-order` (the same schema, but every later run needs the option).
+- A fresh database runs the whole chain (127 files): up, down 18 and up again by the merge lane,
+  and up once by the coordinator. The merge added no migration of its own.
+
 Still expected, only if chosen: hemisphere on the account (5.2); share link expiry (C-T6); store
 registrations (D3d); "Not for me" on the account (row 34). Each is listed here with its file name when it merges, and
 re-stamped in a new migration if `dev` has gained later ones by the time the lines are joined.
@@ -956,4 +977,46 @@ code, at most 5,000). No migration.
 photo (#1128), the Olive & June alias, Expo package alignment. It brings three migrations, one
 with the same stamp as this line's `multi-color-feature`; the lane settles the order by running
 it and reports every new file for section 8. After it merges: audit pass 6, on the merged line.
+
+### The third merge of `dev` (2026-12-29)
+
+**PR #1148, merged with a merge commit as `6a1bc7c4`** (issue #1146): `dev` up to `f1db27c1`,
+eight commits. What it brought: site email (a welcome email, an "Emails" card on the account
+page, a question to existing accounts, `/unsubscribe`; off unless `EMAIL_ENABLED` is exactly
+`true`), an admin job that measures stored colors again from their photos, color taken from a
+plain product photo, the Olive & June "O&J" alias, and aligned Expo packages. Eighteen files
+conflicted; the record is `docs/agents/completed/1146-merge-dev-3.md`.
+
+- **A rule of this line that `dev`'s code would have broken.** The re-measure job writes only
+  `detected_hex`, never a hand-labeled color, a second color or inventory. But a thermal that
+  shows its detected color as the first of its two would have had an admin's check of the pair
+  stop counting after a new measurement. The lane made the job leave out every thermal whose
+  check counts (`thermalCheckHoldsSql`), with six e2e cases; the two for this fail on `dev`'s
+  code. Thermals nobody has checked are measured like any polish.
+- **Share tokens** stay in the request body; `share-link-request.ts`, deleted on this line and
+  changed on `dev`, is kept with only the header reader the unsubscribe route needs.
+- **Account deletion and the admin merge of two accounts** cover both lines' tables: places,
+  looks, both email tables.
+- **The Backfills tab** lists 19 jobs. Both lines had raised the test's count from 17 to 18, so
+  that line merged without a conflict and was wrong; the lane caught it.
+
+**What the coordinator verified.** The branch held all of `dev` and all of `dev-future`;
+`CLAUDE.md` 19,788 characters; the plan files and `ci.yml` unchanged; nothing reads
+`SHOW_NON_BETA_FEATURES`. On a fresh database 127 migrations ran, the three with one stamp in
+name order; the flag rows are intact (`inventoryMode`, `multiColor`, `storagePlaces` off); the
+audit check holds 22 actions. The coordinator's older database refused the chain, as section 8
+now says. At 375 px on the fresh database: the account page with Profile, Export and Delete and
+no Emails card (email is off by default), 13 admin tabs, the new color job on Backfills, My
+Collection with Select; no sideways scroll, and nothing about sending in the host's log.
+
+**Reviews.** Access control: none. (Noted: the unsubscribe link turns off both optional kinds of
+email, and its one-click form carries the token in the address, as `dev` designed it.) Code
+review: nothing important; three minor points are issue #1149 and have a lane: `/unsubscribe`
+lacks this line's safe-area padding; a millisecond race is left in the re-measure guard; the
+merge record describes the exclusion more narrowly than the code.
+
+**Not verified.** An email really being sent; the re-measure job on real photos; a real sign-in;
+anything in Azure; the Expo package alignment on a device.
+
+**Started after this record:** the #1149 lane, and audit pass 6 on the merged line.
 
