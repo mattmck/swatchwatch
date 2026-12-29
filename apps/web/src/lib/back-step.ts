@@ -5,8 +5,8 @@
  * Closing it any other way removes the step again, so the next Back leaves the page as before.
  *
  * A page may write its address late (`/polishes` after a pause in typing), so while something is open
- * the change can land on the extra step. It is carried over to the page's own entry; otherwise the page
- * would return to its older address and take that for a navigation.
+ * the change can land on the extra step. It is carried over to the page's own entry, before the router reads
+ * the address of that one; otherwise the page would return to its older address and take that for a navigation.
  */
 
 /** Back was pressed. Returns false when it stays open, e.g. because it asks a question first. */
@@ -87,6 +87,11 @@ export function createBackSteps(browser: () => Browser) {
     address = browser().address();
   }
 
+  /** Gives the page's own entry the address that was written to the extra step. */
+  function carryAddress() {
+    if (address && browser().address() !== address) browser().history.replaceState(null, "", address);
+  }
+
   function arrived() {
     // Not away from the step but back onto it, from a page that a link in the dialog had led to: the router
     // heard of it first, and the address has opened the dialog again. The step is there for it already.
@@ -110,9 +115,8 @@ export function createBackSteps(browser: () => Browser) {
       browser().history.back();
       return;
     }
-    if ((wasOurs || wasOpen) && address && browser().address() !== address) {
-      browser().history.replaceState(null, "", address);
-    }
+    // Done already in `beforeRouter`, unless the router listened first.
+    if (wasOurs || wasOpen) carryAddress();
     address = "";
     if (!wasOurs && wasOpen) {
       if (handlers.at(-1)?.() === false) add();
@@ -174,6 +178,14 @@ export function createBackSteps(browser: () => Browser) {
   }
 
   return {
+    /**
+     * Back or Forward, before the router hears of it: the router draws the page for the address it finds, and with
+     * the older one `/polishes` would go back to the list from before a search (#1133). Only on the way from the
+     * step to the page's own entry; back onto the step, and Forward to another page, keep their own address.
+     */
+    beforeRouter() {
+      if (leaving || (step !== null && !isStep() && browser().page() === step)) carryAddress();
+    },
     /** Something opened; call the result when it has closed. */
     open(handler: BackHandler): () => void {
       handlers.push(handler);
@@ -232,3 +244,7 @@ export const backSteps = createBackSteps(() => ({
   defer: (task) => void setTimeout(task, 0),
   later: (task) => void setTimeout(task, 500),
 }));
+
+// Listeners are called in the order they were added, so this one is added as soon as the file is read. The router
+// adds its own when it has drawn the root layout, which has read this file by then (`components/back-steps-first.tsx`).
+if (typeof window !== "undefined") window.addEventListener("popstate", () => backSteps.beforeRouter());
