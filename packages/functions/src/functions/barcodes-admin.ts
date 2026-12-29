@@ -209,7 +209,7 @@ const retire = adminWrite("retire", (client, body, adminUserId) => retireBarcode
 
 /** POST /api/barcodes-admin/promote — shares a code several users learned. */
 const promote = adminWrite("promote", (client, body, adminUserId) =>
-  promoteCandidate(client, candidate(body), adminUserId, promotionMinUsers())
+  promoteCandidate(client, candidate(body), adminUserId)
 );
 
 /** POST /api/barcodes-admin/dismiss — leaves it private until its count changes. */

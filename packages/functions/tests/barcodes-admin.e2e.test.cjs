@@ -396,10 +396,15 @@ hostTest("the number set on the Settings tab applies at once, 0 switches sharing
 
     assert.equal((await put("7")).status, 200);
     assert.equal(await minUsers(), 7);
+    const share = async () => (await post("promote", { gtin: newGtin(), shadeId: 1, userCount: 9 })).json.code;
+    assert.equal(await share(), "candidate_changed", "on, but nobody learned this code");
+    // Switched off past the API, so the host has not loaded it: sharing reads the stored number itself.
+    await db.query(`UPDATE app_settings SET setting_value = '"0"'::jsonb WHERE setting_key = $1`, [`runtime:${KEY}`]);
+    assert.equal(await share(), "promotion_off");
+    await db.query(`UPDATE app_settings SET setting_value = '"7"'::jsonb WHERE setting_key = $1`, [`runtime:${KEY}`]);
     assert.equal((await put("0")).status, 200);
     assert.equal(await minUsers(), null);
-    const promoted = await post("promote", { gtin: newGtin(), shadeId: 1, userCount: 9 });
-    assert.deepEqual([promoted.status, promoted.json.code], [409, "promotion_off"]);
+    assert.equal(await share(), "promotion_off");
 
     const { rows } = await db.query(
       `SELECT actor_user_id::int AS actor, action, changes->'value'->>'to' AS value FROM admin_audit_event WHERE ${events} ORDER BY admin_audit_event_id`,

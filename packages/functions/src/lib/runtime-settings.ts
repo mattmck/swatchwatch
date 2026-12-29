@@ -228,9 +228,27 @@ function usableOverride(definition: RuntimeSettingDefinition, stored: unknown): 
  * `applyRuntimeOverrides`), else the deployed value, else, when that is unset or not valid, the default.
  */
 export function runtimeIntegerSetting(key: string, env: NodeJS.ProcessEnv = process.env): number {
+  const definition = integerDefinition(key);
+  return Number(validValue(definition, env[key]) ?? definition.defaultValue);
+}
+
+function integerDefinition(key: string): RuntimeSettingDefinition {
   const definition = findRuntimeSetting(key);
   if (definition?.type !== "integer") throw new Error(`${key} is not a whole-number runtime setting`);
-  return Number(validValue(definition, env[key]) ?? definition.defaultValue);
+  return definition;
+}
+
+/**
+ * The same number read from the database, for an action that must not run on a value this instance
+ * has not loaded yet (`refreshRuntimeSettings` may fail or time out). Throws when the read fails.
+ */
+export async function readRuntimeIntegerSetting(client: Pick<PoolClient, "query">, key: string): Promise<number> {
+  const definition = integerDefinition(key);
+  const { rows } = await client.query<{ setting_value: unknown }>(`SELECT setting_value FROM app_settings WHERE setting_key = $1`, [
+    RUNTIME_SETTING_KEY_PREFIX + key,
+  ]);
+  const override = rows.length > 0 ? usableOverride(definition, rows[0].setting_value) : null;
+  return Number(effectiveValue(definition, override, deployedValues.get(key) ?? null));
 }
 
 /**
@@ -380,11 +398,12 @@ async function recordSettingChange(
   );
 }
 
+/** What the stored override does now, so a damaged one is recorded as the value it gave. */
 async function readStoredOverride(client: AuditClient, definition: RuntimeSettingDefinition): Promise<string | null> {
   const existing = await client.query<{ setting_value: unknown }>(`SELECT setting_value FROM app_settings WHERE setting_key = $1 FOR UPDATE`, [
     RUNTIME_SETTING_KEY_PREFIX + definition.key,
   ]);
-  return existing.rows.length > 0 ? validValue(definition, existing.rows[0].setting_value) : null;
+  return existing.rows.length > 0 ? usableOverride(definition, existing.rows[0].setting_value) : null;
 }
 
 /** Saves an override (already normalized) and records who changed it. Returns the value it replaced. */

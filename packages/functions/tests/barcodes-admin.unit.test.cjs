@@ -45,6 +45,17 @@ const { promotionMinUsers } = require("../dist/lib/barcodes-admin");
 const { applyRuntimeOverrides } = require("../dist/lib/runtime-settings");
 require("../dist/functions/barcodes-admin");
 
+/** Loads the routes again as a host that the deploy started with this number (undefined = not set). */
+function deployWith(minUsers) {
+  if (minUsers === undefined) delete process.env.BARCODE_PROMOTION_MIN_USERS;
+  else process.env.BARCODE_PROMOTION_MIN_USERS = minUsers;
+  for (const name of ["lib/runtime-settings", "lib/barcodes-admin", "functions/barcodes-admin"]) {
+    delete require.cache[require.resolve(`../dist/${name}`)];
+  }
+  require("../dist/functions/barcodes-admin");
+}
+const READS_SETTING = /FROM app_settings WHERE setting_key = \$1/;
+
 const saved = { bypass: process.env.AUTH_DEV_BYPASS, min: process.env.BARCODE_PROMOTION_MIN_USERS };
 beforeEach(() => {
   process.env.AUTH_DEV_BYPASS = "true";
@@ -136,7 +147,7 @@ describe("sharing learned codes", () => {
       assert.equal(res.status, 409);
       assert.equal(res.jsonBody.code, "promotion_off");
     }
-    assert.deepEqual(calls, []);
+    assert.deepEqual(calls.map(({ sql, params }) => [READS_SETTING.test(sql), params]), [[true, ["runtime:BARCODE_PROMOTION_MIN_USERS"]]]);
   });
 
   it("follows an override from the Settings tab from one request to the next", async () => {
@@ -148,7 +159,7 @@ describe("sharing learned codes", () => {
   });
 
   it("on: refuses a candidate whose polish or count is no longer what the admin saw, and writes nothing", async () => {
-    process.env.BARCODE_PROMOTION_MIN_USERS = "3";
+    deployWith("3");
     answer = (sql) => (/FROM candidate c/.test(sql) ? [{ gtin: GTIN, userCount: 4, retiredAt: null, shadeId: "5", brand: "OPI", name: "X", active: true }] : null);
     for (const body of [{ gtin: GTIN, shadeId: 5, userCount: 3 }, { gtin: GTIN, shadeId: 6, userCount: 4 }]) {
       for (const name of ["promote", "dismiss"]) {
@@ -158,6 +169,44 @@ describe("sharing learned codes", () => {
       }
     }
     assert.ok(calls.every(({ sql }) => !/\b(INSERT|UPDATE|DELETE)\b/.test(sql)), JSON.stringify(calls));
+  });
+
+  describe("on an instance that has not loaded the overrides", () => {
+    const body = { gtin: GTIN, shadeId: 5, userCount: 3 };
+    const promoteWith = async (deployed, readSetting) => {
+      deployWith(deployed);
+      calls.length = 0;
+      answer = (sql) => (READS_SETTING.test(sql) ? readSetting() : null);
+      const { status, jsonBody } = await call("promote", { body });
+      return { status, code: jsonBody.code, asked: calls.find(({ sql }) => /FROM candidate c/.test(sql))?.params[0] };
+    };
+
+    it("sharing an admin switched off stays off, whatever the deploy set", async () => {
+      for (const stored of ["0", "lots", "1", null]) {
+        const refused = await promoteWith("3", () => [{ setting_value: stored }]);
+        assert.deepEqual(refused, { status: 409, code: "promotion_off", asked: undefined }, String(stored));
+      }
+    });
+
+    it("the stored number is used, and the deployed one only when none is stored", async () => {
+      const asked = async (...args) => (await promoteWith(...args)).asked;
+      assert.equal(await asked("0", () => [{ setting_value: "3" }]), 3);
+      assert.equal(await asked("4", () => []), 4);
+      assert.equal(await asked(undefined, () => []), undefined);
+    });
+
+    it("an override that was removed but is still applied here does not share either", async () => {
+      deployWith("0");
+      process.env.BARCODE_PROMOTION_MIN_USERS = "3";
+      assert.equal((await call("promote", { body })).jsonBody.code, "promotion_off");
+    });
+
+    it("nothing is shared when the stored number cannot be read", async () => {
+      const failed = await promoteWith("3", () => {
+        throw new Error("connection lost");
+      });
+      assert.deepEqual(failed, { status: 500, code: undefined, asked: undefined });
+    });
   });
 });
 

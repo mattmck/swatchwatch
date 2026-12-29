@@ -359,6 +359,17 @@ describe("BARCODE_PROMOTION_MIN_USERS (#1159)", () => {
     assert.deepEqual(audit.params.slice(0, 2), [ADMIN, "setting.override"]);
     assert.deepEqual(JSON.parse(audit.params[2]), { setting: KEY, value: { from: null, to: "3" } });
   });
+
+  it("records the 0 that a damaged override gave when it is replaced or removed", async () => {
+    queryMock = authedQuery(async () => ({ rows: [] }));
+    const recorded = async (request) => {
+      const statements = txRecorder("lots");
+      assert.equal((await call("settings-admin-item", { params: { key: KEY }, ...request })).status, 200);
+      return audits(statements).map(({ params }) => [params[1], JSON.parse(params[2]).value]);
+    };
+    assert.deepEqual(await recorded({ method: "PUT", body: { value: "3" } }), [["setting.override", { from: "0", to: "3" }]]);
+    assert.deepEqual(await recorded({ method: "DELETE" }), [["setting.reset", { from: "0", to: null }]]);
+  });
 });
 
 describe("settings-admin routes", () => {

@@ -26,7 +26,7 @@ import type {
 import type { PoolClient, QueryResultRow } from "pg";
 import { recordAdminAuditEvent } from "./admin-users";
 import { ensureShadeSku, gtinLookupKeys, hasValidGtinCheckDigit, normalizeGtin } from "./barcodes";
-import { runtimeIntegerSetting } from "./runtime-settings";
+import { readRuntimeIntegerSetting, runtimeIntegerSetting } from "./runtime-settings";
 import { isoUtcSql } from "./sources-admin";
 
 type Run = <R extends QueryResultRow = QueryResultRow>(sql: string, params?: unknown[]) => Promise<{ rows: R[] }>;
@@ -43,13 +43,15 @@ export class BarcodeAdminError extends Error {
   }
 }
 
+const PROMOTION_SETTING = "BARCODE_PROMOTION_MIN_USERS";
+
 /**
  * `BARCODE_PROMOTION_MIN_USERS`: how many users must have learned the same code for the same polish
  * before an admin may share it. An admin changes it on the Settings tab (`runtime-settings.ts`, which
  * holds its range). Null (off) at 0 and for anything that is not valid, so a typo never shares anything.
  */
 export function promotionMinUsers(env: NodeJS.ProcessEnv = process.env): number | null {
-  return runtimeIntegerSetting("BARCODE_PROMOTION_MIN_USERS", env) || null;
+  return runtimeIntegerSetting(PROMOTION_SETTING, env) || null;
 }
 
 // ---------------------------------------------------------------------------
@@ -506,13 +508,13 @@ async function requireCandidate(client: Client, request: BarcodeCandidateRequest
 const candidateChanged = () =>
   new BarcodeAdminError(409, "candidate_changed", "What users learned about this code has changed. Look at the list again.");
 
-/** Shares a learned code with everyone. Only the code and its polish go into the catalog, never who learned it. */
-export async function promoteCandidate(
-  client: Client,
-  request: BarcodeCandidateRequest,
-  adminUserId: number,
-  minUsers: number | null
-): Promise<void> {
+/**
+ * Shares a learned code with everyone. Only the code and its polish go into the catalog, never who learned it.
+ * Reads the number of people from the database, not `promotionMinUsers()`: an instance that has not
+ * loaded the overrides must not share while an admin has it off.
+ */
+export async function promoteCandidate(client: Client, request: BarcodeCandidateRequest, adminUserId: number): Promise<void> {
+  const minUsers = (await readRuntimeIntegerSetting(client, PROMOTION_SETTING)) || null;
   const shade = await requireCandidate(client, request, minUsers);
   await lockActiveShade(client, shade.shadeId);
   const retired = await lockBarcode(client, request.gtin);
