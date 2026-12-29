@@ -43,7 +43,7 @@ const toEnd = (page: Page) => page.evaluate(() => window.scrollTo(0, document.do
 const IN_PAGE = "header :is(a, button), main :is(h1, h2, p, a, button), :is(footer, aside) :is(p, a)";
 
 test("every page asks for the whole screen, without which iOS reports no insets", async ({ page }) => {
-  for (const path of ["/", "/w/", "/l/", "/dashboard/", "/polishes/looks/", "/rapid-add/", "/admin/"]) {
+  for (const path of ["/", "/w/", "/l/", "/unsubscribe/", "/dashboard/", "/polishes/looks/", "/rapid-add/", "/admin/"]) {
     await page.goto(path);
     const viewport = page.locator('meta[name="viewport"]');
     await expect(viewport, path).toHaveCount(1);
@@ -86,14 +86,16 @@ for (const [name, screen] of Object.entries({ upright: UPRIGHT, sideways: SIDEWA
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(screen.width);
     });
 
-    for (const path of ["/", "/privacy/", "/w/", "/l/"]) {
+    for (const path of ["/", "/privacy/", "/w/", "/l/", "/unsubscribe/"]) {
       test(`${path} header, content and footer`, async ({ page }) => {
         await open(page, path, screen);
         await expect(page.getByRole("link", { name: /SwatchWatch|See what it does/ }).first()).toBeVisible();
         await expectClear(page.locator("header :is(a, button)"), screen, "top");
         await expectClear(page.locator(IN_PAGE), screen);
         await toEnd(page);
-        await expectClear(page.locator(":is(footer, aside) :is(p, a)").last(), screen, "bottom");
+        // `/unsubscribe/` has no footer.
+        const last = path === "/unsubscribe/" ? "main :is(p, a, button)" : ":is(footer, aside) :is(p, a)";
+        await expectClear(page.locator(last).last(), screen, "bottom");
       });
     }
 

@@ -18,24 +18,30 @@ const ROWS = [
   shade(5, "Gone", "#D5006D", "vision-direct", "missing"),
 ];
 
+/** Every write is made in a transaction, on the client it hands out. */
+const inTransaction = (query) => async (work) => work({ query });
+
 function run(options = {}, { rows = ROWS, updateRows = [{ shade_id: 1 }] } = {}) {
   const updates = [];
   const read = [];
+  const statements = [];
   const deps = {
-    query: async (sql, params) => {
+    query: async () => ({ rows }),
+    transaction: inTransaction(async (sql, params) => {
+      statements.push(sql);
       if (/^\s*UPDATE/.test(sql)) {
         updates.push({ sql, params });
         return { rows: updateRows };
       }
-      return { rows };
-    },
+      return { rows: [] };
+    }),
     measure: async (url) => {
       read.push(url);
       if (!PHOTOS[url]) throw new Error("blob gone");
       return PHOTOS[url];
     },
   };
-  return runHexRemeasureBatch(deps, { afterShadeId: 0, limit: 100, dryRun: true, ...options }).then((result) => ({ result, updates, read }));
+  return runHexRemeasureBatch(deps, { afterShadeId: 0, limit: 100, dryRun: true, ...options }).then((result) => ({ result, updates, statements, read }));
 }
 
 describe("runHexRemeasureBatch", () => {
@@ -64,8 +70,10 @@ describe("runHexRemeasureBatch", () => {
   });
 
   it("writes the hex and method only over the values it read", async () => {
-    const { result, updates } = await run({ dryRun: false }, { rows: [ROWS[0]] });
+    const { result, updates, statements } = await run({ dryRun: false }, { rows: [ROWS[0]] });
     assert.equal(result.updated, 1);
+    assert.equal(statements.length, 2);
+    assert.match(statements[0], /FROM shade WHERE shade_id = \$1 FOR UPDATE/, "the lock comes before the write");
     assert.deepEqual(updates[0].params, [1, "#5A0227", "vision-snap", "#A500B5", "vision-direct"]);
     assert.match(updates[0].sql, /detected_hex = \$4 AND detected_hex_method = \$5/);
   });
@@ -80,11 +88,11 @@ describe("runHexRemeasureBatch", () => {
   it("keeps the changes it wrote when another write fails", async () => {
     const rows = [ROWS[0], ROWS[1]];
     const deps = {
-      query: async (sql, params) => {
-        if (!/^\s*UPDATE/.test(sql)) return { rows };
+      query: async () => ({ rows }),
+      transaction: inTransaction(async (_sql, params) => {
         if (params[0] === 2) throw new Error("deadlock detected");
         return { rows: [{ shade_id: params[0] }] };
-      },
+      }),
       measure: async (url) => PHOTOS[url],
     };
     const result = await runHexRemeasureBatch(deps, { afterShadeId: 0, limit: 100, dryRun: false });

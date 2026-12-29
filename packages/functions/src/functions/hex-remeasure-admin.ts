@@ -1,7 +1,7 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { withAdmin } from "../lib/auth";
 import { isCatalogStorageUrl, readBlobFromStorageUrl } from "../lib/blob-storage";
-import { query } from "../lib/db";
+import { query, transaction } from "../lib/db";
 import { internalServerError } from "../lib/errors";
 import { runHexRemeasureBatch, type HexRemeasureOptions } from "../lib/hex-remeasure";
 import { withCors } from "../lib/http";
@@ -48,6 +48,7 @@ export async function remeasureHexes(request: HttpRequest, context: InvocationCo
     const result = await runHexRemeasureBatch(
       {
         query,
+        transaction,
         measure: async (storageUrl) => {
           if (!isCatalogStorageUrl(storageUrl)) {
             throw new Error("not a catalog blob on the configured storage account");
