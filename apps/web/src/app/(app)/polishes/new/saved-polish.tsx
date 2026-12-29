@@ -79,7 +79,8 @@ export function SavedPolish({ polish, asked, typedByHand, addedBottle, listHref,
           </div>
           <div className="flex flex-wrap gap-3">
             <Button asChild variant="brand">
-              <Link href={detailHref(polish.id, listHref)}>View polish</Link>
+              {/* In place of this page: Back would show an empty form (#1152). */}
+              <Link href={detailHref(polish.id, listHref)} replace>View polish</Link>
             </Button>
             <Button type="button" variant="outline" onClick={onAddAnother}>
               Add another

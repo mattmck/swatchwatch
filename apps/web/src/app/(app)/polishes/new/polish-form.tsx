@@ -14,9 +14,10 @@ import type {
   PolishStatus,
   PolishUpdateRequest,
 } from "swatchwatch-shared";
-import { NO_PLACE, canHavePlace, currencyForPrice, currencyNote, holdsBottles, normalizeHexColor, resolveDisplayHex, resolvePolishFinishes, shownCollection } from "swatchwatch-shared";
+import { NO_PLACE, canHavePlace, currencyForPrice, currencyNote, normalizeHexColor, resolveDisplayHex, resolvePolishFinishes, shownCollection } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { backSteps } from "@/lib/back-step";
+import { cameFromPolish } from "@/lib/came-from";
 import { changedPolishFields, startsWithOneBottle, withStatus } from "@/lib/polish-form-changes";
 import { ChevronDown, Package, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,7 @@ import {
 } from "@/lib/add-guard";
 import { useAddGuard } from "@/hooks/use-add-guard";
 import { AddGuardDialog } from "@/components/add-guard-dialog";
+import { showStatusToast } from "@/components/status-toast";
 import {
   POLISH_STATUS_LABELS,
   POLISH_STATUS_OPTIONS,
@@ -64,7 +66,7 @@ import { useUserFeatures } from "@/lib/use-user-features";
 import { useRunPlace } from "@/hooks/use-run-place";
 import { useStoragePlaces } from "@/hooks/use-storage-places";
 import { detailHref, safeReturnTo } from "@/lib/detail-href";
-import { noteArchivedFrom } from "@/lib/just-archived";
+import { saveEditedStatus, type UndoableChange } from "@/lib/fresh-row";
 import { leaveManualSave } from "@/lib/rapid-add-shelf";
 import {
   firstInvalidField,
@@ -179,6 +181,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   const loadedFormRef = useRef<typeof form | null>(null);
   // Edit mode: the fields of saves that got no answer. They may be stored, so they are sent again.
   const unansweredFieldsRef = useRef(new Set<string>());
+  /** The polish as it was before such a save, which the Undo of its status puts back. */
+  const beforeLostRef = useRef<{ before?: Polish }>({});
   // The optional fields: folded away on a new polish, open when editing.
   const [moreOpen, setMoreOpen] = useState(isEditing);
   // Add guard (#266): saving as owned/wishlist shows owned near-dupes first.
@@ -439,13 +443,16 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     const retry = unansweredRef.current;
     try {
       if (isEditing && editId) {
-        const updated = await updatePolish(editId, payload);
-        // Makes the detail page show the archive toast (reason / Undo).
-        const isArchive = payload.status === "archived" && holdsBottles(originalStatus);
-        if (isArchive) noteArchivedFrom(updated.id, originalStatus!);
-        const archived = isArchive ? "&archived=1" : "";
+        const moved: UndoableChange | null = payload.status ? await saveEditedStatus(editId, payload, beforeLostRef.current) : null;
+        const updated = moved?.polish ?? (await updatePolish(editId, payload));
         // The add guard's dialog may still be closing, which would call the new page off.
-        backSteps.whenClosed(() => router.push(`${detailHref(updated.id, listHref)}${archived}`));
+        backSteps.whenClosed(() => {
+          // It stays over the change of page, and the polish's page hears of its Undo.
+          if (moved) showStatusToast({ ...moved, source: "form" });
+          // Back on the page it was opened from, so that the next Back does not open the form again.
+          if (cameFromPolish(updated.id)) router.back();
+          else router.replace(detailHref(updated.id, listHref));
+        });
       } else {
         const { brand, name } = picked ?? shadeText();
         const created = await runPlace.save(

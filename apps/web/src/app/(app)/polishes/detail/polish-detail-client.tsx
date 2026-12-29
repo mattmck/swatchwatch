@@ -28,10 +28,8 @@ import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
 import { useConfirm } from "@/components/confirm-dialog";
-import { showArchivedToast } from "@/components/archived-toast";
 import { showStatusToast } from "@/components/status-toast";
 import { changeWithUndo, notWrittenMessage, PolishChangedError, type UndoableChange } from "@/lib/fresh-row";
-import { takeArchivedFrom } from "@/lib/just-archived";
 import { notifyPolishChanged, onPolishChanged } from "@/lib/polish-changes";
 import {
   DUPE_GRADE_META,
@@ -109,12 +107,9 @@ function colorName(polish: Polish): string {
 export default function PolishDetailClient({
   id,
   returnTo,
-  archivedFlag = null,
 }: {
   id: string;
   returnTo?: string | null;
-  /** `archived` in the address. "1": the edit form just archived this polish, so offer reason / Undo. */
-  archivedFlag?: string | null;
 }) {
   const { confirm, dialog: confirmDialog } = useConfirm();
   const router = useRouter();
@@ -124,8 +119,6 @@ export default function PolishDetailClient({
   // Back link: the page the user came from (#348); same-origin relative paths only.
   const listHref = safeReturnTo(returnTo);
   const [polish, setPolish] = useState<Polish | null>(null);
-  /** The polish the API has answered with; until then `polish` is a saved copy, which can be from before an edit. */
-  const [answeredId, setAnsweredId] = useState<string | null>(null);
   /** This polish, changed from a toast (Undo) while it is being read, whose answer may be from before that. */
   const changedRef = useRef<Polish | null>(null);
   useEffect(
@@ -176,7 +169,6 @@ export default function PolishDetailClient({
   const [adding, setAdding] = useState(false);
   const { guardAdd, active: activeGuard, choose: chooseGuard } = useAddGuard();
   const [showAllImages, setShowAllImages] = useState(false);
-  const archivedToastShown = useRef(false);
   // Keyed by id so a stale response never shows on another polish's page.
   const [dupesState, setDupesState] = useState<{ id: string; response: PolishDupesResponse } | null>(null);
   const dupes = dupesState?.id === id ? dupesState.response : null;
@@ -202,7 +194,6 @@ export default function PolishDetailClient({
         const changed = changedRef.current as Polish | null;
         const data = changed ? { ...read, ...changed } : read;
         setPolish(data);
-        setAnsweredId(id);
         setError(null);
         setNotFound(false);
         setSavedAt(null);
@@ -257,22 +248,6 @@ export default function PolishDetailClient({
       trackCollectionOfflineShown({ surface: "detail", age: savedCopyAgeBucket(savedAt, Date.now()) });
     }
   }, [id, savedAt]);
-
-  // Once per visit: the archive toast for a polish the edit form just archived. The query flag
-  // is dropped so a reload doesn't offer it again. Not before the API has answered: the saved copy
-  // still says "owned" (#1142).
-  useEffect(() => {
-    if (archivedFlag === null || !polish || answeredId !== id || archivedToastShown.current) return;
-    archivedToastShown.current = true;
-    const from = takeArchivedFrom(id);
-    if (archivedFlag === "1" && polish.status === "archived") {
-      // The page hears of its Undo through `onPolishChanged`.
-      showArchivedToast({ polish, from });
-    }
-    const params = new URLSearchParams(window.location.search);
-    params.delete("archived");
-    router.replace(`${window.location.pathname}?${params.toString()}`);
-  }, [archivedFlag, polish, answeredId, id, router]);
 
   // A topper has no single color (#349, D-D): no hex-driven hero, color profile or related shades.
   const isTopper = showsTopperSwatch(polish?.productCategory);

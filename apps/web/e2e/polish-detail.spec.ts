@@ -192,3 +192,10 @@ for (const width of [375, 1280]) {
     await expect(fact(/^Collection/)).toContainText("danse-macabre");
   });
 }
+
+test("an address without a polish says so, with a way back (#1152)", async ({ page }) => {
+  await page.goto("/polishes/detail/");
+  await expect(page.getByText("No polish here")).toBeVisible();
+  await page.getByRole("link", { name: "Back to Polishes" }).click();
+  await expect(page).toHaveURL(/\/polishes\/?\?status=owned/);
+});
