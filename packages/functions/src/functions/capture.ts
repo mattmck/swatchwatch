@@ -2545,7 +2545,7 @@ async function finalizeCapture(
         });
         ended = recorded?.ended ?? null;
       });
-      if (!result.written) return answerWithCurrent(result.status);
+      if (!result.written) return await answerWithCurrent(result.status);
       reportScanEnded(ended);
       // Rapid Add added a bottle: drop the caller's polish list, that polish and the collection stats caches.
       await invalidatePolishCachesForUser(userId, shadeIds);
@@ -2604,7 +2604,7 @@ async function finalizeCapture(
 
         question = inserted.rows[0];
       });
-      if (!result.written) return answerWithCurrent(result.status);
+      if (!result.written) return await answerWithCurrent(result.status);
 
       const response: CaptureFinalizeResponse = {
         captureId: session.captureId,
@@ -2635,7 +2635,7 @@ async function finalizeCapture(
         [session.id, outcome.confidence, metadataPatch]
       );
     });
-    if (!result.written) return answerWithCurrent(result.status);
+    if (!result.written) return await answerWithCurrent(result.status);
 
     await releaseSessionFrames(context, session, userId);
 
@@ -3097,7 +3097,7 @@ async function answerCaptureQuestion(
       if (!skipped) {
         return { status: 400, jsonBody: { error: `skipSurface must be one of: ${BOTTLE_SURFACES.join(", ")}` } };
       }
-      return skipBottleSurface(captureId, skipped, userId);
+      return await skipBottleSurface(captureId, skipped, userId);
     }
     if (body?.answer === undefined) {
       return { status: 400, jsonBody: { error: "answer is required" } };
