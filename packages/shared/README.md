@@ -31,6 +31,7 @@ The package is automatically linked via npm workspaces — no publishing require
 | `PolishSaved` / `PolishCreateResponse` | What `POST /api/polishes` did: `as` (`"catalog" \| "private"`), `alreadyHeld`, `anotherBottle` (its count went up) and `movedFrom` (the list it was on, when the save moved it); the response is the `Polish` plus `saved` |
 | `ShadeIdentityTakenResponse` | `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private shade (`Polish.ownSubmitted`) to a brand + name another visible shade already has (`error`, `code: "shade_identity_taken"`, `existingShadeId`); nothing was changed |
 | `PolishListResponse` | Paginated list: `{ polishes, total, page, pageSize }` |
+| `PolishIdsResponse`, `POLISH_IDS_MAX` | `GET /api/polishes/ids`: `{ ids, total }` of everything the list's filters find, at most 5,000 ids (#1134) |
 | `PolishFilters` | Query params: brand/finish/finishes/color/tags/search plus scope/availability (`not-owned` = everything the caller could add)/tone, `gap` (one gap map cell, `?gap=reds:dark`), `status` (`PolishStatus[]`), `untried`, `families` (`?family=`, any-of color families), `place` (a storage place's id or `none`, #1117), `nearHex` (rank by OKLAB distance to the nearest of up to 24 hexes, replaces sort), `within` (with `nearHex`: nothing further away than this), sort, and pagination |
 | `Brand` | Canonical brand entity (`brand_id`, `name_canonical`) |
 | `Shade` | Canonical shade entity (`shade_id`, `brand_id`, `shade_name_canonical`, `finish`, `finishes`, `collection`, hex columns, `detected_hex_*` provenance, `hex_agreement`, etc.) |
@@ -91,13 +92,15 @@ Inventory status model (#261). Every `user_inventory_item` row has one status; "
 | `STORAGE_PLACE_NAME_MAX_LENGTH` (40), `STORAGE_PLACES_MAX` (100), `STORAGE_ASSIGN_MAX` (250), `STORAGE_UNDO_DELETE_MAX` (5000) | The limits |
 | `PLACED_STATUSES`, `canHavePlace(status)`, `placeOfPolish(polish)` | Only an `owned` or `destash` polish shows a place |
 | `parseStoragePlaceName`, `isSamePlaceName`, `findPlaceByName`, `suggestPlaceName` | A name as it is stored, whether two are the same place, and "Bin 4" after "Bin 3" |
-| `moveInOrder`, `completeOrder`, `parsePlaceFilter`, `NO_PLACE` | The order of the places and the `place=` filter |
+| `placeNameCount(value)` | "35 of 40 characters" under the name field once the limit is near, and how many are too many (#1134) |
+| `moveInOrder`, `moveToTop`, `sortPlacesByName(places, locale?)`, `completeOrder`, `parsePlaceFilter`, `NO_PLACE` | The order of the places ("Bin 2" before "Bin 10") and the `place=` filter |
+| `searchPlaces(places, typed)`, `PLACE_SEARCH_ABOVE` (8), `lastUsedFirst(places, id)` | Choosing one of many: a part of the name whatever its case and accents, and the one used last first (#1134) |
 | `livesInText`, `movedMessage`, `moveUndoneMessage`, `deletePlaceQuestion`, `placeDeletedMessage` | What both apps say |
 | `placedElsewhere(statuses, there, listed)`, `moreElsewhereText`, `allElsewhereMessage` | How many polishes of a place a list of only owned or only Destash polishes leaves out, and the words for it |
 
 ### `selection.ts` (select mode on a list, #1117)
 
-`Selection` with `emptySelection(max)`, `toggleSelected`, `togglePageSelected`, `pageSelectionState`, `isSelected`, `isSelectionFull`, `selectionText` and `selectionClearedText`. Pure, and it knows nothing about what is done with the ticked rows.
+`Selection` with `emptySelection(max)`, `toggleSelected`, `togglePageSelected`, `pageSelectionState`, `isSelected`, `isSelectionFull`, `selectionText` and `selectionClearedText`. For the whole list and not only its page (#1134): `selectAllOffer(selection, pageIds, total)` (what to offer once the page is ticked, and the sentence when the list is longer than `max`), `addToSelection` and `selectedAllText`. Pure, and it knows nothing about what is done with the ticked rows.
 
 ### `types/manicure.ts`
 
@@ -376,7 +379,7 @@ Pure rules that the web and the Expo app import, with their tests beside them. A
 | `manis/quick-log.ts` | `createQuickLogAttempts({ newId, storage? })`, `quickLog`, `isStillQuickLog`, `isBareQuickLog` | One mani per intention for every one-tap button |
 | `color/photo-palette.ts`, `color/color-name.ts` | `togglePaletteColor`, `activePaletteColors`, `activeColorGroups`, `matchPercent`, `formatFraction`, `MATCH_SCOPE_OPTIONS`, …; `colorInWords`, `colorTitle` | Which photo colors take part in Photo Match; a color in plain words, coral included |
 | `color/gap-map.ts` | `placePolishes`, `squareStates`, `squaresToFill`, `squareName`, `squarePlace`, `readableTextOn`, `contrastRatio` | The Gap Map's squares |
-| `pick/pick-for-me.ts` | `pickForMe` (`among`: only from these, a pile), `canBePicked`, `scorePickCandidates`, `PICK_WEIGHTS`, `visiblePickReasons`, `pushPickHistory`, … | "Pick for me": weights (documented in the file), the draw, the reasons |
+| `pick/pick-for-me.ts` | `pickForMe` (`among`: only from these; `amongIs`: a pile or a list), `pickFromText(scope)` ("From Bin 1", "From your search", "From your whole collection", #1134), `canBePicked`, `scorePickCandidates`, `PICK_WEIGHTS`, `visiblePickReasons`, `pushPickHistory`, … | "Pick for me": weights (documented in the file), the draw, the reasons |
 | `stats/collection-panels.ts` | `statsCurrencies`, `findSpend`, `findCostPerWear`, `formatMoney`, `barPercent`, `sharePercent`, `formatMonthOf`, `formatWornDate`, `polishCount`, `statsDisplayHex` | The stats panels |
 | `import/import-review.ts` | `checkImportFile`, `buildImportPreview`, `setRowDecision`, `changedDecisions`, `importRowPlans`, … | The CSV import wizard's review |
 | `capture/frame-queue.ts` | `framesReducer`, `summarizeFrames`, `MAX_CAPTURE_FRAMES`, `frameQuality`, `captureStartMetadata`, `hasScanEvidence`, `isFrameCapError`, `scanIsFull` | The photos of a scan on their way, what is sent, and what a refusal means |
