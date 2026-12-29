@@ -250,7 +250,7 @@ const BACKFILLS: BackfillDefinition[] = [
     title: "Colors the photo did not confirm",
     summary: "Measures a polish's color again from its shop photo, where the AI's color was a guess. No AI cost.",
     description:
-      "Looks at color polishes whose AI color matched nothing in the photo, and at those stored as grey. On any photo, a measured color close to the stored one replaces it. On a plain product photo it also takes the bottle's own color when none is close; hands and busy photos otherwise keep the color they have. Store colors and hand-picked colors are not touched. Keep the downloaded report of an Apply: it is the only list of the old colors.",
+      "Looks at color polishes whose AI color matched nothing in the photo, and at those stored as grey. On any photo, a measured color close to the stored one replaces it. On a plain product photo it also takes the bottle's own color when none is close; hands and busy photos otherwise keep the color they have. Store colors, hand-picked colors and thermals whose two colors were checked are not touched. Keep the downloaded report of an Apply: it is the only list of the old colors.",
     command: "npm run backfill:hex-remeasure --workspace=swatchwatch-functions -- --write",
     path: "polishes-admin/hex-remeasure",
     cursorKey: "afterShadeId",

@@ -23,6 +23,16 @@ const displayHexSql = (shade: string) =>
 /** A check counts while both colors are those that were looked at. A write of the extra one clears it. */
 const CHECK_HOLDS_SQL = `(x.checked_at IS NOT NULL AND x.checked_first_hex = ${displayHexSql("own")})`;
 
+/** True when an admin checked both colors of the shade in `shadeId` and they are still those two. */
+export const thermalCheckHoldsSql = (shadeId: string) => `EXISTS (
+      SELECT 1
+      FROM shade_extra_color x
+      JOIN shade own ON own.shade_id = x.shade_id
+      WHERE x.shade_id = ${shadeId}
+        AND x.position = 1
+        AND ${CHECK_HOLDS_SQL}
+    )`;
+
 /** The extra color of the shade in `shadeId` as `ShadeExtraColor`, NULL when it has none. Admin answers only. */
 export const shadeExtraColorSql = (shadeId: string) => `(
       SELECT jsonb_build_object(

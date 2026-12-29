@@ -1,3 +1,4 @@
+import { thermalCheckHoldsSql } from "./extra-color";
 import { isGreyHex, snapDetectionToCandidates, HEX_DETECTION_METHOD_VISION_SNAP } from "./hex-snap";
 import { HEX_DETECTION_METHOD_VISION_DIRECT } from "./ai-color-detection";
 import type { SnapCandidate } from "./hex-snap";
@@ -10,6 +11,10 @@ import type { SnapCandidate } from "./hex-snap";
  *    answer, so the snap step can simply run again;
  *  - `vision-snap` rows are only read when they are grey, the one stored result the newer rules
  *    correct (a colored bottle read as its shadow).
+ *
+ * It writes `detected_hex` only: never `vendor_hex` (a store's, a user's or a checked color), never the
+ * second color of a thermal. A thermal whose two colors an admin checked is left out: its first color can
+ * be the detected one, and a new one there would undo the check (#1070).
  */
 
 type Row = Record<string, unknown>;
@@ -86,6 +91,7 @@ export async function runHexRemeasureBatch(
        AND s.product_category = 'color'
        AND s.detected_hex IS NOT NULL
        AND s.detected_hex_method = ANY($3::text[])
+       AND NOT ${thermalCheckHoldsSql("s.shade_id")}
      ORDER BY s.shade_id
      LIMIT $2`,
     [options.afterShadeId, options.limit, [HEX_DETECTION_METHOD_VISION_DIRECT, HEX_DETECTION_METHOD_VISION_SNAP]]
@@ -125,13 +131,14 @@ export async function runHexRemeasureBatch(
       return;
     }
     if (!options.dryRun) {
-      // Only if nobody changed it since the SELECT. detected_hex_at stays: the photo was read then.
+      // Only if nobody changed or checked it since the SELECT. detected_hex_at stays: the photo was read then.
       let written: { rows: Row[] };
       try {
         written = await deps.query(
           `UPDATE shade
            SET detected_hex = $2, detected_hex_method = $3, updated_at = now()
            WHERE shade_id = $1 AND detected_hex = $4 AND detected_hex_method = $5
+             AND NOT ${thermalCheckHoldsSql("$1")}
            RETURNING shade_id`,
           [shadeId, detection.hex, HEX_DETECTION_METHOD_VISION_SNAP, hex, method]
         );
