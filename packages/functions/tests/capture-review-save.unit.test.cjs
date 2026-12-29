@@ -30,7 +30,7 @@ const client = {
     if (/SET outcome = 'dismissed'/.test(text)) return (session.outcome = "dismissed"), answer();
     if (/SET metadata = metadata - 'saveUndo'/.test(text)) return delete session.metadata.saveUndo, answer();
     const byId = (id) => rows.find((row) => row.id === id);
-    if (/^SELECT status, quantity .* shade_id = \$2 FOR UPDATE/.test(text)) return answer(rows.find((r) => r.shadeId === params[1]));
+    if (/^SELECT status, quantity.* shade_id = \$2 FOR UPDATE/.test(text)) return answer(rows.find((r) => r.shadeId === params[1]));
     if (/^SELECT updated_at::text/.test(text)) return answer({ savedAt: byId(params[0]).updatedAt });
     if (/^SELECT shade_id::text/.test(text)) return answer(byId(params[0]));
     if (/ AS bare/.test(text)) {
@@ -39,7 +39,7 @@ const client = {
     }
     if (/^SELECT 1 FROM shade/.test(text)) return answer(rows.find((r) => r.shadeId === params[1]) && {});
     if (/^DELETE FROM user_inventory_item/.test(text)) return (rows = rows.filter((r) => r.id !== params[0])), answer();
-    if (/^UPDATE user_inventory_item/.test(text)) return write(params[0], { status: params[2], quantity: params[3] }), answer();
+    if (/^UPDATE user_inventory_item/.test(text)) return write(params[1], { status: params[2], quantity: params[3], ...(params.length > 4 ? { storagePlaceId: params[4] } : {}) }), answer();
     throw new Error(`unexpected SQL: ${text}`);
   },
 };
@@ -68,6 +68,7 @@ const takeBack = async (saveId) =>
   (await takeBackReviewSave(client, { userId: USER, captureId: CAPTURE, saveId })).response.result;
 const list = () => rows.map(({ status, quantity }) => ({ status, quantity }));
 const OWNED = { status: "owned", quantity: 1 };
+const ARCHIVED = { status: "archived", quantity: 2, storagePlaceId: "31" };
 
 beforeEach(() => {
   rows = [];
@@ -76,6 +77,18 @@ beforeEach(() => {
 });
 
 describe("taking a save of the review back", () => {
+  it("puts back where the polish lived before, but a record from before places leaves it (#1117)", async () => {
+    write("50", ARCHIVED);
+    await save("a", { ...OWNED, storagePlaceId: "32" });
+    assert.equal(await takeBack("a"), "restored");
+    assert.equal(rows[0].storagePlaceId, "31");
+
+    await save("b", { ...OWNED, storagePlaceId: "32" });
+    delete session.reviewSave.last.before.storagePlaceId;
+    assert.equal(await takeBack("b"), "restored");
+    assert.equal(rows[0].storagePlaceId, "32");
+  });
+
   it("removes the row it made, or puts back what was there", async () => {
     assert.equal(await save("a", OWNED), "written");
     assert.equal(await save("a", OWNED), "repeat");

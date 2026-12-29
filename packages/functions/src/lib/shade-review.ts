@@ -4,6 +4,7 @@ import { carryExtraColor } from "./extra-color";
 import { canonicalizeFinish, type FinishCatalog } from "./finishes";
 import { INGESTED_BRAND_ID_SQL } from "./ingestion-repo";
 import { moveEveryonesLooksToShade } from "./look-shades";
+import { mergedPlaceSql } from "./storage-places";
 import { recomputeWearStats } from "./manicure";
 import { VENDOR_HEX_SOURCE_VENDOR } from "./vendor-hex";
 
@@ -111,6 +112,9 @@ export function inventoryCombineExpression(
         INVENTORY_STATUS_MERGE_PRIORITY.map((status) => `WHEN '${status}' IN (${t}, ${s}) THEN '${status}' `).join("") +
         `ELSE COALESCE(${t}, ${s}) END`
       );
+    case "storage_place_id":
+      // Both rows are the same user's, so the place is theirs either way (#1117).
+      return mergedPlaceSql("t", "s");
     case "notes":
       return (
         `CASE WHEN NULLIF(btrim(${t}), '') IS NULL THEN ${s} ` +

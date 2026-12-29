@@ -26,6 +26,7 @@ let unavailable = null;
 let original = null;
 const shades = [];
 const sessions = [];
+const places = [];
 const gtins = new Map();
 
 async function api(path, { method = "GET", token = USER, body } = {}) {
@@ -66,6 +67,7 @@ after(async () => {
   if (!db) return;
   await db.query(`DELETE FROM user_inventory_item WHERE shade_id = ANY($1::bigint[])`, [shades]).catch(() => {});
   await db.query(`DELETE FROM capture_session WHERE capture_uuid = ANY($1::uuid[])`, [sessions]).catch(() => {});
+  await db.query(`DELETE FROM storage_place WHERE storage_place_id = ANY($1::bigint[])`, [places]).catch(() => {});
   await deleteTestShades(db, shades).catch(() => {});
   await db.end();
 });
@@ -152,6 +154,44 @@ hostTest("one scan adds one bottle however often it is asked, and the undo takes
   // A lost request that arrives after the undo does not bring the bottle back.
   assert.equal((await autoAdd(captureId, shadeId)).json.result, "undone");
   assert.equal(await row(shadeId), null);
+});
+
+hostTest("the bottle goes in the place of the run (#1117), and the undo is as exact as without one", async () => {
+  const place = async (name) => {
+    const made = await api("/storage-places", { method: "POST", body: { name: `${name} ${RUN_ID}`.slice(0, 40) } });
+    assert.equal(made.status, 201, JSON.stringify(made));
+    places.push(made.json.place.id);
+    return made.json.place.id;
+  };
+  const [bin, box] = [await place("Bin"), await place("Box")];
+  const add = (captureId, shadeId, storagePlaceId) =>
+    api(`/capture/${captureId}/auto-add`, { method: "POST", body: { shadeId, storagePlaceId } });
+  const livesIn = async (shadeId) => (await api(`/polishes/${shadeId}`)).json.storagePlace?.id ?? null;
+
+  const shadeId = await newShade("Placed");
+  const captureId = await newScan(shadeId);
+  // Somebody else's place, or one that is gone: nothing is added, and the scan can still be.
+  const refused = await add(captureId, shadeId, "999999999");
+  assert.deepEqual([refused.status, refused.json.code, await row(shadeId)], [404, "place_not_found", null]);
+  assert.equal((await add(captureId, shadeId, bin)).json.result, "added");
+  assert.equal(await livesIn(shadeId), bin);
+  assert.equal((await undo(captureId)).json.result, "removed");
+  assert.equal(await row(shadeId), null);
+
+  // Scanned again later in another bin: it stays where it is.
+  const owned = await newShade("Stays");
+  await add(await newScan(owned), owned, bin);
+  assert.equal((await add(await newScan(owned), owned, box)).json.result, "exists");
+  assert.equal(await livesIn(owned), bin);
+
+  // Moved by hand: the user's own change now, so the undo keeps it.
+  const moved = await newShade("Moved");
+  const movedScan = await newScan(moved);
+  await add(movedScan, moved, bin);
+  const assigned = await api("/storage-places/assign", { method: "PUT", body: { shadeIds: [moved], storagePlaceId: box } });
+  assert.equal(assigned.json.moved, 1);
+  assert.equal((await undo(movedScan)).json.result, "kept");
+  assert.equal(await livesIn(moved), box);
 });
 
 hostTest("an undo that overtakes its add refuses it, and counts as no wrong add", async () => {

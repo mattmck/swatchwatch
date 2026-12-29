@@ -56,6 +56,8 @@ export interface InventoryFieldsUpdate {
   rating: number | null | undefined;
   /** Purchase date as sent (`YYYY-MM-DD`); `null` clears it. */
   purchaseDate: string | null | undefined;
+  /** Where it lives (#1117): the id of one of the caller's places, not checked yet; `null`: nowhere. */
+  storagePlaceId: number | null | undefined;
   /** Why the row is archived (only with `status: "archived"`); see `planArchiveEvent`. */
   archiveReason: ArchiveReason | undefined;
   /** The request undoes the current archive (toast Undo). */
@@ -138,6 +140,15 @@ function parsePurchaseDate(value: unknown): string | null | undefined {
   return value;
 }
 
+function parseStoragePlaceId(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return value;
+  // At most 15 digits: always a safe integer.
+  if (!/^[1-9]\d{0,14}$/.test(typeof value === "number" ? String(value) : typeof value === "string" ? value : "")) {
+    throw new InventoryValidationError("storagePlaceId must be the id of a place, or null for none");
+  }
+  return Number(value);
+}
+
 function parseArchiveReason(value: unknown, status: PolishStatus | undefined): ArchiveReason | undefined {
   if (value === undefined) return undefined;
   if (!isArchiveReason(value)) {
@@ -173,6 +184,7 @@ export function parseInventoryFields(body: unknown): InventoryFieldsUpdate {
     purchaseCurrency: parsePurchaseCurrency(source.purchaseCurrency),
     rating: parseRating(source.rating),
     purchaseDate: parsePurchaseDate(source.purchaseDate),
+    storagePlaceId: parseStoragePlaceId(source.storagePlaceId),
     archiveReason,
     undoArchive: parseUndoArchive(source.undoArchive, status, archiveReason),
   };

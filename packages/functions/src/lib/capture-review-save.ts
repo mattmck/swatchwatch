@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import type { CaptureTakeBackResponse, PolishStatus } from "swatchwatch-shared";
 import { CaptureSessionNotFoundError, lockCaptureSession } from "./capture-session";
+import { OWN_PLACE_SQL } from "./storage-places";
 
 /**
  * A save of the review pass (#533) that can be taken back exactly: when its answer is lost, the user
@@ -21,7 +22,32 @@ interface ReviewSave {
    * The row before it; null: this save put the polish on the list. `unknown`: there was no row to
    * read, and another request added one before this save wrote, so there is nothing safe to restore.
    */
-  before: { status: PolishStatus; quantity: number } | null | "unknown";
+  before: RowBefore | null | "unknown";
+}
+
+/** What a save changes on a row, as it was. `storagePlaceId` is missing in a record from before #1117. */
+export interface RowBefore {
+  status: PolishStatus;
+  quantity: number;
+  storagePlaceId?: string | null;
+}
+
+/**
+ * Puts the caller's row back as it was before a save. A place deleted since stays gone; when the record does not
+ * know the place, the row keeps the one it has.
+ */
+export async function restoreRow(
+  client: Pick<PoolClient, "query">,
+  userId: number,
+  key: { column: "inventory_item_id" | "shade_id"; id: string },
+  before: RowBefore
+): Promise<void> {
+  const place = before.storagePlaceId === undefined ? "" : `storage_place_id = ${OWN_PLACE_SQL("$1", "$5")}, `;
+  await client.query(
+    `UPDATE user_inventory_item SET status = $3, quantity = $4, ${place}updated_at = now()
+     WHERE user_id = $1 AND ${key.column} = $2::bigint`,
+    [userId, key.id, before.status, before.quantity, ...(place ? [before.storagePlaceId] : [])]
+  );
 }
 
 /**
@@ -70,14 +96,15 @@ async function storeReviewSaves(
 export async function prepareReviewSave(
   client: PoolClient,
   input: { userId: number; captureId: string; saveId: string; shadeId: number }
-): Promise<{ repeat: true } | { repeat: false; before: { status: PolishStatus; quantity: number } | null }> {
+): Promise<{ repeat: true } | { repeat: false; before: RowBefore | null }> {
   const { last, closed } = await readReviewSaves(client, input.captureId, input.userId);
   if (closed.includes(input.saveId)) throw new ReviewSaveRefusedError();
   if (last?.id === input.saveId) return { repeat: true };
   // Locks the row when there is one. When there is none, another request can still add it before this
   // save writes: `recordReviewSave` learns that from `inserted`.
-  const { rows } = await client.query<{ status: PolishStatus; quantity: number }>(
-    `SELECT status, quantity FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`,
+  const { rows } = await client.query<RowBefore>(
+    `SELECT status, quantity, storage_place_id::text AS "storagePlaceId"
+     FROM user_inventory_item WHERE user_id = $1 AND shade_id = $2 FOR UPDATE`,
     [input.userId, input.shadeId]
   );
   return { repeat: false, before: rows[0] ?? null };
@@ -92,7 +119,7 @@ export async function recordReviewSave(
     saveId: string;
     shadeId: number;
     inventoryItemId: string;
-    before: { status: PolishStatus; quantity: number } | null;
+    before: RowBefore | null;
     inserted: boolean;
   }
 ): Promise<void> {
@@ -112,7 +139,10 @@ export async function recordReviewSave(
   await storeReviewSaves(client, captureId, userId, save, last ? [...closed, last.id] : closed);
 }
 
-/** Row `ui` carries nothing of the user's own that deleting it would lose. Every undo that deletes a row asks this. */
+/**
+ * Row `ui` carries nothing of the user's own that deleting it would lose. Every undo that deletes a row asks this.
+ * Its place is no reason (#1117): the save put it there, and one moved by hand since has another `updated_at`.
+ */
 export const ROW_BARE_SQL = `ui.rating IS NULL AND ui.notes IS NULL AND ui.purchase_price IS NULL AND ui.purchase_date IS NULL
         AND ui.size_display IS NULL AND COALESCE(cardinality(ui.tags), 0) = 0
         AND NOT EXISTS (SELECT 1 FROM inventory_nail_photo p WHERE p.inventory_item_id = ui.inventory_item_id)`;
@@ -202,13 +232,14 @@ export async function takeBackReviewSave(
     last.savedAt,
   ]);
   if (before === "unknown" || !(before ? rows[0].unchanged : rows[0].bare)) return answer("kept");
-  await client.query(
-    before
-      ? `UPDATE user_inventory_item SET status = $3, quantity = $4, updated_at = now()
-         WHERE inventory_item_id = $1::bigint AND user_id = $2`
-      : `DELETE FROM user_inventory_item WHERE inventory_item_id = $1::bigint AND user_id = $2`,
-    [last.inventoryItemId, userId, ...(before ? [before.status, before.quantity] : [])]
-  );
+  if (before) {
+    await restoreRow(client, userId, { column: "inventory_item_id", id: last.inventoryItemId }, before);
+  } else {
+    await client.query(`DELETE FROM user_inventory_item WHERE inventory_item_id = $1::bigint AND user_id = $2`, [
+      last.inventoryItemId,
+      userId,
+    ]);
+  }
   await close();
   await client.query(
     `UPDATE capture_session SET metadata = metadata - 'saveUndo' WHERE capture_uuid = $1::uuid AND user_id = $2`,

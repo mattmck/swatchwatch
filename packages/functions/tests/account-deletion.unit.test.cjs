@@ -686,6 +686,7 @@ describe("lib/account-deletion", () => {
       "look_share",
       "manicure",
       "polish_import_session",
+      "storage_place",
       "user_external_identities",
       "user_inventory_item",
       "user_look",

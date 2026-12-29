@@ -921,6 +921,7 @@ function assertNoOwnerDataInBody(body) {
 
 require("../dist/functions/polishes");
 require("../dist/functions/dupes");
+require("../dist/functions/storage-places");
 require("../dist/functions/capture");
 require("../dist/functions/ingestion");
 require("../dist/functions/admin-users");
@@ -953,6 +954,22 @@ afterEach(() => {
   delete process.env.AZURE_AD_B2C_TENANT;
   delete process.env.AZURE_AD_B2C_CLIENT_ID;
 });
+
+/** Another user's place id and polish are as good as any other here: each request must only ask about the caller's. */
+const STORAGE_PLACE_REQUESTS = [
+  { route: "storage-places", method: "GET", url: "http://localhost:7071/api/storage-places", params: {} },
+  { route: "storage-places", method: "POST", url: "http://localhost:7071/api/storage-places", params: {}, body: { name: "Bin 3" } },
+  { route: "storage-places-item", method: "PATCH", url: "http://localhost:7071/api/storage-places/31", params: { id: "31" }, body: { name: "Bin 3" } },
+  { route: "storage-places-item", method: "DELETE", url: "http://localhost:7071/api/storage-places/31", params: { id: "31" } },
+  { route: "storage-places-order", method: "PUT", url: "http://localhost:7071/api/storage-places/order", params: {}, body: { ids: ["31"] } },
+  {
+    route: "storage-places-assign",
+    method: "PUT",
+    url: "http://localhost:7071/api/storage-places/assign",
+    params: {},
+    body: { shadeIds: [String(OWNED_SHADE_ID)], storagePlaceId: "31" },
+  },
+];
 
 // Routes that operate on a single user's data and must require authentication.
 const USER_SCOPED_REQUESTS = [
@@ -1033,6 +1050,8 @@ const USER_SCOPED_REQUESTS = [
     url: "http://localhost:7071/api/polishes/export?format=json",
     params: { id: "export" },
   },
+  // Storage places (#1117); two real users are in storage-places.e2e.test.cjs.
+  ...STORAGE_PLACE_REQUESTS,
   { route: "capture-start", method: "POST", url: "http://localhost:7071/api/capture/start", body: {} },
   { route: "voice-process", method: "POST", url: "http://localhost:7071/api/voice", body: {} },
   {
@@ -1260,6 +1279,30 @@ describe("access control — admin routes reject non-admin users", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 // Polishes / inventory
 // ═══════════════════════════════════════════════════════════════════════════
+
+describe("access control — storage places are scoped to the caller (#1117)", () => {
+  for (const r of STORAGE_PLACE_REQUESTS) {
+    it(`${r.method} ${r.route} binds the caller in every statement, and writes nothing for a place that is not theirs`, async () => {
+      const res = await invoke(r.route, { ...r, userId: ATTACKER });
+      const calls = handlerCalls().filter((call) => /storage_place|user_inventory_item/i.test(call.sql));
+      assert.ok(calls.length > 0);
+      for (const call of calls) {
+        if (/^\s*INSERT INTO storage_place/i.test(call.sql)) {
+          assert.equal(Number(insertedValue(call.sql, call.params, "user_id")), ATTACKER);
+          continue;
+        }
+        const placeholders = userIdPlaceholders(call.sql);
+        assert.ok(placeholders.length > 0, `missing user_id predicate: ${describeCall(call)}`);
+        for (const n of placeholders) assert.equal(Number(call.params[n - 1]), ATTACKER, describeCall(call));
+      }
+      if (["PATCH", "DELETE", "PUT"].includes(r.method)) {
+        assert.equal(res.status, 404, JSON.stringify(res.jsonBody));
+        assert.equal(res.jsonBody.code, "place_not_found");
+      }
+      assertOwnerInventoryUnchanged();
+    });
+  }
+});
 
 describe("access control — polishes inventory is scoped to the caller", () => {
   const detailUrl = `http://localhost:7071/api/polishes/${OWNED_SHADE_ID}`;

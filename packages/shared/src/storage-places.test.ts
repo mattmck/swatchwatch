@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  STORAGE_PLACE_NAME_MAX_LENGTH,
+  canHavePlace,
+  completeOrder,
+  deletePlaceQuestion,
+  findPlaceByName,
+  livesInText,
+  moveInOrder,
+  moveUndoneMessage,
+  movedMessage,
+  parsePlaceFilter,
+  parseStoragePlaceName,
+  placeDeletedMessage,
+  placeOfPolish,
+  suggestPlaceName,
+} from "./storage-places";
+import { POLISH_CSV_COLUMNS } from "./types/collection-export";
+import { POLISH_STATUSES } from "./types/inventory";
+import { matchImportHeader } from "./import/polish-import";
+
+const places = [
+  { id: "1", name: "Bin 1" },
+  { id: "2", name: "Bin 2" },
+  { id: "3", name: "Bin 3" },
+];
+
+describe("parseStoragePlaceName", () => {
+  it("trims, keeps single spaces and drops control and invisible characters", () => {
+    assert.deepEqual(parseStoragePlaceName("  Bin \n\t 3\u200B "), { ok: true, name: "Bin 3" });
+    assert.deepEqual(parseStoragePlaceName("Mum’s bathroom"), { ok: true, name: "Mum’s bathroom" });
+  });
+
+  it("refuses no name, and one of only spaces", () => {
+    for (const value of ["", "   ", "\u200B", undefined, null, 3, {}]) assert.equal(parseStoragePlaceName(value).ok, false);
+  });
+
+  it("counts characters as Postgres does, not UTF-16 units", () => {
+    assert.equal(parseStoragePlaceName("💅".repeat(STORAGE_PLACE_NAME_MAX_LENGTH)).ok, true);
+    assert.equal(parseStoragePlaceName("a".repeat(STORAGE_PLACE_NAME_MAX_LENGTH + 1)).ok, false);
+  });
+});
+
+describe("the place of a polish", () => {
+  it("is shown for owned and destash only, whatever the row still carries", () => {
+    const storagePlace = places[0];
+    const shown = POLISH_STATUSES.filter((status) => placeOfPolish({ status, storagePlace }) !== null);
+    assert.deepEqual(shown, ["owned", "destash"]);
+    assert.equal(placeOfPolish({ status: null, storagePlace }), null);
+    assert.equal(placeOfPolish({ status: "owned" }), null);
+    assert.equal(canHavePlace(undefined), false);
+  });
+});
+
+describe("names", () => {
+  it("finds a place however its name is written", () => {
+    assert.equal(findPlaceByName(places, " bin 3")?.id, "3");
+    assert.equal(findPlaceByName(places, "Bin 4"), undefined);
+  });
+
+  it("suggests the next free number after the last place, and nothing without a number", () => {
+    assert.equal(suggestPlaceName(places), "Bin 4");
+    assert.equal(suggestPlaceName([{ id: "9", name: "Bin 4" }, ...places]), "Bin 5");
+    assert.equal(suggestPlaceName([{ id: "1", name: "In my bag" }]), "");
+    assert.equal(suggestPlaceName([]), "");
+  });
+});
+
+describe("order", () => {
+  it("moves one step and stops at the ends", () => {
+    assert.deepEqual(moveInOrder(["1", "2", "3"], "2", "up"), ["2", "1", "3"]);
+    assert.deepEqual(moveInOrder(["1", "2", "3"], "2", "down"), ["1", "3", "2"]);
+    assert.deepEqual(moveInOrder(["1", "2", "3"], "1", "up"), ["1", "2", "3"]);
+    assert.deepEqual(moveInOrder(["1", "2", "3"], "3", "down"), ["1", "2", "3"]);
+    assert.deepEqual(moveInOrder(["1", "2", "3"], "9", "down"), ["1", "2", "3"]);
+  });
+
+  it("keeps a place that the new order does not name, after the others", () => {
+    assert.deepEqual(completeOrder(["1", "2", "3"], ["3", "1"]), ["3", "1", "2"]);
+    assert.deepEqual(completeOrder(["1", "2"], ["2", "2", "8", "1"]), ["2", "1"]);
+  });
+});
+
+describe("parsePlaceFilter", () => {
+  it("takes an id or none, and nothing else", () => {
+    assert.equal(parsePlaceFilter("12"), "12");
+    assert.equal(parsePlaceFilter(" NONE "), "none");
+    for (const value of [null, undefined, "", "0", "-1", "1.5", "bin 3", "1".repeat(16)]) assert.equal(parsePlaceFilter(value), null);
+  });
+});
+
+describe("words", () => {
+  const to = places[2];
+
+  it("says where a polish lives", () => {
+    assert.equal(livesInText(to), "Lives in: Bin 3");
+    assert.equal(livesInText(null), "Lives in: no place yet");
+  });
+
+  it("says how many moved, and why the others did not", () => {
+    assert.deepEqual(movedMessage({ moved: 8, already: 0, skipped: 0 }, to), { title: "8 polishes moved to Bin 3" });
+    assert.deepEqual(movedMessage({ moved: 1, already: 1, skipped: 2 }, to), {
+      title: "1 polish moved to Bin 3",
+      description: "1 polish was there already. 2 polishes are not in your collection, so they have no place.",
+    });
+    assert.deepEqual(movedMessage({ moved: 2, already: 0, skipped: 0 }, null), { title: "2 polishes have no place now" });
+    assert.deepEqual(movedMessage({ moved: 0, already: 3, skipped: 0 }, to), { title: "Already in Bin 3" });
+    assert.deepEqual(movedMessage({ moved: 0, already: 0, skipped: 1 }, to), {
+      title: "Nothing was moved",
+      description: "1 polish is not in your collection, so it has no place.",
+    });
+  });
+
+  it("does not call an undo complete when polishes were moved again since", () => {
+    assert.deepEqual(moveUndoneMessage({ moved: 8, skipped: 0 }), { title: "8 polishes put back" });
+    assert.equal(moveUndoneMessage({ moved: 6, skipped: 2 }).description, "2 polishes changed since, so they were left alone.");
+    assert.equal(moveUndoneMessage({ moved: 0, skipped: 2 }).title, "Nothing was put back");
+  });
+
+  it("says how many polishes lose their place", () => {
+    assert.deepEqual(deletePlaceQuestion({ name: "Bin 3", count: 12 }), {
+      title: "Delete Bin 3?",
+      description: "12 polishes will have no place. They stay in your collection.",
+    });
+    assert.equal(deletePlaceQuestion({ name: "Bin 3", count: 0 }).description, "No polish lives here.");
+    assert.deepEqual(placeDeletedMessage({ name: "Bin 3", count: 1 }), {
+      title: "Bin 3 deleted",
+      description: "1 polish has no place now.",
+    });
+  });
+});
+
+describe("the export's Place column", () => {
+  it("is the last one, and the importer leaves it alone", () => {
+    assert.equal(POLISH_CSV_COLUMNS.at(-1)?.key, "place");
+    assert.equal(matchImportHeader("Place"), null);
+  });
+});

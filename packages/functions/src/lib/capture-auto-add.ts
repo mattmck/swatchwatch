@@ -20,6 +20,7 @@ import {
 } from "./capture-session";
 import { query } from "./db";
 import { recomputeWearStats } from "./manicure";
+import { assertOwnPlace, OWN_PLACE_SQL } from "./storage-places";
 
 /**
  * Inventory mode's add without a tap, and taking it back (#533).
@@ -85,9 +86,12 @@ WHERE shade_id = $1
   AND product_category <> 'accessory'
   AND (status = 'active' OR (status = 'user_submitted' AND created_by_user_id = $2))`;
 
-/** $1 user_id, $2 shade_id. No row back: the caller already has one. */
-export const INSERT_AUTO_ADDED_SQL = `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status)
-VALUES ($1, $2, 1, 'owned')
+/**
+ * $1 user_id, $2 shade_id, $3 storage_place_id or null. No row back: the caller already has one. The place goes
+ * in with the insert: a second write would be one the undo takes for the user's own.
+ */
+export const INSERT_AUTO_ADDED_SQL = `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status, storage_place_id)
+VALUES ($1, $2, 1, 'owned', ${OWN_PLACE_SQL("$1", "$3")})
 ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO NOTHING
 RETURNING inventory_item_id::text AS "inventoryItemId"`;
 
@@ -123,7 +127,7 @@ async function lockAutoAdd(client: PoolClient, input: { userId: number; captureI
 /** Run in a transaction. `available`: the caller has the feature. */
 export async function autoAddScan(
   client: PoolClient,
-  input: { userId: number; captureId: string; shadeId: number; available: boolean }
+  input: { userId: number; captureId: string; shadeId: number; available: boolean; storagePlaceId?: number | null }
 ): Promise<{ response: CaptureAutoAddResponse; ended: EndedCaptureSession | null }> {
   const { userId, captureId, shadeId } = input;
   const { session, autoAdd } = await lockAutoAdd(client, input);
@@ -139,7 +143,12 @@ export async function autoAddScan(
 
   // One scan saves one bottle (#648): a tapped save of this scan got there first.
   if (!isScanSaved(session)) {
-    const inserted = await client.query<{ inventoryItemId: string }>(INSERT_AUTO_ADDED_SQL, [userId, shadeId]);
+    await assertOwnPlace(client, userId, input.storagePlaceId);
+    const inserted = await client.query<{ inventoryItemId: string }>(INSERT_AUTO_ADDED_SQL, [
+      userId,
+      shadeId,
+      input.storagePlaceId ?? null,
+    ]);
     const row = inserted.rows[0];
     if (row) {
       await recomputeWearStats(client, userId, [shadeId], { fillTriedAt: false });

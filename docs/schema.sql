@@ -682,8 +682,8 @@ CREATE TABLE app_settings (
 
 -- User-facing features switched in the admin page (#969, migration 20261226232106956); names are
 -- USER_FEATURE_NAMES in packages/shared. A name with no row is off. The migrations seed every
--- feature on (trendingLooks: 20261227063434526) but inventoryMode (20261227104919633) and multiColor
--- (20261228230000000), which start off. user_ids counts only for the 'users' audience, and has no foreign key.
+-- feature on (trendingLooks: 20261227063434526) but inventoryMode (20261227104919633), multiColor
+-- (20261228230000000) and storagePlaces (20261229012100000), which start off. user_ids counts only for the 'users' audience, and has no foreign key.
 CREATE TABLE feature_flag (
   name TEXT PRIMARY KEY,
   enabled BOOLEAN NOT NULL DEFAULT false,
@@ -719,6 +719,22 @@ CREATE TABLE harmony_type (
   updated_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL
 );
 
+-- A user's own places for their polishes: bins, boxes, drawers (migration 20261229012000000_storage-places,
+-- #1117), in their own order (position, ties by name). The name is their own words: it is sent to nobody
+-- else and never logged.
+CREATE TABLE storage_place (
+  storage_place_id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
+  name TEXT NOT NULL
+    CONSTRAINT chk_storage_place_name CHECK (char_length(btrim(name)) BETWEEN 1 AND 40),
+  position INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX uq_storage_place_name
+  ON storage_place (user_id, lower(btrim(name)));
+
 CREATE TABLE user_inventory_item (
   inventory_item_id BIGSERIAL PRIMARY KEY,
   user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
@@ -749,6 +765,10 @@ CREATE TABLE user_inventory_item (
   catalog_offer_declined_at TIMESTAMPTZ,
   -- The catalog shade that was declined (migration 20261227093626000_catalog-offer-declined-shade); another match is offered again.
   catalog_offer_declined_shade_id BIGINT REFERENCES shade(shade_id) ON DELETE SET NULL,
+  -- Where it lives (#1117). Read only for status 'owned' and 'destash'; an archived row keeps it for its Undo.
+  -- The key does not check whose place it is: every write looks it up with the caller's user_id.
+  storage_place_id BIGINT
+    CONSTRAINT fk_user_inventory_storage_place REFERENCES storage_place(storage_place_id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT uq_user_inventory_shade UNIQUE (user_id, shade_id)
@@ -760,6 +780,10 @@ CREATE UNIQUE INDEX idx_user_inventory_unique_shade
 
 CREATE INDEX idx_user_inventory_status
   ON user_inventory_item(user_id, status);
+
+CREATE INDEX idx_user_inventory_place
+  ON user_inventory_item (user_id, storage_place_id)
+  WHERE storage_place_id IS NOT NULL;
 
 -- Mani log (migration 20261017063740704_manicure-log, issue #269). user_inventory_item
 -- wear_count / last_worn_at are derived from these rows by the API (recomputed for the affected

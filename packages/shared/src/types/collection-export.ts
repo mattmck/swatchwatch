@@ -68,6 +68,8 @@ export interface CollectionExportItem
   extraColors: ExtraColor[];
   /** Best hex for display (vendor > detected > name, see `resolveDisplayHex`). */
   displayHex: string | null;
+  /** The name of the place it lives in (#1117), only for a polish the user has. */
+  place: string | null;
 }
 
 /** JSON export envelope (`format=json`). */
@@ -143,6 +145,8 @@ export const POLISH_CSV_COLUMNS = [
   { key: "productCategory", header: "Product category", importField: null },
   // The second color of a thermal, e.g. "#F4C2C2 (warm)" (#1070).
   { key: "extraColors", header: "Other colors", importField: null },
+  // Where it lives (#1117).
+  { key: "place", header: "Place", importField: null },
 ] as const satisfies readonly PolishCsvColumn[];
 
 export type PolishCsvColumnKey = (typeof POLISH_CSV_COLUMNS)[number]["key"];

@@ -60,6 +60,7 @@ function dbRow(overrides = {}) {
     vendorHex: null,
     detectedHex: "#111111",
     nameHex: "#000000",
+    place: "Bin 3",
     createdAt: "2026-01-02T03:04:05.000Z",
     updatedAt: "2026-02-03T04:05:06.000Z",
     ...overrides,
@@ -184,6 +185,7 @@ describe("CSV columns (round-trip contract with the import, #263)", () => {
       "Updated at",
       "Product category",
       "Other colors",
+      "Place",
     ]);
   });
 
@@ -260,12 +262,13 @@ describe("CSV columns (round-trip contract with the import, #263)", () => {
       "Updated at": "2026-02-03T04:05:06.000Z",
       "Product category": "color",
       "Other colors": "",
+      Place: "Bin 3",
     });
   });
 
-  it("names the second color of a thermal, last, with its state (#1070)", () => {
+  it("names the second color of a thermal, with its state (#1070)", () => {
     const item = toCollectionExportItem(dbRow({ extraColors: [{ hex: "#F4C2C2", role: "warm" }] }));
-    assert.equal(collectionCsvCells(item).at(-1), "#F4C2C2 (warm)");
+    assert.equal(collectionCsvCells(item)[POLISH_CSV_HEADERS.indexOf("Other colors")], "#F4C2C2 (warm)");
     assert.deepEqual(item.extraColors, [{ hex: "#F4C2C2", role: "warm" }]);
   });
 

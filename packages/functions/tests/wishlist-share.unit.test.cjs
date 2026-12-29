@@ -662,7 +662,7 @@ describe("public wishlist payload", () => {
     await viewPublic(token);
     const itemsSql = sqlCalls.find((c) => /user_inventory_item/i.test(c.sql));
     assert.ok(itemsSql);
-    assert.doesNotMatch(itemsSql.sql, /\b(notes|purchase_price|purchase_currency|quantity|rating|email|external_id|handle|tags)\b/i);
+    assert.doesNotMatch(itemsSql.sql, /\b(notes|purchase_price|purchase_currency|quantity|rating|email|external_id|handle|tags|storage_place\w*)\b/i);
     const shareSql = sqlCalls.find((c) => /wishlist_share/i.test(c.sql));
     assert.doesNotMatch(shareSql.sql, /\b(email|external_id|handle|token_salt)\b/i);
   });

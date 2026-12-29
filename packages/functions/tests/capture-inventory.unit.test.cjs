@@ -155,7 +155,14 @@ function bumpRow(row, text) {
   return skuFill;
 }
 
-function inventoryQuery(text, params) {
+function inventoryQuery(sql, params) {
+  // Where the bottle goes (#1117) is a lookup of the caller's own place; storage-places.e2e.test.cjs runs it.
+  const text = sql.replace(/\(SELECT own\.storage_place_id FROM storage_place own WHERE [^)]*\)/g, (lookup) => {
+    const [, placeParam, userParam] = lookup.match(/storage_place_id = \$(\d+)::bigint AND own\.user_id = \$(\d+)\)$/) ?? [];
+    assert.equal(Number(params[Number(userParam) - 1]), CALLER, "a place is looked up for the caller");
+    assert.ok(Number(placeParam) <= params.length, "the place is a bound parameter");
+    return "NULL";
+  });
   if (/^\s*SELECT/i.test(text)) {
     let rows = state.inventory.filter((row) => !row.uncommitted && evaluateWhere(whereClause(text), params, row));
     rows.sort((a, b) => a.createdAt - b.createdAt);
