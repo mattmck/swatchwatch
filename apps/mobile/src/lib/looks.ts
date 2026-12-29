@@ -1,16 +1,11 @@
 /**
- * Mobile glue for Looks (web: `lib/looks-saved.ts`). The
- * recommender and the catalog requests (`lookFillQueries`) are in `swatchwatch-shared`; this file
- * builds the saved-look snapshots and what the screen hands to the mani sheet.
+ * Mobile glue for Looks. The recommender, the catalog requests (`lookFillQueries`), saved looks and swaps are
+ * in `swatchwatch-shared`; this file has what the screen hands to the mani sheet, and what it knows meanwhile.
  */
 import {
-  MAX_SAVED_LOOKS,
-  SKIN_DEPTHS,
-  SKIN_UNDERTONES,
-  applyStepSwap,
   maniRoleForStep,
-  savedLookKey,
-  skinToneFrom,
+  oncePerRole,
+  withChosenSwaps,
   type Look,
   type LookStep,
   type Polish,
@@ -18,13 +13,12 @@ import {
   type ShoppingItem,
   type SavedLook,
   type SavedLookStep,
-  type SkinDepth,
-  type SkinTone,
-  type SkinUndertone,
-  type Vibe,
 } from "swatchwatch-shared";
 import { formatBuyPriceLine } from "./buy-price";
-import { addEntry, entryFromPolish, type ManiEntry } from "./mani";
+import { entryFromPolish, type ManiEntry } from "./mani";
+
+/** Shared with the web (`packages/shared/src/looks/saved-look.ts`). */
+export { parseSkinTone as parseCachedSkinTone, toSavedLook } from "swatchwatch-shared";
 
 /**
  * `api-cache` key for the remembered skin tone (scope = user id; same rule as the web's
@@ -33,44 +27,10 @@ import { addEntry, entryFromPolish, type ManiEntry } from "./mani";
  */
 export const SKIN_TONE_CACHE_KEY = "looks-skin-tone";
 
-/** Validate a cached value; anything unusable is "no skin tone". */
-export function parseCachedSkinTone(value: unknown): SkinTone | null {
-  if (typeof value !== "object" || value === null) return null;
-  const { undertone, depth } = value as Record<string, unknown>;
-  return skinToneFrom(
-    (SKIN_UNDERTONES as readonly unknown[]).includes(undertone) ? (undertone as SkinUndertone) : null,
-    (SKIN_DEPTHS as readonly unknown[]).includes(depth) ? (depth as SkinDepth) : null,
-  );
-}
-
-/** The snapshot `POST /api/looks` stores (web: `toSavedLook`); `id` is the look key. */
-export function toSavedLook(look: Look, vibe: Vibe, now: Date): SavedLook {
-  const steps: SavedLookStep[] = look.steps.map((step) => ({
-    role: step.role,
-    label: step.label,
-    hex: step.hex,
-    source: step.source,
-    ...(step.polish ? { shadeId: step.polish.id, brand: step.polish.brand, name: step.polish.name } : {}),
-  }));
-  return {
-    id: savedLookKey(look.templateId, steps),
-    templateId: look.templateId,
-    name: look.name,
-    savedAt: now.toISOString(),
-    vibe,
-    steps,
-  };
-}
-
 /** What to ask before deleting a saved look, whose share link goes with it. `sharedKeys` null = could not be loaded. */
 export function deleteLookQuestion(look: Pick<SavedLook, "id" | "name">, sharedKeys: ReadonlySet<string> | null): string {
   const link = sharedKeys === null ? " If it has a share link, that link will stop working." : sharedKeys.has(look.id) ? " Its share link will stop working." : "";
   return `${look.name} is removed here and on the web.${link}`;
-}
-
-/** Newest first, deduped by id, capped at `MAX_SAVED_LOOKS`. */
-export function addSavedLook(list: readonly SavedLook[], look: SavedLook): SavedLook[] {
-  return [look, ...list.filter((l) => l.id !== look.id)].slice(0, MAX_SAVED_LOOKS);
 }
 
 /** What polishes were moved to since their rows were fetched, by shade id; null = off every list. */
@@ -93,19 +53,16 @@ export function stepsOwnedNow<S extends LookStep | SavedLookStep>(steps: readonl
   });
 }
 
-/** Each polish once per role: two accents can end up the same, and the API takes a pair only once. */
-const uniqueEntries = (entries: readonly ManiEntry[]) => entries.reduce<ManiEntry[]>((list, entry) => addEntry(list, entry), []);
-
 /** Owned steps of a look as mani-sheet entries ("Wear this"); steps still to add are skipped. */
 export function maniEntriesFromLook(look: Pick<Look, "steps">): ManiEntry[] {
-  return uniqueEntries(
+  return oncePerRole(
     look.steps.flatMap((step) => (step.source === "owned" && step.polish ? [entryFromPolish(step.polish, maniRoleForStep(step.role))] : [])),
   );
 }
 
 /** Owned steps of a saved look (shade ids, no polish rows) as mani-sheet entries. */
 export function maniEntriesFromSavedLook(look: Pick<SavedLook, "steps">): ManiEntry[] {
-  return uniqueEntries(
+  return oncePerRole(
     look.steps.flatMap((step) =>
       step.source === "owned" && step.shadeId
         ? [{ shadeId: step.shadeId, role: maniRoleForStep(step.role), brand: step.brand ?? "", name: step.name ?? step.label, hex: step.hex }]
@@ -138,20 +95,13 @@ export function withSwap(overrides: SwapOverrides, key: string, templateId: stri
   return { key, swaps: [...others, { templateId, stepIndex, polish }] };
 }
 
-/**
- * The recommended looks with this recommendation's swaps on; the recommended polish stays the first
- * alternative. A swap whose polish is no longer among `owned` (by shade id) changes nothing.
- */
+/** The recommended looks with this recommendation's swaps on (`withChosenSwaps`, shared with the web). */
 export function applySwaps(looks: readonly Look[], overrides: SwapOverrides, key: string, owned: ReadonlyMap<string, Polish>): Look[] {
   const swaps = overrides.key === key ? overrides.swaps : [];
-  return looks.map((look) =>
-    swaps.reduce((current, { templateId, stepIndex, polish: chosen }) => {
-      const polish = owned.get(chosen.id);
-      const recommended = look.steps[stepIndex];
-      // Its own polish again takes the swap off.
-      if (templateId !== look.templateId || !recommended || !polish || recommended.polish?.id === polish.id) return current;
-      return applyStepSwap(current, stepIndex, polish);
-    }, look),
+  return withChosenSwaps(
+    looks,
+    swaps.map(({ templateId, stepIndex, polish }) => ({ templateId, polishId: polish.id, stepIn: () => stepIndex })),
+    owned,
   );
 }
 

@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { SavedLook, SavedLookInput } from "swatchwatch-shared";
+import { addSavedLook, failedRename, type SavedLook, type SavedLookInput } from "swatchwatch-shared";
 import { deleteSavedLook, errorMessage, listSavedLooks, renameSavedLook, saveLook } from "@/api/client";
 import { currentSession } from "./api-cache";
-import { outcomeUnknown } from "./collection-writes";
 import { inNameOrder, lookNamesOnTheWay, lookNameStore, nameTaken, onNameTaken } from "./look-name-store";
 import { namesToSend, withName, withNames, withoutName } from "./look-names";
-import { addSavedLook } from "./looks";
 import { SIGNED_OUT } from "./polish-write";
 import { useIsMounted } from "./use-is-mounted";
 
@@ -56,8 +54,7 @@ export function useSavedLooks(scope: string | null) {
           over();
           return { kind: "renamed" };
         } catch (err) {
-          const status = (err as { status?: unknown }).status;
-          if (outcomeUnknown(err) || (status !== 400 && status !== 404)) return { kind: "waiting" };
+          if (failedRename(err) === "waiting") return { kind: "waiting" };
           over();
           return { kind: "refused", message: errorMessage(err, "Try again.") };
         }

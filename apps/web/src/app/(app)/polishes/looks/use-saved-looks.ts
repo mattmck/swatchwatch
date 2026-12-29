@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { SavedLookReplaceOption } from "swatchwatch-shared";
+import { failedRename, type SavedLookReplaceOption } from "swatchwatch-shared";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
 import { deleteSavedLook, listSavedLooks, renameSavedLook, saveLookToServer } from "@/lib/api";
 import { readDeviceAccount } from "@/lib/device-account";
@@ -39,6 +39,9 @@ export interface SaveLookOptions {
   /** The user agreed to end that look's share link. */
   endShare?: boolean;
 }
+
+/** `waiting`: the account was not reached, so the new name is on this device and is sent again. */
+export type RenameResult = "renamed" | "waiting" | "failed";
 
 interface Lists {
   /** The account's looks as last heard from the server (or the copy on this device). */
@@ -194,38 +197,45 @@ export function useSavedLooks() {
     [lists.server, pendingKey, stillSameAccount]
   );
 
-  /** Resolves false when the name was not taken; the look then keeps the one it has. */
+  /** `failed`: the name was not taken, and the look keeps the one it has. */
   const rename = useCallback(
-    async (look: SavedLook, name: string): Promise<boolean> => {
-      if (!stillSameAccount()) return false;
+    async (look: SavedLook, name: string): Promise<RenameResult> => {
+      if (!stillSameAccount()) return "failed";
       if (!lists.server.some((l) => l.id === look.id)) {
         // The copy on this device is the only one: a name that was not written is gone after a reload.
-        if (!writeLookList(pendingKey, renamePending(readLookList(pendingKey), look.id, name))) return false;
+        if (!writeLookList(pendingKey, renamePending(readLookList(pendingKey), look.id, name))) return "failed";
         changes.current += 1;
         setLists((current) => ({ ...current, pending: renamePending(current.pending, look.id, name) }));
-        return true;
+        return "renamed";
       }
       // The name waits here while it is sent, in place of an older one that would otherwise be sent after it.
       const waiting = readLookList(pendingKey).find((l) => l.id === look.id);
       const wait = (entry: PendingLook | undefined) =>
         writeLookList(pendingKey, [...(entry ? [entry] : []), ...removeSavedLook(readLookList(pendingKey), look.id)]);
-      wait({ ...look, name, renamed: true, nameOnly: true });
+      const entry: PendingLook = { ...look, name, renamed: true, nameOnly: true };
+      const isKept = wait(entry);
       let renamed: SavedLook;
       try {
         renamed = await queueName(async () => {
           if (!stillSameAccount()) throw new Error("Another account is signed in");
           return renameSavedLook(look.id, name);
         });
-      } catch {
-        wait(waiting);
-        return false;
+      } catch (error) {
+        // A name that this browser would not keep is gone after a reload, so it is not said to wait.
+        if (!isKept || !stillSameAccount() || failedRename(error) === "refused") {
+          wait(waiting);
+          return "failed";
+        }
+        changes.current += 1;
+        setLists((current) => ({ ...current, pending: [entry, ...removeSavedLook(current.pending, look.id)] }));
+        return "waiting";
       }
       changes.current += 1;
       // An older name that was still waiting to be sent is over.
       setLists((current) => ({ server: replaceSavedLook(current.server, renamed), pending: removeSavedLook(current.pending, look.id) }));
       if (stillSameAccount()) writeLookList(SAVED_LOOKS_CACHE_KEY, replaceSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), renamed));
       writeLookList(pendingKey, removeSavedLook(readLookList(pendingKey), look.id));
-      return true;
+      return "renamed";
     },
     [lists.server, pendingKey, queueName, stillSameAccount]
   );

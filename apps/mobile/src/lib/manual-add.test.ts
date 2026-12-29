@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type Polish } from "swatchwatch-shared";
 import {
   MANUAL_ADD_PATHNAME,
   asWishlistRequest,

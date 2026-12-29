@@ -63,8 +63,8 @@ class MockApi {
   looks: "ok" | "fail" = "ok";
   /** Fails saving only, as a lost connection would. */
   saving: "ok" | "fail" = "ok";
-  /** Fails renaming only. */
-  renaming: "ok" | "fail" = "ok";
+  /** Fails renaming only; `refuse`: the API does not take the name. */
+  renaming: "ok" | "fail" | "refuse" = "ok";
   /** The names sent, in the order they arrived. */
   renames: string[] = [];
   /** Held back until it resolves, each when its request arrives. */
@@ -131,6 +131,7 @@ async function mockApi(page: Page): Promise<MockApi> {
       const { id, name } = request.postDataJSON() as SavedLook;
       api.renames.push(name);
       await api.renameGate;
+      if (api.renaming === "refuse") return route.fulfill({ status: 400, json: { error: "name is not a name" } });
       if (api.saving === "fail" || api.renaming === "fail") return route.abort();
       api.saved = api.saved.map((l) => (l.id === id ? { ...l, name } : l));
       return route.fulfill({ json: api.saved.find((l) => l.id === id) });
@@ -415,15 +416,25 @@ for (const { name, phone, use } of SIZES) {
       if (phone) expect(await smallTargets(page)).toEqual([]);
       expect(await pageWidth(page)).toBeLessThanOrEqual(0);
       await input.fill("  Court date ");
-      api.saving = "fail";
+      api.renaming = "refuse";
       await page.keyboard.press("Enter");
       await expect(page.getByText("Couldn't rename this look")).toBeVisible();
       await expect(input).toHaveValue("  Court date ");
       await expect(input).toBeFocused();
-      api.saving = "ok";
+      // Not reached: the name that was typed is not lost, also after a reload, and is sent again (#1088).
+      api.renaming = "fail";
       await item.getByRole("button", { name: "Save name" }).click();
+      await expect(page.getByText("Now called Court date, on this device")).toBeVisible();
       await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
       await expect(item.getByRole("button", { name: "Rename Court date" })).toBeFocused();
+      await page.reload();
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
+      await expect(item).toContainText("New name not in your account yet");
+      expect(api.saved[0].name).toBe("Berry Gradient");
+      api.renaming = "ok";
+      await item.getByRole("button", { name: "Try again" }).click();
+      await expect(item).not.toContainText("New name not in your account yet");
+      await expect(item.getByRole("heading", { name: "Court date" })).toBeVisible();
       await expect(item).toContainText("Berry Gradient · Date · Bold · Saved Nov 2, 2026");
       expect(api.saved[0]).toMatchObject({ id: savedLook(2).id, name: "Court date" });
 

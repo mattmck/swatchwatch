@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { fillLooks, lookFillQueries, recommendLooks, DEFAULT_VIBE, type Polish } from "swatchwatch-shared";
-import { addSavedLook, applySwaps, fillState, maniEntriesFromLook, NO_SWAPS, shoppingItemPriceLine, withSwap, maniEntriesFromSavedLook, nextSeed, parseCachedSkinTone, stepsOwnedNow, toSavedLook, withoutFailedFills } from "./looks";
+import { applySwaps, fillState, maniEntriesFromLook, NO_SWAPS, shoppingItemPriceLine, withSwap, maniEntriesFromSavedLook, nextSeed, stepsOwnedNow, toSavedLook, withoutFailedFills } from "./looks";
 
 let id = 1;
 function polish(hex: string, extra: Partial<Polish> = {}): Polish {
@@ -24,12 +24,6 @@ describe("saved looks", () => {
     assert.deepEqual(saved.steps.map((s) => s.shadeId), look.steps.map((s) => s.polish?.id));
   });
 
-  it("dedupes by key, newest first", () => {
-    const a = toSavedLook(look, DEFAULT_VIBE, new Date(1));
-    const b = { ...a, savedAt: new Date(2).toISOString() };
-    assert.deepEqual(addSavedLook([a], b).map((l) => l.savedAt), [b.savedAt]);
-  });
-
   it("builds mani entries from owned steps only, with 'color' for the base", () => {
     const entries = maniEntriesFromLook(look);
     assert.equal(entries[0].role, "color");
@@ -43,16 +37,6 @@ describe("nextSeed", () => {
   it("never repeats the current seed", () => {
     assert.notEqual(nextSeed(5, () => 4 / 1_000_000), 5);
     assert.ok(nextSeed(1) >= 1);
-  });
-});
-
-describe("parseCachedSkinTone", () => {
-  it("accepts a stored choice, fills a missing axis, and treats junk as none", () => {
-    assert.deepEqual(parseCachedSkinTone({ undertone: "warm", depth: "tan" }), { undertone: "warm", depth: "tan" });
-    assert.deepEqual(parseCachedSkinTone({ depth: "deep" }), { undertone: "neutral", depth: "deep" });
-    assert.equal(parseCachedSkinTone(null), null);
-    assert.equal(parseCachedSkinTone("warm"), null);
-    assert.equal(parseCachedSkinTone({ undertone: "x", depth: "y" }), null);
   });
 });
 

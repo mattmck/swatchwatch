@@ -4,7 +4,7 @@
  * device has them. Each is sent again whenever the saved looks are loaded, until the account has it, the
  * user chooses another, or the account no longer has the look or refuses the name. Pure.
  */
-import { normalizeLookName, type SavedLook } from "swatchwatch-shared";
+import { namesToSend as waitingNames, normalizeLookName, type SavedLook } from "swatchwatch-shared";
 
 /** `api-cache` key (scope = user id). */
 export const LOOK_NAMES_CACHE_KEY = "look-names";
@@ -31,10 +31,10 @@ export function withoutName(names: LookNames, id: string): LookNames {
   return Object.fromEntries(Object.entries(names).filter(([other]) => other !== id));
 }
 
-/** What is still worth sending once the account holds `looks`: a name it has, or for a look it no longer has, is over. */
+/** What is still worth sending once the account holds `looks` (the shared rule, `waitingNames`). */
 export function namesToSend(names: LookNames, looks: readonly Pick<SavedLook, "id" | "name">[]): LookNames {
-  const has = new Map(looks.map((look) => [look.id, look.name]));
-  return Object.fromEntries(Object.entries(names).filter(([id, name]) => has.has(id) && has.get(id) !== name));
+  const waiting = waitingNames(Object.entries(names).map(([id, name]) => ({ id, name })), looks);
+  return Object.fromEntries(waiting.map(({ id, name }) => [id, name]));
 }
 
 /** The account's looks under their latest names. */
