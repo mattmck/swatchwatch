@@ -52,6 +52,7 @@ describe("maniMatchesRequest", () => {
     assert.equal(maniMatchesRequest(saved, { ...request, notes: null }), false);
     assert.equal(maniMatchesRequest(saved, { ...request, wornOn: "2026-10-16" }), false);
     assert.equal(maniMatchesRequest(saved, { ...request, polishes: [...request.polishes].reverse() }), false);
+    assert.equal(maniMatchesRequest(saved, { ...request, polishes: request.polishes.map((polish) => ({ ...polish, role: "accent" as const })) }), false, "another role");
     assert.equal(maniMatchesRequest({ ...saved, notes: null }, { ...request, notes: null }), true);
   });
 });

@@ -1148,6 +1148,22 @@ test("a mani with a polish archived in another tab is asked about, not deleted w
   }
 });
 
+test("a mani whose polishes can't be checked is asked about, not deleted with an Undo that may fail (#1088)", async ({ page }) => {
+  await logMani({ wornOn: today(), polishes: [{ shadeId: blue.id }] });
+  await openLog(page);
+  await expect(cards(page)).toHaveCount(1);
+  await page.route(`**/api/polishes/${blue.id}`, (route) => route.abort());
+  await page.getByRole("button", { name: /^Delete the mani/ }).click();
+  const question = page.getByRole("dialog", { name: "Delete today's mani?" });
+  await expect(question).toContainText("We couldn't check whether it can be brought back");
+  await question.getByRole("button", { name: "Keep it" }).click();
+  expect(await listManis()).toHaveLength(1);
+  await page.unroute(`**/api/polishes/${blue.id}`);
+  await page.getByRole("button", { name: /^Delete the mani/ }).click();
+  await expect(page.getByText("Mani deleted")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+});
+
 test("the form's Worn last follows what was logged and deleted on the page (#1017)", async ({ page }) => {
   await openLog(page);
   await openForm(page);
