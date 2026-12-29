@@ -204,7 +204,9 @@ test("two quick taps on + are two bottles, and + waits while one is saved (#1016
     return route.fulfill({ json: row });
   });
   await page.goto("/polishes/search/?color=18c280");
-  const plus = page.getByRole("button", { name: "Increase quantity" });
+  // Named as in the list of My Collection (#1152).
+  const plus = page.getByRole("button", { name: "Increase quantity of OPI Deep Green" });
+  await expect(page.getByRole("button", { name: /^(Decrease quantity|Remove last bottle) of OPI Deep Green/ })).toBeVisible();
   // Both before the page can draw again.
   await plus.evaluate((button: HTMLButtonElement) => {
     button.click();
@@ -269,7 +271,7 @@ test("Add, the last bottle and the wishlist instead say where the polish went, e
   const undo = page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" });
   await add.click();
   await expect(page.getByText("Added to your collection")).toBeVisible();
-  await page.getByRole("button", { name: /^Remove last bottle/ }).first().click();
+  await page.getByRole("button", { name: "Remove last bottle of OPI Hot Pink (moves to Archived)" }).click();
   await expect(page.locator("[data-sonner-toast]").getByRole("button", { name: "Gave away" })).toBeVisible();
   // The Undo of the add would be refused by now.
   await expect(page.getByText("Added to your collection")).toHaveCount(0);

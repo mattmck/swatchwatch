@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 interface QuantityControlsProps {
   /** Whether the polish is in the collection (`status === "owned"`); otherwise an Add button shows. */
   owned: boolean;
-  /** The polish, for the names of the buttons: "Increase quantity of OPI Big Apple Red". */
+  /** The polish, for the names of the buttons: "Increase quantity of OPI Big Apple Red", "Add to collection: OPI Big Apple Red". */
   label?: string;
   quantity: number;
   onIncrement: () => void;
@@ -16,8 +16,6 @@ interface QuantityControlsProps {
   disabled?: boolean;
   /** The add is waiting on the add-guard dupe check (#266): disable the button meanwhile. */
   addPending?: boolean;
-  /** What is added, for a screen reader. */
-  name?: string;
 }
 
 export function QuantityControls({
@@ -29,7 +27,6 @@ export function QuantityControls({
   onAdd,
   disabled = false,
   addPending = false,
-  name,
 }: QuantityControlsProps) {
   const of = label ? ` of ${label}` : "";
   if (!owned) {
@@ -39,7 +36,7 @@ export function QuantityControls({
           variant="outline"
           size="xs"
           className="min-w-[88px] pointer-coarse:h-11"
-          aria-label={name && !addPending ? `Add to collection: ${name}` : undefined}
+          aria-label={label && !addPending ? `Add to collection: ${label}` : undefined}
           title="Add to collection"
           onClick={onAdd}
           disabled={disabled || addPending}
