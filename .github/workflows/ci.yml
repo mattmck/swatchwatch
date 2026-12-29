@@ -281,12 +281,7 @@ jobs:
       - name: Start Azurite, install Core Tools and Chromium
         uses: ./.github/actions/setup-e2e-tools
         with:
-          save: 'true'
-
-      - name: Measure (throwaway)
-        run: |
-          du -sm ~/.e2e-tools/core-tools
-          sed -n "/$(date -u +%Y-%m-%d)/p" /var/log/dpkg.log | grep -E "startup|trigproc|status installed" | cut -c1-90
+          save: ${{ github.event_name == 'push' }}
 
       - name: Start the Functions host
         working-directory: packages/functions
