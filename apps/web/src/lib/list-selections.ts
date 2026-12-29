@@ -1,6 +1,9 @@
 /** What is ticked in select mode, kept per list while the tab is open (`hooks/use-list-selection.ts`). */
 export const LIST_SELECTIONS_KEY = "swatchwatch:list-selections";
 
+/** A list's name here: the polishes with these statuses, at this place if any. */
+export const selectionListKey = (statuses: readonly string[], place = "") => `${statuses.join(",")}|${place}`;
+
 type SelectionStorage = Pick<Storage, "getItem" | "setItem">;
 
 interface Stored {

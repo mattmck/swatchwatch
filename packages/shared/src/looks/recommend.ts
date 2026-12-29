@@ -66,6 +66,10 @@
  *    against it). As an accent it decides which bases and other accents fit beside it. Templates with no
  *    place for it are left out, so there may be fewer looks or none. The second pass (`fillLooks`)
  *    keeps it in the step of the first.
+ * 12. **Around a pile** (`pile`, #1130: a few bottles the user pulled out, with the rest of the collection
+ *    allowed too): every look has one of them at least, each step takes one of them before any other that fits,
+ *    looks with more of them rank higher, and rule 6 lets several looks share one (never as the base). For looks from
+ *    *only* the pile pass just those as `polishes`; none of this applies then.
  */
 import type { ColorFamily } from "../color/color-family";
 import { classifyHexColorFamily } from "../color/color-family";
@@ -543,6 +547,8 @@ export interface RecommendLooksInput {
   templateIds?: readonly string[];
   /** A polish every look must have, owned or not. With `vibe.ownedOnly` one the user does not own has no look. */
   include?: Polish | null;
+  /** Ids of owned polishes the looks are built around: every look has one at least, and they come first in each step. */
+  pile?: ReadonlySet<string>;
   /** With `include`, the label of the step it goes in per template id: a second pass keeps the first one's. */
   includeSteps?: Readonly<Record<string, string>>;
 }
@@ -584,10 +590,12 @@ interface Candidate {
   topperProduct: boolean;
   /** The color is only a guess from the shade's name. */
   estimated: boolean;
+  /** One of the pile the looks are built around. */
+  inPile: boolean;
 }
 
 /** Null for a polish without a usable color, and for coats, treatments and accessories (#805). */
-function toCandidate(polish: Polish): Candidate | null {
+function toCandidate(polish: Polish, pile?: ReadonlySet<string>): Candidate | null {
   const category = resolveProductCategory(polish.productCategory);
   if (category !== "color" && category !== "topper") return null;
   const hex = resolveDisplayHex(polish);
@@ -600,12 +608,19 @@ function toCandidate(polish: Polish): Candidate | null {
     family: finishes[0] ? finishFamily(finishes[0]) : undefined,
     topperProduct: category === "topper",
     estimated: isEstimatedDisplayHex(polish),
+    inPile: pile?.has(polish.id) ?? false,
   };
 }
 
 /** Whether a polish can be in a look at all: a color or topper whose color is known. */
 export function canBeInLook(polish: Polish): boolean {
   return toCandidate(polish) !== null;
+}
+
+/** The color a polish has as a base or accent; null for one that only goes on top, and for one in no look at all. */
+export function lookColorOf(polish: Polish): { hex: string; estimated: boolean } | null {
+  const candidate = toCandidate(polish);
+  return candidate && !isTopOnly(candidate) ? { hex: candidate.hex, estimated: candidate.estimated } : null;
 }
 
 /** 0 when the polish has a preferred finish; otherwise by the shared finish-compatibility rule. */
@@ -718,10 +733,11 @@ function scoreTopper(c: Candidate, step: LookTemplateStep): Scored | null {
   return { candidate: c, distance, score: topperRank(c) * 0.05 + distance * 0.5 + finishPenalty(c.finishes, step.finishes) };
 }
 
-/** Best first; every measured color comes before every guessed one, whatever their scores. */
+/** Best first; the pile before the rest, and every measured color before every guessed one, whatever their scores. */
 function sortScored(list: Scored[]): Scored[] {
   return list.sort(
     (a, b) =>
+      Number(b.candidate.inPile) - Number(a.candidate.inPile) ||
       Number(a.candidate.estimated) - Number(b.candidate.estimated) ||
       a.score - b.score ||
       a.candidate.polish.brand.localeCompare(b.candidate.polish.brand) ||
@@ -768,7 +784,11 @@ interface BuildContext {
   /** The polish every look must have. */
   include: Candidate | null;
   includeSteps: Readonly<Record<string, string>>;
+  pile: ReadonlySet<string> | undefined;
 }
+
+const pileSteps = (steps: readonly LookStep[], pile: ReadonlySet<string>): number =>
+  steps.filter((step) => step.polish && pile.has(step.polish.id)).length;
 
 function emptyStep(step: LookTemplateStep, alternatives: Polish[]): LookStep {
   return {
@@ -896,7 +916,10 @@ function buildLookWith(template: LookTemplate, ctx: BuildContext, place: LookTem
     // among equally good bases and the seed only breaks what is still tied.
     const tieBand = ctx.skinTone ? SKIN_TIE_BAND : BASE_TIE_BAND;
     const best = baseRanked[0];
-    const ties = baseRanked.filter((s) => s.candidate.estimated === best.candidate.estimated && s.score <= best.score + tieBand);
+    const ties = baseRanked.filter(
+      ({ candidate, score }) =>
+        candidate.inPile === best.candidate.inPile && candidate.estimated === best.candidate.estimated && score <= best.score + tieBand
+    );
     const pick = ties[Math.floor(seededRandom(ctx.seed, template.id)() * ties.length)];
     out.push(filledStep(baseStep, pick, "owned", asSwaps(baseRanked.filter((s) => s !== pick))));
     used.add(pick.candidate.polish.id);
@@ -970,6 +993,8 @@ function buildLookWith(template: LookTemplate, ctx: BuildContext, place: LookTem
     used.add(pick.candidate.polish.id);
   }
 
+  if (ctx.pile && pileSteps(out, ctx.pile) === 0) return null;
+
   // A swap never offers a polish another step of this look already uses.
   const finalSteps = out.map((step) => ({
     ...step,
@@ -993,7 +1018,7 @@ function buildLookWith(template: LookTemplate, ctx: BuildContext, place: LookTem
  */
 export function recommendLooks(input: RecommendLooksInput): LooksResult {
   const count = input.count ?? LOOK_COUNT;
-  const owned = input.polishes.filter(isOwnedPolish).flatMap((p) => toCandidate(p) ?? []);
+  const owned = input.polishes.filter(isOwnedPolish).flatMap((p) => toCandidate(p, input.pile) ?? []);
   const ownedIds = new Set(owned.map((c) => c.polish.id));
   const catalog = (input.catalog ?? [])
     .filter((p) => !isOwnedPolish(p) && !ownedIds.has(p.id))
@@ -1016,6 +1041,7 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
     includeToppers: (input.includeToppers ?? true) || Boolean(include && isTopOnly(include)),
     include,
     includeSteps: input.includeSteps ?? {},
+    pile: input.pile,
     skinTone: input.skinTone ?? input.vibe.skinTone ?? null,
   };
   const fixed = input.templateIds;
@@ -1034,7 +1060,8 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
         vibeScore(template, input.vibe) +
         (jitter.get(template.id) ?? 0) +
         (look.steps[0].source === "owned" ? OWNED_BASE_BONUS : 0) +
-        (OWNED_BONUS * look.ownedSteps) / look.steps.length;
+        (OWNED_BONUS * look.ownedSteps) / look.steps.length +
+        (input.pile ? (OWNED_BONUS * pileSteps(look.steps, input.pile)) / look.steps.length : 0);
       if (!best || rank > best.rank) best = { look, template, rank };
     }
     if (!best) {
@@ -1045,7 +1072,9 @@ export function recommendLooks(input: RecommendLooksInput): LooksResult {
     looks.push(best.look);
     remaining.splice(remaining.indexOf(best.template), 1);
     if (input.templates) continue;
-    for (const step of best.look.steps) if (step.polish && step.polish.id !== include?.polish.id) ctx.usedIds.add(step.polish.id);
+    for (const { polish } of best.look.steps) {
+      if (polish && polish.id !== include?.polish.id && !input.pile?.has(polish.id)) ctx.usedIds.add(polish.id);
+    }
     const base = best.look.steps.find((s) => s.role === "base")!;
     if (include && base.polish?.id === include.polish.id) continue;
     const baseFinishes = base.polish ? resolvePolishFinishes(base.polish).map((f) => f.toLowerCase()) : [];

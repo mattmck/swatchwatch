@@ -14,6 +14,7 @@ import {
   isUntriedInventory,
   moreElsewhereText,
   pageSelectionState,
+  pileProblem,
   placedElsewhere,
   polishCount,
   resolveDisplayHex,
@@ -80,7 +81,8 @@ import {
   clampPageAfterLoad,
   countActiveFilters,
   hasActiveFilters,
-  listsPlacedOnly,
+  canHoldOwned,
+  listsSelectableOnly,
   normalizeStatuses,
   parsePolishesListState,
   statusPresetFor,
@@ -91,6 +93,8 @@ import {
   type StatusPreset,
 } from "@/lib/polish-list-url";
 import { backSteps } from "@/lib/back-step";
+import { selectionListKey } from "@/lib/list-selections";
+import { looksFromPileHref } from "@/lib/looks-url";
 import { trackEvent } from "@/lib/telemetry";
 import { currentCacheContext, ownedListCacheQuery, readOwnedList, writeOwnedList } from "@/lib/api-cache";
 import { claimOfflineShown, isApiUnreachable, loadErrorMessage, savedCopyAgeBucket, unreachableMessage } from "@/lib/offline";
@@ -811,15 +815,17 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       : null;
   const showBoth = () => elsewhere && setStatuses((current) => normalizeStatuses([...current, elsewhere.status]));
 
-  // Select mode (#1117): only where every row is a polish the user has, so each one can be put somewhere. How it
-  // ends, and what survives that, is in `useListSelection`.
+  // Select mode (#1117): only where every row is a polish the user has, so that something can be done with each. It is
+  // there for places and for piles (#1130). How it ends, and what survives that, is in `useListSelection`.
   const placeName = placeFilter ? placeFilterName(placeFilter, places.places) : null;
-  const selectable = listsPlacedOnly({ statuses, placeFilter });
-  const canSelect = features.storagePlaces && !offline && !error && selectable;
+  const canUseSelection = features.storagePlaces || features.looks;
+  // Until the features are known what was ticked is kept for whichever of them is on.
+  const selectable = listsSelectableOnly({ statuses, placeFilter }, featuresKnown ? features : { storagePlaces: true, looks: true });
+  const canSelect = canUseSelection && !offline && !error && selectable;
   const { selecting, selection, setSelection, ...selectMode } = useListSelection({
-    list: `${statusesKey}|${placeFilter}`,
+    list: selectionListKey(statuses, placeFilter),
     selectable,
-    enabled: featuresKnown ? features.storagePlaces : null,
+    enabled: featuresKnown ? canUseSelection : null,
     max: STORAGE_ASSIGN_MAX,
     showList: (list) => {
       const [statusList, place] = list.split("|");
@@ -847,6 +853,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     // Still in select mode: the next bin is the likely next step.
     setSelection(() => emptySelection(STORAGE_ASSIGN_MAX));
   };
+  // The Destash list has nothing a pile could be made of; from a mixed list Looks says what it left out.
+  const offersPile = features.looks && canHoldOwned({ statuses });
+  const noPile = pileProblem(selection.ids.length);
   /** While selecting, a polish is one large box: a tap beside the small one must not open its page. */
   const tickRow = (polish: Polish) =>
     selecting
@@ -1473,21 +1482,45 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
       </div>
 
       {selecting && (
-        <SelectionBar selection={selection} onClear={() => setSelection(() => emptySelection(STORAGE_ASSIGN_MAX))} onDone={selectMode.stop}>
+        <SelectionBar
+          selection={selection}
+          onClear={() => setSelection(() => emptySelection(STORAGE_ASSIGN_MAX))}
+          onDone={selectMode.stop}
+          note={
+            offersPile && noPile && (
+              <p id="pile-note" className="order-2 w-full text-xs text-muted-foreground">
+                {noPile}
+              </p>
+            )
+          }
+        >
           {/* Never `disabled`: the focus comes back to it from the dialog, with nothing ticked by then. */}
-          <Button
-            type="button"
-            size="sm"
-            aria-disabled={selection.ids.length === 0}
-            className="aria-disabled:opacity-50"
-            onClick={() => {
-              if (selection.ids.length === 0) return;
-              setMovingCount(selection.ids.length);
-              setMovingOpen(true);
-            }}
-          >
-            Move to…
-          </Button>
+          {features.storagePlaces && (
+            <Button
+              type="button"
+              size="sm"
+              variant={offersPile ? "outline" : "default"}
+              aria-disabled={selection.ids.length === 0}
+              className="aria-disabled:opacity-50"
+              onClick={() => {
+                if (selection.ids.length === 0) return;
+                setMovingCount(selection.ids.length);
+                setMovingOpen(true);
+              }}
+            >
+              Move to…
+            </Button>
+          )}
+          {offersPile &&
+            (noPile ? (
+              <Button type="button" size="sm" aria-disabled aria-describedby="pile-note" className="opacity-50">
+                Start a pile
+              </Button>
+            ) : (
+              <Button asChild size="sm">
+                <Link href={looksFromPileHref(selection.ids)}>Start a pile</Link>
+              </Button>
+            ))}
         </SelectionBar>
       )}
       {features.storagePlaces && (

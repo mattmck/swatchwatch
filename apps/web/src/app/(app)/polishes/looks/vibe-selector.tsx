@@ -65,6 +65,8 @@ interface VibeSelectorProps {
   /** Include toppers (#386; URL `toppers=0` when off). Not part of `Vibe`: saved looks store the vibe. */
   toppers: boolean;
   onToppersChange: (toppers: boolean) => void;
+  /** The looks are made from a pile (#1130): all of it is owned, so Owned only has nothing to say. */
+  fromPile?: boolean;
   className?: string;
 }
 
@@ -73,13 +75,13 @@ interface VibeSelectorProps {
  * into a one-line summary of the current vibe (tap to change), so the looks sit above the fold
  * on a phone; on `lg` they are always open in the left rail.
  */
-export function VibeSelector({ vibe, onChange, toppers, onToppersChange, className }: VibeSelectorProps) {
+export function VibeSelector({ vibe, onChange, toppers, onToppersChange, fromPile = false, className }: VibeSelectorProps) {
   const [open, setOpen] = useState(false);
   const summary = [
     LOOK_OCCASION_LABELS[vibe.occasion],
     LOOK_MOOD_LABELS[vibe.mood],
     vibe.finish ? LOOK_FINISH_LABELS[vibe.finish] : "Any finish",
-    ...(vibe.ownedOnly ? ["Owned only"] : []),
+    ...(vibe.ownedOnly && !fromPile ? ["Owned only"] : []),
     ...(vibe.skinTone ? [`${SKIN_UNDERTONE_LABELS[vibe.skinTone.undertone]} · ${SKIN_DEPTH_LABELS[vibe.skinTone.depth]} skin`] : []),
     ...(toppers ? [] : ["No toppers"]),
   ];
@@ -110,13 +112,14 @@ export function VibeSelector({ vibe, onChange, toppers, onToppersChange, classNa
         onChange={onChange}
         toppers={toppers}
         onToppersChange={onToppersChange}
+        fromPile={fromPile}
         className={cn("mt-4 lg:mt-0 lg:block", !open && "hidden")}
       />
     </div>
   );
 }
 
-function VibeControls({ id, vibe, onChange, toppers, onToppersChange, className }: VibeSelectorProps & { id: string }) {
+function VibeControls({ id, vibe, onChange, toppers, onToppersChange, fromPile, className }: VibeSelectorProps & { id: string }) {
   return (
     <div id={id} className={cn("space-y-4", className)} role="group" aria-label="Your vibe">
       <ChipRow
@@ -160,13 +163,15 @@ function VibeControls({ id, vibe, onChange, toppers, onToppersChange, className 
           onChange={(depth) => onChange({ ...vibe, skinTone: skinToneFrom(vibe.skinTone?.undertone ?? null, depth) })}
         />
       )}
-      <label className="flex items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
-        <span>
-          <span className="font-medium">Owned only</span>
-          <span className="block text-xs text-muted-foreground">Only looks you can do right now</span>
-        </span>
-        <Switch checked={vibe.ownedOnly} onCheckedChange={(ownedOnly) => onChange({ ...vibe, ownedOnly })} />
-      </label>
+      {!fromPile && (
+        <label className="flex items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
+          <span>
+            <span className="font-medium">Owned only</span>
+            <span className="block text-xs text-muted-foreground">Only looks you can do right now</span>
+          </span>
+          <Switch checked={vibe.ownedOnly} onCheckedChange={(ownedOnly) => onChange({ ...vibe, ownedOnly })} />
+        </label>
+      )}
       <label className="flex items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
         <span>
           <span className="font-medium">Include toppers</span>
