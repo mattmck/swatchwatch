@@ -97,8 +97,6 @@ export interface AdminFeatureFlag {
   audience: FeatureAudience;
   /** The people of the `users` audience; kept while another audience is chosen. */
   users: { userId: number; label: string }[];
-  /** An app setting forces the feature on for everyone, whatever is stored. */
-  forcedOn: boolean;
   /** Null while the row is as the migration left it. */
   updatedAt: string | null;
   updatedBy: string | null;

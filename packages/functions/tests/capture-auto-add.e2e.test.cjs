@@ -47,7 +47,6 @@ before(async () => {
     assert.equal(listed.status, 200, `GET /feature-flags-admin answered ${listed.status}`);
     original = listed.json.features.find((feature) => feature.name === "inventoryMode");
     assert.ok(original, "the host does not know inventoryMode");
-    assert.equal(original.forcedOn, false, "FEATURE_INVENTORY_MODE_ENABLED forces it on");
     db = new Client(pgConfig());
     await db.connect();
     assert.equal((await setFeature({ enabled: true, audience: "everyone" })).status, 200);
