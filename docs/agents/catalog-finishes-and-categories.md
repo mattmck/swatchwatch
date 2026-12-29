@@ -30,6 +30,7 @@ None of the three writes the catalog shade (#224); only an admin's merge into a 
 
 - `shownCollection(polish)` for a collection, everywhere one is shown: null for a shop's list and for a name that is only a finish. Part of a name does not count ("Ultra Chromes" and "one-coat-chrome" show). What a user typed on their own private polish always shows.
 - `resolveShownFinishes` / `resolveShownOwnFinishes` for finishes: a shop's list is no finish, so such a polish shows none, or what the photo says when the API sent that. Never show `polish.finish` itself.
+- The dashboard's top finishes (`summarizeOwned`) count shown finishes only.
 - Forms, requests, the export and matching keep the stored values (`resolvePolishFinishes`, `polish.collection`).
 - The list is short and exact. When a brand's tags bring a new shop list, add it there; a spelling ingestion knows as a finish has to be covered too (a test in `finishes.unit.test.cjs` compares them).
 

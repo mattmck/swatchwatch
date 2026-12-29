@@ -313,12 +313,12 @@ export function parseImportQuantity(value: string): { value?: number; error?: st
 }
 
 /**
- * A price cell, read exactly as the forms read a typed price (`parsePriceInput`), its currency included. A price
- * that refuses is a warning on its row, not a guess.
+ * A price cell, read exactly as the forms read a typed price (`parsePriceInput`), its currency included; any three letters
+ * beside the number are its code here. A price that refuses is a warning on its row, not a guess.
  */
 export function parseImportPrice(value: string): { value?: number; currency?: string; error?: string } {
   const text = cleanImportText(value);
-  const parsed = parsePriceInput(text);
+  const parsed = parsePriceInput(text, () => true);
   if (parsed.ok) return parsed.value === null ? {} : { value: parsed.value, currency: parsed.currency ?? undefined };
   if (parsed.error === PRICE_FORMAT_ERROR) return { error: `price "${text}" is not a number` };
   return { error: `price "${text}": ${parsed.error.charAt(0).toLowerCase()}${parsed.error.slice(1)}` };

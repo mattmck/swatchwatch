@@ -1,7 +1,7 @@
 import { COLOR_FAMILIES, type ColorFamily } from "../color/color-family";
 import type { OwnedSummaryStats } from "../types/stats";
 import { resolveProductCategory } from "../constants/product-categories";
-import { resolvePolishFinishes } from "../types/polish";
+import { resolveShownOwnFinishes } from "../types/polish";
 
 /** One owned polish, as `summarizeOwned` reads it. */
 export interface OwnedSummaryRow {
@@ -28,7 +28,7 @@ export function summarizeOwned(rows: readonly OwnedSummaryRow[]): OwnedSummarySt
   const colors: OwnedSummaryStats["colors"] = [];
   const ratings: number[] = [];
   for (const row of rows) {
-    const own = resolvePolishFinishes(row);
+    const own = resolveShownOwnFinishes(row);
     for (const finish of own) finishes.set(finish, (finishes.get(finish) ?? 0) + 1);
     if (row.family) families.set(row.family, (families.get(row.family) ?? 0) + 1);
     if (row.rating !== null) ratings.push(Number(row.rating));

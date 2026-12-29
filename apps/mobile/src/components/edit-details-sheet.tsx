@@ -68,9 +68,6 @@ function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failur
     if (placeOf(polish) !== placeOf(base)) setChanged(changedMeanwhileMessage(polish));
     setForm(draftFor(form, base, polish));
   }
-  /** A currency was tapped. The one the sheet offers, or took from the price, is not the user's choice (#1132). */
-  const [currencyTapped, setCurrencyTapped] = useState(!polish.purchaseCurrency && initialForm.currency !== offeredCurrency);
-  const currencyChosen = currencyTapped || Boolean(polish.purchaseCurrency);
   const [errors, setErrors] = useState<PolishEditErrors>(initialErrors ?? {});
   const finishes = resolveShownOwnFinishes(polish);
   const ownShade = Boolean(polish.ownSubmitted);
@@ -94,7 +91,7 @@ function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failur
 
   const savedOptions = currencyOptions(polish.purchaseCurrency);
   const currencyChoices = !form.currency || savedOptions.includes(form.currency) ? savedOptions : [form.currency, ...savedOptions];
-  const priceNote = currencyNote(form.price, { currency: form.currency, chosen: currencyChosen });
+  const priceNote = currencyNote(form.price, { currency: form.currency, chosen: form.currencyChosen });
 
   function update<K extends keyof PolishEditForm>(field: K, value: PolishEditForm[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -223,7 +220,7 @@ function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failur
               value={form.price}
               onChangeText={(v) => {
                 update("price", v);
-                update("currency", currencyForPrice(v, { currency: form.currency, chosen: currencyChosen }, offeredCurrency));
+                update("currency", currencyForPrice(v, { currency: form.currency, chosen: form.currencyChosen }, offeredCurrency));
               }}
               placeholder="12.50"
               keyboardType="decimal-pad"
@@ -237,7 +234,7 @@ function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failur
                   label={code}
                   selected={form.currency === code}
                   onPress={() => {
-                    setCurrencyTapped(true);
+                    update("currencyChosen", true);
                     update("currency", code);
                   }}
                 />

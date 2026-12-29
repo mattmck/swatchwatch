@@ -54,7 +54,7 @@ describe("edit form", () => {
       "USD",
     );
     assert.deepEqual(form, {
-      rating: 4, notes: "nice", status: "owned", quantity: 2, price: "12.00", currency: "USD", purchaseDate: "2026-03-04",
+      rating: 4, notes: "nice", status: "owned", quantity: 2, price: "12.00", currency: "USD", currencyChosen: true, purchaseDate: "2026-03-04",
       brand: "Holo Taco", name: "Scattered", colorName: "Pink", hex: "", finishes: [],
     });
     assert.equal(priceToInput(null), "");

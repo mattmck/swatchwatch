@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { parseImportPrice } from "../import/polish-import";
+import { isCurrencyCode } from "./currency-codes";
 import { currencyForPrice, currencyNote, MAX_PURCHASE_PRICE, parsePriceInput } from "./typed-price";
 
 const value = (text: string) => {
@@ -138,6 +139,18 @@ describe("a typed price in the forms and in the import (#1132)", () => {
     }
   });
 
+  it("differs in one thing: three letters that are no currency are refused by the forms only", () => {
+    for (const [text, code] of [["9 pcs", "PCS"], ["SFr 9", "SFR"], ["9 new", "NEW"]] as const) {
+      assert.equal(parsePriceInput(text).ok, false, text);
+      assert.deepEqual(parseImportPrice(text), { value: 9, currency: code });
+    }
+  });
+
+  it("knows the currencies people pay in, and no words", () => {
+    for (const code of ["USD", "eur", "GBP", "CAD", "CHF", "JPY", "KRW", "INR", "ILS", "PLN", "XOF", "HRK"]) assert.ok(isCurrencyCode(code), code);
+    for (const word of ["pcs", "SFr", "new", "for", "XXX", "", "EURO"]) assert.equal(isCurrencyCode(word), false, word);
+  });
+
   it("stays quick on a long cell", () => {
     const spaces = " ".repeat(200_000);
     const started = Date.now();
@@ -157,6 +170,19 @@ describe("the currency of a form", () => {
     assert.equal(currencyForPrice("9", { currency: "EUR", chosen: false }), "EUR");
     assert.equal(currencyForPrice("", { currency: "EUR", chosen: false }), "");
     assert.equal(currencyForPrice("", { currency: "EUR", chosen: false }, "USD"), "USD");
+  });
+  it("takes a filled one back when the price gets a sign that is no one currency", () => {
+    const typed = (prices: readonly string[], now = empty, offered = "") =>
+      prices.reduce((currency, price) => currencyForPrice(price, { ...now, currency }, offered), now.currency);
+    assert.equal(typed(["€9", "$", "$9"]), "");
+    assert.equal(typed(["€9", "$"]), "");
+    assert.equal(typed(["€9", "₽9"]), "");
+    assert.equal(typed(["€9", "9"]), "EUR");
+    assert.equal(typed(["€9", "€", "€8"]), "EUR");
+    assert.equal(typed(["€9", "$9 CAD"]), "CAD");
+    // In the app back to the one it offers; a chosen one stays.
+    assert.equal(typed(["€9", "$9"], { currency: "USD", chosen: false }, "USD"), "USD");
+    assert.equal(typed(["€9", "$9"], { currency: "GBP", chosen: true }), "GBP");
   });
   it("never replaces one the user chose, and says that they differ", () => {
     const usd = { currency: "USD", chosen: true };

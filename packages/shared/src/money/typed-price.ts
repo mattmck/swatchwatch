@@ -1,4 +1,5 @@
 /** A price as people type it, for the forms of both apps (#1088). */
+import { isCurrencyCode } from "./currency-codes";
 
 /** Largest price `NUMERIC(10,2)` holds; the API checks it (`packages/functions/src/lib/inventory.ts`). */
 export const MAX_PURCHASE_PRICE = 99_999_999.99;
@@ -21,18 +22,23 @@ const LETTER_CODE = /^[A-Za-z]{3}$/;
 const SIGN = /^\p{Sc}$/u;
 const SPACE = /^\s$/;
 
+/** Whether three letters beside a number are a currency. */
+type IsCode = (letters: string) => boolean;
+
 /**
  * The amount without the currency around it, and that currency: a 3-letter code before or after it ("USD 9.99",
- * "9.99 usd"), else a sign. Index loops instead of a regex with `\s*` keep it linear on the cells of an
+ * "9.99 usd"), else a sign. `unknownSign`: only a sign that is no one currency is there ("$9"). Index loops instead of a regex with `\s*` keep it linear on the cells of an
  * imported file (CodeQL js/polynomial-redos).
  */
-function splitCurrency(typed: string): { amount: string; currency: string | null } {
+function splitCurrency(typed: string, isCode: IsCode): { amount: string; currency: string | null; unknownSign: boolean } {
   let amount = typed.trim();
   let currency: string | null = null;
-  if (LETTER_CODE.test(amount.slice(0, 3))) {
+  let signs = false;
+  const isCodeAt = (letters: string) => LETTER_CODE.test(letters) && isCode(letters);
+  if (isCodeAt(amount.slice(0, 3))) {
     currency = amount.slice(0, 3).toUpperCase();
     amount = amount.slice(3);
-  } else if (LETTER_CODE.test(amount.slice(-3))) {
+  } else if (isCodeAt(amount.slice(-3))) {
     currency = amount.slice(-3).toUpperCase();
     amount = amount.slice(0, -3);
   }
@@ -41,12 +47,13 @@ function splitCurrency(typed: string): { amount: string; currency: string | null
   const skip = (char: string) => {
     if (SPACE.test(char)) return true;
     if (!SIGN.test(char)) return false;
+    signs = true;
     currency ??= currencyOfSign(char);
     return true;
   };
   while (start < end && skip(amount[start])) start++;
   while (end > start && skip(amount[end - 1])) end--;
-  return { amount: amount.slice(start, end), currency };
+  return { amount: amount.slice(start, end), currency, unknownSign: signs && currency === null };
 }
 
 /**
@@ -57,11 +64,12 @@ function splitCurrency(typed: string): { amount: string; currency: string | null
  * groups (`1.000.000`) are thousands in either style, and anything else is the decimal point (`12,5` = 12.5).
  *
  * A currency sign or 3-letter code before or after the number is read too (`€9`, `9 EUR`). The one reader for the
- * forms and the CSV import (`parseImportPrice`), so the same text means the same in both (#1132).
+ * forms and the CSV import (`parseImportPrice`), so the same text means the same in both (#1132). They differ in
+ * `isCode` only: a form refuses "9 pcs", the import takes any three letters for a code, as it always did.
  */
-export function parsePriceInput(text: string): PriceParse {
+export function parsePriceInput(text: string, isCode: IsCode = isCurrencyCode): PriceParse {
   if (!text.trim()) return { ok: true, value: null, currency: null };
-  const { amount, currency } = splitCurrency(text);
+  const { amount, currency } = splitCurrency(text, isCode);
   const cleaned = amount.replace(/[\s'’]/g, "");
   if (cleaned.startsWith("-")) return { ok: false, error: "A price can't be negative." };
   if (!/^[\d.,]+$/.test(cleaned) || !/\d/.test(cleaned)) return { ok: false, error: PRICE_FORMAT_ERROR };
@@ -122,11 +130,14 @@ const typedCurrency = (price: string): string | null => {
 
 /**
  * The currency of the form for the price as it is typed now: one typed with the price fills it, unless the user
- * chose one. What was filled goes with the price, back to `offered` (empty on the web, a guess in the app).
+ * chose one. What was filled is taken back, to `offered` (empty on the web, a guess in the app), when the price is
+ * emptied or gets a sign that is no one currency: "€9" made "$9" is not euros. A bare "9" after "€9" keeps it.
  */
 export function currencyForPrice(price: string, now: FormCurrency, offered = ""): string {
   if (now.chosen) return now.currency;
-  return typedCurrency(price) ?? (price.trim() ? now.currency : offered);
+  const typed = typedCurrency(price);
+  if (typed) return typed;
+  return !price.trim() || splitCurrency(price, isCurrencyCode).unknownSign ? offered : now.currency;
 }
 
 /** What to say under the currency: that it came from the price, or that the price names another one. Else null. */

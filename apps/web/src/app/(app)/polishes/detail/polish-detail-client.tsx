@@ -557,8 +557,8 @@ export default function PolishDetailClient({
                     <p className="truncate font-medium">{dupe.name}</p>
                     <p className="truncate text-sm text-muted-foreground">
                       {dupe.brand}
-                      {dupe.finishes.length > 0
-                        ? ` · ${dupe.finishes.map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
+                      {resolveShownOwnFinishes(dupe).length > 0
+                        ? ` · ${resolveShownOwnFinishes(dupe).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
                         : ""}
                       {" · "}
                       {FINISH_COMPATIBILITY_LABELS[dupe.finishCompatibility]}

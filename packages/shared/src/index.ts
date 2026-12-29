@@ -98,6 +98,7 @@ export * from "./color/new-shade-dupes";
 export * from "./manual-add/scan-prefill";
 export * from "./manual-add/finish-options";
 export * from "./manual-add/saved-case";
+export * from "./money/currency-codes";
 export * from "./money/typed-price";
 export * from "./manis/days";
 export * from "./manis/entries";

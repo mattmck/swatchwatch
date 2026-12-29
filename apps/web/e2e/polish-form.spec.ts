@@ -797,6 +797,31 @@ for (const width of [375, 1280]) {
       await expect(currency).toHaveValue("EUR");
     });
 
+    test("€9 corrected to $9 is not saved as euros", async ({ page }) => {
+      const bodies = await openEdit(page, priced);
+      const { price, currency } = fields(page);
+      await price.pressSequentially("€9");
+      await expect(currency).toHaveValue("EUR");
+      await price.press("ControlOrMeta+a");
+      await price.pressSequentially("$9");
+      await expect(price).toHaveValue("$9");
+      await expect(currency).toHaveValue("");
+      await expect(page.getByText("from the price you typed")).toHaveCount(0);
+      await page.getByRole("button", { name: "Save Changes" }).click();
+      await expect.poll(() => bodies.length).toBe(1);
+      expect(bodies[0]).toEqual({ purchasePrice: 9, purchaseCurrency: null });
+    });
+
+    test("three letters that are no currency are refused", async ({ page }) => {
+      const bodies = await openEdit(page, priced);
+      const { price, currency } = fields(page);
+      await price.fill("9 pcs");
+      await expect(currency).toHaveValue("");
+      await page.getByRole("button", { name: "Save Changes" }).click();
+      await expect(price).toHaveAccessibleDescription("Enter a price such as 12.50.");
+      expect(bodies).toHaveLength(0);
+    });
+
     test("$ is not guessed", async ({ page }) => {
       const bodies = await openEdit(page, priced);
       const { price, currency } = fields(page);

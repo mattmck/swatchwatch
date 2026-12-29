@@ -87,6 +87,8 @@ export interface PolishEditForm {
   /** Price text as typed; empty = none. */
   price: string;
   currency: string;
+  /** The currency is saved with the polish, or was tapped; not one the sheet offered or took from the price (#1132). */
+  currencyChosen: boolean;
   /** `YYYY-MM-DD` as typed; empty = none. */
   purchaseDate: string;
   /** Catalog fields; used (and shown) only when the polish is the caller's own private shade. */
@@ -109,6 +111,7 @@ export function initialEditForm(polish: Polish, currency: string): PolishEditFor
     quantity: holdsBottles(polish.status) ? clampQuantity(polish.quantity ?? 1) : 1,
     price: priceToInput(polish.purchasePrice),
     currency,
+    currencyChosen: Boolean(polish.purchaseCurrency),
     purchaseDate: polish.purchaseDate ? polish.purchaseDate.slice(0, 10) : "",
     brand: polish.brand,
     name: polish.name,
