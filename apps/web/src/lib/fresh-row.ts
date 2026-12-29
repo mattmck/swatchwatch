@@ -1,5 +1,4 @@
 import {
-  backWhereItWas,
   conflictBody,
   createTurns,
   hasLanded,
@@ -14,7 +13,7 @@ import {
   type SentPolishChange,
 } from "swatchwatch-shared";
 import { askBeforeRemoval, type RemovalQuestion } from "./removal-question";
-import { deletePolish, getNailPhoto, getPolish, updatePolish } from "./api";
+import { deletePolish, getPolish, updatePolish } from "./api";
 import { optimisticPolish, type CollectionActionRequest } from "./collection-actions";
 
 /**
@@ -54,10 +53,19 @@ const failedFrom = new Map<string, PolishStatus | null>();
 /** Changes of one polish, one after another. */
 const inTurn = createTurns();
 
-/** The last change of a polish that got no answer, and could not be looked up: it may have been written. */
-const unsettled = new Map<string, { before: Polish; change: CollectionActionRequest }>();
+/**
+ * The last change of a polish that got no answer, and could not be looked up: it may have been written.
+ * `saidYes`: the user had agreed to lose their own details with it.
+ */
+const unsettled = new Map<string, { before: Polish; change: CollectionActionRequest; saidYes: boolean }>();
 
-const API = { getPolish, updatePolish, deletePolish, getNailPhoto };
+/** Polishes given back by a change that took the user's own details, after they said yes to that. */
+const deletedForGood = new WeakSet<Polish>();
+
+/** The change that gave back this polish deleted the user's own details, so it has no Undo. */
+export const isDeletedForGood = (polish: Polish): boolean => deletedForGood.has(polish);
+
+const API = { getPolish, updatePolish, deletePolish };
 
 /**
  * Reads the polish as it is now, and sends what `request` makes of that. Throws `PolishChangedError`
@@ -71,26 +79,23 @@ const API = { getPolish, updatePolish, deletePolish, getNailPhoto };
  * A ♡ switched off on a polish with something of the user's own, which was on no list before, asks first
  * (`ask`); "no" leaves it on the wishlist and gives it back as it is.
  *
- * `untouched` is for the Undo of an add, which deletes what is there: it stops when anything about the polish
- * was changed since `shown` (notes, rating, bottles, a wear), or it has a nail photo.
- *
- * `untouchedSince` is for a removal the user said yes to: the polish as it was when they were asked. When
- * anything about it was changed since (a note, a bottle, its nail photo) it stops, because the yes was not about that.
+ * `untouchedSince` is for an Undo, and for a removal the user said yes to: the polish as the change left it, or as
+ * it was when they were asked. When anything about it was changed since (a note, a bottle, its nail photo) it
+ * stops, because neither is about that.
  */
 export function changeFreshPolish(
   shown: Polish,
   request: (current: Polish) => CollectionActionRequest | null,
   {
-    untouched = false,
     untouchedSince,
     api = API,
     ask = askBeforeRemoval,
-  }: { untouched?: boolean; untouchedSince?: Polish; api?: typeof API; ask?: RemovalQuestion } = {}
+  }: { untouchedSince?: Polish; api?: typeof API; ask?: RemovalQuestion } = {}
 ): Promise<Polish> {
   const { id } = shown;
   return inTurn(id, async () => {
     try {
-      const now = await readAndChange(shown, request, untouched, untouched ? shown : untouchedSince, api, ask);
+      const now = await readAndChange(shown, request, untouchedSince, api, ask);
       failedFrom.delete(id);
       return now;
     } catch (error) {
@@ -105,14 +110,43 @@ export function changeFreshPolish(
   });
 }
 
+/** A change of a polish, with what the message about it needs for its Undo (`showStatusToast`). */
+export interface UndoableChange {
+  /** The polish as it was read right before the write, which a row need not show. */
+  before: Polish;
+  /** The polish as it is now. */
+  polish: Polish;
+  /** False when something of the user's own was deleted for good (`isDeletedForGood`). */
+  canUndo: boolean;
+}
+
+/** `changeFreshPolish` for a change that may move the polish to another status: hand the answer to `showStatusToast`. */
+export async function changeWithUndo(
+  shown: Polish,
+  request: (current: Polish) => CollectionActionRequest | null,
+  options: { untouchedSince?: Polish; api?: typeof API; ask?: RemovalQuestion } = {}
+): Promise<UndoableChange> {
+  let before = shown;
+  const polish = await changeFreshPolish(
+    shown,
+    (now) => {
+      before = now;
+      return request(now);
+    },
+    options
+  );
+  return { before, polish, canUndo: !isDeletedForGood(polish) };
+}
+
 async function readAndChange(
   shown: Polish,
   request: (current: Polish) => CollectionActionRequest | null,
-  untouched: boolean,
   untouchedSince: Polish | undefined,
   api: typeof API,
   ask: RemovalQuestion
 ): Promise<Polish> {
+  /** The user agreed to lose their own details with the write sent last. */
+  let saidYes = false;
   /** Null: nothing to send. Throws when the button that was tapped belongs to another state. */
   async function decide(current: Polish): Promise<CollectionActionRequest | null> {
     // Tapped again after a change that seemed to fail, and it had been written: this tap is that change.
@@ -121,6 +155,7 @@ async function readAndChange(
     const isRepeat = open && isSameShown(shown, open.before) && isSameChange(request(open.before), open.change);
     if (isRepeat && hasLanded(sentChange(open.change, open.before), open.before, current)) {
       unsettled.delete(shown.id);
+      saidYes = open.saidYes;
       return null;
     }
     const status = current.status ?? null;
@@ -131,24 +166,23 @@ async function readAndChange(
     if (untouchedSince && !isPolishUnchanged(untouchedSince, current)) {
       throw new PolishChangedError(current);
     }
-    // One whose photo was there already is not the bare polish that the add made.
-    if (untouched && current.inventoryItemId && (await api.getNailPhoto(current.inventoryItemId)).photo) {
-      throw new PolishChangedError(current);
-    }
     return request(current);
   }
 
   const { polish } = await writeFromWhatIsThere(await api.getPolish(shown.id), {
     decide,
     async send(current, change, expected) {
-      const written = await send(current, change, expected, api, ask);
+      saidYes = false;
+      const written = await send(current, change, expected, api, async (now, details) => (saidYes = await ask(now, details)));
       // One still on its way was made from an older polish: the API refuses it now.
       unsettled.delete(shown.id);
       return written;
     },
-    failed: (error, current, change) => settleUnanswered(error, current, change, api),
+    failed: (error, current, change) => settleUnanswered(error, current, change, saidYes, api),
     keepsChanging: (now) => new PolishChangedError(now),
   });
+  // One that went back to where it was before the ♡ lost nothing.
+  if (saidYes && !polish.status) deletedForGood.add(polish);
   return polish;
 }
 
@@ -183,12 +217,13 @@ async function settleUnanswered(
   error: unknown,
   before: Polish,
   change: CollectionActionRequest,
+  saidYes: boolean,
   api: typeof API
 ): Promise<Polish> {
   if (!outcomeUnknown(error)) throw error;
   const after = await api.getPolish(before.id).catch(() => null);
   if (!after || isPolishUnchanged(before, after)) {
-    unsettled.set(before.id, { before, change });
+    unsettled.set(before.id, { before, change, saidYes });
     throw error;
   }
   if (hasLanded(sentChange(change, before), before, after)) return after;
@@ -247,15 +282,4 @@ export function notWrittenMessage(error: PolishChangedError): { title: string; d
 export function notUndoneMessage(error: PolishChangedError, left: Pick<Polish, "status">): { title: string; description: string } {
   const isStillThere = (error.current.status ?? null) === (left.status ?? null);
   return isStillThere && !(error instanceof EarlierChangeFailedError) ? statusNotUndoneText(error.current) : notWrittenMessage(error);
-}
-
-/**
- * What became of a polish whose ♡ was switched off. Null when it is on no list now, which is what was asked
- * and what the row shows, and when it stays on the wishlist. Else it is back where it was before the ♡.
- */
-export function offWishlistMessage(
-  now: Pick<Polish, "brand" | "name" | "status" | "quantity">
-): { title: string; description: string } | null {
-  const title = backWhereItWas(now);
-  return title === null ? null : { title, description: `${now.brand} ${now.name} is off your wishlist, with everything on it.` };
 }

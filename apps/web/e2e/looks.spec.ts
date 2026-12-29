@@ -361,8 +361,95 @@ for (const { name, phone, use } of SIZES) {
       await card(page).getByRole("button", { name: /^What to add/ }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Wishlist: Pink Pop" }).click();
       await expect(page.getByText("OPI Pink Pop is already in your collection")).toBeVisible();
-      await expect(page.getByText("Added to wishlist")).toHaveCount(0);
+      await expect(page.getByText("Added to your wishlist")).toHaveCount(0);
       expect(writes).toEqual([]);
+    });
+
+    test("What to add: Undo takes the polish off the wishlist again, with the keyboard and the list still open (#1142)", async ({ page }) => {
+      await mockApi(page);
+      let row: object = PINK;
+      const sent: string[] = [];
+      await page.route("**/api/polishes/10/dupes*", (route) =>
+        route.fulfill({ json: { target: { shadeId: "10", finishes: [] }, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0 } })
+      );
+      await page.route("**/api/polishes/10", (route) => {
+        const method = route.request().method();
+        if (method !== "GET") sent.push(method);
+        if (method === "PUT") row = { ...row, status: "wishlist" };
+        if (method === "DELETE") row = { ...row, status: null };
+        return route.fulfill({ json: row });
+      });
+      await page.goto(URL_BERRY);
+      await card(page).getByRole("button", { name: /^What to add/ }).click();
+      const dialog = page.getByRole("dialog");
+      const wish = dialog.getByRole("button", { name: "Wishlist: Pink Pop" });
+      await wish.focus();
+      await page.keyboard.press("Enter");
+      const message = page.locator("[data-sonner-toast]").filter({ hasText: "Added to your wishlist" });
+      await expect(message).toContainText("OPI Pink Pop");
+      // Read out: an open dialog hides the rest of the page, not the messages.
+      expect(await message.evaluate((element) => element.closest("[aria-hidden=true]") === null && element.closest("[aria-live=polite]") !== null)).toBe(true);
+      await expect(dialog.getByRole("button", { name: "On wishlist: Pink Pop" })).toBeFocused();
+      const undo = message.getByRole("button", { name: "Undo" });
+      await page.keyboard.press("Alt+KeyT");
+      for (let i = 0; i < 4 && !(await undo.evaluate((element) => element === document.activeElement)); i += 1) await page.keyboard.press("Tab");
+      await expect(undo).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("No longer on your list")).toBeVisible();
+      await expect(dialog).toBeVisible();
+      await expect(wish).toHaveAttribute("aria-disabled", "false");
+      expect(sent).toEqual(["PUT", "DELETE"]);
+    });
+
+    test("What to add: after an Undo the button works on a look that was loaded in between, and never on an owned polish (#1142)", async ({ page }) => {
+      const api = await mockApi(page);
+      let row: typeof PINK = { ...PINK };
+      const sent: string[] = [];
+      await page.route("**/api/polishes/10/dupes*", (route) =>
+        route.fulfill({ json: { target: { shadeId: "10", finishes: [] }, dupes: [], dupeCount: 0, highCount: 0, candidateCount: 0 } })
+      );
+      const change = (next: object) => {
+        row = { ...row, ...next };
+        api.catalogRows = [row];
+      };
+      await page.route("**/api/polishes/10", (route) => {
+        const method = route.request().method();
+        if (method !== "GET") sent.push(method);
+        if (method === "PUT") change({ status: "wishlist" });
+        if (method === "DELETE") change({ status: null });
+        return route.fulfill({ json: row });
+      });
+      await page.goto(URL_BERRY);
+      const dialog = page.getByRole("dialog");
+      const shop = card(page).getByRole("button", { name: /^What to add/ });
+      const button = (says: string) => dialog.getByRole("button", { name: `${says}: Pink Pop` });
+      const undo = page.locator("[data-sonner-toast]").filter({ hasText: "Added to your wishlist" }).getByRole("button", { name: "Undo" });
+      await shop.click();
+      await button("Wishlist").click();
+      await expect(undo).toBeVisible();
+      await page.keyboard.press("Escape");
+
+      // Another occasion asks the catalog again, which has the polish on the wishlist by now.
+      const asked = api.catalogQueries.length;
+      if (phone) await page.getByRole("button", { name: /^Your vibe:/ }).click();
+      await page.getByRole("group", { name: "Your vibe" }).getByRole("button", { name: "Work", exact: true }).click();
+      await expect.poll(() => api.catalogQueries.length).toBeGreaterThan(asked);
+      await shop.click();
+      await expect(button("On wishlist")).toBeVisible();
+      await undo.click();
+      await expect(page.getByText("No longer on your list")).toBeVisible();
+      await expect(button("Wishlist")).toHaveAttribute("aria-disabled", "false");
+      await button("Wishlist").click();
+      await expect(button("On wishlist")).toBeVisible();
+      expect(sent).toEqual(["PUT", "DELETE", "PUT"]);
+
+      // Bought on another device: the Undo is refused, and the button says what it is now.
+      change({ status: "owned", quantity: 2 });
+      await undo.click();
+      await expect(page.getByText("OPI Pink Pop is already in your collection")).toBeVisible();
+      await expect(button("Owned")).toHaveAttribute("aria-disabled", "true");
+      await button("Owned").click({ force: true });
+      expect(sent).toEqual(["PUT", "DELETE", "PUT"]);
     });
 
     test("a saved look opens with its polishes, order and shopping list", async ({ page }) => {

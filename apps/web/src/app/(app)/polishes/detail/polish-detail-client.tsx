@@ -26,10 +26,12 @@ import { ApiError, getPolish, getPolishDupes, listPolishes } from "@/lib/api";
 import { backSteps } from "@/lib/back-step";
 import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { resolveFinishLabel } from "@/lib/finish-options";
-import { bottlesText, canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
+import { canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
 import { useConfirm } from "@/components/confirm-dialog";
 import { showArchivedToast } from "@/components/archived-toast";
-import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
+import { showStatusToast } from "@/components/status-toast";
+import { changeWithUndo, notWrittenMessage, PolishChangedError, type UndoableChange } from "@/lib/fresh-row";
+import { takeArchivedFrom } from "@/lib/just-archived";
 import { notifyPolishChanged, onPolishChanged } from "@/lib/polish-changes";
 import {
   DUPE_GRADE_META,
@@ -107,12 +109,12 @@ function colorName(polish: Polish): string {
 export default function PolishDetailClient({
   id,
   returnTo,
-  justArchived = false,
+  archivedFlag = null,
 }: {
   id: string;
   returnTo?: string | null;
-  /** The edit form just archived this polish (saved with 0 bottles): offer reason / Undo. */
-  justArchived?: boolean;
+  /** `archived` in the address. "1": the edit form just archived this polish, so offer reason / Undo. */
+  archivedFlag?: string | null;
 }) {
   const { confirm, dialog: confirmDialog } = useConfirm();
   const router = useRouter();
@@ -122,6 +124,8 @@ export default function PolishDetailClient({
   // Back link: the page the user came from (#348); same-origin relative paths only.
   const listHref = safeReturnTo(returnTo);
   const [polish, setPolish] = useState<Polish | null>(null);
+  /** The polish the API has answered with; until then `polish` is a saved copy, which can be from before an edit. */
+  const [answeredId, setAnsweredId] = useState<string | null>(null);
   /** This polish, changed from a toast (Undo) while it is being read, whose answer may be from before that. */
   const changedRef = useRef<Polish | null>(null);
   useEffect(
@@ -198,6 +202,7 @@ export default function PolishDetailClient({
         const changed = changedRef.current as Polish | null;
         const data = changed ? { ...read, ...changed } : read;
         setPolish(data);
+        setAnsweredId(id);
         setError(null);
         setNotFound(false);
         setSavedAt(null);
@@ -254,18 +259,20 @@ export default function PolishDetailClient({
   }, [id, savedAt]);
 
   // Once per visit: the archive toast for a polish the edit form just archived. The query flag
-  // is dropped so a reload doesn't offer it again.
+  // is dropped so a reload doesn't offer it again. Not before the API has answered: the saved copy
+  // still says "owned" (#1142).
   useEffect(() => {
-    if (!justArchived || !polish || archivedToastShown.current) return;
+    if (archivedFlag === null || !polish || answeredId !== id || archivedToastShown.current) return;
     archivedToastShown.current = true;
-    if (polish.status === "archived") {
+    const from = takeArchivedFrom(id);
+    if (archivedFlag === "1" && polish.status === "archived") {
       // The page hears of its Undo through `onPolishChanged`.
-      showArchivedToast({ polish });
+      showArchivedToast({ polish, from });
     }
     const params = new URLSearchParams(window.location.search);
     params.delete("archived");
     router.replace(`${window.location.pathname}?${params.toString()}`);
-  }, [justArchived, polish, router]);
+  }, [archivedFlag, polish, answeredId, id, router]);
 
   // A topper has no single color (#349, D-D): no hex-driven hero, color profile or related shades.
   const isTopper = showsTopperSwatch(polish?.productCategory);
@@ -347,12 +354,12 @@ export default function PolishDetailClient({
     shown: Polish,
     request: (now: Polish) => CollectionActionRequest,
     asked?: Polish
-  ): Promise<Polish | null> {
+  ): Promise<UndoableChange | null> {
     try {
-      const updated = await changeFreshPolish(shown, request, { untouchedSince: asked });
+      const done = await changeWithUndo(shown, request, { untouchedSince: asked });
       // The page itself, or another one that is open by now.
-      notifyPolishChanged(updated);
-      return updated;
+      notifyPolishChanged(done.polish);
+      return done;
     } catch (err: unknown) {
       if (!(err instanceof PolishChangedError)) throw err;
       notifyPolishChanged(err.current);
@@ -373,8 +380,8 @@ export default function PolishDetailClient({
     if (!polish) return;
     try {
       setRebuying(true);
-      if (!(await change(polish, () => ({ method: "update", body: rebuyUpdate() })))) return;
-      toast.success("Added to your wishlist", { description: `${polish.brand} ${polish.name}` });
+      const done = await change(polish, () => ({ method: "update", body: rebuyUpdate() }));
+      if (done) showStatusToast({ ...done, source: "quick-action" });
     } catch (err: unknown) {
       toast.error("Rebuy failed", {
         description: loadErrorMessage(err, "Try again."),
@@ -429,18 +436,16 @@ export default function PolishDetailClient({
       onCancel: () => setAdding(false),
       proceed: async (finalIntent) => {
         try {
-          const updated = await change(polish, (now) => ({
+          const done = await change(polish, (now) => ({
             method: "update",
             body: finalIntent === "wishlist" ? wishlistInsteadUpdate() : quantityChangeUpdate(now, 1),
           }));
-          if (!updated) return;
+          if (!done) return;
           trackEvent(
             "collection.status_changed",
             statusChangeEvent(polish.status, finalIntent === "wishlist" ? "wishlist" : "owned", "quick-action")
           );
-          toast.success(finalIntent === "wishlist" ? "Added to your wishlist" : "Added to your collection", {
-            description: [label, finalIntent === "own" && bottlesText(updated)].filter(Boolean).join(", "),
-          });
+          showStatusToast({ ...done, source: "quick-action" });
         } catch (err: unknown) {
           toast.error("Couldn’t add the polish", { description: loadErrorMessage(err, "Try again.") });
         } finally {

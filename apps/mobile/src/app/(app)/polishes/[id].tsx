@@ -68,14 +68,15 @@ import { confirmDestructive } from "@/lib/pick-photo";
 import { PolishKeepsChangingError } from "@/lib/polish-write";
 import { useRowChanges } from "@/lib/row-changes";
 import { keepShownExtras } from "@/lib/status-change";
+import { isUndoable, type StatusMove } from "@/lib/status-undo";
 import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
 import { useIsMounted } from "@/lib/use-is-mounted";
-import { changePolish, changeStatus, takeOffWishlist } from "@/lib/use-polish-status";
+import { changePolish, changeStatus, takeOffWishlist, undoStatus } from "@/lib/use-polish-status";
 import { useThermalWords } from "@/lib/thermal";
 import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
-type Busy = "status" | "tried" | "mani" | "undo" | "edit" | null;
+type Busy = "status" | "undo-status" | "tried" | "mani" | "undo" | "edit" | null;
 
 /** api-cache key (per user) of the currency last saved with a purchase price. */
 const LAST_CURRENCY_KEY = "last-purchase-currency";
@@ -88,6 +89,8 @@ export default function PolishDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The change of status that `notice` is about, while it can be undone here: any other message takes it away. */
+  const [move, setMove] = useState<{ said: string; move: StatusMove } | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   /** The mani the button logged, while it can be undone here. */
   const [loggedMani, setLoggedMani] = useState<{ mani: Manicure; text: string; undoable: boolean } | null>(null);
@@ -155,6 +158,7 @@ export default function PolishDetailScreen() {
   }
   if (!polish) return <CenteredState loading />;
 
+  const undoable = move && move.said === notice && isUndoable(move.move, polish) ? move : null;
   const shown = resolveShownFinishes(polish);
   const buyPriceLine = formatBuyPriceLine(polish);
   const purchaseLine = formatPurchaseLine(polish);
@@ -183,9 +187,30 @@ export default function PolishDetailScreen() {
       if (!isMounted() || change.kind === "cancelled") return;
       replace(polish.id, change.polish);
       if (change.kind === "outdated") setActionError(change.message);
-      else setNotice(change.kind === "off" ? change.message : statusNotice(change.polish));
+      else {
+        const said = change.kind === "off" ? change.message : statusNotice(change.polish);
+        setNotice(said);
+        setMove(change.move && { said, move: change.move });
+      }
     } catch (err) {
       if (isMounted()) setActionError(errorMessage(err, "Couldn't update this polish."));
+    } finally {
+      if (isMounted()) setBusy(null);
+    }
+  }
+
+  async function undoLastMove({ move: last }: { move: StatusMove }) {
+    setBusy("undo-status");
+    setActionError(null);
+    try {
+      const undo = await undoStatus(last);
+      if (!isMounted()) return;
+      replace(undo.polish.id, undo.polish);
+      setMove(null);
+      setNotice(undo.kind === "undone" ? undo.message : null);
+      if (undo.kind === "refused") setActionError(undo.message);
+    } catch (err) {
+      if (isMounted()) setActionError(errorMessage(err, "Undo didn't work. Try again in a moment."));
     } finally {
       if (isMounted()) setBusy(null);
     }
@@ -345,7 +370,16 @@ export default function PolishDetailScreen() {
           </ScrollView>
         )}
 
-        {notice && <Notice message={notice} />}
+        {notice && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
+            <View style={{ flex: 1 }}>
+              <Notice message={notice} testID="notice" />
+            </View>
+            {undoable && (
+              <Button title="Undo" accessibilityLabel={`Undo: ${notice}`} variant="outline" compact loading={busy === "undo-status"} disabled={busy !== null} onPress={() => void undoLastMove(undoable)} />
+            )}
+          </View>
+        )}
         {actionError && <ErrorBanner message={actionError} onDismiss={() => setActionError(null)} />}
 
         {show.polishWear && canLogAsWorn(polish) && (

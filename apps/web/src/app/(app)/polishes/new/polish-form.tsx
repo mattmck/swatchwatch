@@ -14,7 +14,7 @@ import type {
   PolishStatus,
   PolishUpdateRequest,
 } from "swatchwatch-shared";
-import { NO_PLACE, canHavePlace, currencyForPrice, currencyNote, normalizeHexColor, resolveDisplayHex, resolvePolishFinishes, shownCollection } from "swatchwatch-shared";
+import { NO_PLACE, canHavePlace, currencyForPrice, currencyNote, holdsBottles, normalizeHexColor, resolveDisplayHex, resolvePolishFinishes, shownCollection } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { backSteps } from "@/lib/back-step";
 import { changedPolishFields, startsWithOneBottle, withStatus } from "@/lib/polish-form-changes";
@@ -35,7 +35,6 @@ import {
   POLISH_STATUS_LABELS,
   POLISH_STATUS_OPTIONS,
   formStatusForSave,
-  isArchivingChange,
 } from "@/lib/inventory-status";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { Input } from "@/components/ui/input";
@@ -65,6 +64,7 @@ import { useUserFeatures } from "@/lib/use-user-features";
 import { useRunPlace } from "@/hooks/use-run-place";
 import { useStoragePlaces } from "@/hooks/use-storage-places";
 import { detailHref, safeReturnTo } from "@/lib/detail-href";
+import { noteArchivedFrom } from "@/lib/just-archived";
 import { leaveManualSave } from "@/lib/rapid-add-shelf";
 import {
   firstInvalidField,
@@ -440,8 +440,10 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     try {
       if (isEditing && editId) {
         const updated = await updatePolish(editId, payload);
-        // `archived=1` makes the detail page show the archive toast (reason / Undo).
-        const archived = originalStatus && isArchivingChange({ status: originalStatus }, payload) ? "&archived=1" : "";
+        // Makes the detail page show the archive toast (reason / Undo).
+        const isArchive = payload.status === "archived" && holdsBottles(originalStatus);
+        if (isArchive) noteArchivedFrom(updated.id, originalStatus!);
+        const archived = isArchive ? "&archived=1" : "";
         // The add guard's dialog may still be closing, which would call the new page off.
         backSteps.whenClosed(() => router.push(`${detailHref(updated.id, listHref)}${archived}`));
       } else {

@@ -1,7 +1,7 @@
 /** What the screen tests share: the app around a screen, and rows as the API answers them. */
 import { flags, offline, refusal, type Api } from "./render";
 import { createElement, type ComponentType } from "react";
-import { POLISH_DETAIL_KINDS, type Manicure, type Polish, type PolishDeleteRequest, type PolishDetailKind, type PolishExpectation, type PolishStatus, type PolishUpdateRequest } from "swatchwatch-shared";
+import { POLISH_DETAIL_KINDS, type Manicure, type Polish, type PolishDeleteRequest, type PolishDetailKind, type PolishExpectation, type PolishUpdateRequest } from "swatchwatch-shared";
 import { useUserFeaturesLifecycle } from "@/lib/use-user-features";
 
 /** The screen inside what `(app)/_layout` does: nothing is drawn before the features are known. */
@@ -41,16 +41,19 @@ function detailsOf(row: Polish, photo: boolean): PolishDetailKind[] {
 /**
  * One polish on a server with the API's rules for `PUT` and `DELETE /polishes/{id}` (#1039): the condition,
  * one bottle out of the wishlist or the archive, where the ♡ puts a polish back, and what it asks about first.
- * `from`: where it was before the wishlist, when that was so already at the start.
+ * `from`: where it was before the wishlist, when that was so already at the start. A move out of the collection or
+ * Destash hides the place, and the Undo of an archive or the ♡ off brings it back (#1133).
  */
-export function collectionOf(first: Partial<Polish>, options: { id?: string; from?: { status: PolishStatus; quantity: number }; photo?: boolean } = {}) {
+type Was = Pick<Polish, "status" | "quantity" | "storagePlace">;
+export function collectionOf(first: Partial<Polish>, options: { id?: string; from?: Was; photo?: boolean } = {}) {
   const { id = "1" } = options;
   let photo = options.photo ?? false;
   const path = `/polishes/${id}`;
   let version = 1;
   const stamp = () => `2026-01-01T00:00:00.${String(version).padStart(3, "0")}Z`;
   let row = { ...polish(id, "#C0392B", { inventoryItemId: "1", quantity: 2 }), ...first, updatedAt: stamp() } as Polish;
-  let from = options.from ?? null;
+  let from: Was | null = options.from ?? null;
+  let archivedFrom: Was | null = null;
   /** Runs once, right before the next write is looked at: another device was in between. */
   const between: (() => void)[] = [];
   const answers: ("lost" | "offline")[] = [];
@@ -78,12 +81,20 @@ export function collectionOf(first: Partial<Polish>, options: { id?: string; fro
     [`GET ${path}/dupes`]: { dupeCount: 0, highCount: 0, dupes: [] },
     [`PUT ${path}`]: (_url: URL, sent: unknown) =>
       answer(() => {
-        const { expected, quantityTyped, captureId: _captureId, ...patch } = sent as PolishUpdateRequest & { captureId?: string };
+        const { expected, quantityTyped, captureId: _captureId, undoArchive, undoAdd, ...patch } = sent as PolishUpdateRequest & { captureId?: string };
         if (!asExpected(expected)) return changed();
+        if (undoArchive) {
+          if (row.status === "archived") change(archivedFrom ?? patch);
+          archivedFrom = null;
+          return row;
+        }
+        const was: Was = { status: row.status, quantity: row.quantity, storagePlace: row.storagePlace };
         const comesBack = holdsBottles(patch.status) && (row.status === "wishlist" || row.status === "archived");
-        const quantity = comesBack && (patch.quantity === undefined || (patch.quantity === row.quantity && !quantityTyped)) ? 1 : (patch.quantity ?? row.quantity);
-        if (patch.status === "wishlist" && row.status && row.status !== "wishlist") from = { status: row.status, quantity: row.quantity ?? 0 };
-        change({ ...patch, quantity } as Partial<Polish>);
+        const quantity = undoAdd ? patch.quantity : comesBack && (patch.quantity === undefined || (patch.quantity === row.quantity && !quantityTyped)) ? 1 : (patch.quantity ?? row.quantity);
+        if (patch.status === "wishlist" && row.status && row.status !== "wishlist" && !undoAdd) from = was;
+        if (patch.status === "archived" && holdsBottles(row.status)) archivedFrom = was;
+        const movesOut = patch.status !== undefined && !(holdsBottles(patch.status) && holdsBottles(row.status));
+        change({ ...patch, quantity, ...(movesOut ? { storagePlace: null } : {}) } as Partial<Polish>);
         return row;
       }),
     [`DELETE ${path}`]: (_url: URL, sent: unknown) =>
@@ -96,7 +107,8 @@ export function collectionOf(first: Partial<Polish>, options: { id?: string; fro
           from = null;
           return { message: "", id: "1", polish: row };
         }
-        const details = detailsOf(row, photo);
+        // Wears stay whatever happens, so a plain delete does not ask about them (`planRemoval`).
+        const details = detailsOf(row, photo).filter((kind) => offWishlist || kind !== "worn");
         if (details.length > 0 && !confirmed) return refusal(409, { error: "Not removed.", code: "polish_has_details", details })();
         row = polish(id, "#C0392B", { status: null, quantity: 0, updatedAt: "2026-01-01" });
         return { message: "", id: "1", ...(offWishlist ? { polish: row } : {}) };

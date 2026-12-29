@@ -60,20 +60,23 @@ export interface PolishWriteSteps<Change> {
   keepsChanging: (now: Polish) => Error;
 }
 
-/** `now` is the polish as it was just read. `wrote`: something was sent, and it went through. */
+/**
+ * `now` is the polish as it was just read. `wrote`: something was sent, and it went through. `before`: the polish
+ * that the change was made from, which is what its Undo puts back (`status-undo.ts`); a screen may show an older one.
+ */
 export async function writeFromWhatIsThere<Change>(
   now: Polish,
   steps: PolishWriteSteps<Change>
-): Promise<{ polish: Polish; wrote: boolean }> {
+): Promise<{ polish: Polish; wrote: boolean; before: Polish }> {
   let current = now;
   for (let tries = 1; ; tries += 1) {
     const change = await steps.decide(current);
-    if (change === null) return { polish: current, wrote: false };
+    if (change === null) return { polish: current, wrote: false, before: current };
     try {
-      return { polish: await steps.send(current, change, expectationOf(current)), wrote: true };
+      return { polish: await steps.send(current, change, expectationOf(current)), wrote: true, before: current };
     } catch (error) {
       const changed = changedPolish(error);
-      if (!changed) return { polish: await steps.failed(error, current, change), wrote: true };
+      if (!changed) return { polish: await steps.failed(error, current, change), wrote: true, before: current };
       if (tries === MAX_WRITE_TRIES) throw steps.keepsChanging(changed);
       current = changed;
     }

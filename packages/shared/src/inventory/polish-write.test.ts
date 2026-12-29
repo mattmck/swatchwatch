@@ -89,23 +89,24 @@ describe("writeFromWhatIsThere", () => {
 
   it("sends what it was decided from as the condition", async () => {
     const { run, sent } = addBottle([]);
-    assert.deepEqual(await run, { polish: polish({ quantity: 2 }), wrote: true });
+    assert.deepEqual(await run, { polish: polish({ quantity: 2 }), wrote: true, before: polish() });
     assert.deepEqual(sent, [{ quantity: 2, expected: { status: "owned", quantity: 1, updatedAt: "v0" } }]);
   });
 
   it("changed between the read and the write: decides again from the polish of the answer", async () => {
     const { run, sent } = addBottle([polish({ quantity: 4, updatedAt: "v1" })]);
-    assert.equal((await run).polish.quantity, 5);
+    const { polish: now, before } = await run;
+    assert.deepEqual([now.quantity, before.quantity], [5, 4], "its Undo goes back to four, not to the one first read");
     assert.deepEqual(sent.map((s) => s.expected.updatedAt), ["v0", "v1"]);
   });
 
   it("nothing to send, also on a second look, is no failure", async () => {
     const none = addBottle([], { decide: () => null });
-    assert.deepEqual(await none.run, { polish: polish(), wrote: false });
+    assert.deepEqual(await none.run, { polish: polish(), wrote: false, before: polish() });
     assert.equal(none.sent.length, 0);
     const gone = polish({ status: "archived" });
     const later = addBottle([gone], { decide: (now) => (now.status === "owned" ? 2 : null) });
-    assert.deepEqual(await later.run, { polish: gone, wrote: false });
+    assert.deepEqual(await later.run, { polish: gone, wrote: false, before: gone });
     assert.equal(later.sent.length, 1);
   });
 

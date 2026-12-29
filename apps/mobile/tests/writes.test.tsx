@@ -602,3 +602,167 @@ describe("Remove from wishlist", () => {
     });
   });
 });
+
+describe("Undo of a status button (#1142)", () => {
+  const BIN = { id: "4", name: "Bin 1" };
+  const OWN = { quantity: 3, storagePlace: BIN, notes: "Wedding polish", rating: 5 };
+  const UNDO = /^Undo: /;
+  const place = ({ status, quantity, storagePlace, notes, rating }: Polish) => [status, quantity, storagePlace?.name ?? null, notes, rating];
+  async function moved(first: Partial<Polish>, button: string, options: Parameters<typeof open>[1] = {}) {
+    const server = open(first, options);
+    const screen = await render(inApp(PolishDetailScreen), { api: server.api, params: { id: "1" } });
+    const before = server.now();
+    await screen.press(button);
+    return { ...server, screen, before };
+  }
+  /** What the Undo sent, without the condition, which is always there. */
+  const undoSent = (screen: Rendered) => {
+    const last = screen.requests.filter((request) => /^(PUT|DELETE) /.test(request)).at(-1)!;
+    const { expected, ...how } = screen.bodies(last).at(-1)!;
+    assert.ok(expected, "sent only while the polish is as it was read");
+    return `${last.split(" ")[0]} ${JSON.stringify(how)}`;
+  };
+
+  for (const { from, button, left, sent, says } of [
+    { from: "owned", button: "Destash", left: ["destash", 3, "Bin 1"], sent: 'PUT {"status":"owned","quantity":3}', says: "Back in your collection, 3 bottles." },
+    { from: "owned", button: "Archive (used up)", left: ["archived", 3, null], sent: 'PUT {"status":"owned","quantity":3,"undoArchive":true}', says: "Back in your collection, 3 bottles." },
+    { from: "destash", button: "Keep (owned)", left: ["owned", 3, "Bin 1"], sent: 'PUT {"status":"destash","quantity":3}', says: "Back in Destash, 3 bottles." },
+    { from: "destash", button: "Archive (gone)", left: ["archived", 3, null], sent: 'PUT {"status":"destash","quantity":3,"undoArchive":true}', says: "Back in Destash, 3 bottles." },
+    { from: "archived", button: "Own it again", left: ["owned", 1, null], sent: 'PUT {"status":"archived","quantity":3,"undoAdd":true}', says: "Back in your archive." },
+    { from: "archived", button: "Rebuy (wishlist)", left: ["wishlist", 3, null], sent: 'DELETE {"offWishlist":true}', says: "Back in your archive." },
+    { from: "wishlist", button: "I own it", left: ["owned", 1, null], sent: 'PUT {"status":"wishlist","quantity":3,"undoAdd":true}', says: "Back on your wishlist." },
+  ] as const) {
+    it(`${from} → ${button}: the status, the bottles and the place are back, and the screen says so`, async () => {
+      const holds = from === "owned" || from === "destash";
+      const { now, screen, before } = await moved({ ...OWN, status: from, storagePlace: holds ? BIN : null }, button);
+      assert.deepEqual(place(now()).slice(0, 3), left);
+      await screen.press(UNDO);
+      assert.deepEqual(place(now()), place(before));
+      assert.equal(undoSent(screen), sent);
+      assert.equal(document.querySelector('[data-testid="notice"]')?.textContent, says);
+      assert.ok(screen.button(button), "its buttons are back");
+      assert.equal(screen.button(UNDO), undefined, "once");
+    });
+  }
+
+  it("Remove from wishlist: back on it, whether it went to where it was before or off every list", async () => {
+    for (const from of [undefined, { status: "owned", quantity: 3, storagePlace: BIN }] as const) {
+      const { now, screen } = await moved({ status: "wishlist", quantity: 0 }, "Remove from wishlist", { from });
+      assert.equal(now().status, from ? "owned" : null);
+      await screen.press(UNDO);
+      assert.deepEqual([now().status, undoSent(screen)], ["wishlist", 'PUT {"status":"wishlist","quantity":0}']);
+      assert.match(screen.text(), /Back on your wishlist\./);
+      await unmount();
+    }
+  });
+
+  it("added from the catalog: the Undo takes it off every list, and deletes nothing it was not asked about", async () => {
+    for (const button of ["Add to collection", "Add to wishlist"]) {
+      const { now, screen } = await moved({ status: null, quantity: 0 }, button);
+      await screen.press(UNDO);
+      assert.deepEqual([now().status, undoSent(screen)], [null, "DELETE {}"]);
+      assert.match(screen.text(), /No longer on your list\./);
+      assert.match(screen.text(), /Not in your collection/);
+      assert.ok(screen.button(button));
+      await unmount();
+    }
+  });
+
+  it("changed on another device since: nothing is sent, and the screen says so and shows it as it is", async () => {
+    const changes = [
+      { next: { notes: "from the web" }, says: /Brand Shade 1 was not moved back\. It was changed after you moved it, so Undo left it as it is\./ },
+      { next: { quantity: 5 }, says: /was not moved back/ },
+      { next: { status: "archived" }, says: /Shade 1 is archived now, so nothing was changed\./ },
+      { next: { status: null, quantity: 0 }, says: /Shade 1 isn't in your collection or on your wishlist any more, so nothing was changed\./ },
+    ] as const;
+    for (const { next, says } of changes) {
+      const { now, become, screen } = await moved({ ...OWN, status: "owned" }, "Destash");
+      become(next);
+      const left = now();
+      await screen.press(UNDO);
+      assert.match(screen.text(), says);
+      assert.equal(now(), left);
+      assert.equal(screen.bodies("PUT /polishes/1").length, 1, "only the move itself");
+      assert.equal(screen.button(UNDO), undefined);
+      await unmount();
+    }
+  });
+
+  it("changed between the look and the Undo: the API refuses it, and it is not sent again", async () => {
+    for (const [first, button] of [[{ ...OWN, status: "owned" }, "Destash"], [{ status: null, quantity: 0 }, "Add to collection"]] as const) {
+      const { now, meanwhile, screen } = await moved(first, button);
+      const { status } = now();
+      meanwhile({ notes: "from the web" });
+      await screen.press(UNDO);
+      assert.deepEqual([now().status, now().notes], [status, "from the web"]);
+      assert.match(screen.text(), /was not moved back/);
+      assert.equal(screen.bodies(button === "Destash" ? "PUT /polishes/1" : "DELETE /polishes/1").length, button === "Destash" ? 2 : 1);
+      await unmount();
+    }
+  });
+
+  it("is not offered any more once something else was changed on the screen", async () => {
+    const { screen } = await moved({ ...OWN, status: "owned" }, "Destash");
+    assert.ok(screen.button(UNDO));
+    await act(async () => void (await updatePolish("1", { notes: "two coats" })));
+    assert.equal(screen.button(UNDO), undefined);
+    await screen.press("Archive (gone)");
+    await screen.press("Edit details");
+    await screen.press("4 stars");
+    await screen.press("Save");
+    assert.match(screen.text(), /Details saved\./);
+    assert.equal(screen.button(UNDO), undefined);
+  });
+
+  it("is not offered after a yes to deleting what was written, nor when nothing was moved here", async () => {
+    answerQuestions(true);
+    const { now, screen } = await moved({ status: "wishlist", quantity: 0, notes: "for spring" }, "Remove from wishlist");
+    assert.equal(now().status, null);
+    assert.match(screen.text(), /Removed from your wishlist\./);
+    assert.equal(screen.button(UNDO), undefined);
+    await unmount();
+
+    const server = open({ status: null, quantity: 0 });
+    const late = await render(inApp(PolishDetailScreen), { api: server.api, params: { id: "1" } });
+    server.become({ status: "owned", quantity: 2 });
+    await late.press("Add to collection");
+    assert.match(late.text(), /In your collection, 2 bottles\./);
+    assert.equal(late.button(UNDO), undefined, "it was in the collection already");
+  });
+
+  it("that never got there says so and can be tried again; one whose answer was lost is looked up", async () => {
+    const { now, fail, screen } = await moved({ ...OWN, status: "owned" }, "Archive (used up)");
+    fail("offline");
+    await screen.press(UNDO);
+    assert.match(screen.text(), /Can't reach SwatchWatch/);
+    assert.equal(now().status, "archived");
+    fail("lost");
+    await screen.press(UNDO);
+    assert.deepEqual(place(now()), ["owned", 3, "Bin 1", "Wedding polish", 5]);
+    assert.match(screen.text(), /Back in your collection, 3 bottles\./);
+    assert.doesNotMatch(screen.text(), /Can't reach/);
+  });
+
+  it("without an answer, and the look after it failed too: the next tap finds it done, not \"changed\" by somebody", async () => {
+    for (const [first, button, back] of [
+      [{ ...OWN, status: "owned" }, "Destash", /Back in your collection, 3 bottles\./],
+      [{ status: null, quantity: 0 }, "Add to wishlist", /No longer on your list\./],
+    ] as const) {
+      const { api, now, fail, before, screen } = await moved(first, button);
+      let reads = 0;
+      fail("lost");
+      answerWith({ "GET /polishes/1": () => (++reads === 1 ? now() : offline()) });
+      await screen.press(UNDO);
+      assert.match(screen.text(), /Can't reach SwatchWatch/);
+      answerWith(api);
+      const writes = () => screen.requests.filter((request) => /^(PUT|DELETE) /.test(request)).length;
+      const sent = writes();
+      await screen.press(UNDO);
+      assert.equal(writes(), sent, "not sent a second time");
+      assert.equal(now().status, before.status);
+      assert.match(screen.text(), back);
+      assert.doesNotMatch(screen.text(), /was not moved back|nothing was changed/);
+      await unmount();
+    }
+  });
+});

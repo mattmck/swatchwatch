@@ -240,7 +240,58 @@ test("a wishlist choice is confirmed only once it is saved (#1016)", async ({ pa
   await page.getByRole("button", { name: "Add to collection: OPI Hot Pink" }).click();
   await page.getByTestId("add-guard-dialog").getByRole("button", { name: /wishlist/i }).click();
   await expect(page.getByText("OPI Hot Pink is already in your collection")).toBeVisible();
-  await expect(page.getByText("Added to wishlist")).toHaveCount(0);
+  await expect(page.getByText("Added to your wishlist")).toHaveCount(0);
+});
+
+test("Add, the last bottle and the wishlist instead say where the polish went, each with its Undo (#1142)", async ({ page }) => {
+  await mockShades(page);
+  let row: Record<string, unknown> = { ...PINK };
+  let dupes: unknown[] = [];
+  const sent: string[] = [];
+  await page.route(/\/api\/polishes\/1(\/dupes)?$/, (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/dupes")) {
+      return route.fulfill({ json: { target: { displayHex: "#C42060", finishes: [] }, dupes, dupeCount: dupes.length, highCount: dupes.length, candidateCount: 1 } });
+    }
+    if (request.method() === "PUT") {
+      const { expected: _expected, ...patch } = request.postDataJSON();
+      sent.push(JSON.stringify(patch));
+      row = { ...row, ...patch };
+    }
+    if (request.method() === "DELETE") {
+      sent.push("DELETE");
+      row = { ...row, status: null, quantity: 0 };
+    }
+    return route.fulfill({ json: row });
+  });
+  await page.goto("/polishes/search/?color=c2185b");
+  const add = page.getByRole("button", { name: "Add to collection: OPI Hot Pink" });
+  const undo = page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" });
+  await add.click();
+  await expect(page.getByText("Added to your collection")).toBeVisible();
+  await page.getByRole("button", { name: /^Remove last bottle/ }).first().click();
+  await expect(page.locator("[data-sonner-toast]").getByRole("button", { name: "Gave away" })).toBeVisible();
+  // The Undo of the add would be refused by now.
+  await expect(page.getByText("Added to your collection")).toHaveCount(0);
+  await undo.click();
+  await expect(page.getByText("OPI Hot Pink is back in your collection")).toBeVisible();
+
+  row = { ...PINK };
+  dupes = [
+    {
+      shadeId: "2", brand: "OPI", name: "Deep Green", finishes: ["creme"], displayHex: "#C42060", displayHexSource: "vendor",
+      distance: 0.01, colorGrade: "high", grade: "high", finishCompatibility: "same",
+    },
+  ];
+  sent.length = 0;
+  await page.reload();
+  await add.click();
+  await page.getByTestId("add-guard-dialog").getByRole("button", { name: /wishlist/i }).click();
+  await expect(page.getByText("Added to your wishlist")).toBeVisible();
+  await undo.click();
+  await expect(page.getByText("No longer on your list")).toBeVisible();
+  await expect(add).toBeEnabled();
+  expect(sent).toEqual([JSON.stringify({ status: "wishlist" }), "DELETE"]);
 });
 
 test("owned polishes still loading are not called missing", async ({ page }) => {
