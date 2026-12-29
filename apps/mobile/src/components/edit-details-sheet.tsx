@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { POLISH_MAX_QUANTITY, resolvePolishFinishes, type FinishType, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
+import { POLISH_MAX_QUANTITY, resolveShownOwnFinishes, type FinishType, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
 import { listReferenceFinishTypes } from "@/api/client";
 import { buildFinishOptions } from "@/lib/manual-add";
 import { finishLabel } from "@/lib/finishes";
@@ -69,7 +69,7 @@ function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failur
     setForm(draftFor(form, base, polish));
   }
   const [errors, setErrors] = useState<PolishEditErrors>(initialErrors ?? {});
-  const finishes = resolvePolishFinishes(polish);
+  const finishes = resolveShownOwnFinishes(polish);
   const ownShade = Boolean(polish.ownSubmitted);
   const [finishTypes, setFinishTypes] = useState<FinishType[] | null>(null);
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);

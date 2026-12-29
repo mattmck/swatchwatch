@@ -18,6 +18,8 @@ import {
   THERMAL_WORDS,
   resolvePolishFinishes,
   resolveShownFinishes,
+  resolveShownOwnFinishes,
+  shownCollection,
 } from "swatchwatch-shared";
 import { ChevronLeft, Heart, WandSparkles } from "lucide-react";
 import { ApiError, getPolish, getPolishDupes, listPolishes } from "@/lib/api";
@@ -605,7 +607,7 @@ export default function PolishDetailClient({
                 </span>
               )}
             </DetailField>
-            {polish.collection && <DetailField label="Collection">{polish.collection}</DetailField>}
+            {shownCollection(polish) && <DetailField label="Collection">{shownCollection(polish)}</DetailField>}
             {polish.size && <DetailField label="Size">{polish.size}</DetailField>}
             {polish.status && <DetailField label="Bottles">{polish.quantity ?? 1}</DetailField>}
             {purchasePrice && <DetailField label="Purchase price">{purchasePrice}</DetailField>}
@@ -748,8 +750,8 @@ export default function PolishDetailClient({
                     </p>
                     <p className="truncate text-sm text-muted-foreground">
                       {related.brand}
-                      {resolvePolishFinishes(related).length > 0
-                        ? ` · ${resolvePolishFinishes(related).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
+                      {resolveShownOwnFinishes(related).length > 0
+                        ? ` · ${resolveShownOwnFinishes(related).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
                         : ""}
                     </p>
                     <MatchesWhen polish={related} />

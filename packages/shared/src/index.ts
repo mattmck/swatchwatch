@@ -11,6 +11,7 @@ export * from "./types/collection-export";
 export * from "./types/stats";
 export * from "./stats/owned-summary";
 export * from "./constants/finishes";
+export * from "./constants/shop-handles";
 export * from "./constants/outbound-links";
 export * from "./constants/image-variants";
 export * from "./constants/design-tokens";

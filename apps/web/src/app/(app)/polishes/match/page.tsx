@@ -68,7 +68,7 @@ import {
 } from "@/lib/collection-actions";
 import { isOwnedPolish, quantityChangeUpdate } from "@/lib/inventory-status";
 import { shadeGuardKey, type AddGuardIntent } from "@/lib/add-guard";
-import { buildFinishOptions } from "@/lib/finish-options";
+import { buildFinishOptions, type FinishTypeLike } from "@/lib/finish-options";
 import {
   trackMatchImageProcessed,
   trackMatchResultAction,
@@ -836,6 +836,7 @@ function PolishImageMatchContent() {
                     activeCount={active.length}
                     groups={groups}
                     flat={flat}
+                    finishTypes={finishTypes}
                     names={names}
                     colorHref={(hex) => photoColorSearchHref([hex], urlState.scope, placeHref(hex))}
                     placeHref={placeHref}
@@ -1041,6 +1042,7 @@ function MatchResultsBody({
   groups,
   flat,
   names,
+  finishTypes,
   colorHref,
   placeHref,
   renderActions,
@@ -1059,6 +1061,7 @@ function MatchResultsBody({
   flat: PolishMatch[];
   /** Each photo color in words, by uppercase hex. */
   names: Map<string, string>;
+  finishTypes: readonly FinishTypeLike[];
   /** Color Search on one of the photo's colors. */
   colorHref: (hex: string) => string;
   /** This page at a row of a color's list ("all" for the one list), for the way back from the polish. */
@@ -1176,6 +1179,7 @@ function MatchResultsBody({
             list="all"
             placeHref={placeHref}
             showOwned={scope !== "owned"}
+            finishTypes={finishTypes}
             renderActions={renderActions}
             onOpen={onOpen}
           />
@@ -1191,6 +1195,7 @@ function MatchResultsBody({
               fraction={response.extractedColors.find((c) => c.hex === group.hex)?.fraction ?? 0}
               placeHref={placeHref}
               showOwned={scope !== "owned"}
+              finishTypes={finishTypes}
               renderActions={renderActions}
               onOpen={onOpen}
             />
@@ -1208,6 +1213,7 @@ function ColorGroupSection({
   fraction,
   placeHref,
   showOwned,
+  finishTypes,
   renderActions,
   onOpen,
 }: {
@@ -1217,6 +1223,7 @@ function ColorGroupSection({
   fraction: number;
   placeHref: (list: string, polishId?: string) => string;
   showOwned: boolean;
+  finishTypes: readonly FinishTypeLike[];
   renderActions: (match: PolishMatch, rank: number) => React.ReactNode;
   onOpen: (match: PolishMatch, rank: number) => void;
 }) {
@@ -1245,6 +1252,7 @@ function ColorGroupSection({
           list={group.hex}
           placeHref={placeHref}
           showOwned={showOwned}
+          finishTypes={finishTypes}
           renderActions={renderActions}
           onOpen={onOpen}
         />

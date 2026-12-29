@@ -1,4 +1,5 @@
 import type { CANONICAL_FINISHES } from "../constants/finishes";
+import { isShopList } from "../constants/shop-handles";
 import type { ColorFamily } from "../color/color-family";
 import type { ExtraColor, ThermalState } from "../color/extra-colors";
 import type { ProductCategory } from "../constants/product-categories";
@@ -20,9 +21,9 @@ export interface Polish {
   vendorHex?: string;
   /** `vendorHex` was picked by the user who made the polish: it is not the brand's color, also once it is in the catalog. */
   vendorHexPicked?: boolean;
-  /** Hex detected by AI from the product image */
   /** `vendorHex` was set by an admin (from a label, or typed): not the brand's word either (#1132). Who and when stay admin-only. */
   vendorHexChecked?: boolean;
+  /** Hex detected by AI from the product image */
   detectedHex?: string;
   /** Hex inferred from the product color name via AI or builtin lookup */
   nameHex?: string;
@@ -175,8 +176,9 @@ export type PolishFinish = (typeof CANONICAL_FINISHES)[number];
 export type FinishName = PolishFinish | (string & {});
 
 /**
- * Returns the finishes to display for a polish: the multi-finish `finishes` list when
+ * Returns the finishes stored for a polish: the multi-finish `finishes` list when
  * present, otherwise the legacy single `finish` (so older payloads keep rendering).
+ * For forms and requests; what is shown goes through `resolveShownFinishes` or `resolveShownOwnFinishes`.
  */
 export function resolvePolishFinishes(
   polish: { finish?: string | null; finishes?: readonly string[] | null }
@@ -196,12 +198,17 @@ export function resolvePolishFinishes(
 
 type FinishesOfPolish = { finish?: string | null; finishes?: readonly string[] | null; detectedFinishes?: readonly string[] | null };
 
+/** The polish's own finishes as they are shown: without a shop's list that was stored as one ("all-products", #1132). */
+export function resolveShownOwnFinishes(polish: FinishesOfPolish): string[] {
+  return resolvePolishFinishes(polish).filter((finish) => !isShopList(finish));
+}
+
 /**
  * The finishes to show for a polish: its own, or, when it has none, what the AI read from the photo
  * (`guessed`). Forms use `resolvePolishFinishes`, so a guess is never saved as the polish's own.
  */
 export function resolveShownFinishes(polish: FinishesOfPolish): { finishes: string[]; guessed: boolean } {
-  const own = resolvePolishFinishes(polish);
+  const own = resolveShownOwnFinishes(polish);
   if (own.length > 0) return { finishes: own, guessed: false };
   const guess = resolvePolishFinishes({ finishes: polish.detectedFinishes });
   return { finishes: guess, guessed: guess.length > 0 };

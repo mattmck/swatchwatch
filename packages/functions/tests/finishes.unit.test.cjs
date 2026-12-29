@@ -8,6 +8,7 @@ const {
   isCanonicalFinish,
   resolvePolishFinishes,
   polishHasFinish,
+  shownCollection,
 } = require("swatchwatch-shared");
 const {
   DEFAULT_FINISH_ALIASES,
@@ -460,5 +461,13 @@ describe("connectors — finish extraction from Shopify tags", () => {
     const { resolveIngestedShadeFinishes } = require("../dist/lib/ingestion-repo");
     assert.deepEqual(resolveIngestedShadeFinishes(null), []);
     assert.deepEqual(resolveIngestedShadeFinishes({}), []);
+  });
+});
+
+describe("a finish used as a collection", () => {
+  it("is not shown in any spelling ingestion knows (#1132)", () => {
+    for (const spelling of [...CANONICAL_FINISHES, ...Object.keys(DEFAULT_FINISH_ALIASES)]) {
+      assert.equal(shownCollection({ collection: spelling }), null, spelling);
+    }
   });
 });

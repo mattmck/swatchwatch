@@ -14,7 +14,7 @@ import type {
   PolishStatus,
   PolishUpdateRequest,
 } from "swatchwatch-shared";
-import { NO_PLACE, canHavePlace, normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
+import { NO_PLACE, canHavePlace, normalizeHexColor, resolveDisplayHex, resolvePolishFinishes, shownCollection } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { backSteps } from "@/lib/back-step";
 import { changedPolishFields, startsWithOneBottle, withStatus } from "@/lib/polish-form-changes";
@@ -976,7 +976,7 @@ function PickedPolish({
             From the catalog
           </p>
           <p id="picked-name" className="break-words text-base font-medium">{`${polish.brand} ${polish.name}`}</p>
-          {polish.collection && <p className="break-words text-muted-foreground">{polish.collection}</p>}
+          {shownCollection(polish) && <p className="break-words text-muted-foreground">{shownCollection(polish)}</p>}
           <FinishBadges polish={polish} finishTypes={finishTypes} />
         </div>
       </div>

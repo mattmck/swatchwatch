@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { CatalogMatchOffer, Polish } from "swatchwatch-shared";
-import { describeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
+import { describeHexColor, resolveDisplayHex, resolveShownOwnFinishes } from "swatchwatch-shared";
 import { toast } from "sonner";
 import { PolishSwatch, PolishTip } from "@/components/polish-tip";
 import { Button } from "@/components/ui/button";
@@ -80,8 +80,8 @@ export function CatalogMatchBanner({ polish, listHref }: { polish: Polish; listH
   const myHex = resolveDisplayHex(polish);
   const labels = (finishes: readonly string[]) => finishes.map((finish) => resolveFinishLabel(finish, finishTypes));
   const changes = catalogMatchChanges(
-    { ...polish, displayHex: myHex ?? null, finishes: labels(resolvePolishFinishes(polish)) },
-    { ...offer, finishes: labels(offer.finishes) }
+    { ...polish, displayHex: myHex ?? null, finishes: labels(resolveShownOwnFinishes(polish)) },
+    { ...offer, finishes: labels(resolveShownOwnFinishes(offer)) }
   );
 
   return (

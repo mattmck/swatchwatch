@@ -1,5 +1,5 @@
 import type { CatalogMatchOffer, Polish, PrivateMatchDifference } from "swatchwatch-shared";
-import { describeHexColor } from "swatchwatch-shared";
+import { describeHexColor, shownCollection } from "swatchwatch-shared";
 
 type Described = Pick<CatalogMatchOffer, "brand" | "name" | "finishes" | "collection" | "displayHex">;
 
@@ -22,7 +22,7 @@ export function catalogMatchChanges(
   compare("The brand", mine.brand, catalog.brand);
   compare("The name", mine.name, catalog.name);
   compare("The finish", mine.finishes.join(", "), catalog.finishes.join(", "));
-  compare("The collection", mine.collection ?? "", catalog.collection ?? "");
+  compare("The collection", mine.collection ?? "", shownCollection(catalog) ?? "");
   if (mine.displayHex && !catalog.displayHex) changes.push("Your color goes: the catalog has none for it yet.");
   if (mine.displayHex && catalog.displayHex && mine.displayHex.toLowerCase() !== catalog.displayHex.toLowerCase()) {
     const word = describeHexColor(catalog.displayHex);

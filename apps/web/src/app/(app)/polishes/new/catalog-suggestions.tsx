@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { FinishType, Polish } from "swatchwatch-shared";
-import { isEstimatedDisplayHex, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
+import { isEstimatedDisplayHex, resolveDisplayHex, resolveShownOwnFinishes, shownCollection } from "swatchwatch-shared";
 import { PolishSwatch } from "@/components/polish-tip";
 import { RetryNotice } from "@/components/retry-notice";
 import { Button } from "@/components/ui/button";
@@ -279,8 +279,8 @@ function SuggestionOption({
   const { polish } = suggestion;
   const hex = polish && resolveDisplayHex(polish);
   const details = [
-    ...resolvePolishFinishes(suggestion).map((finish) => resolveFinishLabel(finish, finishTypes)),
-    suggestion.collection,
+    ...resolveShownOwnFinishes(suggestion).map((finish) => resolveFinishLabel(finish, finishTypes)),
+    shownCollection(suggestion),
     hex && isEstimatedDisplayHex(polish) ? "color guessed from the name" : null,
   ].filter(Boolean);
   return (

@@ -10,6 +10,7 @@ import {
   quickLogRequest,
   resolveDisplayHex,
   resolveShownFinishes,
+  shownCollection,
   type ColorSource,
   type Manicure,
   type Polish,
@@ -323,9 +324,9 @@ export default function PolishDetailScreen() {
             <AppText variant="heading" accessibilityRole="header">
               {polish.name}
             </AppText>
-            {polish.collection ? (
+            {shownCollection(polish) ? (
               <AppText variant="tiny" muted>
-                {polish.collection}
+                {shownCollection(polish)}
               </AppText>
             ) : null}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5), marginTop: theme.spacing(1) }}>
