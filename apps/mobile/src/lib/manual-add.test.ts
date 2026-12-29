@@ -1,15 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CANONICAL_FINISHES, type Polish } from "swatchwatch-shared";
 import {
   MANUAL_ADD_PATHNAME,
   asWishlistRequest,
   buildCreateRequest,
-  buildFinishOptions,
   clampQuantity,
   colorNameFor,
-  dupesForNewShade,
-  findOwnedSameShade,
   hasErrors,
   initialManualAddForm,
   manualAddPrefillFromParams,
@@ -22,10 +18,6 @@ import {
 
 function form(overrides: Partial<ManualAddForm> = {}): ManualAddForm {
   return { ...initialManualAddForm({}), brand: "Holo Taco", name: "Scattered Holo Taco", ...overrides };
-}
-
-function owned(overrides: Partial<Polish>): Polish {
-  return { id: "1", brand: "Brand", name: "Shade", status: "owned", quantity: 1, ...overrides } as Polish;
 }
 
 describe("manual add route params", () => {
@@ -91,7 +83,8 @@ describe("manual add form helpers", () => {
 
   it("clamps quantity and toggles rating", () => {
     assert.equal(clampQuantity(0), 1);
-    assert.equal(clampQuantity(150), 99);
+    assert.equal(clampQuantity(150), 150);
+    assert.equal(clampQuantity(12_000), 9999);
     assert.equal(clampQuantity(Number.NaN), 1);
     assert.equal(nextRating(3, 3), 0);
     assert.equal(nextRating(3, 5), 5);
@@ -122,7 +115,9 @@ describe("validateManualAdd", () => {
 
   it("limits rating and notes", () => {
     assert.ok(validateManualAdd(form({ rating: 6 })).rating);
-    assert.ok(validateManualAdd(form({ notes: "x".repeat(2001) })).notes);
+    assert.deepEqual(validateManualAdd(form({ notes: "x".repeat(10_000), quantity: 9999 })), {}, "what the API and the web take");
+    assert.equal(validateManualAdd(form({ notes: "x".repeat(10_001) })).notes, "Notes are limited to 10,000 characters.");
+    assert.equal(validateManualAdd(form({ quantity: 10_000 })).quantity, "Bottles must be 1–9,999.");
   });
 });
 
@@ -169,69 +164,5 @@ describe("buildCreateRequest", () => {
     assert.equal(wishlist.quantity, undefined);
     assert.equal(wishlist.barcode, "036000291452");
     assert.equal(wishlist.vendorHex, "#C0392B");
-  });
-});
-
-describe("buildFinishOptions", () => {
-  it("uses reference rows (admin-created included), sorted by label", () => {
-    const options = buildFinishOptions([
-      { name: "jelly", displayName: "Jelly" },
-      { name: "aurora", displayName: "" },
-      { name: "Jelly", displayName: "Duplicate" },
-    ]);
-    assert.deepEqual(options, [
-      { value: "aurora", label: "Aurora" },
-      { value: "jelly", label: "Jelly" },
-    ]);
-  });
-
-  it("falls back to the built-in finishes", () => {
-    assert.equal(buildFinishOptions(null).length, CANONICAL_FINISHES.length);
-  });
-});
-
-describe("dupesForNewShade", () => {
-  const collection = [
-    owned({ id: "10", brand: "Essie", name: "Red Hot", vendorHex: "#C1392C", finishes: ["creme"] }),
-    owned({ id: "11", brand: "Essie", name: "Mint", vendorHex: "#98FF98", finishes: ["creme"] }),
-    owned({ id: "12", brand: "Essie", name: "Wished", vendorHex: "#C0392B", status: "wishlist" }),
-  ];
-
-  it("finds owned near-dupes by hex (wishlist rows never count)", () => {
-    const result = dupesForNewShade({ brand: "New", name: "Red", hex: "#C0392B", finishes: ["creme"] }, collection);
-    assert.ok(result);
-    assert.equal(result.dupeCount, 1);
-    assert.equal(result.dupes[0].shadeId, "10");
-    assert.equal(result.dupes[0].grade, "high");
-  });
-
-  it("returns null without a valid hex", () => {
-    assert.equal(dupesForNewShade({ brand: "New", name: "Red", hex: "", finishes: [] }, collection), null);
-  });
-
-  it("returns null when the same brand + name is already owned", () => {
-    assert.equal(dupesForNewShade({ brand: " essie ", name: "red  hot", hex: "#C0392B", finishes: [] }, collection), null);
-  });
-
-  it("reports no dupes when nothing is close", () => {
-    const result = dupesForNewShade({ brand: "New", name: "Navy", hex: "#101060", finishes: [] }, collection);
-    assert.equal(result?.dupeCount, 0);
-  });
-});
-
-describe("findOwnedSameShade", () => {
-  const collection = [
-    owned({ id: "10", brand: "Essie", name: "Red Hot" }),
-    owned({ id: "12", brand: "Essie", name: "Wished", status: "wishlist" }),
-  ];
-
-  it("finds an owned polish by brand + name, ignoring case and spacing", () => {
-    assert.equal(findOwnedSameShade({ brand: " essie ", name: "red  hot" }, collection)?.id, "10");
-  });
-
-  it("ignores wishlist rows, other names and empty fields", () => {
-    assert.equal(findOwnedSameShade({ brand: "Essie", name: "Wished" }, collection), null);
-    assert.equal(findOwnedSameShade({ brand: "Essie", name: "Mint" }, collection), null);
-    assert.equal(findOwnedSameShade({ brand: "", name: "Red Hot" }, collection), null);
   });
 });

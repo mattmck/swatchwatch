@@ -294,6 +294,17 @@ describe("import cell parsing", () => {
     assert.ok(shared.parseImportPrice("1.2.3").error);
   });
 
+  it("reads one separator as the forms do: a comma before three digits groups, a point never does", () => {
+    for (const [text, value] of [["1,500", 1500], ["1.234,56", 1234.56], ["1,234.56", 1234.56], ["1.000.000", 1000000], ["12,5", 12.5], ["0,99", 0.99]]) {
+      assert.equal(shared.parseImportPrice(text).value, value, text);
+    }
+    assert.deepEqual(shared.parseImportPrice("12.345 €"), { error: 'price "12.345 €": use at most 2 decimal places. For thousands, type 1500.' });
+    for (const text of ["9.999", "0,500", "12.3456", "1$2"]) assert.ok(shared.parseImportPrice(text).error, text);
+    const { rows } = lib.buildImportRows("brand,name,price\nA,B,12.345", { now: new Date("2026-10-17T12:00:00Z") });
+    assert.equal(rows[0].values.purchasePrice, undefined);
+    assert.deepEqual(rows[0].warnings, ['Ignored price "12.345": use at most 2 decimal places. For thousands, type 1500.']);
+  });
+
   it("parses currencies", () => {
     assert.deepEqual(shared.parseImportCurrency("usd"), { value: "USD" });
     assert.deepEqual(shared.parseImportCurrency("€"), { value: "EUR" });

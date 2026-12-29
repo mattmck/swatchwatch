@@ -60,9 +60,19 @@ describe("validateManualAdd", () => {
   });
 });
 
+it("says what is wrong with a price", () => {
+  const error = (purchasePrice: string) => check({ purchasePrice }).purchasePrice;
+  assert.equal(error("12.345"), "Use at most 2 decimal places. For thousands, type 1500.");
+  assert.equal(error("cheap"), "Enter a price such as 12.50.");
+  assert.equal(error("-3"), "A price can't be negative.");
+  assert.equal(error("1,500"), undefined);
+});
+
 it("a price can be typed with a point or a comma", () => {
-  assert.deepEqual(["", " ", "12.5", "12,50", ".5", "12.", "0", "12.345"].map(parsePrice), [null, null, 12.5, 12.5, 0.5, 12, 0, 12.35]);
-  for (const text of ["abc", "1.2.3", "1e5", "$12", "-"]) assert.ok(Number.isNaN(parsePrice(text)), text);
+  assert.deepEqual(["", " ", "12.5", "12,50", ".5", "12.", "0", "$12"].map(parsePrice), [null, null, 12.5, 12.5, 0.5, 12, 0, 12]);
+  // Thousands, as in yen or won: 1,500 is not 1.5 (#1088).
+  assert.deepEqual(["1,500", "1,234.56", "1.234,56"].map(parsePrice), [1500, 1234.56, 1234.56]);
+  for (const text of ["abc", "12.345", "1.2.3", "1e5", "12.3456", "-", "-3"]) assert.ok(Number.isNaN(parsePrice(text)), text);
 });
 
 describe("serverFieldError", () => {

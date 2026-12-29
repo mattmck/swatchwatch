@@ -10,17 +10,26 @@
  * the shared catalog row's, so the form edits them only for the caller's own private
  * `user_submitted` shade (`polish.ownSubmitted`); for every other shade they are not sent.
  */
-import { resolvePolishFinishes, type FinishName, type Polish, type PolishStatus, type PolishUpdateRequest } from "swatchwatch-shared";
+import {
+  formatPrice,
+  parsePriceInput,
+  POLISH_MAX_QUANTITY,
+  POLISH_NAME_MAX_LENGTH,
+  POLISH_NOTES_MAX_LENGTH,
+  resolvePolishFinishes,
+  type FinishName,
+  type Polish,
+  type PolishStatus,
+  type PolishUpdateRequest,
+} from "swatchwatch-shared";
 import { normalizeHexParam } from "./color-search";
-import { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity, colorNameFor } from "./manual-add";
+import { clampQuantity, colorNameFor, NOTES_ERROR, QUANTITY_ERROR } from "./manual-add";
 import { bottlesText } from "./saved-message";
 import { heldBottles, holdsBottles, statusChoicesFor } from "./status";
 import { outdatedMessage } from "./status-change";
 
-export { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity };
-
-/** Largest price `NUMERIC(10,2)` holds (matches `MAX_PURCHASE_PRICE` in the API). */
-export const MAX_PURCHASE_PRICE = 99_999_999.99;
+export { parsePriceInput, startsWithOneBottle } from "swatchwatch-shared";
+export { clampQuantity };
 
 /** Currencies offered in the picker (ISO 4217); a saved currency outside the list is added. */
 export const CURRENCY_CODES = [
@@ -49,62 +58,6 @@ export function defaultCurrency(options: { existing?: string | null; lastUsed?: 
 export function currencyOptions(extra?: string | null): string[] {
   const code = extra?.trim().toUpperCase();
   return code && /^[A-Z]{3}$/.test(code) && !(CURRENCY_CODES as readonly string[]).includes(code) ? [code, ...CURRENCY_CODES] : [...CURRENCY_CODES];
-}
-
-export type PriceParse = { ok: true; value: number | null } | { ok: false; error: string };
-
-const PRICE_FORMAT_ERROR = "Enter a price such as 12.50.";
-
-/**
- * Parse a typed price without relying on the device locale: `12.50`, `12,50`, `$1,234.56`,
- * `1.234,56` and `1 234,56` all work. Empty = no price (`value: null`). With one kind of
- * separator, groups of exactly three digits after a leading 1–3 digit group are thousands
- * (`1,234` = 1234) and anything else is the decimal point (`12,5` = 12.5).
- */
-export function parsePriceInput(text: string): PriceParse {
-  const cleaned = text.replace(/[\s  '’]/g, "").replace(/\p{Sc}/gu, "");
-  if (!cleaned) return { ok: true, value: null };
-  if (cleaned.startsWith("-")) return { ok: false, error: "A price can't be negative." };
-  if (!/^[\d.,]+$/.test(cleaned) || !/\d/.test(cleaned)) return { ok: false, error: PRICE_FORMAT_ERROR };
-
-  const lastDot = cleaned.lastIndexOf(".");
-  const lastComma = cleaned.lastIndexOf(",");
-  let integerPart = cleaned;
-  let fraction = "";
-  if (lastDot >= 0 && lastComma >= 0) {
-    const decimalAt = Math.max(lastDot, lastComma);
-    const decimalChar = cleaned[decimalAt];
-    const groupChar = decimalChar === "." ? "," : ".";
-    const head = cleaned.slice(0, decimalAt);
-    fraction = cleaned.slice(decimalAt + 1);
-    if (head.includes(decimalChar)) return { ok: false, error: PRICE_FORMAT_ERROR };
-    const groups = head.split(groupChar);
-    if (!/^[1-9]\d{0,2}$/.test(groups[0]) || groups.slice(1).some((g) => g.length !== 3)) {
-      return { ok: false, error: PRICE_FORMAT_ERROR };
-    }
-    integerPart = groups.join("");
-  } else if (lastDot >= 0 || lastComma >= 0) {
-    const sep = lastDot >= 0 ? "." : ",";
-    const parts = cleaned.split(sep);
-    const last = parts[parts.length - 1];
-    const thousands = parts.length > 2 || (parts.length === 2 && last.length === 3 && /^[1-9]\d{0,2}$/.test(parts[0]));
-    if (thousands) {
-      if (!/^[1-9]\d{0,2}$/.test(parts[0]) || parts.slice(1).some((p) => p.length !== 3)) {
-        return { ok: false, error: PRICE_FORMAT_ERROR };
-      }
-      integerPart = parts.join("");
-    } else {
-      integerPart = parts[0];
-      fraction = last;
-    }
-  }
-  if (integerPart === "" && fraction === "") return { ok: false, error: PRICE_FORMAT_ERROR };
-  if (!/^\d*$/.test(integerPart) || !/^\d*$/.test(fraction)) return { ok: false, error: PRICE_FORMAT_ERROR };
-  if (fraction.length > 2) return { ok: false, error: "Use at most 2 decimal places." };
-  const value = Number(`${integerPart || "0"}.${fraction || "0"}`);
-  if (!Number.isFinite(value)) return { ok: false, error: PRICE_FORMAT_ERROR };
-  if (value > MAX_PURCHASE_PRICE) return { ok: false, error: "That price is too large." };
-  return { ok: true, value: Math.round(value * 100) / 100 };
 }
 
 const YMD_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -165,17 +118,10 @@ export function initialEditForm(polish: Polish, currency: string): PolishEditFor
   };
 }
 
-/** The polish held no bottles and is to hold some: the sheet says that the count starts at one (web: `startsWithOneBottle`). */
-export function startsWithOneBottle(polish: Pick<Polish, "status">, form: Pick<PolishEditForm, "status">): boolean {
-  return !holdsBottles(polish.status) && holdsBottles(form.status);
-}
-
 /** Tapping the current star clears the rating (sent as `rating: null` when one was saved). */
 export function nextEditRating(current: number, tapped: number): number {
   return current === tapped ? 0 : tapped;
 }
-
-const MAX_NAME_LENGTH = 200;
 
 export type PolishEditField = "notes" | "price" | "purchaseDate" | "rating" | "quantity" | "brand" | "name" | "hex";
 export type PolishEditErrors = Partial<Record<PolishEditField, string>>;
@@ -183,7 +129,7 @@ export type PolishEditErrors = Partial<Record<PolishEditField, string>>;
 /** Field errors; empty when the form can be saved. `today` bounds the purchase date. */
 export function validateEditForm(form: PolishEditForm, polish: Polish, today: string): PolishEditErrors {
   const errors: PolishEditErrors = {};
-  if (form.notes.length > MAX_NOTES_LENGTH) errors.notes = `Notes are limited to ${MAX_NOTES_LENGTH} characters.`;
+  if (form.notes.length > POLISH_NOTES_MAX_LENGTH) errors.notes = NOTES_ERROR;
   const price = parsePriceInput(form.price);
   if (!price.ok) errors.price = price.error;
   const date = form.purchaseDate.trim();
@@ -193,15 +139,15 @@ export function validateEditForm(form: PolishEditForm, polish: Polish, today: st
   if (!Number.isInteger(form.rating) || form.rating < 0 || form.rating > 5) errors.rating = "Rating must be 0–5 stars.";
   if (polish.ownSubmitted) {
     if (!form.brand.trim()) errors.brand = "Enter the brand.";
-    else if (form.brand.trim().length > MAX_NAME_LENGTH) errors.brand = "Brand is too long.";
+    else if (form.brand.trim().length > POLISH_NAME_MAX_LENGTH) errors.brand = "Brand is too long.";
     if (!form.name.trim()) errors.name = "Enter the shade name.";
-    else if (form.name.trim().length > MAX_NAME_LENGTH) errors.name = "Shade name is too long.";
+    else if (form.name.trim().length > POLISH_NAME_MAX_LENGTH) errors.name = "Shade name is too long.";
     const hex = form.hex.trim();
     if (hex && !normalizeHexParam(hex)) errors.hex = "Use a 6-digit hex such as #C0392B.";
     else if (!hex && normalizeHexParam(polish.vendorHex)) errors.hex = "A saved color can be changed but not removed.";
   }
-  if (holdsBottles(form.status) && (!Number.isInteger(form.quantity) || form.quantity < 1 || form.quantity > MAX_QUANTITY)) {
-    errors.quantity = `Bottles must be 1–${MAX_QUANTITY}.`;
+  if (holdsBottles(form.status) && (!Number.isInteger(form.quantity) || form.quantity < 1 || form.quantity > POLISH_MAX_QUANTITY)) {
+    errors.quantity = QUANTITY_ERROR;
   }
   return errors;
 }
@@ -226,7 +172,9 @@ export function hasEditErrors(errors: PolishEditErrors): boolean {
 }
 
 /**
- * The `PUT /api/polishes/{id}` body for a valid form: only fields that differ from the polish.
+ * The `PUT /api/polishes/{id}` body for a valid form: only what the user changed, which is what differs from the
+ * form as it opened on this polish (`opened`). The form shows some values other than they are stored (a count within
+ * the limits, a currency for a price that has none), and those are not the user's.
  * `brand` / `name` / `color` are required by the type; for a shared shade the current values
  * go along (brand + name unchanged keeps the edit on this shade, and the API never writes
  * catalog data for it). For the caller's own private shade (`ownSubmitted`) the edited
@@ -235,17 +183,19 @@ export function hasEditErrors(errors: PolishEditErrors): boolean {
  * in place on the server (same id), or answers `409 shade_identity_taken` when another shade
  * already has that name (`isShadeIdentityTaken`). Returns null when nothing changed.
  */
-export function buildEditPatch(form: PolishEditForm, polish: Polish): PolishUpdateRequest | null {
+export function buildEditPatch(
+  form: PolishEditForm,
+  polish: Polish,
+  opened: PolishEditForm = initialEditForm(polish, polish.purchaseCurrency ?? ""),
+): PolishUpdateRequest | null {
   const patch: PolishUpdateRequest = {};
-  if (form.rating >= 1 && form.rating !== (polish.rating ?? 0)) patch.rating = form.rating;
-  else if (form.rating === 0 && polish.rating) patch.rating = null;
+  if (form.rating !== opened.rating) patch.rating = form.rating || null;
   const notes = form.notes.trim();
-  if (notes !== (polish.notes ?? "").trim()) patch.notes = notes;
-  const moved = form.status !== null && form.status !== (polish.status ?? null);
+  if (notes !== opened.notes.trim()) patch.notes = notes;
+  const moved = form.status !== null && form.status !== opened.status;
   if (moved) patch.status = form.status!;
   if (holdsBottles(form.status)) {
-    const quantity = clampQuantity(form.quantity);
-    if (moved || quantity !== (polish.quantity ?? 1)) patch.quantity = quantity;
+    if (moved || form.quantity !== opened.quantity) patch.quantity = form.quantity;
     // The API takes the count a polish kept for no count when it comes back; this one was on screen.
     if (moved) patch.quantityTyped = true;
   }
@@ -253,19 +203,17 @@ export function buildEditPatch(form: PolishEditForm, polish: Polish): PolishUpda
   const price = parsed.ok ? parsed.value : null;
   const currency = form.currency.trim().toUpperCase();
   const savedPrice = polish.purchasePrice ?? null;
-  const savedCurrency = polish.purchaseCurrency ?? null;
   if (price === null) {
     if (savedPrice !== null) {
       patch.purchasePrice = null;
       patch.purchaseCurrency = null;
     }
-  } else if (price !== savedPrice || currency !== savedCurrency) {
+  } else if (price !== savedPrice || currency !== opened.currency.trim().toUpperCase()) {
     patch.purchasePrice = price;
     patch.purchaseCurrency = currency;
   }
   const date = form.purchaseDate.trim();
-  if (date && date !== (polish.purchaseDate ?? "").slice(0, 10)) patch.purchaseDate = date;
-  else if (!date && polish.purchaseDate) patch.purchaseDate = null;
+  if (date !== opened.purchaseDate) patch.purchaseDate = date || null;
   const catalog = polish.ownSubmitted ? buildCatalogPatch(form, polish) : null;
   if (Object.keys(patch).length === 0 && !catalog) return null;
   return { brand: polish.brand, name: polish.name, color: polish.color, ...catalog, ...patch };
@@ -372,21 +320,8 @@ export function formatPurchaseLine(
   locale?: string,
 ): string | null {
   const parts: string[] = [];
-  const price = polish.purchasePrice;
-  if (typeof price === "number" && Number.isFinite(price) && price >= 0) {
-    const currency = polish.purchaseCurrency;
-    let text: string;
-    if (currency && /^[A-Z]{3}$/.test(currency)) {
-      try {
-        text = new Intl.NumberFormat(locale, { style: "currency", currency }).format(price);
-      } catch {
-        text = `${price.toFixed(2)} ${currency}`;
-      }
-    } else {
-      text = price.toFixed(2);
-    }
-    parts.push(`Paid ${text}`);
-  }
+  const price = (polish.purchasePrice ?? -1) >= 0 ? formatPrice(polish.purchasePrice, polish.purchaseCurrency, locale) : null;
+  if (price) parts.push(`Paid ${price}`);
   const date = polish.purchaseDate?.slice(0, 10);
   if (date && isValidPurchaseDate(date)) parts.push(parts.length ? date : `Bought ${date}`);
   return parts.length ? parts.join(" · ") : null;

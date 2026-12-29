@@ -1,76 +1,36 @@
-import {
-  classifyHexColorFamily,
-  describeHexColor,
-  hexToOklch,
-  type MatchConfidence,
-  type PolishMatch,
-} from "swatchwatch-shared";
+import { colorTitle, MATCH_CONFIDENCE_LABELS, type MatchConfidence, type PolishMatch } from "swatchwatch-shared";
 import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
 
-/**
- * Distance treated as "0% match" for the percentage readout. Same normalization as the
- * /polishes/search results list, so the numbers agree, except between two pale shades of different
- * tints, which count as further apart here (`photoMatchDistance`, #1016).
- */
-export const MATCH_PERCENT_MAX_DISTANCE = 0.5;
+/** Shared with the Expo app (`packages/shared/src/color/`): the percentages, and a color in words with a capital. */
+export { colorTitle as colorName, formatFraction, MATCH_PERCENT_MAX_DISTANCE, matchPercent } from "swatchwatch-shared";
 
 export const CONFIDENCE_META: Record<
   MatchConfidence,
   { label: string; badgeClassName: string; description: string }
 > = {
   high: {
-    label: "Close match",
+    label: MATCH_CONFIDENCE_LABELS.high,
     badgeClassName: "border border-foreground/70 bg-card font-semibold text-foreground",
     description: "Reads as the same color",
   },
   medium: {
-    label: "Similar",
+    label: MATCH_CONFIDENCE_LABELS.medium,
     badgeClassName: "border border-border bg-card font-medium text-muted-foreground",
     description: "Close, but you can see the difference",
   },
   low: {
-    label: "Loose",
+    label: MATCH_CONFIDENCE_LABELS.low,
     badgeClassName: "border border-dashed border-border bg-transparent font-normal text-muted-foreground",
     description: "The nearest there is, but a different color",
   },
 };
-
-/** 0–100 match score from an OKLAB distance (100 = identical). */
-export function matchPercent(distance: number): number {
-  const normalized = Math.min(Math.max(distance, 0) / MATCH_PERCENT_MAX_DISTANCE, 1);
-  return Math.round((1 - normalized) * 100);
-}
-
-/** Format a 0–1 pixel share as a whole-number percent label (min "<1%"). */
-export function formatFraction(fraction: number): string {
-  const pct = Math.round(fraction * 100);
-  return pct < 1 ? "<1%" : `${pct}%`;
-}
-
-/**
- * A clear orange-red just under the lightness where the coral family starts, such as #E8664D: people
- * call it coral, not red (#1016). Only the word: the family is a stored column and a filter. The very
- * saturated ones (orange-red, scarlet) and the darker ones stay red.
- */
-function readsAsCoral(hex: string): boolean {
-  const { L, C, h } = hexToOklch(hex);
-  return L >= 0.64 && L < 0.68 && h >= 28 && h < 45 && C >= 0.13 && C < 0.2;
-}
-
-/** A color in words, as Looks says it (`describeHexColor`), with a capital: "Dark red", "Pale pink". */
-export function colorName(hex: string | null | undefined): string {
-  if (!hex || !classifyHexColorFamily(hex)) return "Unknown color";
-  if (readsAsCoral(hex)) return "Coral";
-  const words = describeHexColor(hex);
-  return words[0].toUpperCase() + words.slice(1);
-}
 
 /** A different name for each color of a photo, by uppercase hex: "Red", "Dark red", "Red 2". */
 export function nameColors(hexes: readonly string[]): Map<string, string> {
   const seen = new Map<string, number>();
   const names = new Map<string, string>();
   for (const hex of hexes) {
-    const name = colorName(hex);
+    const name = colorTitle(hex);
     const count = (seen.get(name) ?? 0) + 1;
     seen.set(name, count);
     names.set(hex.toUpperCase(), count === 1 ? name : `${name} ${count}`);

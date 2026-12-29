@@ -10,11 +10,9 @@ import {
   presetHasPlaces,
   setPreset,
   toPolishFilters,
-  toggleInList,
   withoutPlace,
   withoutUntried,
 } from "./collection-filters";
-import { COLOR_FAMILIES } from "swatchwatch-shared";
 
 describe("collection filters", () => {
   it("default view matches the old Collection query", () => {
@@ -88,11 +86,6 @@ describe("collection filters", () => {
     assert.equal(activeFilterCount(v), 2);
     assert.deepEqual(clearBarFilters(v), { ...DEFAULT_COLLECTION_VIEW, preset: "wishlist" });
     assert.notEqual(collectionViewKey(v), collectionViewKey(DEFAULT_COLLECTION_VIEW));
-  });
-
-  it("toggleInList keeps canonical order", () => {
-    assert.deepEqual(toggleInList(["pink"], "red", COLOR_FAMILIES), ["red", "pink"]);
-    assert.deepEqual(toggleInList(["red", "pink"], "red", COLOR_FAMILIES), ["pink"]);
   });
 });
 

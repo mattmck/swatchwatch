@@ -17,6 +17,8 @@ import {
   lookFillQueries,
   isEstimatedDisplayHex,
   lookReadiness,
+  includedPolishId,
+  lookMainAction,
   lookShareText,
   recommendLooks,
   shoppingListText,
@@ -68,7 +70,7 @@ import { openSavedLook, savedLookFacts, templateNameOf } from "@/lib/saved-look-
 import { maniLoggedText, type ManiEntry } from "@/lib/mani";
 import { confirmDestructive } from "@/lib/pick-photo";
 import { useRefreshOnCollectionChange, useRowsOnCollectionChange } from "@/lib/use-collection-changes";
-import { includedPolishId, useIncludedPolish } from "@/lib/use-included-polish";
+import { useIncludedPolish } from "@/lib/use-included-polish";
 import { useLookPolishes } from "@/lib/use-look-polishes";
 import { changeStatus } from "@/lib/use-polish-status";
 import { useSavedLooks } from "@/lib/use-saved-looks";
@@ -168,7 +170,7 @@ function LooksScreen() {
   // "Looks with this polish" (`/looks?with=<id>`, from its screen): every look has it, and its place in
   // the second pass is the one of the first. Without it they would be other looks, so they wait for it.
   const { with: withPolish } = useLocalSearchParams<{ with?: string }>();
-  const includeId = includedPolishId(withPolish);
+  const includeId = includedPolishId(Array.isArray(withPolish) ? withPolish[0] : withPolish);
   const included = useIncludedPolish(includeId, owned ? ownedNow : null);
   const include = included.polish ?? undefined;
   const waitsForPolish = included.status === "loading" || included.status === "error";
@@ -405,8 +407,8 @@ function LooksScreen() {
               const { wear: wearable, missing } = lookReadiness({ steps });
               const toAdd = steps.filter((step) => step.source !== "owned").length;
               const canWear = show.looksWear && wearing.length > 0;
-              // One main button, what is possible now (web: `look-card.tsx`); the rest is quieter.
-              const main = canWear && wearable === "ready" ? "wear" : toAdd > 0 ? "shop" : "details";
+              // One main button, the rest is quieter.
+              const main = lookMainAction({ wear: wearable, toAdd, canWear });
               const wearThis = () => setWear({ lookId: look.templateId, entries: wearing, look: { key: entry.id, name: savedNames.get(entry.id) ?? look.name } });
               const shop = () => openSheet({ kind: "shop", templateId: look.templateId });
               const details = () => openSheet({ kind: "details", templateId: look.templateId });

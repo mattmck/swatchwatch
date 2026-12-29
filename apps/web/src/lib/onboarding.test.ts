@@ -2,7 +2,6 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { PolishStatus } from "swatchwatch-shared";
 import {
-  collectionReadyText,
   CATALOG_SEARCH_HREF,
   GETTING_STARTED_STEPS,
   emptyStateOffersImport,
@@ -89,15 +88,5 @@ describe("emptyStateOffersImport", () => {
     for (const kind of ["wishlist", "status", "filtered", "catalog"] as const) {
       assert.equal(emptyStateOffersImport(kind), false, kind);
     }
-  });
-});
-
-describe("collectionReadyText", () => {
-  it("names only the features that are on", () => {
-    const text = (stats: boolean, gapMap: boolean) => collectionReadyText({ stats, gapMap }).split(" now have")[0];
-    assert.equal(text(true, true), "Stats, the gap map and Pick for me");
-    assert.equal(text(true, false), "Stats and Pick for me");
-    assert.equal(text(false, true), "The gap map and Pick for me");
-    assert.equal(text(false, false), "Color search and Pick for me");
   });
 });

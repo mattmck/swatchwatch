@@ -34,6 +34,7 @@ import {
   suggestPairings,
   type PairSuggestion,
   type PickResult,
+  visiblePickReasons,
 } from "@/lib/pick-for-me";
 import { trackEvent } from "@/lib/telemetry";
 import { loadErrorMessage } from "@/lib/offline";
@@ -122,11 +123,7 @@ export function PickForMePanel({ polishes: initialPolishes, source, onOutdated }
   }
 
   const polish = pick.polish;
-  const reasons = pick.reasons.filter(
-    (reason) =>
-      features.maniLog ||
-      (reason.kind !== "untried" && reason.kind !== "never-worn" && reason.kind !== "not-worn")
-  );
+  const reasons = visiblePickReasons(pick.reasons, features.maniLog);
   const companions = (pairings ?? []).map((p) => ({ id: p.polish.id, role: p.role }));
 
   function pickAgain() {

@@ -17,6 +17,7 @@ describe("wishlistValueView", () => {
     assert.equal(view.line, "5 polishes · $22.50 (2 priced) + €20.00 (1) · 2 without a price");
     assert.equal(view.summary, "$22.50 (2 priced) + €20.00 (1) · 2 without a price");
     assert.equal(view.asOf, "as of Oct 21, 2026");
+    assert.equal(view.amounts, "$22.50 + €20.00");
     assert.equal(view.hasPrices, true);
   });
 

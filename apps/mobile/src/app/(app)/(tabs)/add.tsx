@@ -75,9 +75,11 @@ import {
   type ScannedBarcode,
 } from "@/lib/rapid-add";
 import { manualAddRoute, namedPolish } from "@/lib/manual-add";
+import { CountChangedError } from "@/lib/polish-write";
 import { isEarlierTry, savedEarlierText, savedOf } from "@/lib/saved-message";
 import { readStickyHintsCache, stickyHintsWriter, writeStickyHintsCache } from "@/lib/sticky-hints";
 import {
+  countedElsewhere,
   EMPTY_SHELF,
   parseShelfEntries,
   SHELF_CACHE_KEY,
@@ -89,6 +91,7 @@ import {
   type ShelfEntry,
   type ShelfQuickAction,
   type ShelfWrite,
+  type UnansweredBottle,
 } from "@/lib/shelf";
 import { outdatedMessage } from "@/lib/status-change";
 import { changePolish } from "@/lib/use-polish-status";
@@ -168,8 +171,8 @@ export default function RapidAddScreen() {
   /** Frames queued for this scan, counted when a photo starts so quick taps can't pass the cap. */
   const frameCount = useRef(0);
   const hintsRef = useRef({ brand: "", shadeName: "" });
-  /** Bottle counts "I bought another" asked for without an answer, by shade id (`shelfWrite`). */
-  const unansweredCounts = useRef(new Map<string, number>());
+  /** Each "I bought another" without an answer, by shade id: trying it again must not add a second bottle. */
+  const unansweredBottles = useRef(new Map<string, UnansweredBottle>());
   /** The polishes this scan's create card named without getting an answer (`namedPolish`): one may be saved. */
   const unansweredCreates = useRef(new Set<string>());
 
@@ -597,21 +600,28 @@ export default function RapidAddScreen() {
    * owned although ♡ was tapped, or nothing had to be added.
    */
   async function writeNow(shadeId: string, action: ShelfQuickAction, captureId?: string) {
-    const planned: { write?: ShelfWrite } = {};
+    const planned: { write?: ShelfWrite; from?: Polish } = {};
     let updated: Polish | null = null;
     try {
       const { polish, wrote } = await changePolish(shadeId, (now) => {
-        const write = shelfWrite(action, now, unansweredCounts.current.get(shadeId));
+        const tried = action === "bought_another" ? unansweredBottles.current.get(shadeId) : undefined;
+        if (tried && countedElsewhere(now, tried)) throw new CountChangedError(now);
+        const write = shelfWrite(action, now, tried?.count);
         planned.write = write;
+        planned.from = now;
         return write.patch ? { kind: "write", patch: { ...write.patch, captureId } } : { kind: "nothing" };
       });
       if (wrote) updated = polish;
     } catch (err) {
       const count = planned.write?.patch?.quantity;
-      if (action === "bought_another" && count && outcomeUnknown(err)) unansweredCounts.current.set(shadeId, count);
+      if (action === "bought_another") {
+        // The bottle may be among those there are now: the next tap shows them, and the one after it adds.
+        if (err instanceof CountChangedError) unansweredBottles.current.set(shadeId, { before: err.current, count: err.current.quantity ?? 0 });
+        else if (count && outcomeUnknown(err)) unansweredBottles.current.set(shadeId, { before: planned.from!, count });
+      }
       throw err;
     }
-    unansweredCounts.current.delete(shadeId);
+    unansweredBottles.current.delete(shadeId);
     const plan = planned.write!;
     // The API answers a scan's ♡ with the owned polish when an Add got there in between.
     if (action === "wishlist" && updated?.status === "owned") {

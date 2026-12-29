@@ -14,6 +14,7 @@ import {
   shelfStatus,
   shelfToStored,
   shelfWrite,
+  countedElsewhere,
   type ShelfEntry,
   type ShelfState,
 } from "./shelf";
@@ -210,6 +211,14 @@ describe("shelfWrite", () => {
   it("trying again after a lost answer adds one bottle, not two", () => {
     assert.deepEqual(shelfWrite("bought_another", now("owned", 2), 2), { patch: null, acted: "bought_another", quantity: 2 });
     assert.deepEqual(shelfWrite("bought_another", now("owned", 1), 2).patch, { status: "owned", quantity: 2 }, "that try did not go through");
+  });
+
+  it("trying again: neither the count from before nor the one asked for is another device's, whatever the list", () => {
+    const tried = { before: now("destash", 2), count: 3 };
+    for (const [status, quantity, elsewhere] of [["destash", 2, false], ["owned", 3, false], ["owned", 4, true], ["owned", 2, true], ["destash", 3, true], ["archived", 2, true]] as const) {
+      assert.equal(countedElsewhere(now(status, quantity), tried), elsewhere, `${status} ${quantity}`);
+    }
+    assert.equal(countedElsewhere(now(null, 0), { before: now(null, 4), count: 1 }), false, "on no list there are no bottles to compare");
   });
 
   it("another bottle of one that is no longer owned is the first again", () => {

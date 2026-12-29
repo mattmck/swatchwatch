@@ -1,19 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import type { Polish } from "swatchwatch-shared";
+import { createSeededRandom } from "../looks/seeded-random";
+import type { Polish } from "../types/polish";
 import {
   PICK_HISTORY_SIZE,
   PICK_WEIGHTS,
-  createSeededRandom,
   describeGapCell,
   formatRestPeriod,
   pickForMe,
   pushPickHistory,
   scorePickCandidates,
-  suggestPairings,
+  visiblePickReasons,
 } from "./pick-for-me";
-import { colorDistance } from "./color-utils";
-import { generateHarmonyPalette } from "./color-harmonies";
 
 const NOW = Date.parse("2026-10-17T12:00:00.000Z");
 const DAY = 86_400_000;
@@ -89,8 +87,8 @@ describe("scorePickCandidates", () => {
     assert.equal(b.factors.gap, PICK_WEIGHTS.gapThinMultiplier);
     assert.equal(b.weight, 3 * 2 * 2);
     assert.deepEqual(
-      b.reasons.map((r) => r.kind),
-      ["untried", "gap"]
+      b.reasons.map((r) => r.label),
+      ["Untried", "Fills a gap: dark blue"]
     );
 
     const r = scored.get("r0")!;
@@ -237,17 +235,6 @@ describe("pushPickHistory", () => {
   });
 });
 
-describe("suggestPairings (re-exported from swatchwatch-shared)", () => {
-  // The rule and its full tests live in packages/shared/src/color/pair-it.test.ts.
-  it("pairs the pick with its owned complement", () => {
-    const pick = polish("pick", { vendorHex: "#1F4E9C" });
-    const complementHex = generateHarmonyPalette("#1F4E9C", "complementary")[1];
-    const pairs = suggestPairings(pick, [pick, polish("complement", { vendorHex: complementHex })]);
-    assert.deepEqual(pairs.map((p) => [p.polish.id, p.harmony]), [["complement", "complementary"]]);
-    assert.ok(colorDistance(complementHex, "#1F4E9C") > 0.12);
-  });
-});
-
 describe("pick for me — product categories (#349, D-C)", () => {
   const collection = [
     polish("color", { vendorHex: "#C0392B" }),
@@ -271,5 +258,13 @@ describe("pick for me — product categories (#349, D-C)", () => {
 
   it("returns null when the user owns only non-color products", () => {
     assert.equal(pickForMe(collection.slice(1), { now: NOW, random: createSeededRandom(1) }), null);
+  });
+});
+
+describe("visiblePickReasons", () => {
+  it("leaves out the reasons about wearing without the mani log", () => {
+    const reasons = (["untried", "never-worn", "not-worn", "gap", "random"] as const).map((kind) => ({ kind, label: kind }));
+    assert.deepEqual(visiblePickReasons(reasons, true), reasons);
+    assert.deepEqual(visiblePickReasons(reasons, false).map((r) => r.kind), ["gap", "random"]);
   });
 });

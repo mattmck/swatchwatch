@@ -2,6 +2,7 @@
  * Storage places (#1117), the rules and the words both apps and the API share. Pure.
  * A place says where a polish is, never whether it is owned.
  */
+import { polishCount } from "./stats/collection-panels";
 import type { PolishStatus } from "./types/inventory";
 import type { Polish } from "./types/polish";
 import type { StoragePlace, StoragePlaceAssignResponse, StoragePlaceRef } from "./types/storage-place";
@@ -101,7 +102,7 @@ export function parsePlaceFilter(value: string | null | undefined): string | nul
 
 // --- Words ---------------------------------------------------------------------------------------
 
-export const polishCount = (count: number) => `${count.toLocaleString("en-US")} ${count === 1 ? "polish" : "polishes"}`;
+const polishes = (count: number) => polishCount(count, "en-US");
 
 /** Beside a polish: "Lives in: Bin 3". */
 export const livesInText = (place: StoragePlaceRef | null) => `Lives in: ${place?.name ?? "no place yet"}`;
@@ -122,16 +123,16 @@ export function movedMessage(
     return { title, description: label };
   }
   const notes = [
-    moved > 0 && already > 0 ? `${polishCount(already)} ${already === 1 ? "was" : "were"} there already.` : null,
+    moved > 0 && already > 0 ? `${polishes(already)} ${already === 1 ? "was" : "were"} there already.` : null,
     skipped > 0
-      ? `${polishCount(skipped)} ${skipped === 1 ? "is" : "are"} not in your collection, so ${skipped === 1 ? "it has" : "they have"} no place.`
+      ? `${polishes(skipped)} ${skipped === 1 ? "is" : "are"} not in your collection, so ${skipped === 1 ? "it has" : "they have"} no place.`
       : null,
   ].filter((note) => note !== null);
   const title =
     moved > 0
       ? to
-        ? `${polishCount(moved)} moved to ${to.name}`
-        : `${polishCount(moved)} ${moved === 1 ? "has" : "have"} no place now`
+        ? `${polishes(moved)} moved to ${to.name}`
+        : `${polishes(moved)} ${moved === 1 ? "has" : "have"} no place now`
       : already > 0
         ? to
           ? `Already in ${to.name}`
@@ -150,9 +151,9 @@ export function moveUndoneMessage(answer: Pick<StoragePlaceAssignResponse, "move
     return { title: "Nothing was put back", description: "These polishes were moved again since." };
   }
   return {
-    title: `${polishCount(back)} put back`,
+    title: `${polishes(back)} put back`,
     ...(answer.skipped > 0
-      ? { description: `${polishCount(answer.skipped)} changed since, so ${answer.skipped === 1 ? "it was" : "they were"} left alone.` }
+      ? { description: `${polishes(answer.skipped)} changed since, so ${answer.skipped === 1 ? "it was" : "they were"} left alone.` }
       : {}),
   };
 }
@@ -164,7 +165,7 @@ export function deletePlaceQuestion(place: Pick<StoragePlace, "name" | "count">)
     description:
       place.count === 0
         ? "No polish lives here."
-        : `${polishCount(place.count)} will have no place. ${place.count === 1 ? "It stays" : "They stay"} in your collection.`,
+        : `${polishes(place.count)} will have no place. ${place.count === 1 ? "It stays" : "They stay"} in your collection.`,
   };
 }
 
@@ -173,7 +174,7 @@ export function placeDeletedMessage(deleted: { name: string; count: number }): {
   return {
     title: `${deleted.name} deleted`,
     ...(deleted.count > 0
-      ? { description: `${polishCount(deleted.count)} ${deleted.count === 1 ? "has" : "have"} no place now.` }
+      ? { description: `${polishes(deleted.count)} ${deleted.count === 1 ? "has" : "have"} no place now.` }
       : {}),
   };
 }
@@ -204,7 +205,7 @@ export const moreElsewhereText = ({ status, count }: PlacedElsewhere) =>
 /** In place of a list that has none of them. `place`: its name, or null for the polishes without one. */
 export function allElsewhereMessage(place: string | null, elsewhere: PlacedElsewhere): { title: string; description: string } {
   const listed = elsewhere.status === "destash" ? "owned" : "Destash";
-  const others = `${polishCount(elsewhere.count)} ${ON_LIST(elsewhere.status)}`;
+  const others = `${polishes(elsewhere.count)} ${ON_LIST(elsewhere.status)}`;
   const one = elsewhere.count === 1;
   return place === null
     ? { title: `Every ${listed} polish has a place`, description: `${others} ${one ? "has" : "have"} none.` }

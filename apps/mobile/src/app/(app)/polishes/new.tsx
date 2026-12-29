@@ -2,7 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
-import type { FinishType, Polish, PolishCreateResponse, PolishStatus } from "swatchwatch-shared";
+import { POLISH_MAX_QUANTITY, type FinishType, type Polish, type PolishCreateResponse, type PolishStatus } from "swatchwatch-shared";
 import { createPolish, errorMessage, listAllPolishes, listReferenceFinishTypes } from "@/api/client";
 import { FeatureGate } from "@/components/feature-gate";
 import { ColorField, Field, FinishField, FormInput, QuantityStepper, StarRating } from "@/components/polish-form-fields";
@@ -12,7 +12,6 @@ import { outcomeUnknown } from "@/lib/collection-writes";
 import { similarText, splitDupes } from "@/lib/dupes";
 import { manualFormAlwaysOpen } from "@/lib/entry-points";
 import {
-  MAX_QUANTITY,
   asWishlistRequest,
   buildCreateRequest,
   buildFinishOptions,
@@ -253,7 +252,7 @@ function NewPolishScreen() {
 
         {form.status === "owned" && (
           <Field label="Bottles" error={errors.quantity}>
-            <QuantityStepper value={form.quantity} max={MAX_QUANTITY} onChange={(next) => update("quantity", clampQuantity(next))} />
+            <QuantityStepper value={form.quantity} max={POLISH_MAX_QUANTITY} onChange={(next) => update("quantity", clampQuantity(next))} />
           </Field>
         )}
 

@@ -4,6 +4,7 @@ import {
   applicationOrder,
   finishNotes,
   formatShoppingSubtotals,
+  lookMainAction,
   lookReadiness,
   lookShareText,
   shoppingItemsForLook,
@@ -236,6 +237,13 @@ describe("applicationOrder", () => {
     assert.match(applicationOrder(matteLook).at(-1)!.text, /matte/i);
     assert.match(applicationOrder(mixed).at(-1)!.text, /gloss/i);
   });
+});
+
+it("lookMainAction: wear what is there, else what to add, else how to do it", () => {
+  assert.equal(lookMainAction({ wear: "ready", toAdd: 1, canWear: true }), "wear", "only the topper is missing");
+  assert.equal(lookMainAction({ wear: "ready", toAdd: 0, canWear: false }), "details", "the mani log is off");
+  assert.equal(lookMainAction({ wear: "ready", toAdd: 1, canWear: false }), "shop");
+  for (const wear of ["partly", "no"] as const) assert.equal(lookMainAction({ wear, toAdd: 2, canWear: true }), "shop");
 });
 
 describe("finishNotes", () => {

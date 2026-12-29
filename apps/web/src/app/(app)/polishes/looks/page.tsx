@@ -485,10 +485,11 @@ function LooksPageContent() {
   }
 
   async function renameLook(look: SavedLook, name: string): Promise<boolean> {
-    const renamed = await saved.rename(look, name);
-    if (renamed) toast.success(`Now called ${name}`);
-    else toast.error("Couldn't rename this look", { description: "Check your connection and try again." });
-    return renamed;
+    const result = await saved.rename(look, name);
+    if (result.kind === "renamed") toast.success(`Now called ${name}`);
+    else if (result.kind === "waiting") toast(`Now called ${name}, on this device`, { description: "Your account couldn't be reached. The name is sent again the next time you open Looks." });
+    else toast.error("Couldn't rename this look", { description: result.message });
+    return result.kind !== "failed";
   }
 
   /** The mani is in the log, or may be: a saved look says when it was worn. */

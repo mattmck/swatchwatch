@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { SavedLookReplaceOption } from "swatchwatch-shared";
+import { toast } from "sonner";
+import { failedRename, type SavedLookReplaceOption } from "swatchwatch-shared";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
 import { deleteSavedLook, listSavedLooks, renameSavedLook, saveLookToServer } from "@/lib/api";
 import { readDeviceAccount } from "@/lib/device-account";
@@ -40,6 +41,20 @@ export interface SaveLookOptions {
   endShare?: boolean;
 }
 
+export type RenameResult =
+  | { kind: "renamed" }
+  /** The account was not reached: the new name is on this device and is sent again. */
+  | { kind: "waiting" }
+  /** The look keeps the name it has. `message` says why. */
+  | { kind: "failed"; message: string };
+
+const OTHER_ACCOUNT = "Another account is signed in now. Reload the page.";
+const NOT_STORED = "This browser wouldn't store the new name.";
+const NOT_REACHED = "Check your connection and try again.";
+
+/** The API's own words for why it does not take a name. */
+const refusalOf = (error: unknown): string => (error instanceof Error && error.message) || "Try another name.";
+
 interface Lists {
   /** The account's looks as last heard from the server (or the copy on this device). */
   server: SavedLook[];
@@ -77,7 +92,8 @@ export function useSavedLooks() {
 
   /**
    * Sends the names waiting here for looks the account holds, each as it is by the time it goes. One that
-   * is not taken stays on this device, where the Saved tab says so, and goes again next time.
+   * is not taken stays on this device, where the Saved tab says so, and goes again next time. One that the
+   * account refuses would be refused each time: it is dropped, and said once.
    */
   const sendNames = useCallback(
     async (account: readonly SavedLook[]): Promise<SavedLook[]> => {
@@ -85,8 +101,18 @@ export function useSavedLooks() {
       for (const { id } of namesToSend(readLookList(pendingKey), account)) {
         await queueName(async () => {
           const latest = namesToSend(readLookList(pendingKey), account).find((l) => l.id === id);
-          if (latest && stillSameAccount()) taken.push(await renameSavedLook(id, latest.name));
-        }).catch(() => undefined);
+          if (!latest || !stillSameAccount()) return;
+          try {
+            taken.push(await renameSavedLook(id, latest.name));
+          } catch (error) {
+            if (failedRename(error) === "waiting") return;
+            // Not a newer one, typed while this one was on its way.
+            writeLookList(pendingKey, readLookList(pendingKey).filter((l) => l.id !== id || l.name !== latest.name));
+            if (!stillSameAccount()) return;
+            const oldName = account.find((l) => l.id === id)!.name;
+            toast.error(`Couldn't rename ${oldName} to ${latest.name}`, { description: refusalOf(error) });
+          }
+        });
       }
       return taken;
     },
@@ -194,38 +220,45 @@ export function useSavedLooks() {
     [lists.server, pendingKey, stillSameAccount]
   );
 
-  /** Resolves false when the name was not taken; the look then keeps the one it has. */
   const rename = useCallback(
-    async (look: SavedLook, name: string): Promise<boolean> => {
-      if (!stillSameAccount()) return false;
+    async (look: SavedLook, name: string): Promise<RenameResult> => {
+      if (!stillSameAccount()) return { kind: "failed", message: OTHER_ACCOUNT };
       if (!lists.server.some((l) => l.id === look.id)) {
         // The copy on this device is the only one: a name that was not written is gone after a reload.
-        if (!writeLookList(pendingKey, renamePending(readLookList(pendingKey), look.id, name))) return false;
+        if (!writeLookList(pendingKey, renamePending(readLookList(pendingKey), look.id, name))) return { kind: "failed", message: NOT_STORED };
         changes.current += 1;
         setLists((current) => ({ ...current, pending: renamePending(current.pending, look.id, name) }));
-        return true;
+        return { kind: "renamed" };
       }
       // The name waits here while it is sent, in place of an older one that would otherwise be sent after it.
       const waiting = readLookList(pendingKey).find((l) => l.id === look.id);
       const wait = (entry: PendingLook | undefined) =>
         writeLookList(pendingKey, [...(entry ? [entry] : []), ...removeSavedLook(readLookList(pendingKey), look.id)]);
-      wait({ ...look, name, renamed: true, nameOnly: true });
+      const entry: PendingLook = { ...look, name, renamed: true, nameOnly: true };
+      const isKept = wait(entry);
       let renamed: SavedLook;
       try {
         renamed = await queueName(async () => {
           if (!stillSameAccount()) throw new Error("Another account is signed in");
           return renameSavedLook(look.id, name);
         });
-      } catch {
-        wait(waiting);
-        return false;
+      } catch (error) {
+        // A name that this browser would not keep is gone after a reload, so it is not said to wait.
+        if (!isKept || !stillSameAccount() || failedRename(error) === "refused") {
+          wait(waiting);
+          const message = !stillSameAccount() ? OTHER_ACCOUNT : failedRename(error) === "refused" ? refusalOf(error) : NOT_REACHED;
+          return { kind: "failed", message };
+        }
+        changes.current += 1;
+        setLists((current) => ({ ...current, pending: [entry, ...removeSavedLook(current.pending, look.id)] }));
+        return { kind: "waiting" };
       }
       changes.current += 1;
       // An older name that was still waiting to be sent is over.
       setLists((current) => ({ server: replaceSavedLook(current.server, renamed), pending: removeSavedLook(current.pending, look.id) }));
       if (stillSameAccount()) writeLookList(SAVED_LOOKS_CACHE_KEY, replaceSavedLook(readLookList(SAVED_LOOKS_CACHE_KEY), renamed));
       writeLookList(pendingKey, removeSavedLook(readLookList(pendingKey), look.id));
-      return true;
+      return { kind: "renamed" };
     },
     [lists.server, pendingKey, queueName, stillSameAccount]
   );

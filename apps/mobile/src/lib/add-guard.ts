@@ -1,16 +1,14 @@
 import { Alert, Platform } from "react-native";
-import type { PolishDupesResponse } from "swatchwatch-shared";
+import { ADD_GUARD_TIMEOUT_MS, type PolishDupesResponse } from "swatchwatch-shared";
 import { getPolishDupes } from "@/api/client";
 import { splitDupes } from "./dupes";
-
-const GUARD_TIMEOUT_MS = 2000;
 
 /**
  * Add guard (#266, web `lib/add-guard.ts`): before adding a not-owned shade, look up owned
  * dupes. Failures and slow responses never block the add (resolves to null).
  */
 export async function fetchOwnedDupes(shadeId: string): Promise<PolishDupesResponse | null> {
-  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), GUARD_TIMEOUT_MS));
+  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), ADD_GUARD_TIMEOUT_MS));
   return Promise.race([getPolishDupes(shadeId, { limit: 3 }).catch(() => null), timeout]);
 }
 

@@ -102,7 +102,7 @@ npm run build:shared
 - **Shared types** live in `packages/shared/src/types/` and are re-exported from `packages/shared/src/index.ts`. The canonical domain types are `Polish`, `PolishFinish`, `User`, `AuthProvider`, `VoiceProcessRequest`, `VoiceProcessResponse`, etc. When adding new domain types, add them here and re-export.
 - **Web app** uses `@/*` path alias pointing to `apps/web/src/*`. Styling uses Tailwind v4 via `@tailwindcss/postcss`.
 - **UI components:** shadcn/ui primitives in `apps/web/src/components/ui/`. Custom components in `apps/web/src/components/`. Add new shadcn components with `cd apps/web && npx shadcn@latest add <name>`.
-- **Color utilities:** use OKLAB for any color matching/sorting logic. Pure color rules shared by web and mobile (harmonies, gaps, dupes, Looks) live in `packages/shared/src/color/` and `packages/shared/src/looks/`; the web files are re-export shims. Full rules: `docs/agents/color.md`.
+- **Color utilities:** use OKLAB for any color matching/sorting logic. Every rule web and mobile share is written in `packages/shared` from the start, never copied (catalog in its README); app files re-export it. Full rules: `docs/agents/color.md`.
 - **Mock data:** all pages use the live API (`mock-data.ts` is unused). Dev DB is seeded via migration 003.
 - **Infrastructure as Code:** All Azure resources defined in `infrastructure/main.tf`. Resource naming follows `${base_name}-${environment}-{resource}-${random_suffix}` convention.
 

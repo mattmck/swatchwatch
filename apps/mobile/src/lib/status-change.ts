@@ -5,14 +5,14 @@
  */
 import type { Polish, PolishStatus } from "swatchwatch-shared";
 import type { AddGuardChoice } from "./add-guard";
-import { SIGNED_OUT, type ChangePolish } from "./polish-write";
+import { CountChangedError, SIGNED_OUT, type ChangePolish, type PolishWrite } from "./polish-write";
 import { statusChangePatch } from "./status";
 
 export type StatusChange =
   | { kind: "cancelled" }
   /** The polish is where the user wanted it, by this write or already before it. */
   | { kind: "done"; polish: Polish }
-  /** It was something else than the row said, so nothing was sent. `message` says what it is now. */
+  /** It was something else than the row said, so nothing was sent; or its bottles changed while an answer was lost. */
   | { kind: "outdated"; polish: Polish; message: string };
 
 const statusOf = (polish: Pick<Polish, "status">): PolishStatus | null => polish.status ?? null;
@@ -65,10 +65,17 @@ export function createStatusChange(changePolish: ChangePolish, session: () => ()
       if (choice === "wishlist") to = "wishlist";
       if (!sameSession()) throw new Error(SIGNED_OUT);
     }
-    const { polish, wrote } = await changePolish(shown.id, (now) => {
-      if (statusOf(now) === to || statusOf(now) !== statusOf(shown)) return { kind: "nothing" };
-      return { kind: "write", patch: statusChangePatch(now, to) };
-    });
+    let written: PolishWrite;
+    try {
+      written = await changePolish(shown.id, (now) => {
+        if (statusOf(now) === to || statusOf(now) !== statusOf(shown)) return { kind: "nothing" };
+        return { kind: "write", patch: statusChangePatch(now, to) };
+      });
+    } catch (error) {
+      if (error instanceof CountChangedError) return { kind: "outdated", polish: error.current, message: error.message };
+      throw error;
+    }
+    const { polish, wrote } = written;
     if (!wrote && statusOf(polish) !== to) return { kind: "outdated", polish, message: outdatedMessage(polish) };
     return { kind: "done", polish: keepShownExtras(polish, shown) };
   };

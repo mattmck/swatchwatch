@@ -1,6 +1,5 @@
 import {
   DUPE_LIMITS,
-  DUPE_STOP_GRADE,
   type DupeGrade,
   type FinishCompatibility,
   type Polish,
@@ -8,10 +7,13 @@ import {
   type PolishDupeHint,
   type PolishDupesBatchResponse,
   type PolishDupesResponse,
-  isStoppingDupe,
   resolveProductCategory,
+  similarText,
 } from "swatchwatch-shared";
 import { detailHref } from "./detail-href";
+
+/** What both apps say about dupes (`packages/shared/src/color/dupe-words.ts`). */
+export { dupeCalloutText, similarText, splitDupes } from "swatchwatch-shared";
 
 /**
  * Client helpers for the dupe finder (#265). Pure (the API calls are injected), so the
@@ -120,42 +122,6 @@ export function dupeHintTitle(hint: PolishDupeHint | null | undefined): string |
   const others = hint.dupeCount - 1;
   const more = others > 0 ? `, and ${others} more` : "";
   return `${label}: ${best.brand} ${best.name}, ${FINISH_COMPATIBILITY_LABELS[best.finishCompatibility].toLowerCase()}${more}`;
-}
-
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** "Similar to 3 you own", for a count of similar colors; null for none. */
-export function similarText(similarCount: number | null | undefined): string | null {
-  return similarCount ? `Similar to ${similarCount} you own` : null;
-}
-
-/** Detail-page callout headline, e.g. "You own 2 close dupes"; null when there is nothing like it. */
-export function dupeCalloutText(response: Pick<PolishDupesResponse, "dupeCount" | "highCount"> | null | undefined): string | null {
-  if (!response || response.dupeCount <= 0) return null;
-  const { dupeCount, highCount } = response;
-  if (highCount === 0) return similarText(dupeCount);
-  const close = `You own ${count(highCount, "close dupe", "close dupes")}`;
-  const similar = dupeCount - highCount;
-  return similar > 0 ? `${close} and ${count(similar, "similar color", "similar colors")}` : close;
-}
-
-/**
- * The part of an answer that may stop an add (`DUPE_STOP_GRADE`) and the part that is only worth a
- * line on the page. `stopping` and `similar` hold what the answer listed, the counts are for all.
- */
-export function splitDupes(response: Pick<PolishDupesResponse, "dupes" | "dupeCount" | "highCount">): {
-  stopping: PolishDupe[];
-  stoppingCount: number;
-  similar: PolishDupe[];
-  similarCount: number;
-} {
-  const stoppingCount = DUPE_STOP_GRADE === "high" ? response.highCount : response.dupeCount;
-  return {
-    stopping: response.dupes.filter(isStoppingDupe),
-    stoppingCount,
-    similar: response.dupes.filter((dupe) => !isStoppingDupe(dupe)),
-    similarCount: response.dupeCount - stoppingCount,
-  };
 }
 
 /**

@@ -8,9 +8,12 @@
  */
 import {
   collectionExportFilename,
+  filenameFromContentDisposition,
   type CollectionExportFormat,
   type PolishStatus,
 } from "swatchwatch-shared";
+
+export { filenameFromContentDisposition } from "swatchwatch-shared";
 
 export interface CollectionExportDeps {
   fetch: typeof fetch;
@@ -45,31 +48,6 @@ export function buildCollectionExportUrl(
   const params = new URLSearchParams({ format });
   if (options.status && options.status.length > 0) params.set("status", options.status.join(","));
   return `${apiBaseUrl.replace(/\/+$/, "")}/polishes/export?${params.toString()}`;
-}
-
-/**
- * Filename from a `Content-Disposition` header (`filename*=UTF-8''…` preferred, then
- * `filename="…"` / `filename=…`). Path separators are stripped. Null when absent or unusable.
- */
-export function filenameFromContentDisposition(header: string | null | undefined): string | null {
-  if (!header) return null;
-  let name: string | null = null;
-  const extended = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(header);
-  if (extended) {
-    try {
-      name = decodeURIComponent(extended[1].trim().replace(/^"|"$/g, ""));
-    } catch {
-      name = null;
-    }
-  }
-  if (!name) {
-    const quoted = /filename\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(header);
-    const bare = /filename\s*=\s*([^";\s][^;]*)/.exec(header);
-    name = quoted ? quoted[1].replace(/\\(.)/g, "$1") : bare ? bare[1].trim() : null;
-  }
-  if (!name) return null;
-  const safe = name.replace(/[\\/]/g, "_").replace(/[\u0000-\u001f]/g, "").trim();
-  return safe && safe !== "." && safe !== ".." ? safe : null;
 }
 
 /** Fetch the export with auth headers and return it as a Blob plus the filename to save as. */

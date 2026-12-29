@@ -1,5 +1,5 @@
-import type { ManicurePolishRole, Polish } from "swatchwatch-shared";
-import { applyStepSwap, maniEntriesForLook, type Look } from "./looks";
+import { oncePerRole, withChosenSwaps, type ManicurePolishRole, type Polish } from "swatchwatch-shared";
+import { maniEntriesForLook, type Look } from "./looks";
 import type { ReadableParams } from "./polish-list-url";
 
 /**
@@ -52,33 +52,17 @@ export function withLookSwap(swaps: readonly LookSwap[], recommended: Look, step
   return [...others, { templateId: recommended.templateId, step: slug, polishId: polish.id }];
 }
 
-/**
- * The recommended looks with the user's swaps on. The recommended polish becomes the first swap
- * offered, also when it is one to buy, so every swap can be undone. A swap whose polish the user no
- * longer owns, or whose step the look does not have, changes nothing.
- */
+/** The recommended looks with the user's swaps on (`withChosenSwaps`, shared with the Expo app). */
 export function applyLookSwaps(looks: readonly Look[], swaps: readonly LookSwap[], owned: ReadonlyMap<string, Polish>): Look[] {
-  return looks.map((look) =>
-    swaps.reduce((current, swap) => {
-      if (swap.templateId !== look.templateId) return current;
-      const index = look.steps.findIndex((s) => stepSlug(s.label) === swap.step);
-      const recommended = look.steps[index];
-      const polish = owned.get(swap.polishId);
-      if (!recommended || !polish || recommended.polish?.id === polish.id) return current;
-      const next = applyStepSwap(current, index, polish);
-      const alternatives = [...(recommended.polish ? [recommended.polish] : []), ...recommended.alternatives.filter((a) => a.id !== polish.id)];
-      return { ...next, steps: next.steps.map((s, i) => (i === index ? { ...s, alternatives } : s)) };
-    }, look)
-  );
+  const chosen = swaps.map(({ templateId, step, polishId }) => ({
+    templateId,
+    polishId,
+    stepIn: (look: Look) => look.steps.findIndex((s) => stepSlug(s.label) === step),
+  }));
+  return withChosenSwaps(looks, chosen, owned);
 }
 
 /** Owned steps as mani-log entries, each polish once per role (two accents can end up the same). */
 export function wearEntries(look: Pick<Look, "steps">): { shadeId: string; role: ManicurePolishRole }[] {
-  const seen = new Set<string>();
-  return maniEntriesForLook(look).filter(({ shadeId, role }) => {
-    const key = `${shadeId}:${role}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return oncePerRole(maniEntriesForLook(look));
 }

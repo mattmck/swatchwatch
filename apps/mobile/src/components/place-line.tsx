@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import {
   STORAGE_PLACES_MAX,
   canHavePlace,
+  conflictBody,
   findPlaceByName,
   livesInText,
   moveUndoneMessage,
@@ -18,7 +19,6 @@ import {
   type StoragePlaceRef,
 } from "swatchwatch-shared";
 import { assignStoragePlace, createStoragePlace, errorMessage } from "@/api/client";
-import { conflictBody } from "@/lib/collection-writes";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { useStoragePlaces } from "@/lib/use-storage-places";
 import { useUserFeatures } from "@/lib/use-user-features";

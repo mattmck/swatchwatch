@@ -1,9 +1,6 @@
-import { resolveShownFinishes, type Polish } from "swatchwatch-shared";
+import { finishLabel, resolveShownFinishes, type Polish } from "swatchwatch-shared";
 
-/** "holographic" → "Holographic" (web: `finishLabel`). */
-export function finishLabel(finish: string): string {
-  return finish ? finish.charAt(0).toUpperCase() + finish.slice(1) : "";
-}
+export { finishLabel } from "swatchwatch-shared";
 
 /** A row's finishes in one line ("Shimmer · Glitter"), or null. "Guessed:" comes first: rows cut the line's end. */
 export function finishLine(polish: Pick<Polish, "finish" | "finishes" | "detectedFinishes">): string | null {

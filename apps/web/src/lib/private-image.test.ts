@@ -1,7 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  classifyPrivateImageResponse,
   defaultApiOrigin,
   isPrivateImageUrl,
   loadPrivateImage,
@@ -66,16 +65,6 @@ describe("isPrivateImageUrl", () => {
   it("only matches the v3 prefix at the start of the path", () => {
     assert.equal(isPrivateImageUrl("/proxy/api/images/v3.abc", API_ORIGIN), false);
     assert.equal(isPrivateImageUrl("/api/images/v30abc", API_ORIGIN), false);
-  });
-});
-
-describe("classifyPrivateImageResponse", () => {
-  it("maps statuses to outcomes", () => {
-    assert.equal(classifyPrivateImageResponse(200), "ready");
-    assert.equal(classifyPrivateImageResponse(401), "denied");
-    assert.equal(classifyPrivateImageResponse(403), "denied");
-    assert.equal(classifyPrivateImageResponse(404), "error");
-    assert.equal(classifyPrivateImageResponse(500), "error");
   });
 });
 

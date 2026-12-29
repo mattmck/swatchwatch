@@ -1,39 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Polish } from "swatchwatch-shared";
+import { includedPolish, unansweredPolish, type IncludedPolishAnswer, type Polish } from "swatchwatch-shared";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
-import { ApiError, getPolish } from "@/lib/api";
+import { getPolish } from "@/lib/api";
 
 /**
- * The polish of a "Looks with this polish" link: from the collection when the user owns it, else asked
- * for. `gone` when there is no such polish (for this user).
+ * The polish of a "Looks with this polish" link (`includedPolish`, shared with the Expo app): from the
+ * collection when the user owns it, else asked for, and again when the connection is back.
  */
 export function useIncludedPolish(id: string | null, owned: ReadonlyMap<string, Polish> | null) {
   const { tick, retry } = useOnlineRetry();
-  const [answer, setAnswer] = useState<{ id: string; tick: number; polish: Polish | "gone" | null } | null>(null);
-  const mine = (id && owned?.get(id)) || null;
-  const known = answer?.id === id && answer.polish !== null;
-  const ask = id !== null && owned !== null && !mine && !known;
+  const [answer, setAnswer] = useState<IncludedPolishAnswer | null>(null);
+  const { view, asks } = includedPolish(id, owned, answer, tick);
 
   useEffect(() => {
-    if (!ask || !id) return;
+    if (!asks || !id) return;
     let cancelled = false;
-    getPolish(id).then(
-      (polish) => !cancelled && setAnswer({ id, tick, polish }),
-      (error: unknown) => {
-        const gone = error instanceof ApiError && error.status === 404;
-        if (!cancelled) setAnswer({ id, tick, polish: gone ? "gone" : null });
-      }
-    );
+    getPolish(id)
+      .catch(unansweredPolish)
+      .then((polish) => {
+        if (!cancelled) setAnswer({ id, attempt: tick, polish });
+      });
     return () => {
       cancelled = true;
     };
-  }, [ask, id, tick]);
+  }, [asks, id, tick]);
 
-  if (!id) return { status: "none" as const, polish: null, retry };
-  const found = mine ?? (answer?.id === id ? answer.polish : null);
-  if (found === "gone") return { status: "gone" as const, polish: null, retry };
-  if (found) return { status: "ready" as const, polish: found, retry };
-  return { status: answer?.id === id && answer.tick === tick ? ("error" as const) : ("loading" as const), polish: null, retry };
+  return { ...view, retry };
 }

@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
-import { changedPolishFields, startsWithOneBottle, withStatus } from "./polish-form-changes";
+import { changedPolishFields, withStatus } from "./polish-form-changes";
 
 const loaded = {
   brand: "Orly", name: "Rage", notes: "", rating: 3, quantity: "2", status: "owned" as PolishStatus,
@@ -62,7 +62,6 @@ describe("withStatus", () => {
     for (const status of ["owned", "destash"] as const) {
       const back = withStatus(archived, archived, status);
       assert.deepEqual(back, { status, quantity: "1" });
-      assert.equal(startsWithOneBottle("archived", status), true);
       assert.deepEqual(withStatus(archived, back, "archived"), archived);
     }
     assert.equal(withStatus({ status: "wishlist", quantity: "0" }, { status: "wishlist", quantity: "0" }, "owned").quantity, "1");
@@ -80,6 +79,5 @@ describe("withStatus", () => {
     assert.equal(withStatus(owned, owned, "destash").quantity, "3");
     assert.equal(withStatus(owned, { ...owned, status: "archived" }, "owned").quantity, "3");
     assert.equal(withStatus(null, owned, "wishlist").quantity, "3");
-    assert.equal(startsWithOneBottle(null, "owned"), false);
   });
 });

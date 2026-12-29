@@ -28,6 +28,17 @@ function losesAnswers(api: Api, now: () => Polish) {
 const puts = (screen: Rendered) => screen.bodies("PUT /polishes/1").map((body) => body.quantity);
 
 describe("the bottle count on Edit details", () => {
+  it("150 bottles stay 150 when the rating is changed, and only the rating goes", async () => {
+    const { api, now } = open({ quantity: 150, notes: "x".repeat(5000), purchasePrice: 10 });
+    const screen = await start(api);
+    await screen.press("4 stars");
+    await screen.press("Save");
+    const [{ expected: _expected, ...sent }] = screen.bodies("PUT /polishes/1");
+    assert.deepEqual(sent, { brand: "Brand", name: "Shade 1", rating: 4 });
+    assert.deepEqual([now().quantity, now().rating], [150, 4]);
+    assert.match(screen.text(), /Details saved\./);
+  });
+
   it("is saved when nobody changed it meanwhile", async () => {
     const { api, now } = open({});
     const screen = await start(api);
@@ -100,6 +111,29 @@ describe("the bottle count on Edit details", () => {
     assert.deepEqual([puts(screen).length, now().quantity, now().notes], [1, 3, "two coats"], "nothing had to be sent again");
     assert.match(screen.text(), /Details saved\./);
     assert.doesNotMatch(screen.text(), /somewhere else/);
+  });
+
+  it("notes that never got there are kept in the sheet, also when another device rated the polish meanwhile", async () => {
+    const { api, now, become } = open({});
+    const screen = await start(api);
+    await screen.type("Notes", "two coats");
+    answerWith({ "PUT /polishes/1": () => (become({ rating: 4 }), offline()) });
+    await screen.press("Save");
+    assert.equal(now().notes, undefined);
+    assert.doesNotMatch(screen.text(), /Details saved/);
+    assert.match(document.querySelector('[data-testid="edit-failure"]')?.textContent ?? "", /Can't reach SwatchWatch/);
+    assert.equal(screen.valueOf("Notes"), "two coats");
+  });
+
+  it("notes that got there without an answer are saved", async () => {
+    const { api, now } = open({});
+    const screen = await start(api);
+    await screen.type("Notes", "two coats");
+    const write = api["PUT /polishes/1"] as (url: URL, body: unknown) => unknown;
+    answerWith({ "PUT /polishes/1": (url: URL, body: unknown) => (write(url, body), offline()) });
+    await screen.press("Save");
+    assert.equal(now().notes, "two coats");
+    assert.match(screen.text(), /Details saved\./);
   });
 
   it("another count after such a save goes on from it", async () => {

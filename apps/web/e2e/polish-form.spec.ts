@@ -117,7 +117,10 @@ test("a price that is not one opens the folded details that hold it", async ({ p
   await expect(price).toBeHidden();
   await page.getByRole("button", { name: "Save Polish" }).click();
   await expect(price).toBeFocused();
-  await expect(price).toHaveAccessibleDescription(/as a number/);
+  await expect(price).toHaveAccessibleDescription("A price can't be negative.");
+  await price.fill("12.345");
+  await page.getByRole("button", { name: "Save Polish" }).click();
+  await expect(price).toHaveAccessibleDescription("Use at most 2 decimal places. For thousands, type 1500.");
 });
 
 test("the number of bottles can be replaced by typing", async ({ page }) => {
@@ -284,7 +287,7 @@ for (const [device, viewport] of [["375 px", phone], ["desktop", desktop]] as co
         [/^Brand/, /Enter the brand/],
         [/^Name/, /Enter the name/],
         [/^Color(?! code)/, /Enter the color/],
-        ["Purchase price", /as a number/],
+        ["Purchase price", /Enter a price such as 12\.50\./],
         ["Currency", /3-letter code/],
       ] as const) {
         const field = page.getByLabel(label);

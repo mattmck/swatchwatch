@@ -43,6 +43,15 @@ export function lookReadiness(look: { steps: readonly Pick<LookStep, "role" | "l
   return { wear, missing: `You own ${look.steps.length - toAdd.length} of ${look.steps.length}. Still to add: ${list}.` };
 }
 
+/**
+ * The one main button of a look's card, what is possible now: wear it when its colors are all there, else see
+ * what to add, or how to do it. `canWear`: the mani log is on, and there is something to log.
+ */
+export function lookMainAction(look: { wear: LookReadiness["wear"]; toAdd: number; canWear: boolean }): "wear" | "shop" | "details" {
+  if (look.canWear && look.wear === "ready") return "wear";
+  return look.toAdd > 0 ? "shop" : "details";
+}
+
 // ── Shopping list ────────────────────────────────────────────
 
 export interface ShoppingItem {

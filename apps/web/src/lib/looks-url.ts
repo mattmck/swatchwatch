@@ -1,3 +1,4 @@
+import { includedPolishId } from "swatchwatch-shared";
 import {
   DEFAULT_VIBE,
   LOOK_FINISHES,
@@ -51,7 +52,6 @@ export function parseLooksState(params: ReadableParams): LooksState {
     pick<SkinUndertone>(SKIN_UNDERTONES, params.get("undertone")),
     pick<SkinDepth>(SKIN_DEPTHS, params.get("depth"))
   );
-  const withPolish = params.get("with");
   return {
     vibe: {
       occasion: pick<LookOccasion>(LOOK_OCCASIONS, params.get("occasion")) ?? DEFAULT_VIBE.occasion,
@@ -62,7 +62,7 @@ export function parseLooksState(params: ReadableParams): LooksState {
     },
     seed: parsePositiveInt(params.get("seed"), DEFAULT_LOOKS_SEED),
     toppers: !(toppers === "0" || toppers === "false"),
-    withPolish: withPolish && /^[1-9]\d{0,17}$/.test(withPolish) ? withPolish : null,
+    withPolish: includedPolishId(params.get("with")),
   };
 }
 

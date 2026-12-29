@@ -5,7 +5,7 @@ import { newClientRequestId } from "./client-request-id";
 import { createManiDelete } from "./fresh-mani";
 import { createQuickLogAttempts, quickLog } from "./log-mani";
 
-const attempts = createQuickLogAttempts(newClientRequestId);
+const attempts = createQuickLogAttempts({ newId: newClientRequestId });
 const deletes = createManiDelete({ read: getManicure, remove: deleteManicure, readPolish: getPolish, session: currentSession });
 
 /** "Log today's mani" from any one-tap button. */

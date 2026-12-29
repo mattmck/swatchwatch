@@ -91,7 +91,7 @@ Inventory status model (#261). Every `user_inventory_item` row has one status; "
 | `PLACED_STATUSES`, `canHavePlace(status)`, `placeOfPolish(polish)` | Only an `owned` or `destash` polish shows a place |
 | `parseStoragePlaceName`, `isSamePlaceName`, `findPlaceByName`, `suggestPlaceName` | A name as it is stored, whether two are the same place, and "Bin 4" after "Bin 3" |
 | `moveInOrder`, `completeOrder`, `parsePlaceFilter`, `NO_PLACE` | The order of the places and the `place=` filter |
-| `livesInText`, `movedMessage`, `moveUndoneMessage`, `deletePlaceQuestion`, `placeDeletedMessage`, `polishCount` | What both apps say |
+| `livesInText`, `movedMessage`, `moveUndoneMessage`, `deletePlaceQuestion`, `placeDeletedMessage` | What both apps say |
 | `placedElsewhere(statuses, there, listed)`, `moreElsewhereText`, `allElsewhereMessage` | How many polishes of a place a list of only owned or only Destash polishes leaves out, and the words for it |
 
 ### `selection.ts` (select mode on a list, #1117)
@@ -351,6 +351,36 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `suggestPairings(pick, polishes, max = MAX_PAIRINGS)`, `PairSuggestion`, `PairHarmony`, `PairablePolish`, `pairableDisplayHex(polish)`, `PAIR_MAX_DISTANCE` (0.12), `PAIR_NEUTRAL_MAX_CHROMA` (0.04), `TOPPER_FINISHES`, `MAX_PAIRINGS` (2) | "Pair it" rule (#272/#384, `color/pair-it.ts`): up to two owned companions for a pick, the complementary / analogous owned color polish nearest each harmony target within `PAIR_MAX_DISTANCE` (and closer to the target than to the pick; skipped for near-neutral picks) plus a topper / flake / glitter accent; `role` `accent` or `topper` for the mani log. Web `pick-for-me.ts` re-exports it; mobile Home uses it directly |
 | `prepareDupeShade(shade)`, `prepareDupeCandidates(shades)`, `findDupes(target, candidates, { finishFamilies? })`, `summarizeDupes(id, dupes)`, `compareDupes` | Pure dupe finder: resolve each display hex (`resolveDisplayHexDetailed`) and OKLAB once, then O(N) per target; excludes the target's own id and candidates of another product category (color ↔ color, topper ↔ topper only, #349; `productCategory` on `DupeShade`/`PreparedDupeShade`, missing = color; the finish `topper` makes a color shade a topper); ordered by grade, finish compatibility, distance, brand/name |
 
+### Rules both apps share (#1088)
+
+Pure rules that the web and the Expo app import, with their tests beside them. A rule both apps need is written here from the start, never copied. Storage, alerts, the locale (left out: the device's own) and "is this still the same person" are parameters. The drift that was settled when they moved: `docs/agents/completed/1088-shared-rules.md`.
+
+| File | Exports | What they decide |
+|---|---|---|
+| `inventory/status.ts` | `POLISH_STATUS_LABELS`, `isOwnedPolish`, `holdsBottles`, `heldBottles`, `bottleCount`, `statusChangePatch`, `startsWithOneBottle`, `shelfQuantity` | Who holds bottles, and what a status change or a tap in Rapid Add sends |
+| `inventory/polish-write.ts` | `createTurns`, `writeFromWhatIsThere(now, { decide, send, failed, keepsChanging })`, `MAX_WRITE_TRIES`, `outcomeUnknown`, `conflictBody`, `changedPolish`, `hasLanded`, `isPolishUnchanged`, `COUNT_CHANGED_MESSAGE` | Changing a polish from a screen that may be out of date: made from what is there, with that as the condition, again after 409 `polish_changed`, and what a lost answer means (`hasLanded` is false for a patch with a field it does not compare). Under `changeFreshPolish` (web) and `changePolish` (app) |
+| `inventory/limits.ts` | `POLISH_NAME_MAX_LENGTH`, `POLISH_NOTES_MAX_LENGTH`, `POLISH_MAX_TAGS`, `POLISH_TAG_MAX_LENGTH`, `POLISH_MAX_QUANTITY` | What the API takes for a polish; `lib/polish-request.ts` checks with the same constants |
+| `inventory/off-wishlist.ts` | `backWhereItWas`, `removalText` | Where a polish went when its ♡ went off, and what a removal takes |
+| `color/dupe-words.ts` | `similarText`, `dupeCalloutText`, `splitDupes`, `ADD_GUARD_TIMEOUT_MS` | What is said about dupes, and which may stop an add |
+| `color/new-shade-dupes.ts` | `dupesForNewShade`, `findOwnedSameShade`, `typedName` | The dupe check of a polish that does not exist yet |
+| `manual-add/` | `scanPrefillParams` / `parseScanPrefill`, `buildFinishOptions`, `finishLabel`, `savedOf`, `savedCase` | What a scan hands to the add form, its finishes, and which case a save came to |
+| `money/typed-price.ts`, `money/price-text.ts`, `money/wishlist-value.ts` | `parsePriceInput`, `PRICE_FORMAT_ERROR`, `MAX_PURCHASE_PRICE`, `formatPrice`, `wishlistValueView`, `wishlistValueViewFromTotals` | A price as typed ("12,50", "1,234.56"; "1,500" is 1500 and "12.345" is refused) and as shown, and what a wishlist adds up to |
+| `looks/saved-look.ts` | `toSavedLook`, `addSavedLook`, `openSavedLook`, `unknownShadeIds`, `templateNameOf`, `savedLookFacts`, `savedLookOrder`, `namesToSend`, `failedRename`, `parseSkinTone` | A saved look in the list and opened again; a name waiting on the device |
+| `looks/swaps.ts`, `looks/included-polish.ts` | `withChosenSwaps`, `includedPolish`, `unansweredPolish`, `includedPolishId` | Swaps put on again when catalog rows arrive; "Looks with this polish" |
+| `manis/days.ts` | `localIsoDate`, `addDays`, `isPastDay`, `dayText`, `formatWornOn` | Calendar days (`YYYY-MM-DD`) and how they are written |
+| `manis/entries.ts` | `ManiEntry`, `MANICURE_ROLE_LABELS`, `defaultRoleFor`, `entryFromPolish`, `entryFromManicurePolish`, `oncePerRole`, `maniFormProblem`, `buildManicureRequest`, `isManiFormChanged`, `quickLogRequest` | The polishes of a mani as picked, checked and sent |
+| `manis/mani.ts` | `isSameMani`, `maniMatchesRequest`, `restoreRequest`, `findNotLoggable`, `whatIsLostForGood`, `withWearStat` | Whether a mani is still what was shown, and what a delete loses for good |
+| `manis/quick-log.ts` | `createQuickLogAttempts({ newId, storage? })`, `quickLog`, `isStillQuickLog`, `isBareQuickLog` | One mani per intention for every one-tap button |
+| `color/photo-palette.ts`, `color/color-name.ts` | `togglePaletteColor`, `activePaletteColors`, `activeColorGroups`, `matchPercent`, `formatFraction`, `MATCH_SCOPE_OPTIONS`, …; `colorInWords`, `colorTitle` | Which photo colors take part in Photo Match; a color in plain words, coral included |
+| `color/gap-map.ts` | `placePolishes`, `squareStates`, `squaresToFill`, `squareName`, `squarePlace`, `readableTextOn`, `contrastRatio` | The Gap Map's squares |
+| `pick/pick-for-me.ts` | `pickForMe`, `scorePickCandidates`, `PICK_WEIGHTS`, `visiblePickReasons`, `pushPickHistory`, … | "Pick for me": weights (documented in the file), the draw, the reasons |
+| `stats/collection-panels.ts` | `statsCurrencies`, `findSpend`, `findCostPerWear`, `formatMoney`, `barPercent`, `sharePercent`, `formatMonthOf`, `formatWornDate`, `polishCount`, `statsDisplayHex` | The stats panels |
+| `import/import-review.ts` | `checkImportFile`, `buildImportPreview`, `setRowDecision`, `changedDecisions`, `importRowPlans`, … | The CSV import wizard's review |
+| `capture/frame-queue.ts` | `framesReducer`, `summarizeFrames`, `MAX_CAPTURE_FRAMES`, `frameQuality`, `captureStartMetadata`, `hasScanEvidence`, `isFrameCapError`, `scanIsFull` | The photos of a scan on their way, what is sent, and what a refusal means |
+| `capture/bottle-answer.ts`, `capture/shelf.ts` | `bottleAnswer`, `pickable`, `candidateBrand`; `shelfEntryKey`, `shelfStatus`, `withShelfEntry`, `formatShelfAge`, `SHELF_MAX_ENTRIES` | What a bottle check comes to; what both Rapid Add shelves have in common |
+| `constants/filter-params.ts` | `parseColorFamilyParam`, `parseProductCategoryParam`, `toggleInOrder` | The filters of a link |
+| `account-menu.ts`, `private-image.ts` | `ACCOUNT_MENU_ENTRIES`; `PRIVATE_IMAGE_PATH_PREFIX`, `privateImageOutcome` | The account menu's entries; how loading a private image can end |
+
 ### `types/user.ts`
 
 | Type | Description |
@@ -449,7 +479,7 @@ Admin review queue for `user_submitted` shades (`/api/shades-admin/review*`).
 
 ### `types/looks.ts`
 
-Looks (`/polishes/looks`) vocabulary and saved looks (`GET/POST/PATCH/DELETE /api/looks`, table `user_look`). The recommender itself lives in the web app (`apps/web/src/lib/looks.ts`).
+Looks (`/polishes/looks`) vocabulary and saved looks (`GET/POST/PATCH/DELETE /api/looks`, table `user_look`). The recommender itself is in `looks/`.
 
 | Type | Description |
 |------|-------------|

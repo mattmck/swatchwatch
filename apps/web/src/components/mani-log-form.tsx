@@ -29,7 +29,7 @@ import { ConfirmDialog, type ConfirmQuestion } from "@/components/confirm-dialog
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
 import { PrivateImage } from "@/components/private-image";
 import { RetryNotice } from "@/components/retry-notice";
-import { ApiError, createManicure, deleteManicurePhoto, getManicure, updateManicure, uploadManicurePhoto } from "@/lib/api";
+import { ApiError, createManicure, deleteManicurePhoto, getManicure, getPolish, updateManicure, uploadManicurePhoto } from "@/lib/api";
 import { ManiChangedError, ManiGoneError, findNotLoggable, notLoggableText, readForUpdate } from "@/lib/fresh-mani";
 import { trackManiLogged } from "@/lib/metrics-events";
 import { describeNailPhotoError, prepareNailPhotoUpload } from "@/lib/nail-photo";
@@ -245,7 +245,7 @@ function ManiLogFormBody({
   );
   const [wornOn, setWornOn] = useState(start.wornOn);
   const [notes, setNotes] = useState(start.notes);
-  const [entries, setEntries] = useState<ManiFormEntry[]>(start.entries);
+  const [entries, setEntries] = useState<readonly ManiFormEntry[]>(start.entries);
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   /** Set at once: `saving` disables the button only after the next render. */
@@ -427,7 +427,7 @@ function ManiLogFormBody({
   async function describeFailure(err: unknown): Promise<string> {
     if (err instanceof ApiError && [400, 404].includes(err.status)) {
       const known = new Set((saved ?? base)?.polishes.map((polish) => polish.shadeId));
-      const polish = await findNotLoggable(entries.map((entry) => entry.shadeId).filter((id) => !known.has(id)));
+      const polish = await findNotLoggable(entries.map((entry) => entry.shadeId).filter((id) => !known.has(id)), getPolish).catch(() => null);
       if (polish) {
         onRetryCollection?.();
         return `${notLoggableText(polish)} Take it out to save the rest.`;

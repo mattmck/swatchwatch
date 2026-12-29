@@ -2,71 +2,30 @@
  * Pure helpers for the dashboard's collection stats panels (issue #271). The panels live in
  * `components/stats/`; data comes from `GET /api/stats/collection` (`getCollectionStats`).
  */
-import type {
-  CollectionStatsResponse,
-  CostPerWearCurrency,
-  CurrencySpend,
-  Polish,
+import {
+  countsForWear,
+  currencyKey,
+  formatMonthOf,
+  sharePercent,
+  type CollectionStatsResponse,
+  type Polish,
 } from "swatchwatch-shared";
-import { countsForWear, resolveDisplayHex } from "swatchwatch-shared";
-import { formatPurchasePrice } from "./inventory-status";
 import { canLogPolish } from "./mani-log";
 
-/** Stable key for a currency group; `null` (no currency recorded) becomes `""`. */
-export function currencyKey(currency: string | null): string {
-  return currency ?? "";
-}
-
-/** Label for a currency group in controls and captions. */
-export function currencyLabel(currency: string | null): string {
-  return currency ?? "No currency";
-}
-
-/** Money in one currency, e.g. `$12.50`; prices without a currency print as plain `12.50`. */
-export function formatMoney(amount: number, currency: string | null): string {
-  return formatPurchasePrice(amount, currency) ?? "—";
-}
-
-/**
- * Currency groups across the spend and cost-per-wear sections, in API order (spend first),
- * without duplicates. Every money panel shows one currency at a time.
- */
-export function currencyOptions(stats: CollectionStatsResponse): Array<string | null> {
-  const seen = new Set<string>();
-  const out: Array<string | null> = [];
-  for (const currency of [
-    ...stats.spend.currencies.map((group) => group.currency),
-    ...stats.costPerWear.currencies.map((group) => group.currency),
-  ]) {
-    const key = currencyKey(currency);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(currency);
-  }
-  return out;
-}
-
-export function findSpend(stats: CollectionStatsResponse, key: string): CurrencySpend | undefined {
-  return stats.spend.currencies.find((group) => currencyKey(group.currency) === key);
-}
-
-export function findCostPerWear(
-  stats: CollectionStatsResponse,
-  key: string
-): CostPerWearCurrency | undefined {
-  return stats.costPerWear.currencies.find((group) => currencyKey(group.currency) === key);
-}
-
-/** Bar length as a percentage of the largest value, exactly in proportion. */
-export function barPercent(value: number, max: number): number {
-  if (!(value > 0) || !(max > 0)) return 0;
-  return Math.min(100, (value / max) * 100);
-}
-
-/** `1 polish`, `3 polishes`. */
-export function countPolishes(count: number): string {
-  return `${count.toLocaleString()} ${count === 1 ? "polish" : "polishes"}`;
-}
+/** What the panels share with the Expo app's Insights (`packages/shared/src/stats/collection-panels.ts`). */
+export {
+  barPercent,
+  currencyKey,
+  currencyLabel,
+  findCostPerWear,
+  findSpend,
+  formatMoney,
+  formatWornDate,
+  polishCount as countPolishes,
+  sharePercent,
+  statsCurrencies as currencyOptions,
+  statsDisplayHex,
+} from "swatchwatch-shared";
 
 /**
  * The untried figure as the dashboard's tile and the "Worn vs waiting" panel both show it; null when
@@ -134,44 +93,11 @@ export function logManiHref(polish: Pick<Polish, "id">): string {
   return `/manis?log=${polish.id}`;
 }
 
-const MONTH_FORMAT_SHORT = new Intl.DateTimeFormat(undefined, { month: "short", timeZone: "UTC" });
-const MONTH_FORMAT_LONG = new Intl.DateTimeFormat(undefined, {
-  month: "long",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
-function monthDate(month: string): Date | null {
-  const match = /^(\d{4})-(\d{2})$/.exec(month);
-  if (!match) return null;
-  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1));
-}
-
 /** `2026-10` → `Oct` (axis label). */
-export function formatMonthShort(month: string): string {
-  const date = monthDate(month);
-  return date ? MONTH_FORMAT_SHORT.format(date) : month;
-}
+export const formatMonthShort = (month: string): string => formatMonthOf(month);
 
 /** `2026-10` → `October 2026` (tooltips and the table view). */
-export function formatMonthLong(month: string): string {
-  const date = monthDate(month);
-  return date ? MONTH_FORMAT_LONG.format(date) : month;
-}
-
-/** ISO timestamp → `Oct 10, 2026` (UTC, since wear dates are stored as midnight UTC). */
-export function formatWornDate(iso: string | null): string {
-  if (!iso) return "—";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-}
-
-/** Whole-number share, e.g. 2 of 3 → 67; null when the total is 0. */
-export function sharePercent(part: number, total: number): number | null {
-  if (!(total > 0)) return null;
-  return Math.round((part / total) * 100);
-}
+export const formatMonthLong = (month: string): string => formatMonthOf(month, { month: "long", year: "numeric" });
 
 export interface RingArc {
   /** Stroke length of the filled ("worn") arc. */
@@ -215,19 +141,6 @@ export function labelledMonths(entries: Array<{ month: string; total: number }>)
     labelled.add(entries[latest].month);
   }
   return labelled;
-}
-
-/** Swatch color for a stats entry (vendor > detected > name, like `resolveDisplayHex`). */
-export function statsDisplayHex(entry: {
-  vendorHex: string | null;
-  detectedHex: string | null;
-  nameHex: string | null;
-}): string | undefined {
-  return resolveDisplayHex({
-    vendorHex: entry.vendorHex ?? undefined,
-    detectedHex: entry.detectedHex ?? undefined,
-    nameHex: entry.nameHex ?? undefined,
-  });
 }
 
 /** True when the collection has no inventory rows at all. */

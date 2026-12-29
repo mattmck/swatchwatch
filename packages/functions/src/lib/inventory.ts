@@ -8,6 +8,7 @@
  */
 import {
   ARCHIVE_REASONS,
+  MAX_PURCHASE_PRICE,
   POLISH_STATUSES,
   WEAR_CATEGORIES,
   isArchiveReason,
@@ -39,9 +40,6 @@ export class InventoryValidationError extends Error {
     this.name = "InventoryValidationError";
   }
 }
-
-/** Largest value `user_inventory_item.purchase_price NUMERIC(10,2)` can hold. */
-export const MAX_PURCHASE_PRICE = 99_999_999.99;
 
 /**
  * Validated inventory fields from a create/update body. For the nullable fields, `undefined`

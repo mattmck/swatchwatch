@@ -7,3 +7,6 @@ export * from "./catalog-fill";
 export * from "./color-words";
 export * from "./counts-as";
 export * from "./trends";
+export * from "./saved-look";
+export * from "./swaps";
+export * from "./included-polish";

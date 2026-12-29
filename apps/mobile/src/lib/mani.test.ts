@@ -6,20 +6,14 @@ import {
   buildManiRequest,
   closeManiQuestion,
   cycleRole,
-  defaultRoleFor,
-  entryFromPolish,
-  formatWornOn,
   isManiDraftChanged,
-  isValidWornOn,
   maniUndoneText,
   maniLoggedText,
   removeEntry,
-  shiftDate,
   type ManiDraft,
   type ManiEntry,
   validateManiForm,
   wearLine,
-  withWearStat,
 } from "./mani";
 
 const entry = (shadeId: string, role: ManiEntry["role"] = "color"): ManiEntry => ({ shadeId, role, brand: "B", name: `P${shadeId}` });
@@ -47,32 +41,6 @@ describe("entries", () => {
     const two = [entry("1", "color"), entry("1", "accent")];
     assert.equal(cycleRole(two, 0)[0].role, "topper");
   });
-
-  it("toppers default to the topper role", () => {
-    assert.equal(defaultRoleFor({ finishes: ["glitter", "Topper"] }), "topper");
-    assert.equal(entryFromPolish({ id: "9", brand: "B", name: "N", vendorHex: "#ff0000", finishes: ["creme"] } as Polish).role, "color");
-  });
-});
-
-describe("dates", () => {
-  it("validates real dates not in the future", () => {
-    assert.equal(isValidWornOn("2026-10-18", "2026-10-18"), true);
-    assert.equal(isValidWornOn("2026-10-19", "2026-10-18"), false);
-    assert.equal(isValidWornOn("2026-02-30", "2026-10-18"), false);
-    assert.equal(isValidWornOn("10/18/2026", "2026-10-18"), false);
-  });
-
-  it("shifts across month and year boundaries", () => {
-    assert.equal(shiftDate("2026-03-01", -1), "2026-02-28");
-    assert.equal(shiftDate("2026-12-31", 1), "2027-01-01");
-    assert.equal(shiftDate("nope", 1), "nope");
-  });
-
-  it("formats today, yesterday and older days", () => {
-    assert.equal(formatWornOn("2026-10-18", "2026-10-18"), "Today");
-    assert.equal(formatWornOn("2026-10-17", "2026-10-18"), "Yesterday");
-    assert.equal(formatWornOn("2026-10-10", "2026-10-18"), "Sat, Oct 10");
-  });
 });
 
 describe("request", () => {
@@ -81,6 +49,7 @@ describe("request", () => {
     assert.equal(validateManiForm({ entries: [], wornOn: "2026-10-18", notes: "" }, "2026-10-18"), "Add at least one polish.");
     assert.ok(validateManiForm({ entries, wornOn: "2027-01-01", notes: "" }, "2026-10-18"));
     assert.equal(validateManiForm({ entries, wornOn: "2026-10-18", notes: "" }, "2026-10-18"), null);
+    assert.match(validateManiForm({ entries: [entry("1"), entry("1")], wornOn: "2026-10-18", notes: "" }, "2026-10-18")!, /listed twice as Color/);
     assert.deepEqual(buildManiRequest({ entries, wornOn: "2026-10-18", notes: "  gel  " }), {
       wornOn: "2026-10-18",
       notes: "gel",
@@ -102,17 +71,9 @@ describe("maniLoggedText", () => {
   });
 });
 
-describe("wear stats on a polish", () => {
+describe("wearLine", () => {
   const coat = { id: "9", status: "owned", productCategory: "top_coat", triedAt: null, wearCount: 0 } as Polish;
   const color = { ...coat, id: "1", productCategory: "color", isUntried: true } as Polish;
-  const stat = (shadeId: string, triedAt: string | null) => ({ shadeId, inventoryItemId: "1", wearCount: 1, lastWornAt: "2026-10-18", triedAt });
-
-  it("a log makes a color polish tried; a coat was never untried", () => {
-    assert.equal(withWearStat(color, [stat("1", "2026-10-18")]).isUntried, false);
-    assert.equal(withWearStat(color, [stat("1", null)]).isUntried, true);
-    assert.equal(withWearStat(coat, [stat("9", null)]).isUntried, false);
-    assert.equal(withWearStat(color, [stat("2", "2026-10-18")]), color);
-  });
 
   it("the line says untried for a color polish, and nothing about it for a coat", () => {
     assert.equal(wearLine(color), "Not worn yet · untried");

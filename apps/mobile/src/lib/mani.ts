@@ -5,63 +5,34 @@
  */
 import {
   countsForWear,
-  DEFAULT_MANICURE_POLISH_ROLE,
+  formatWornOn,
+  isManiFormChanged,
   isUntriedInventory,
+  localIsoDate,
+  maniFormProblem,
   MANICURE_POLISH_ROLES,
+  MANICURE_ROLE_LABELS,
   MAX_MANICURE_NOTES_LENGTH,
   MAX_MANICURE_POLISHES,
-  resolvePolishFinishes,
-  resolveDisplayHex,
-  type ExtraColor,
-  type ManicureCreateRequest,
-  type ManicurePolish,
-  type ManicurePolishRole,
   type ManicureWearStat,
+  type ManiEntry,
+  type ManiFormValues,
   type Polish,
 } from "swatchwatch-shared";
 import type { LostForGood, ManiDelete } from "./fresh-mani";
-import { localIsoDate } from "./status";
 import { placeNow } from "./status-change";
 
-export interface ManiEntry {
-  shadeId: string;
-  role: ManicurePolishRole;
-  brand: string;
-  name: string;
-  hex?: string;
-  extraColors?: ExtraColor[];
-}
-
-export const ROLE_LABELS: Record<ManicurePolishRole, string> = {
-  base: "Base",
-  color: "Color",
-  accent: "Accent",
-  topper: "Topper",
-  other: "Other",
-};
-
-/** Toppers default to the topper role, everything else to color (web: `defaultRoleFor`). */
-export function defaultRoleFor(polish: Pick<Polish, "finish" | "finishes">): ManicurePolishRole {
-  return resolvePolishFinishes(polish).some((f) => f.toLowerCase() === "topper") ? "topper" : DEFAULT_MANICURE_POLISH_ROLE;
-}
-
-/** The other color of a labeled thermal, to draw it (#1070). */
-const withExtra = ({ extraColors }: Pick<Polish, "extraColors">) => (extraColors ? { extraColors } : {});
-
-export function entryFromPolish(polish: Polish, role: ManicurePolishRole = defaultRoleFor(polish)): ManiEntry {
-  return { shadeId: polish.id, role, brand: polish.brand, name: polish.name, hex: resolveDisplayHex(polish), ...withExtra(polish) };
-}
-
-export function entryFromManicurePolish(polish: ManicurePolish): ManiEntry {
-  return {
-    shadeId: polish.shadeId,
-    role: polish.role,
-    brand: polish.brand,
-    name: polish.name,
-    hex: polish.vendorHex ?? polish.detectedHex ?? polish.nameHex ?? undefined,
-    ...withExtra(polish),
-  };
-}
+/** What the log and its sheet share with the web (`packages/shared/src/manis/`). */
+export {
+  addDays as shiftDate,
+  buildManicureRequest as buildManiRequest,
+  entryFromManicurePolish,
+  entryFromPolish,
+  formatWornOn,
+  MANICURE_ROLE_LABELS as ROLE_LABELS,
+  withWearStat,
+  type ManiEntry,
+} from "swatchwatch-shared";
 
 /** What a dot of the entry shows. */
 export const dotOf = ({ hex, extraColors }: ManiEntry) => ({ hex, extraColors });
@@ -78,17 +49,13 @@ export function removeEntry(entries: readonly ManiEntry[], index: number): ManiE
 }
 
 /** What is filled in on the "Log a mani" sheet. */
-export interface ManiDraft {
-  entries: readonly ManiEntry[];
-  wornOn: string;
-  notes: string;
+export interface ManiDraft extends ManiFormValues {
   /** A chosen photo (a data URL). */
   photo: string | null;
 }
 
 export function isManiDraftChanged(draft: ManiDraft, start: ManiDraft): boolean {
-  const entries = (d: ManiDraft) => d.entries.map((e) => `${e.shadeId}:${e.role}`).join();
-  return draft.wornOn !== start.wornOn || draft.notes.trim() !== start.notes.trim() || draft.photo !== start.photo || entries(draft) !== entries(start);
+  return isManiFormChanged(draft, start) || draft.photo !== start.photo;
 }
 
 /**
@@ -124,49 +91,25 @@ export function cycleRole(entries: readonly ManiEntry[], index: number): ManiEnt
   return [...entries];
 }
 
-const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** A real calendar date `YYYY-MM-DD` that is not after `today`. */
-export function isValidWornOn(value: string, today: string = localIsoDate()): boolean {
-  if (!YMD_RE.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) return false;
-  return value <= today;
-}
-
-/** `value` shifted by `days` calendar days (`YYYY-MM-DD`), or `value` when it isn't a date. */
-export function shiftDate(value: string, days: number): string {
-  if (!YMD_RE.test(value)) return value;
-  const date = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return value;
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-/** Validation message for the sheet's form, or null when it can be saved. */
-export function validateManiForm(input: { entries: readonly ManiEntry[]; wornOn: string; notes: string }, today: string = localIsoDate()): string | null {
-  if (input.entries.length === 0) return "Add at least one polish.";
-  if (!isValidWornOn(input.wornOn, today)) return "Use a date like 2026-10-18, no later than today.";
-  if (input.notes.length > MAX_MANICURE_NOTES_LENGTH) return `Notes can be at most ${MAX_MANICURE_NOTES_LENGTH} characters.`;
-  return null;
-}
-
-export function buildManiRequest(input: { entries: readonly ManiEntry[]; wornOn: string; notes: string }): ManicureCreateRequest {
-  const notes = input.notes.trim();
-  return {
-    wornOn: input.wornOn,
-    notes: notes || null,
-    polishes: input.entries.slice(0, MAX_MANICURE_POLISHES).map((e) => ({ shadeId: e.shadeId, role: e.role })),
-  };
-}
-
-/** "Today", "Yesterday", or "Sat, Oct 17" for a `YYYY-MM-DD` date. */
-export function formatWornOn(value: string, today: string = localIsoDate()): string {
-  if (value === today) return "Today";
-  if (value === shiftDate(today, -1)) return "Yesterday";
-  const date = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+/** Validation message for the sheet's form (`maniFormProblem`), or null when it can be saved. */
+export function validateManiForm(input: ManiFormValues, today: string = localIsoDate()): string | null {
+  const problem = maniFormProblem(input, today);
+  switch (problem?.kind) {
+    case undefined:
+      return null;
+    // The day is typed here.
+    case "no-date":
+    case "future":
+      return "Use a date like 2026-10-18, no later than today.";
+    case "no-polishes":
+      return "Add at least one polish.";
+    case "too-many":
+      return `A mani can have at most ${MAX_MANICURE_POLISHES} polishes.`;
+    case "twice":
+      return `${problem.entry.brand} ${problem.entry.name} is listed twice as ${MANICURE_ROLE_LABELS[problem.entry.role]}.`;
+    case "long-notes":
+      return `Notes can be at most ${MAX_MANICURE_NOTES_LENGTH} characters.`;
+  }
 }
 
 /** What the screens say once a mani is in the log. */
@@ -226,19 +169,10 @@ export function maniNotUndoneText(result: Extract<ManiDelete, { kind: "changed" 
   return `The mani ${result.kind === "kept" ? "wasn't" : "may not be"} undone. ${reasonOf(result.error)}`;
 }
 
-/** The polish with the wear stats a mani write answered; without one for it, as it was. */
-export function withWearStat(polish: Polish, stats: readonly ManicureWearStat[]): Polish {
-  const stat = stats.find((s) => s.shadeId === polish.id);
-  if (!stat) return polish;
-  const next = { ...polish, wearCount: stat.wearCount, lastWornAt: stat.lastWornAt, triedAt: stat.triedAt };
-  return { ...next, isUntried: isUntriedInventory(next) };
-}
-
-/** A day inside a sentence: "today", "Fri, Oct 2", and with its year when that is another one. */
+/** A day inside a sentence: "today", "Fri, Oct 2". */
 function dayInWords(value: string, today: string): string {
   const day = formatWornOn(value, today);
-  if (day === "Today" || day === "Yesterday") return day.toLowerCase();
-  return value.slice(0, 4) === today.slice(0, 4) ? day : `${day}, ${value.slice(0, 4)}`;
+  return day === "Today" || day === "Yesterday" ? day.toLowerCase() : day;
 }
 
 /** The polish screen's wear line. Only a polish that can be untried (not a coat or treatment) says so. */

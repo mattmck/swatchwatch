@@ -21,7 +21,7 @@ import {
   ShoppingBag,
 } from "lucide-react";
 import type { Polish } from "swatchwatch-shared";
-import { isEstimatedDisplayHex, lookReadiness, wantedShade } from "swatchwatch-shared";
+import { isEstimatedDisplayHex, lookMainAction, lookReadiness, wantedShade } from "swatchwatch-shared";
 import { BuyFromBrandLink } from "@/components/buy-from-brand-link";
 import { LookHand } from "@/components/look-hand";
 import { detailHref } from "@/lib/detail-href";
@@ -269,7 +269,7 @@ export function LookCard({
       : null;
   const { wear, missing } = lookReadiness(look);
   const noSwap = noSwapNote(look.steps);
-  const main = onWear && wear === "ready" ? "wear" : look.missingSteps > 0 ? "shop" : "details";
+  const main = lookMainAction({ wear, toAdd: look.missingSteps, canWear: onWear !== undefined });
   const shopLabel = (
     <>
       <ShoppingBag className="size-4" aria-hidden />
