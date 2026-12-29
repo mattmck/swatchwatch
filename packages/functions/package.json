@@ -30,6 +30,7 @@
     "cleanup:batch-files": "node scripts/cleanup-batch-files.cjs",
     "backfill:imported-wishlist": "node scripts/backfill-imported-wishlist.cjs",
     "backfill:hex-remeasure": "node scripts/backfill-hex-remeasure.cjs",
+    "backfill:hex-reread": "node scripts/backfill-hex-reread.cjs",
     "backfill:product-category": "node scripts/backfill-product-category.cjs",
     "backfill:product-text": "npm run build --workspace=swatchwatch-shared && npm run build && node dist/scripts/backfill-product-text.js",
     "backfill:product-price": "npm run build --workspace=swatchwatch-shared && npm run build && node dist/scripts/backfill-product-price.js",

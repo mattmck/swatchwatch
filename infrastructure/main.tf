@@ -210,6 +210,21 @@ locals {
       local.openai_label_deployment_name_trimmed
     )
   )
+  # The color model's own deployments, next to the older ones: a model cannot be changed in place,
+  # and deploy-infra.yml refuses a plan that replaces a deployment. The model leads the name, which
+  # tells the Functions code to use a reasoning model's parameters (lib/azure-openai-request.ts).
+  openai_color_model_managed   = local.openai_create_resources && trimspace(var.openai_color_model_name) != ""
+  openai_color_deployment_name = "${trimspace(var.openai_color_model_name)}-color"
+  openai_hex_deployment_value = (
+    local.openai_color_model_managed
+    ? try(azurerm_cognitive_deployment.openai_color[local.openai_primary_region_key].name, local.openai_color_deployment_name)
+    : local.openai_deployment_name_value
+  )
+  openai_hex_batch_deployment_value = (
+    local.openai_color_model_managed
+    ? try(azurerm_cognitive_deployment.openai_color_batch[local.openai_primary_region_key].name, "${local.openai_color_deployment_name}-batch")
+    : local.openai_batch_deployment_name_value
+  )
   # Read from the resource when Terraform manages it, so the app setting is
   # written only after the deployment exists. The workflow's refresh-only step
   # runs before the first apply, when the resource is not in state yet: `try`
@@ -1220,8 +1235,8 @@ locals {
     AZURE_SPEECH_REGION                  = azurerm_resource_group.main.location
     AZURE_OPENAI_ENDPOINT                = local.openai_enabled ? local.openai_endpoint_value : ""
     AZURE_OPENAI_KEY                     = local.openai_enabled ? "@Microsoft.KeyVault(SecretUri=${local.openai_key_secret_uri})" : ""
-    AZURE_OPENAI_DEPLOYMENT_HEX          = local.openai_deployment_name_value
-    AZURE_OPENAI_DEPLOYMENT_HEX_BATCH    = local.openai_batch_deployment_name_value
+    AZURE_OPENAI_DEPLOYMENT_HEX          = local.openai_hex_deployment_value
+    AZURE_OPENAI_DEPLOYMENT_HEX_BATCH    = local.openai_hex_batch_deployment_value
     AZURE_OPENAI_BATCH_API_VERSION       = var.azure_openai_batch_api_version
     AZURE_OPENAI_BATCH_COMPLETION_WINDOW = var.azure_openai_batch_completion_window
     AZURE_OPENAI_VISION_DETAIL           = var.azure_openai_vision_detail
@@ -1671,6 +1686,46 @@ resource "azurerm_cognitive_deployment" "openai_label" {
     azurerm_cognitive_deployment.openai_hex,
     azurerm_cognitive_deployment.openai_hex_batch,
   ]
+}
+
+# The model that reads polish colors, when it is not the one above (openai_color_model_name).
+resource "azurerm_cognitive_deployment" "openai_color" {
+  for_each             = local.openai_color_model_managed ? azurerm_cognitive_account.openai : {}
+  name                 = local.openai_color_deployment_name
+  cognitive_account_id = each.value.id
+
+  model {
+    format  = "OpenAI"
+    name    = trimspace(var.openai_color_model_name)
+    version = trimspace(var.openai_color_model_version)
+  }
+
+  sku {
+    name     = "GlobalStandard"
+    capacity = var.openai_deployment_capacity
+  }
+
+  # Azure rejects parallel deployment writes on one account.
+  depends_on = [azurerm_cognitive_deployment.openai_label]
+}
+
+resource "azurerm_cognitive_deployment" "openai_color_batch" {
+  for_each             = local.openai_color_model_managed ? azurerm_cognitive_account.openai : {}
+  name                 = "${local.openai_color_deployment_name}-batch"
+  cognitive_account_id = each.value.id
+
+  model {
+    format  = "OpenAI"
+    name    = trimspace(var.openai_color_model_name)
+    version = trimspace(var.openai_color_model_version)
+  }
+
+  sku {
+    name     = var.openai_batch_deployment_sku_name
+    capacity = var.openai_batch_deployment_capacity
+  }
+
+  depends_on = [azurerm_cognitive_deployment.openai_color]
 }
 
 # Send Azure OpenAI diagnostics to the shared Log Analytics workspace

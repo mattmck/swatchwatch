@@ -4,6 +4,7 @@ import { isCatalogStorageUrl, readBlobFromStorageUrl } from "../lib/blob-storage
 import { query } from "../lib/db";
 import { internalServerError } from "../lib/errors";
 import { runHexRemeasureBatch, type HexRemeasureOptions } from "../lib/hex-remeasure";
+import { isHexSnapEnabled } from "../lib/hex-snap";
 import { withCors } from "../lib/http";
 import { extractPaletteCandidates } from "../lib/palette-pick-detection";
 import { invalidateCatalogWideCaches } from "../lib/polish-cache";
@@ -28,11 +29,18 @@ export function parseHexRemeasureBody(raw: unknown): HexRemeasureOptions | strin
 /**
  * POST /api/polishes-admin/hex-remeasure — measure stored detected colors again from the shade's
  * catalog photo (`lib/hex-remeasure.ts`). Admin-only, no AI call, dry run unless the body says
- * `"dryRun": false`; the caller repeats with `nextAfterShadeId` until it is null.
+ * `"dryRun": false`; the caller repeats with `nextAfterShadeId` until it is null. Refused while the
+ * snap step is off: the model's own answers are then the ones wanted, and this would replace them.
  */
 export async function remeasureHexes(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
   if (!process.env.AZURE_STORAGE_CONNECTION?.trim()) {
     return { status: 503, jsonBody: { error: "AZURE_STORAGE_CONNECTION is not configured" } };
+  }
+  if (!isHexSnapEnabled()) {
+    return {
+      status: 409,
+      jsonBody: { error: "Snapping detected colors to the photo is off (HEX_DETECTION_SNAP_ENABLED), so there is nothing to measure again" },
+    };
   }
   let rawBody: unknown;
   try {
