@@ -7,7 +7,9 @@ import {
   canFilterByPlace,
   clampPageAfterLoad,
   hasActiveFilters,
+  canHoldOwned,
   listsPlacedOnly,
+  listsSelectableOnly,
   normalizeStatuses,
   parsePolishesListState,
   parseStatusesParam,
@@ -259,6 +261,21 @@ describe("where polishes can be put (#1117)", () => {
     assert.equal(listsPlacedOnly(list([])), false);
     assert.equal(listsPlacedOnly(list(["owned", "wishlist"])), false);
     assert.equal(listsPlacedOnly(list(["archived"])), false);
+  });
+
+  it("can be ticked for places, or for a pile of owned ones only (#1130)", () => {
+    const both = { storagePlaces: true, looks: true };
+    const piles = { storagePlaces: false, looks: true };
+    for (const state of [list(["owned"]), list(["owned", "destash"]), list(["destash"]), list([], "31")]) {
+      assert.equal(listsSelectableOnly(state, both), true);
+      assert.equal(listsSelectableOnly(state, { storagePlaces: true, looks: false }), true);
+      assert.equal(listsSelectableOnly(state, { storagePlaces: false, looks: false }), false);
+    }
+    assert.equal(listsSelectableOnly(list(["owned"]), piles), true);
+    for (const state of [list(["owned", "destash"]), list(["destash"]), list([]), list(["wishlist"])]) {
+      assert.equal(listsSelectableOnly(state, piles), false);
+    }
+    assert.deepEqual([list(["owned", "destash"]), list([], "31"), list(["destash"])].map(canHoldOwned), [true, true, false]);
   });
 
   it("offers the filter wherever one of them can be", () => {

@@ -8,17 +8,20 @@ import { Button } from "@/components/ui/button";
 /**
  * The bar of select mode (#1117): how many are ticked, what can be done with them (`children`, buttons), and the
  * way out. It sticks to the bottom of the list, above the phone's navigation bar; `globals.css` keeps the
- * row in focus clear of it, and moves the toasts to the top meanwhile. It knows nothing about places, so other actions can stand beside "Move to…".
+ * row in focus clear of it, and moves the toasts to the top meanwhile. It knows nothing about what the actions do. On a
+ * phone two of them have a row of their own. `note` says why one cannot be used yet.
  */
 export function SelectionBar({
   selection,
   onClear,
   onDone,
+  note,
   children,
 }: {
   selection: Selection;
   onClear: () => void;
   onDone: () => void;
+  note?: ReactNode;
   children: ReactNode;
 }) {
   const none = selection.ids.length === 0;
@@ -37,10 +40,13 @@ export function SelectionBar({
           Clear
         </Button>
       )}
-      {children}
+      <div className="flex items-center gap-2 max-sm:has-[>:nth-child(2)]:order-1 max-sm:has-[>:nth-child(2)]:w-full max-sm:has-[>:nth-child(2)]:pr-2 max-sm:has-[>:nth-child(2)]:[&>*]:flex-1">
+        {children}
+      </div>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="Stop selecting" title="Stop selecting" onClick={onDone}>
         <X aria-hidden="true" />
       </Button>
+      {note}
     </section>
   );
 }

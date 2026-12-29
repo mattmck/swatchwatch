@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_LOOKS_STATE, buildLooksQueryString, lookColorLabHref, lookShareUrl, looksWithPolishHref, parseLooksState } from "./looks-url";
+import { DEFAULT_LOOKS_STATE, buildLooksQueryString, lookColorLabHref, lookShareUrl, looksFromPileHref, looksWithPolishHref, parseLooksState } from "./looks-url";
 import { parseColorSearchState } from "./color-search-url";
 
 const parse = (qs: string) => parseLooksState(new URLSearchParams(qs));
@@ -13,6 +13,8 @@ describe("parseLooksState", () => {
       seed: 1,
       toppers: true,
       withPolish: null,
+      pile: [],
+      rest: false,
     });
   });
 
@@ -22,6 +24,8 @@ describe("parseLooksState", () => {
       seed: 42,
       toppers: false,
       withPolish: null,
+      pile: [],
+      rest: false,
     });
   });
 
@@ -46,7 +50,7 @@ describe("buildLooksQueryString", () => {
   });
 
   it("round-trips", () => {
-    const state = { vibe: { occasion: "work", mood: "bold", finish: "matte", ownedOnly: true }, seed: 7, toppers: false, withPolish: null } as const;
+    const state = { vibe: { occasion: "work", mood: "bold", finish: "matte", ownedOnly: true }, seed: 7, toppers: false, withPolish: null, pile: [], rest: false } as const;
     const qs = buildLooksQueryString(state);
     assert.equal(qs, "occasion=work&mood=bold&finish=matte&owned=1&toppers=0&seed=7");
     assert.deepEqual(parse(qs), state);
@@ -114,5 +118,22 @@ describe("looks with one polish (#1015)", () => {
     assert.equal(buildLooksQueryString(state), "mood=bold&with=12");
     assert.equal(lookShareUrl("https://x.test", "/polishes/looks", state), "https://x.test/polishes/looks?mood=bold");
     for (const bad of ["0", "abc", "1;2", ""]) assert.equal(parse(`with=${bad}`).withPolish, null, bad);
+  });
+});
+
+describe("looks from a pile (#1130)", () => {
+  it("are asked for by the ids, in their order, which stay through a vibe and out of a copied link", () => {
+    assert.equal(looksFromPileHref(["48", "12", "51"]), "/polishes/looks?pile=48%2C12%2C51");
+    const state = parse("pile=48,12,x,48,51&rest=1&mood=bold");
+    assert.deepEqual([state.pile, state.rest], [["48", "12", "51"], true]);
+    assert.equal(buildLooksQueryString(state), "mood=bold&pile=48%2C12%2C51&rest=1");
+    assert.deepEqual(parse(buildLooksQueryString(state)), state);
+    assert.equal(lookShareUrl("https://x.test", "/polishes/looks", state), "https://x.test/polishes/looks?mood=bold");
+  });
+
+  it("win over one polish, and without an id are no pile", () => {
+    assert.equal(parse("pile=1,2&with=3").withPolish, null);
+    assert.deepEqual(parse("pile=abc&rest=1&with=3"), { ...DEFAULT_LOOKS_STATE, withPolish: "3" });
+    assert.equal(buildLooksQueryString({ ...DEFAULT_LOOKS_STATE, rest: true }), "");
   });
 });

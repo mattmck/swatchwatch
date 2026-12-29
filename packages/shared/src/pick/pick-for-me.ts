@@ -31,6 +31,11 @@
  * never returns one of them while another owned polish exists. With fewer than 4 owned polishes
  * it relaxes to "not the immediately previous pick", and a single-polish collection always
  * returns that polish.
+ *
+ * ## From a pile
+ *
+ * `among` (#1130, "Just pick one" on Looks) draws from those polishes only. They are still weighed against the whole
+ * collection, so "Fills a gap" stays true.
  */
 import { hexToOklch } from "../color/color-family";
 import { analyzeCollectionGaps, classifyHexToGapCell, gapCellKey } from "../color/gaps";
@@ -161,7 +166,7 @@ function recencyFactor(daysSinceWorn: number | null, ignoreCooldown = false): nu
 }
 
 /** Owned color polishes: the only main-pick candidates (#349, D-C). */
-function isPickable(polish: Polish): boolean {
+export function canBePicked(polish: Polish): boolean {
   return isOwnedPolish(polish) && resolveProductCategory(polish.productCategory) === "color";
 }
 
@@ -171,7 +176,7 @@ function isPickable(polish: Polish): boolean {
  */
 export function scorePickCandidates(polishes: readonly Polish[], now: Date | number): PickCandidate[] {
   const nowMs = typeof now === "number" ? now : now.getTime();
-  const owned = polishes.filter(isPickable);
+  const owned = polishes.filter(canBePicked);
   const hexById = new Map(owned.map((p) => [p.id, displayHex(p)]));
 
   const analysis = analyzeCollectionGaps(
@@ -239,13 +244,16 @@ export interface PickOptions {
   random: RandomSource;
   /** Recent pick ids, most recent last (only the last `PICK_HISTORY_SIZE` are honored). */
   exclude?: readonly string[];
+  /** Draw only from these (polish ids). */
+  among?: ReadonlySet<string>;
 }
 
 /**
- * Pick one owned polish. Returns null only when the user owns nothing.
+ * Pick one owned polish. Returns null only when the user owns no color polish, or `among` has none.
  */
 export function pickForMe(polishes: readonly Polish[], options: PickOptions): PickResult | null {
-  const candidates = scorePickCandidates(polishes, options.now);
+  const { among } = options;
+  const candidates = scorePickCandidates(polishes, options.now).filter((c) => !among || among.has(c.polish.id));
   if (candidates.length === 0) return null;
 
   const recent = (options.exclude ?? []).slice(-PICK_HISTORY_SIZE);
@@ -271,7 +279,7 @@ export function pickForMe(polishes: readonly Polish[], options: PickOptions): Pi
       polish: candidate.polish,
       candidate,
       reasons:
-        candidate.reasons.length > 0 ? candidate.reasons : [{ kind: "random", label: "A random pick from your collection" }],
+        candidate.reasons.length > 0 ? candidate.reasons : [{ kind: "random", label: `A random pick from your ${among ? "pile" : "collection"}` }],
       poolSize: pool.length,
     };
   }

@@ -241,7 +241,11 @@ for (const { name: size, ...use } of [
         await page.evaluate(() => window.scrollTo(0, 0));
         await startSelecting(page);
         await box(page, 9).click();
-        await page.evaluate(() => window.scrollTo(0, 260));
+        // The page hears of a scroll with the next frame, which a slow runner can take longer for than to go back.
+        await page.evaluate(() => {
+          window.scrollTo(0, 260);
+          return new Promise((heard) => requestAnimationFrame(() => requestAnimationFrame(heard)));
+        });
         const top = await page.evaluate(() => window.scrollY);
         expect(top).toBeGreaterThan(100);
         if (end === "back") await page.goBack();
@@ -431,7 +435,11 @@ for (const { name: size, ...use } of [
       // The filter of an old link goes too: it would hide polishes without saying why.
       await expect(page.getByText("10 polishes", { exact: true }).first()).toBeVisible();
       await expect(page).not.toHaveURL(/place=/);
-      await expect(page.getByRole("button", { name: "Select", exact: true })).toHaveCount(0);
+      // Select is there for a pile (#1130), and has nothing to do with places.
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      await expect(bar(page).getByText("Start a pile", { exact: true })).toBeVisible();
+      await expect(bar(page).getByRole("button", { name: "Move to…" })).toHaveCount(0);
+      await page.getByRole("button", { name: "Stop selecting" }).click();
       const filters = page.getByRole("button", { name: /^Filters/ });
       if (await filters.isVisible()) await filters.click();
       await expect(page.getByRole("button", { name: /^Filter by status/ })).toBeVisible();

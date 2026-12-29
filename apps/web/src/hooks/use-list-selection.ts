@@ -12,6 +12,9 @@ import { safeLocalStorage } from "@/lib/sticky-hints-store";
 
 const selections = createListSelections(safeSessionStorage, () => readDeviceAccount(safeLocalStorage()));
 
+/** Tick these on a list (`selectionListKey`) before going to it. */
+export const rememberTicks = selections.write;
+
 const CLEARED_TOAST = "selection-cleared";
 const UNDO_TOAST_MS = 8000;
 

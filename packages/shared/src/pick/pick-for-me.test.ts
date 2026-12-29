@@ -268,3 +268,32 @@ describe("visiblePickReasons", () => {
     assert.deepEqual(visiblePickReasons(reasons, false).map((r) => r.kind), ["gap", "random"]);
   });
 });
+
+describe("a pick from a pile", () => {
+  const reds = Array.from({ length: 12 }, (_, i) => polish(`r${i}`, { vendorHex: "#C0392B" }));
+  const blue = polish("blue", { vendorHex: "#1F4E9C" });
+  const topper = polish("topper", { productCategory: "topper" });
+  const random = createSeededRandom(5);
+
+  it("draws only from the pile, and still by what the whole collection has", () => {
+    const among = new Set(["r1", "blue", "topper", "gone"]);
+    const seen = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      const pick = pickForMe([...reds, blue, topper], { now: NOW, random, among })!;
+      seen.add(pick.polish.id);
+      const said = pick.polish.id === "blue" ? "Fills a gap: dark blue" : "A random pick from your pile";
+      assert.deepEqual(pick.reasons.map((r) => r.label), [said]);
+    }
+    assert.deepEqual([...seen].sort(), ["blue", "r1"]);
+  });
+
+  it("alternates between two, and has nothing in a pile without a color polish", () => {
+    let history: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      const { polish: next } = pickForMe(reds, { now: NOW, random, among: new Set(["r1", "r2"]), exclude: history })!;
+      assert.notEqual(next.id, history.at(-1));
+      history = pushPickHistory(history, next.id);
+    }
+    assert.equal(pickForMe([...reds, topper], { now: NOW, random, among: new Set(["topper"]) }), null);
+  });
+});

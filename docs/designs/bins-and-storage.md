@@ -1,8 +1,8 @@
 # Bins and storage: design for a decision
 
-Status: **places are built (#1117, 2026-12-28, `dev-future`, behind the feature `storagePlaces`, off); the pile is
-not.** The owner chose places first, with the recommended answer to every other question. What was built and
-where it differs from this text is in the section "Built" at the end; everything before it is the design as it
+Status: **both are built on `dev-future`: places (#1117, 2026-12-28, behind the feature `storagePlaces`, off) and the
+pile (#1130, 2026-12-29, with the feature `looks`).** The owner chose places first, with the recommended answer to every
+other question. What was built and where it differs from this text is in the "Built" sections at the end; everything before it is the design as it
 was decided on (2026-12-27, issue #1026).
 
 **In one line:** build two small things that share one "select polishes" mode: a place per polish
@@ -273,3 +273,21 @@ Where it differs from the text above:
 - **The desktop table's Place column** needs 1280 px (1536 px for admins, who have one column more); below that the
   place is under the name, as on a phone.
 - **Expo:** no ordering, renaming or deleting, no select mode, and Rapid Add there does not ask where the bottles go.
+
+## Built (#1130)
+
+"Slice 1", the pile: "Start a pile" on the select bar, `?pile=` on Looks, the strip, the pair, the sentences and "Just
+pick one". No migration and no server change. Where it differs from the text above, or says more:
+
+- **Select mode is there for either feature:** "Move to…" with `storagePlaces`, "Start a pile" with `looks`. No new
+  feature row.
+- **Ownership is checked before the cut at twelve,** so polishes that are not hers do not use up places.
+- **The pair is shown when no look puts two of the pile together,** not only when there is no look: a small pile often
+  makes a "look" of one color, which does not say what goes with what. That look is still shown below the pair.
+- **"Add ideas from the rest of my collection"** (`rest=1`) uses what she owns, never the catalog. Every look is
+  made around a bottle of the pile; only a swap of her own can take it out.
+- **"Add more" is "Change pile":** My Collection with the pile ticked.
+- **A topper, a coat and a polish without a color** have sentences of their own; "Try it on its own" would be wrong.
+- **"Just pick one" is Pick for me,** drawn from the pile. A topper is never the pick there either.
+- **The measurement** is a unit test on fixed piles (`looks/pile.test.ts`), not a script.
+- **Expo:** the rules are shared; there is no screen for it.

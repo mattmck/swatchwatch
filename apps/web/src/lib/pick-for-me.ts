@@ -1,5 +1,6 @@
 /** "Pick for me" and "Pair it" are shared with the Expo app: `packages/shared/src/pick/pick-for-me.ts`, `color/pair-it.ts`. */
 export {
+  canBePicked,
   createSeededRandom,
   describeGapCell,
   formatRestPeriod,
