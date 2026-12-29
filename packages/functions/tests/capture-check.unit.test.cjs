@@ -65,6 +65,8 @@ function resetState() {
         },
       ],
     ]),
+    /** feature_flag rows; none = every feature is off. */
+    featureRows: [],
     /** capture_frame rows for the session. */
     frames: [{ frameType: "label", quality: { brand: "OPI", shadeName: "Big Apple Red" } }],
     /** Rows returned by the trigram shade-candidate query. */
@@ -145,6 +147,10 @@ async function fakeQuery(via, sql, params = []) {
   if (/FROM app_user/i.test(norm) && /WHERE user_id = \$1/i.test(norm)) {
     const user = USERS[Number(params[0])];
     return { rows: user ? [user] : [], rowCount: user ? 1 : 0 };
+  }
+
+  if (/FROM feature_flag/i.test(norm)) {
+    return { rows: state.featureRows, rowCount: state.featureRows.length };
   }
 
   // Start: the new session row.
@@ -401,6 +407,7 @@ for (const [id, exports] of Object.entries(mockModules)) {
 
 require("../dist/functions/capture");
 const { classifyInventoryOwnership } = require("../dist/lib/inventory-relationship");
+const { forgetFeatureRows } = require("../dist/lib/user-features");
 
 // ---------------------------------------------------------------------------
 // Fake HttpRequest / InvocationContext
@@ -467,6 +474,7 @@ beforeEach(() => {
   resetState();
   ocrImpl = async () => null;
   parseLabelImpl = async () => null;
+  forgetFeatureRows();
   process.env.AUTH_DEV_BYPASS = "true";
 });
 
@@ -649,7 +657,7 @@ describe("functions/capture — check reports the caller's relationship to the m
     assert.equal(state.sessions.get(CAPTURE_UUID).status, "processing");
   });
 
-  it("with inventory mode the check writes one thing: the shade it matched with confidence, or none (#533)", async () => {
+  it("with inventory mode, and only then, the check writes one thing: the shade it matched with confidence, or none (#533)", async () => {
     const remembered = async () => {
       sqlCalls.length = 0;
       assert.equal((await check()).status, 200);
@@ -659,19 +667,23 @@ describe("functions/capture — check reports the caller's relationship to the m
       assert.deepEqual(write.params.slice(0, 2), [CAPTURE_UUID, OWNER]);
       return write.params[2];
     };
-    process.env.FEATURE_INVENTORY_MODE_ENABLED = "true";
-    try {
-      assert.equal(await remembered(), String(SHADE_ID));
-      state.shadeCandidates = [
-        { shadeId: String(SHADE_ID), brand: "OPI", shadeName: "Big Apple Red", score: 0.81 },
-        { shadeId: "22", brand: "OPI", shadeName: "Big Apple Rouge", score: 0.78 },
-      ];
-      assert.equal(await remembered(), null, "a pick list is no match");
-      state.shadeCandidates = [];
-      assert.equal(await remembered(), null, "nor is nothing");
-    } finally {
-      delete process.env.FEATURE_INVENTORY_MODE_ENABLED;
-    }
+    const inventoryMode = (enabled) => {
+      state.featureRows = [{ name: "inventoryMode", enabled, audience: "everyone", userIds: [] }];
+      forgetFeatureRows();
+    };
+    inventoryMode(false);
+    assert.equal((await check()).status, 200);
+    assertNoWrites();
+
+    inventoryMode(true);
+    assert.equal(await remembered(), String(SHADE_ID));
+    state.shadeCandidates = [
+      { shadeId: String(SHADE_ID), brand: "OPI", shadeName: "Big Apple Red", score: 0.81 },
+      { shadeId: "22", brand: "OPI", shadeName: "Big Apple Rouge", score: 0.78 },
+    ];
+    assert.equal(await remembered(), null, "a pick list is no match");
+    state.shadeCandidates = [];
+    assert.equal(await remembered(), null, "nor is nothing");
   });
 
   it("only a single match with a shade and no brand that disagrees counts as confident (#533)", () => {

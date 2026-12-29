@@ -5,8 +5,7 @@
  * The merge case needs the host's Postgres (named in PGDATABASE or
  * DATABASE_URL) to create its own people.
  *
- * Skips when the host cannot be reached or a feature is forced on by an app setting, unless
- * E2E_REQUIRE_HOST=true (CI's "API E2E" job).
+ * Skips when the host cannot be reached, unless E2E_REQUIRE_HOST=true (CI's "API E2E" job).
  *
  * Run: node --test tests/feature-flags.e2e.test.cjs (also part of npm run test:e2e).
  */
@@ -45,7 +44,6 @@ async function ready(t) {
   if (!original && !unavailable) {
     const listed = await listFeatures().catch((error) => ({ status: 0, error }));
     if (listed.status !== 200) unavailable = `GET ${BASE}/feature-flags-admin answered ${listed.status || listed.error}`;
-    else if (listed.json.features.some((feature) => feature.forcedOn)) unavailable = "a FEATURE_*_ENABLED setting forces a feature on";
     else original = listed.json.features;
   }
   if (!unavailable) return true;

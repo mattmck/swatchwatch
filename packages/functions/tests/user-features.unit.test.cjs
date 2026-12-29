@@ -65,7 +65,6 @@ Module._load = function (request, parent, ...rest) {
   return originalLoad.call(this, request, parent, ...rest);
 };
 const lib = require("../dist/lib/user-features");
-const { FEATURE_FLAGS, FEATURE_OVERRIDE_FLAGS } = require("../dist/lib/feature-flags");
 require("../dist/functions/config-flags");
 require("../dist/functions/feature-flags-admin");
 Module._load = originalLoad;
@@ -102,7 +101,6 @@ const putFeature = (name, body, user = 2) =>
 
 beforeEach(() => {
   process.env.AUTH_DEV_BYPASS = "true";
-  for (const flag of Object.values(FEATURE_OVERRIDE_FLAGS)) delete process.env[FEATURE_FLAGS[flag].env];
   db = {
     rows: allRows(),
     users: { 1: { role: "user" }, 2: { role: "admin" }, 3: { role: "user", suspended: true } },
@@ -121,12 +119,12 @@ afterEach(() => {
 describe("evaluateFeatures", () => {
   const user = { userId: 1, role: "user" };
   const admin = { userId: 2, role: "admin" };
-  const looks = (rows, caller, env = {}) => lib.evaluateFeatures(rows, caller, env).looks;
+  const looks = (rows, caller) => lib.evaluateFeatures(rows, caller).looks;
 
   it("answers every feature; a feature with no row is off", () => {
-    assert.deepEqual(lib.evaluateFeatures(allRows(), null, {}), allUserFeatures(true));
-    assert.deepEqual(lib.evaluateFeatures([], null, {}), allUserFeatures(false));
-    assert.deepEqual(lib.evaluateFeatures([row("looks"), row("unheardOf")], null, {}), { ...allUserFeatures(false), looks: true });
+    assert.deepEqual(lib.evaluateFeatures(allRows(), null), allUserFeatures(true));
+    assert.deepEqual(lib.evaluateFeatures([], null), allUserFeatures(false));
+    assert.deepEqual(lib.evaluateFeatures([row("looks"), row("unheardOf")], null), { ...allUserFeatures(false), looks: true });
   });
 
   it("follows the audience", () => {
@@ -145,24 +143,8 @@ describe("evaluateFeatures", () => {
     for (const audience of FEATURE_AUDIENCES) assert.equal(looks([row("looks", false, audience, [1, 2])], admin), false);
   });
 
-  it("an override set to true forces the feature on for everyone; no other value does", () => {
-    const off = [row("looks", false)];
-    assert.equal(looks(off, null, { FEATURE_LOOKS_ENABLED: "true" }), true);
-    for (const raw of ["1", "yes", "on", "", "false", "truee"]) {
-      assert.equal(looks(off, null, { FEATURE_LOOKS_ENABLED: raw }), false, raw);
-      assert.equal(looks([row("looks")], null, { FEATURE_LOOKS_ENABLED: raw }), true, `${raw} leaves it to the table`);
-    }
-    assert.equal(looks(null, null, { FEATURE_LOOKS_ENABLED: "true" }), true, "also when the table cannot be read");
-  });
-
-  it("gives every feature its own override, which is never sent to clients", () => {
-    const envs = USER_FEATURE_NAMES.map((name) => FEATURE_FLAGS[FEATURE_OVERRIDE_FLAGS[name]]);
-    assert.equal(new Set(envs.map((flag) => flag.env)).size, USER_FEATURE_NAMES.length);
-    assert.ok(envs.every((flag) => flag.public === false));
-    for (const name of USER_FEATURE_NAMES) {
-      const on = lib.evaluateFeatures(null, null, { [FEATURE_FLAGS[FEATURE_OVERRIDE_FLAGS[name]].env]: "true" });
-      assert.deepEqual(on, { ...allUserFeatures(false), [name]: true });
-    }
+  it("fails closed: with a table that cannot be read every feature is off, for an admin too", () => {
+    for (const caller of [null, user, admin]) assert.deepEqual(lib.evaluateFeatures(null, caller), allUserFeatures(false));
   });
 });
 
@@ -217,13 +199,12 @@ describe("GET /api/config/flags features", () => {
     assert.equal(db.statements.some((sql) => /app_user/.test(sql)), false);
   });
 
-  it("a database failure turns features off and says so, without failing the request", async () => {
+  it("a database failure turns every feature off and says so, without failing the request", async () => {
     db.fail = true;
-    process.env.FEATURE_STATS_ENABLED = "true";
     process.env.BOTTLE_CAPTURE_ENABLED = "true";
     const res = await getFlags(1);
     assert.equal(res.status, 200);
-    assert.deepEqual(res.jsonBody.features, { ...allUserFeatures(false), stats: true });
+    assert.deepEqual(res.jsonBody.features, allUserFeatures(false));
     assert.equal(res.jsonBody.featuresUnavailable, true);
     assert.equal(res.jsonBody.flags.bottleCapture, true, "the other flags are not affected");
   });
@@ -262,14 +243,13 @@ describe("the admin routes", () => {
     assert.deepEqual(db.rows, allRows());
   });
 
-  it("lists every feature, also one with no row, and says which are forced on", async () => {
+  it("lists every feature, also one with no row, which is off", async () => {
     db.rows = [row("looks", true, "users", [1])];
-    process.env.FEATURE_STATS_ENABLED = "true";
     const { features } = (await routes["feature-flags-admin-list"].handler(request({ user: 2 }), context)).jsonBody;
     assert.deepEqual(features.map((feature) => feature.name), [...USER_FEATURE_NAMES]);
     assert.deepEqual(features[0].users, [{ userId: 1, label: "#1" }]);
     const stats = features.find((feature) => feature.name === "stats");
-    assert.deepEqual([stats.enabled, stats.forcedOn], [false, true]);
+    assert.deepEqual(stats, { name: "stats", enabled: false, audience: "everyone", users: [], updatedAt: null, updatedBy: null });
   });
 
   it("a change is saved, audited and live at once on this instance", async () => {

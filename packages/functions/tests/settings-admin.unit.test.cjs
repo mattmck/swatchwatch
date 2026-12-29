@@ -60,7 +60,7 @@ const {
   refreshRuntimeSettings,
   resetRuntimeSettingsRefreshForTests,
 } = require("../dist/lib/runtime-settings");
-const { FEATURE_FLAGS, FEATURE_OVERRIDE_FLAGS, isFeatureEnabled } = require("../dist/lib/feature-flags");
+const { FEATURE_FLAGS, isFeatureEnabled } = require("../dist/lib/feature-flags");
 require("../dist/functions/settings-admin");
 
 after(() => {
@@ -92,16 +92,11 @@ const overrideRows = (values) => ({
 });
 
 describe("the list of runtime settings", () => {
-  it("covers every feature flag except the per-app one and the force flags of the Features tab", () => {
+  it("covers every feature flag except the per-app one", () => {
     const keys = new Set(RUNTIME_SETTINGS.map((setting) => setting.key));
-    // A user-facing feature (Looks, Photo Match, ...) is switched on the Features tab, for everyone, admins or
-    // named people. Its FEATURE_*_ENABLED only forces it on for CI and local runs: offered on the Settings tab
-    // it would be a second switch for the same thing, one that beats the first and cannot switch it off.
-    const forceFlags = new Set(Object.values(FEATURE_OVERRIDE_FLAGS));
-    assert.ok(forceFlags.size > 0);
+    // User-facing features (Looks, Photo Match, ...) are not among these: they are rows, switched on the Features tab.
     for (const [name, flag] of Object.entries(FEATURE_FLAGS)) {
-      const hasOtherSwitch = name === "backgroundFunctionsDisabled" || forceFlags.has(name);
-      assert.equal(keys.has(flag.env), !hasOtherSwitch, flag.env);
+      assert.equal(keys.has(flag.env), name !== "backgroundFunctionsDisabled", flag.env);
     }
   });
 
