@@ -61,7 +61,7 @@ Admin Hex Labeling tool (admin console tab, routes `/api/hex-labels-admin/*`): h
 | `HexLabelRequest` | `POST /api/hex-labels-admin/labels` body: `shadeId`, `hex` (`#RRGGBB`, required unless `unreliable`), `imageId`, `unreliable`, `note`, `method`, `samplePoint`, `extraColor` (left out = keep the saved one, `null` = none) |
 | `HexLabelSaveResponse` | `{ label, previous }`; `previous` is the label the save replaced (the client restores it to undo) |
 | `HexLabelDeleteResponse` | `{ deleted }` from `DELETE /api/hex-labels-admin/labels/{id}` |
-| `VENDOR_HEX_SOURCES` / `VendorHexSource` | `shade.vendor_hex_source` (#321): `vendor` (vendor/catalog data) or `manual_label` (an admin promoted the shade's manual label; ingestion never overwrites it). Admin-only |
+| `VENDOR_HEX_SOURCES` / `VendorHexSource` | `shade.vendor_hex_source` (#321): `vendor` (vendor/catalog data) or `manual_label` (an admin promoted the shade's manual label or typed the color in shade review, #1158; ingestion never overwrites it) or `user` (picked by the user who made the polish). Admin-only |
 | `FINISHES_SOURCES` / `FinishesSource` | `shade.finishes_source`: `rule` (ingestion / backfills) or `admin` (set in the Hex Labeling tool; ingestion never changes it). Admin-only |
 | `SHADE_FINISHES_MAX` | Most finishes an admin can set on one shade (8) |
 | `ShadeFinishesUpdateRequest` / `ShadeFinishesUpdateResponse` | `PUT /api/shades-admin/{shadeId}/finishes`: `{ finishes }` in; `{ shadeId, finishes, finishesSource, changed }` out |
@@ -484,7 +484,7 @@ Admin review queue for `user_submitted` shades (`/api/shades-admin/review*`).
 | `CatalogMatchAnswerRequest` / `CatalogMatchAnswerResponse` | `{ answer: "accept" \| "decline", catalogShadeId }` / the answer and the shade the user's polish is on now |
 | `ShadeReviewMergeCandidate` | An active shade it could merge into: `similarity` (0.7 × name/alias + 0.3 × brand trigram), `nameSimilarity`, `sameBrand`, OKLAB `colorDistance`, `inventoryCount`, `swatchImageUrl` |
 | `ShadeReviewListResponse` / `ShadeReviewCandidatesResponse` | Queue page (`items`, `total`, `page`, `pageSize`, `state`) / candidate search result (`shadeId`, `query`, `candidates`) |
-| `ShadeReviewApproveRequest` | Optional approve edits (`brand`, `name`, `finishes`, `collection`, `colorName`, `vendorHex`, `nameHex`, `note`) |
+| `ShadeReviewApproveRequest` | Optional approve edits (`brand`, `name`, `finishes`, `collection`, `colorName`, `vendorHex`, `nameHex`, `note`); a changed `vendorHex` counts as checked (#1158) |
 | `ShadeReviewMergeRequest` / `ShadeReviewRejectRequest` | `{ targetShadeId, keepNameAsAlias?, acknowledgedDifferences?, note? }` / `{ note? }` |
 | `ShadeReviewActionResponse` / `ShadeReviewMergeResponse` | Action result (`status`, `reviewStatus`, `reviewedAt`, `reviewedByUserId`, `message`); merge adds `targetShadeId` and moved/combined inventory, alias, SKU and swatch counts |
 

@@ -132,6 +132,7 @@ export interface ShadeReviewApproveRequest {
   finishes?: string[];
   collection?: string | null;
   colorName?: string | null;
+  /** Another color than the stored one counts as checked by an admin: no vendor's color replaces it (#1158). */
   vendorHex?: string | null;
   nameHex?: string | null;
   note?: string;

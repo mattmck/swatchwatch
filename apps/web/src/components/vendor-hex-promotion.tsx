@@ -94,11 +94,10 @@ export function VendorHexPromotion({
       ) : (
         <p className="flex flex-wrap items-center gap-1">
           <BadgeCheck className="size-3.5 text-primary" />
-          <span className="font-medium">Promoted</span>
+          <span className="font-medium">Checked</span>
           <span className="text-muted-foreground">
-            vendor hex is <Hex hex={state.kind === "promoted" ? state.hex : state.promotedHex} /> from a manual label
-            {state.kind === "stale" ? <> (label is now <Hex hex={state.hex} />)</> : null}
-            {state.kind === "orphaned" ? " (label since removed)" : null} · was <Hex hex={previous} />
+            vendor hex is <Hex hex={state.kind === "promoted" ? state.hex : state.promotedHex} />, {state.kind === "orphaned" ? "set by an admin without a saved label" : "set by an admin"}
+            {state.kind === "stale" ? <> (label is now <Hex hex={state.hex} />)</> : null} · was <Hex hex={previous} />
           </span>
         </p>
       )}

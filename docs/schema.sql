@@ -343,15 +343,16 @@ CREATE TABLE shade (
   catalog_authority TEXT NOT NULL DEFAULT 'brand_store' CHECK (catalog_authority IN ('brand_store', 'retailer')),
   created_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL, -- creator of a user-API shade; NULL for catalog/ingestion rows (migration 024)
   color_name TEXT,
-  vendor_hex TEXT,                               -- hex published by the vendor (e.g. Shopify variant option), an admin-promoted manual label, or a user's own pick
+  vendor_hex TEXT,                               -- hex published by the vendor (e.g. Shopify variant option), an admin's (promoted label or typed in shade review), or a user's own pick
   -- vendor_hex provenance (migration 20261020024540860_shade-vendor-hex-provenance, #321/D12). 'manual_label' =
-  -- promoted from a color_training_sample manual label; ingestion never overwrites it (it records the vendor's
+  -- set by an admin: promoted from a color_training_sample manual label, or typed in shade review (#1158, no
+  -- vendor_hex_label_id); ingestion never overwrites it (it records the vendor's
   -- latest value in vendor_hex_previous instead). 'user' = picked by the user who made the polish, not the brand's:
   -- any vendor color replaces it (migration 20261228030000000_shade-vendor-hex-user-source, #1039). NULL = unknown / no hex.
   vendor_hex_source TEXT CONSTRAINT shade_vendor_hex_source_check
     CHECK (vendor_hex_source IS NULL OR vendor_hex_source IN ('vendor', 'manual_label', 'user')),
   vendor_hex_label_id BIGINT,                    -- promoted label (FK added after color_training_sample, ON DELETE SET NULL keeps the hex)
-  vendor_hex_set_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL, -- admin who promoted it
+  vendor_hex_set_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL, -- admin who promoted or typed it
   vendor_hex_set_at TIMESTAMPTZ,                 -- last promotion / ingestion write of vendor_hex
   vendor_hex_previous TEXT,                      -- vendor hex a promotion replaced; Undo restores it
   detected_hex TEXT,                             -- hex detected from the product image (AI vision)

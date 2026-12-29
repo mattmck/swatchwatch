@@ -229,7 +229,7 @@ function fakeDb({ label, shade, extra = null }) {
         const from = state.audits.filter(({ changes }) => changes.vendorHexSource.from !== "manual_label").at(-1)?.changes;
         return {
           rows: from
-            ? [{ hex: from.vendorHex.from, source: from.vendorHexSource.from, extraColor: from.extraColor?.from ?? null }]
+            ? [{ hex: from.vendorHex.from, source: from.vendorHexSource.from, labelId: from.labelId, extraColor: from.extraColor?.from ?? null }]
             : [],
         };
       }

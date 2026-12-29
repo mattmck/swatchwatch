@@ -73,12 +73,20 @@ describe("vendorHexPromotionState", () => {
     assert.equal(state.kind, "stale");
   });
 
-  it("treats a promotion whose label was deleted as orphaned (Undo only)", () => {
+  it("offers only Undo for a color an admin set without a label: deleted since, or typed in shade review (#1158)", () => {
     assert.equal(vendorHexPromotionState({ ...promoted, label: null, promotedLabelId: null }).kind, "orphaned");
-    assert.equal(
-      vendorHexPromotionState({ ...promoted, label: { ...label, trainingSampleId: "10" }, promotedLabelId: null }).kind,
-      "orphaned"
-    );
+    const unreliable = { ...label, unreliable: true, hex: null };
+    assert.equal(vendorHexPromotionState({ ...promoted, label: unreliable, promotedLabelId: null }).kind, "orphaned");
+  });
+
+  it("offers a label saved after that color, so the shade can still be labeled (#1158)", () => {
+    assert.deepEqual(vendorHexPromotionState({ ...promoted, vendorHex: "#C2185B", promotedLabelId: null }), {
+      kind: "stale",
+      labelId: "9",
+      hex: "#ABCDEF",
+      promotedHex: "#C2185B",
+      previous: "#111111",
+    });
   });
 });
 

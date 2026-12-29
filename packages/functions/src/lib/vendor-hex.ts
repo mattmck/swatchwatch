@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import {
   VENDOR_HEX_SOURCES,
   isThermal,
+  normalizeHexColor,
   type ExtraColor,
   type HexLabelPromoteResponse,
   type VendorHexSource,
@@ -17,7 +18,8 @@ import { readExtraColor, sameExtraColor, writeExtraColor } from "./extra-color";
  * `source_type = 'manual'`) to its `vendor_hex`. The promoted value is marked
  * `vendor_hex_source = 'manual_label'` and **ingestion never overwrites it**: re-ingesting the
  * product only records the vendor's latest hex in `vendor_hex_previous`, which Undo restores.
- * Deleting the promoted label keeps the hex (the FK is ON DELETE SET NULL).
+ * Deleting the promoted label keeps the hex (the FK is ON DELETE SET NULL). A color an admin types while
+ * approving a submission is stored the same way, without a label (`setReviewedVendorHex`, #1158).
  *
  * A thermal's label has two colors (#1070): promoting writes the first to `vendor_hex` and the second to
  * `shade_extra_color`, in one transaction with one audit row, and Undo takes both back.
@@ -263,6 +265,65 @@ export async function promoteManualLabel(
   return { ok: true, body: await toResponse(client, updated.rows[0], true) };
 }
 
+/**
+ * The color an admin sent with the approval of a submission (#1158), inside the caller's transaction, which
+ * holds the shade's row lock. Another color than the stored one is the admin's own pick, so it counts as
+ * checked like a promoted label: same provenance, same audit action, and Undo gives the replaced color back.
+ * The color the shade already has, in any spelling, changes nothing: whose it is stays as it was. Null clears.
+ */
+export async function setReviewedVendorHex(
+  client: Pick<PoolClient, "query">,
+  shadeId: number,
+  hex: string | null,
+  adminUserId: number
+): Promise<void> {
+  const { rows } = await client.query<ShadeVendorHexState>(
+    `SELECT ${SHADE_VENDOR_HEX_COLUMNS} FROM shade WHERE shade_id = $1`,
+    [shadeId]
+  );
+  const [current] = rows;
+  if (!current || current.vendorHex === hex || (hex && normalizeHexColor(current.vendorHex) === hex)) return;
+
+  if (!hex) {
+    await client.query(
+      `UPDATE shade
+       SET vendor_hex = NULL,
+           vendor_hex_source = NULL,
+           vendor_hex_label_id = NULL,
+           vendor_hex_set_by_user_id = NULL,
+           vendor_hex_set_at = now(),
+           vendor_hex_previous = NULL
+       WHERE shade_id = $1`,
+      [shadeId]
+    );
+    return;
+  }
+
+  const wasChecked = current.vendorHexSource === VENDOR_HEX_SOURCE_MANUAL_LABEL;
+  await client.query(
+    `UPDATE shade
+     SET vendor_hex = $2,
+         vendor_hex_source = 'manual_label',
+         vendor_hex_label_id = NULL,
+         vendor_hex_set_by_user_id = $3,
+         vendor_hex_set_at = now(),
+         vendor_hex_previous = $4
+     WHERE shade_id = $1`,
+    [shadeId, hex, adminUserId, wasChecked ? current.vendorHexPrevious : current.vendorHex]
+  );
+  await recordAdminAuditEvent(client, {
+    actorUserId: adminUserId,
+    targetUserId: null,
+    action: "shade.vendor_hex_promote",
+    changes: {
+      shadeId: String(shadeId),
+      labelId: null,
+      vendorHex: { from: current.vendorHex, to: hex },
+      vendorHexSource: { from: current.vendorHexSource, to: VENDOR_HEX_SOURCE_MANUAL_LABEL },
+    },
+  });
+}
+
 /** The second color's part of an audit record; nothing for a shade that has none before and after. */
 export function extraColorChange(from: ExtraColor | null, to: ExtraColor | null) {
   const plain = (color: ExtraColor | null) => color && { hex: color.hex, role: color.role };
@@ -271,14 +332,21 @@ export function extraColorChange(from: ExtraColor | null, to: ExtraColor | null)
 
 /**
  * What a promotion replaced, by its audit record. `source` is whose the hex was: a user's pick, unless a
- * vendor's color has taken its place in `vendor_hex_previous` since; else a vendor's.
+ * vendor's color has taken its place in `vendor_hex_previous` since; else a vendor's. `typed`: the color came
+ * from shade review (#1158), so no label gave the shade anything.
  */
 async function beforePromotion(
   client: Pick<PoolClient, "query">,
   shade: Pick<LockedShadeRow, "shadeId" | "vendorHexPrevious">
-): Promise<{ source: VendorHexSource; extraColor: ExtraColor | null }> {
-  const { rows } = await client.query<{ hex: string | null; source: string | null; extraColor: ExtraColor | null }>(
+): Promise<{ source: VendorHexSource; extraColor: ExtraColor | null; typed: boolean }> {
+  const { rows } = await client.query<{
+    hex: string | null;
+    source: string | null;
+    labelId: string | null;
+    extraColor: ExtraColor | null;
+  }>(
     `SELECT changes->'vendorHex'->>'from' AS hex, changes->'vendorHexSource'->>'from' AS source,
+            changes->>'labelId' AS "labelId",
             NULLIF(changes->'extraColor'->'from', 'null'::jsonb) AS "extraColor"
      FROM admin_audit_event
      WHERE action = 'shade.vendor_hex_promote'
@@ -291,7 +359,11 @@ async function beforePromotion(
   );
   const [before] = rows;
   const isUsers = before?.source === VENDOR_HEX_SOURCE_USER && before.hex === shade.vendorHexPrevious;
-  return { source: isUsers ? VENDOR_HEX_SOURCE_USER : VENDOR_HEX_SOURCE_VENDOR, extraColor: before?.extraColor ?? null };
+  return {
+    source: isUsers ? VENDOR_HEX_SOURCE_USER : VENDOR_HEX_SOURCE_VENDOR,
+    extraColor: before?.extraColor ?? null,
+    typed: before?.labelId === null,
+  };
 }
 
 /**
@@ -315,7 +387,9 @@ export async function demoteShadeVendorHex(
 
   const before = await beforePromotion(client, shade);
   const restoredSource = shade.vendorHexPrevious ? before.source : null;
-  const restoredExtra = stored.color && stored.labelId === shade.vendorHexLabelId ? before.extraColor : stored.color;
+  // Two missing labels are one and the same only when a label was promoted and deleted since.
+  const cameWithIt = stored.labelId === shade.vendorHexLabelId && !(stored.labelId === null && before.typed);
+  const restoredExtra = stored.color && cameWithIt ? before.extraColor : stored.color;
   if (!sameExtraColor(stored.color, restoredExtra)) {
     await writeExtraColor(client, shade.shadeId, restoredExtra, { labelId: null, adminUserId });
   }
