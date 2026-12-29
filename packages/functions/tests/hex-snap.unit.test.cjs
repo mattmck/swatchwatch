@@ -327,11 +327,41 @@ describe("lib/hex-snap — a model color no chip is near, on a plain product sho
   it("matches a black or grey answer to a measured neutral, never to the backdrop", () => {
     const black = chips(["#FFFFFF", 0.6], ["#1C1C1D", 0.2], ["#7C7C7C", 0.03]);
     assert.equal(snap("#000000", black).detection.hex, "#1C1C1D");
-    const onlyBackdrop = chips(["#FFFFFF", 0.9], ["#A80137", 0.1]);
+    const onlyBackdrop = chips(["#FFFFFF", 0.9], ["#161316", 0.05]);
     assert.equal(snap("#C0C0C0", onlyBackdrop).skipped, "too_far");
   });
 
   it("needs to know how much of the photo each color covers", () => {
     assert.equal(snap("#A500B5", vixen.map(({ hex }) => ({ hex }))).skipped, "too_far");
+  });
+});
+
+describe("lib/hex-snap — a grey answer on a plain product shot of a colored bottle", () => {
+  const chips = (...pairs) => pairs.map(([hex, fraction]) => ({ hex, fraction }));
+  const snap = (hex, palette) => snapDetectionToCandidates(visionDetection(hex), palette);
+
+  it("takes the color that covers more of the photo than the grey", () => {
+    const blueBottle = chips(["#FFFFFF", 0.7], ["#7D9BBB", 0.12], ["#1A1A1C", 0.08], ["#A8A7A7", 0.01]);
+    const out = snap("#A8A8A8", blueBottle);
+    assert.equal(out.detection.hex, "#7D9BBB");
+    assert.equal(out.detection.method, "vision-snap");
+    assert.equal(out.snap.matchedBy, "color_over_grey");
+  });
+
+  it("keeps grey for a grey bottle with a colored label", () => {
+    const greyBottle = chips(["#FFFFFF", 0.7], ["#A8A7A7", 0.12], ["#7D9BBB", 0.05]);
+    assert.equal(snap("#A8A8A8", greyBottle).detection.hex, "#A8A7A7");
+  });
+
+  it("keeps grey when the only other color could be a hand", () => {
+    const hand = chips(["#FFFFFF", 0.6], ["#D99778", 0.2], ["#979797", 0.03]);
+    assert.equal(snap("#979797", hand).detection.hex, "#979797");
+  });
+
+  it("keeps grey, white and black on photos where that is the polish", () => {
+    const busy = chips(["#7D9BBB", 0.3], ["#A8A7A7", 0.05], ["#5A0227", 0.2]);
+    assert.equal(snap("#A8A8A8", busy).detection.hex, "#A8A7A7", "no plain backdrop");
+    const teaBox = chips(["#FFFFFF", 0.6], ["#33857A", 0.2], ["#FAFAFA", 0.05]);
+    assert.equal(snap("#FCFCFC", teaBox).detection.hex.startsWith("#F"), true, "white is not a shadow");
   });
 });
