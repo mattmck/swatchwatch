@@ -54,20 +54,6 @@ runs:
           ~/.e2e-tools/chromium-packages
         key: ${{ steps.versions.outputs.chromium-key }}
 
-    - name: Break what was restored (throwaway)
-      shell: bash
-      run: |
-        t=~/.e2e-tools/core-tools; p=~/.e2e-tools/chromium-packages; b=~/.cache/ms-playwright
-        exe=$(ls "$b"/chromium-*/chrome-linux64/chrome)
-        case "$BREAK" in
-          inventory) truncate -s 1000 "$t/lib/node_modules/azure-functions-core-tools/bin/func.dll"; truncate -s 1000 "$exe" ;;
-          browser-1) rm -rf "$t" "$p" "$b"; mkdir -p "$t" "$p" "$b" ;;
-          browser-2) chmod a-x "$t/lib/node_modules/azure-functions-core-tools/bin/func"; truncate -s 1000 "$p"/fonts-unifont*.deb ;;
-          browser-3) rm "$t/bin/func"; truncate -s 0 "$p"/*.deb ;;
-          browser-4) echo old > "$t/lib/node_modules/azure-functions-core-tools/lib/main.js"; rm "$p/complete" ;;
-        esac
-        echo "Broke: $BREAK"
-
     # Three jobs that do not need each other, at the same time. `wait <pid>` fails the step when that
     # one failed.
     - name: Start Azurite, install what the cache did not have
@@ -101,7 +87,7 @@ runs:
           for try in 1 2 3; do
             rm -rf "$core_tools_dir"
             if npm i -g --prefix "$core_tools_dir" "azure-functions-core-tools@$CORE_TOOLS_VERSION" --unsafe-perm true; then
-              # What a Node app does not run on is nine tenths of it: 528 MB in the cache with, about 70 without.
+              # What a Node app does not run on is most of it: 528 MB in the cache with, 68 without.
               (cd "$core_tools_dir/lib/node_modules/azure-functions-core-tools/bin" \
                 && rm -rf in-proc6 in-proc8 workers/java workers/powershell workers/python)
               core_tools_run && return 0
@@ -132,10 +118,11 @@ runs:
           # Keep the packages apt downloads from here on, so that they can be stored.
           echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99-keep-packages > /dev/null
           sudo apt-get clean
-          npx playwright install --with-deps --no-shell chromium && chromium_runs || return 1
-          mkdir -p "$packages_dir"
-          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t "$packages_dir" {} +
-          touch "$packages_dir/complete"
+          npx playwright install --with-deps --no-shell chromium \
+            && chromium_runs \
+            && mkdir -p "$packages_dir" \
+            && find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t "$packages_dir" {} + \
+            && touch "$packages_dir/complete"
         }
 
         # Runs one of the three with its output in a log, and says how long it took.
