@@ -104,8 +104,8 @@ export async function turnOffEmailChoices(
 
 /**
  * Stores the choice of an account that exists, in the caller's transaction. A welcome is queued only
- * with the first choice an account makes, never because it is opted in and has no welcome yet: the
- * accounts from before site email are opted in and must not be welcomed.
+ * with the first choice an account makes, never because it is opted in and has no welcome yet: somebody
+ * who opts in later on the Account page must not be welcomed.
  */
 export async function saveEmailChoice(
   client: Pick<PoolClient, "query">,
