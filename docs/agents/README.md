@@ -8,7 +8,7 @@ Index of the detailed agent instructions that `CLAUDE.md` points to. Read the ma
 | [`color.md`](color.md) | Color families, color-distance sort, estimated hexes, shared color utilities. |
 | `design.md` | Visual design of the web app: tokens, painted nail tips, type, motion |
 | [`hexes-and-images.md`](hexes-and-images.md) | Shade hexes and provenance, snap step, hex labels / promotion, catalog thumbnails and galleries. |
-| [`inventory-and-wear.md`](inventory-and-wear.md) | Inventory status rules, wear stats, collection stats, wishlist value. |
+| [`inventory-and-wear.md`](inventory-and-wear.md) | Inventory status rules, storage places, wear stats, collection stats, wishlist value. |
 | [`capture-barcodes-bottle.md`](capture-barcodes-bottle.md) | Barcodes (lookup, admin corrections, sharing learned codes) and the guided bottle recognition flow. |
 | [`ingestion-sources.md`](ingestion-sources.md) | Data sources, connectors, retailer / feed write rules, listing freshness, buy links, MakeupAPI, brand-store correction. |
 | [`private-media-and-sharing.md`](private-media-and-sharing.md) | Private user media, capture frames, shareable wishlist and looks. |
