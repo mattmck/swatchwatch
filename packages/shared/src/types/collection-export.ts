@@ -158,3 +158,28 @@ export function collectionExportFilename(format: CollectionExportFormat, at: Dat
   return `swatchwatch-collection-${at.toISOString().slice(0, 10)}.${format}`;
 }
 
+
+/**
+ * Filename from a `Content-Disposition` header (`filename*=UTF-8''…` preferred, then
+ * `filename="…"` / `filename=…`). Path separators are stripped. Null when absent or unusable.
+ */
+export function filenameFromContentDisposition(header: string | null | undefined): string | null {
+  if (!header) return null;
+  let name: string | null = null;
+  const extended = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(header);
+  if (extended) {
+    try {
+      name = decodeURIComponent(extended[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      name = null;
+    }
+  }
+  if (!name) {
+    const quoted = /filename\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(header);
+    const bare = /filename\s*=\s*([^";\s][^;]*)/.exec(header);
+    name = quoted ? quoted[1].replace(/\\(.)/g, "$1") : bare ? bare[1].trim() : null;
+  }
+  if (!name) return null;
+  const safe = name.replace(/[\\/]/g, "_").replace(/[\u0000-\u001f]/g, "").trim();
+  return safe && safe !== "." && safe !== ".." ? safe : null;
+}

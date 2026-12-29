@@ -3,7 +3,9 @@
  * account menu (`apps/web/src/lib/account-menu.ts`, #592). Pure, so it is unit-tested in Node.
  */
 
-export type AccountMenuItemId = "feedback" | "privacy" | "terms" | "delete-account" | "sign-out";
+import { ACCOUNT_MENU_ENTRIES, type AccountMenuItemId } from "swatchwatch-shared";
+
+export type { AccountMenuItemId } from "swatchwatch-shared";
 
 export interface AccountMenuItem {
   id: AccountMenuItemId;
@@ -19,12 +21,12 @@ export interface AccountMenuContext {
 
 /** The entries to show, in display order. Sign out is always last. */
 export function accountMenuItems({ contactEmail, webOrigin }: AccountMenuContext): AccountMenuItem[] {
-  const items: (AccountMenuItem & { available: boolean })[] = [
-    { id: "feedback", label: "Send feedback", available: contactEmail !== null },
-    { id: "privacy", label: "Privacy", available: webOrigin !== null },
-    { id: "terms", label: "Terms", available: webOrigin !== null },
-    { id: "delete-account", label: "Delete account", available: true },
-    { id: "sign-out", label: "Sign out", available: true },
-  ];
-  return items.filter((item) => item.available).map(({ id, label }) => ({ id, label }));
+  const isShown: Record<AccountMenuItemId, boolean> = {
+    feedback: contactEmail !== null,
+    privacy: webOrigin !== null,
+    terms: webOrigin !== null,
+    "delete-account": true,
+    "sign-out": true,
+  };
+  return ACCOUNT_MENU_ENTRIES.filter(({ id }) => isShown[id]);
 }

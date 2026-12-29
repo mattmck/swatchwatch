@@ -8,14 +8,14 @@
  * The shelf is persisted per user through `api-cache` (`readCache` / `writeCache`, wiped on
  * sign-out with the rest of the cache). No React or network here.
  */
-import { shelfQuantity, type Polish } from "swatchwatch-shared";
+import { SHELF_MAX_ENTRIES, shelfEntryKey, shelfQuantity, shelfStatus, withShelfEntry, type Polish, type ShelfActed } from "swatchwatch-shared";
 import type { RapidAddVerdict } from "./rapid-add";
 import { outdatedMessage } from "./status-change";
 
-export type ShelfVerdict = "owned" | "wishlist" | "near_dupe" | "new" | "not_found";
+/** What both shelves have in common (`packages/shared/src/capture/shelf.ts`). */
+export { formatShelfAge, SHELF_MAX_ENTRIES, shelfEntryKey, shelfStatus, type ShelfActed } from "swatchwatch-shared";
 
-/** What the shopper did with an entry from Rapid Add. */
-export type ShelfActed = "added" | "wishlisted" | "bought_another";
+export type ShelfVerdict = "owned" | "wishlist" | "near_dupe" | "new" | "not_found";
 
 export interface ShelfEntry {
   /** `gtin:<code>` for barcode scans, `capture:<id>` otherwise. */
@@ -45,16 +45,8 @@ export interface ShelfState {
 
 export const EMPTY_SHELF: ShelfState = { entries: [], repeatKey: null, currentKey: null };
 
-export const SHELF_MAX_ENTRIES = 100;
-
 /** `api-cache` key (scope = user id). */
 export const SHELF_CACHE_KEY = "rapid-add-shelf";
-
-export function shelfEntryKey(input: { gtin?: string | null; captureId?: string | null }): string | null {
-  if (input.gtin) return `gtin:${input.gtin}`;
-  if (input.captureId) return `capture:${input.captureId}`;
-  return null;
-}
 
 /**
  * The entry for a checked verdict, or null when there is nothing to key it by or the verdict is
@@ -118,13 +110,7 @@ export type ShelfAction =
   | { type: "hydrated"; entries: ShelfEntry[] }
   | { type: "cleared" };
 
-function replaceEntry(state: ShelfState, key: string, update: (entry: ShelfEntry) => ShelfEntry): ShelfState {
-  const index = state.entries.findIndex((entry) => entry.key === key);
-  if (index < 0) return state;
-  const entries = state.entries.slice();
-  entries[index] = update(entries[index]);
-  return { ...state, entries };
-}
+const replaceEntry = (state: ShelfState, key: string, update: (entry: ShelfEntry) => ShelfEntry): ShelfState => withShelfEntry(state, key, update);
 
 export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState {
   switch (action.type) {
@@ -182,13 +168,6 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
     case "cleared":
       return EMPTY_SHELF;
   }
-}
-
-/** Where an entry stands now: an added entry counts as owned, a wishlisted one as wishlist. */
-export function shelfStatus(entry: Pick<ShelfEntry, "verdict" | "acted">): ShelfVerdict {
-  if (entry.acted === "added" || entry.acted === "bought_another") return "owned";
-  if (entry.acted === "wishlisted") return "wishlist";
-  return entry.verdict;
 }
 
 export interface ShelfCounts {
@@ -265,15 +244,6 @@ export function shelfWrite(action: ShelfQuickAction, now: Pick<Polish, "name" | 
   if (now.status === "wishlist") return { patch: null, acted: "wishlisted" };
   if (now.status) return { patch: null, acted: null, message: outdatedMessage(now) };
   return { patch: { status: "wishlist" }, acted: "wishlisted" };
-}
-
-/** "just now", "2 min ago", "1 h ago". */
-export function formatShelfAge(then: number, now: number): string {
-  const seconds = Math.max(0, Math.round((now - then) / 1000));
-  if (seconds < 45) return "just now";
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  return `${Math.round(minutes / 60)} h ago`;
 }
 
 // ── persistence ─────────────────────────────────────────────────────────────────────────────

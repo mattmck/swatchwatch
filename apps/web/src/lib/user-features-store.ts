@@ -4,11 +4,11 @@
  * while a page that uses it is open and visible it is asked again every `FEATURES_REFRESH_MS`.
  */
 import {
-  allUserFeatures,
   parseUserFeatures,
+  USER_FEATURES_UNKNOWN as FEATURES_UNKNOWN,
   type FeatureFlagsResponse,
-  type UserFeatureName,
   type UserFeatures,
+  type UserFeaturesState,
 } from "swatchwatch-shared";
 
 export const USER_FEATURES_STORAGE_KEY = "swatchwatch:user-features";
@@ -17,23 +17,8 @@ export const FEATURES_REFRESH_MS = 15_000;
 /** Long enough for a server that is still starting. An answer that comes later is ignored. */
 export const FEATURES_TIMEOUT_MS = 30_000;
 
-export interface UserFeaturesState {
-  /** Every feature is off until something is known. */
-  features: UserFeatures;
-  /** The server has answered since this page was loaded. */
-  answered: boolean;
-  /** There is an answer to go by: the server's, or the one kept from last time. */
-  known: boolean;
-  /** Asked, and no answer came yet. False again once one has. */
-  failed: boolean;
-}
-
-export const FEATURES_UNKNOWN: UserFeaturesState = {
-  features: allUserFeatures(false),
-  answered: false,
-  known: false,
-  failed: false,
-};
+/** What an answer means is shared with the Expo app (`packages/shared/src/user-features.ts`). */
+export { featureGateView, USER_FEATURES_UNKNOWN as FEATURES_UNKNOWN, type UserFeaturesState } from "swatchwatch-shared";
 
 type FeaturesAnswer = Pick<FeatureFlagsResponse, "features" | "featuresUnavailable">;
 
@@ -147,14 +132,6 @@ export function createUserFeaturesStore(options: {
       };
     },
   };
-}
-
-/** What a feature's own page shows. "Not available" is only said once that is known. */
-export function featureGateView(state: UserFeaturesState, name: UserFeatureName): "open" | "closed" | "loading" | "failed" {
-  if (state.features[name]) return "open";
-  if (state.answered) return "closed";
-  if (state.failed) return state.known ? "closed" : "failed";
-  return "loading";
 }
 
 /**

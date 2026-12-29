@@ -17,7 +17,7 @@ import {
 import { notifyManisChanged } from "@/lib/mani-changes";
 import { trackManiLogged } from "@/lib/metrics-events";
 import { notifyPolishChanged } from "@/lib/polish-changes";
-import { isBareQuickLog, quickLog } from "@/lib/quick-log-attempts";
+import { quickLog } from "@/lib/quick-log-attempts";
 import { cn } from "@/lib/utils";
 
 /** Toasts that offer Undo stay long enough to be read and reached. */

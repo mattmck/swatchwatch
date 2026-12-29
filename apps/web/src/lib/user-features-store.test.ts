@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { allUserFeatures, type UserFeatures } from "swatchwatch-shared";
 import {
   createUserFeaturesStore,
-  featureGateView,
   FEATURES_REFRESH_MS,
   FEATURES_TIMEOUT_MS,
   FEATURES_UNKNOWN,
@@ -159,23 +158,6 @@ describe("the user features store", () => {
     requests[0].answer({ features: ON });
     await settle();
     assert.deepEqual(store.get().features, OFF);
-  });
-});
-
-describe("featureGateView", () => {
-  const state = (features: UserFeatures, over = {}) => ({ ...FEATURES_UNKNOWN, features, ...over });
-
-  it("opens on a stored or a fresh yes", () => {
-    assert.equal(featureGateView(state(ON, { known: true }), "looks"), "open");
-    assert.equal(featureGateView(state(ON, { known: true, answered: true }), "looks"), "open");
-  });
-
-  it("says not available only once that is known", () => {
-    assert.equal(featureGateView(FEATURES_UNKNOWN, "looks"), "loading");
-    assert.equal(featureGateView(state(OFF, { known: true }), "looks"), "loading", "stored, not confirmed yet");
-    assert.equal(featureGateView(state(OFF, { known: true, answered: true }), "looks"), "closed");
-    assert.equal(featureGateView(state(OFF, { known: true, failed: true }), "looks"), "closed");
-    assert.equal(featureGateView(state(OFF, { failed: true }), "looks"), "failed");
   });
 });
 

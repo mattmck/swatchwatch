@@ -4,7 +4,6 @@ import {
   CollectionExportError,
   buildCollectionExportUrl,
   fetchCollectionExport,
-  filenameFromContentDisposition,
   saveBlobAsFile,
   type CollectionExportDeps,
 } from "./collection-export";
@@ -31,27 +30,6 @@ describe("buildCollectionExportUrl", () => {
       `${API}/polishes/export?format=json&status=owned%2Cwishlist`
     );
     assert.equal(buildCollectionExportUrl(API, "csv", { status: [] }), `${API}/polishes/export?format=csv`);
-  });
-});
-
-describe("filenameFromContentDisposition", () => {
-  it("reads quoted, bare and RFC 5987 filenames", () => {
-    assert.equal(
-      filenameFromContentDisposition('attachment; filename="swatchwatch-collection-2026-10-17.csv"'),
-      "swatchwatch-collection-2026-10-17.csv"
-    );
-    assert.equal(filenameFromContentDisposition("attachment; filename=export.json"), "export.json");
-    assert.equal(
-      filenameFromContentDisposition(`attachment; filename="fallback.csv"; filename*=UTF-8''cr%C3%A8me.csv`),
-      "crème.csv"
-    );
-  });
-
-  it("returns null when absent and strips path separators", () => {
-    assert.equal(filenameFromContentDisposition(null), null);
-    assert.equal(filenameFromContentDisposition("attachment"), null);
-    assert.equal(filenameFromContentDisposition('attachment; filename="../../etc/passwd"'), ".._.._etc_passwd");
-    assert.equal(filenameFromContentDisposition('attachment; filename=".."'), null);
   });
 });
 

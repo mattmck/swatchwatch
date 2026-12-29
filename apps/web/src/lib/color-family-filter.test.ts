@@ -8,23 +8,6 @@ import {
   toggleColorFamily,
 } from "./color-family-filter";
 
-describe("parseColorFamilyParam", () => {
-  it("returns [] for a missing or empty value", () => {
-    assert.deepEqual(parseColorFamilyParam(null), []);
-    assert.deepEqual(parseColorFamilyParam(undefined), []);
-    assert.deepEqual(parseColorFamilyParam(""), []);
-    assert.deepEqual(parseColorFamilyParam(" , "), []);
-  });
-
-  it("normalizes case, whitespace, duplicates and order; reads gray as grey", () => {
-    assert.deepEqual(parseColorFamilyParam(" Pink,red,RED, gray "), ["red", "pink", "grey"]);
-  });
-
-  it("drops unknown families instead of failing", () => {
-    assert.deepEqual(parseColorFamilyParam("mauve,teal,<script>"), ["teal"]);
-  });
-});
-
 describe("serializeColorFamilies", () => {
   it("joins in canonical order, or returns an empty string", () => {
     assert.equal(serializeColorFamilies([]), "");

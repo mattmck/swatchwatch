@@ -8,6 +8,7 @@ import {
   HIGH_CONFIDENCE_MAX_DISTANCE,
   MEDIUM_CONFIDENCE_MAX_DISTANCE,
   parseBottleSurface,
+  candidateBrand,
   type ExtraColor,
   resolvePolishFinishes,
   type BottleCameraView,
@@ -100,13 +101,6 @@ export interface PickRowView {
   brandName: string | null;
 }
 
-function conflictBrandName(candidate: CaptureCheckCandidate, conflict: CaptureBrandConflict | null): string | null {
-  if (!conflict || !candidate.brandId) return null;
-  if (candidate.brandId === conflict.read.brandId) return conflict.read.name;
-  if (candidate.brandId === conflict.hinted.brandId) return conflict.hinted.name;
-  return null;
-}
-
 /**
  * Only when it agrees, in the matcher's own bands. The right shade is often further off (light,
  * glitter: 0.11 to 0.38 on the evaluation set), so "different" would talk the user out of it.
@@ -134,7 +128,7 @@ export function pickRowView(candidate: CaptureCheckCandidate, conflict: CaptureB
         : relationship === "wishlisted"
           ? "On wishlist"
           : null,
-    brandName: conflictBrandName(candidate, conflict),
+    brandName: candidateBrand(candidate, conflict)?.name ?? null,
   };
 }
 

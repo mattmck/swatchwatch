@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseContactEmail } from "./contact-email";
+import { feedbackMail, parseContactEmail } from "./contact-email";
 
 describe("parseContactEmail", () => {
   it("accepts one plain address, trimmed, with or without a mailto: prefix", () => {
@@ -13,4 +13,11 @@ describe("parseContactEmail", () => {
       assert.equal(parseContactEmail(value), null, String(value));
     }
   });
+});
+
+it("feedbackMail leaves two lines to write in, then says what it is about", () => {
+  const url = new URL(feedbackMail("a@b.test", ["Page: /polishes", "Build: 1 & 2"]));
+  assert.equal(url.protocol + url.pathname, "mailto:a@b.test");
+  assert.equal(url.searchParams.get("subject"), "SwatchWatch beta feedback");
+  assert.equal(url.searchParams.get("body"), "\r\n\r\nPage: /polishes\r\nBuild: 1 & 2");
 });

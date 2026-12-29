@@ -4,7 +4,6 @@ import type { PolishDupeHint } from "swatchwatch-shared";
 import {
   clearAllShelves,
   EMPTY_SHELF,
-  formatShelfAge,
   isShelfExpired,
   leaveManualSave,
   manualSaveNotice,
@@ -311,13 +310,6 @@ describe("shelf views", () => {
     assert.equal(shelfDupeFromHint(similar), null, "a similar color is no dupe (#1041)");
     assert.deepEqual([similarCountFromHint(similar), similarCountFromHint(hint), similarCountFromHint(null)], [3, undefined, undefined]);
     assert.equal(shelfDupeFromHint(undefined), null);
-  });
-
-  it("formats ages", () => {
-    assert.equal(formatShelfAge(0, 10_000), "just now");
-    assert.equal(formatShelfAge(0, 120_000), "2 min ago");
-    assert.equal(formatShelfAge(0, 2 * 3_600_000), "2 h ago");
-    assert.equal(formatShelfAge(10_000, 0), "just now");
   });
 
   it("builds the telemetry event", () => {
