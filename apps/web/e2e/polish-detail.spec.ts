@@ -152,3 +152,43 @@ test("a polish without a color shows no dot for one, and one's own leads to addi
   await expect(color.locator("[style*=background-color]")).toHaveCount(0);
   await expect(color.getByRole("link", { name: /^Add one/ })).toHaveAttribute("href", /\/polishes\/new\/?\?id=7&returnTo=.*#swatch$/);
 });
+
+for (const width of [375, 1280]) {
+  test(`a color an admin picked is not called the brand's at ${width} px (#1132)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    let answer: Record<string, unknown> = { ...catalogPolish, vendorHexChecked: true, status: "owned", quantity: 1, inventoryItemId: "70" };
+    await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [], total: 0, page: 1, pageSize: 6 } }));
+    await page.route("**/api/polishes/7/dupes*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+    await page.route("**/api/inventory/70/nail-photo", (route) => route.fulfill({ json: { photo: null } }));
+    await page.route("**/api/polishes/7", (route) => route.fulfill({ json: answer }));
+    await page.goto("/polishes/detail/?id=7");
+    await expect(page.getByTestId("polish-words")).toContainText("#C2185B, checked by SwatchWatch");
+    await expect(page.getByRole("img", { name: "Checked color: #C2185B" })).toBeVisible();
+    await expect(page.getByRole("main")).not.toContainText(/from the brand|Brand's color/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+    // The brand's own color still says so.
+    answer = { ...answer, vendorHexChecked: false };
+    await page.reload();
+    await expect(page.getByTestId("polish-words")).toContainText("#C2185B, from the brand");
+    await expect(page.getByRole("img", { name: "Brand's color: #C2185B" })).toBeVisible();
+  });
+
+  test(`a shop's list is no collection and no finish on the polish page at ${width} px (#1132)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    let answer: Record<string, unknown> = { ...catalogPolish, brand: "Mooncat", collection: "all-products", finish: "all-products", finishes: [] };
+    await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [{ ...answer, id: "8", shadeId: "8", name: "Neighbor", colorDistance: 0.01 }], total: 1, page: 1, pageSize: 6 } }));
+    await page.route("**/api/polishes/7/dupes*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
+    await page.route("**/api/polishes/7", (route) => route.fulfill({ json: answer }));
+    await page.goto("/polishes/detail/?id=7");
+    const fact = (label: RegExp) => page.locator("dl > div").filter({ hasText: label });
+    await expect(fact(/^Finish/)).toContainText("Not known yet");
+    await expect(fact(/^Collection/)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: /Neighbor/ })).toBeVisible();
+    await expect(page.getByRole("main")).not.toContainText(/all-products/i);
+
+    answer = { ...answer, collection: "danse-macabre" };
+    await page.reload();
+    await expect(fact(/^Collection/)).toContainText("danse-macabre");
+  });
+}

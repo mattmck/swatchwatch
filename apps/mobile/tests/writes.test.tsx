@@ -150,6 +150,78 @@ describe("the bottle count on Edit details", () => {
   });
 });
 
+describe("a currency in the price on Edit details (#1132)", () => {
+  const sent = (screen: Rendered) => {
+    const { purchasePrice, purchaseCurrency } = screen.bodies("PUT /polishes/1").at(-1)!;
+    return [purchasePrice, purchaseCurrency];
+  };
+
+  it("replaces the one the sheet only offered, and says so", async () => {
+    const screen = await start(open({}).api);
+    await screen.type("Price paid", "€9");
+    assert.match(screen.text(), /EUR, from the price you typed\./);
+    await screen.press("Save");
+    assert.deepEqual(sent(screen), [9, "EUR"]);
+  });
+
+  it("shows a currency that is not among the choices", async () => {
+    const screen = await start(open({}).api);
+    await screen.type("Price paid", "40 ILS");
+    assert.ok(screen.button("ILS"));
+    await screen.press("Save");
+    assert.deepEqual(sent(screen), [40, "ILS"]);
+  });
+
+  it("gives the offered one back when the price turns to a $", async () => {
+    const screen = await start(open({}).api);
+    await screen.type("Price paid", "€9");
+    await screen.type("Price paid", "$9");
+    assert.doesNotMatch(screen.text(), /from the price you typed/);
+    await screen.press("Save");
+    assert.deepEqual(sent(screen), [9, "USD"]);
+  });
+
+  it("knows after a save that failed whether the currency was tapped", async () => {
+    const failing = () => ({ ...open({}).api, "PUT /polishes/1": refusal(500, { error: "Nope" }) });
+    // Only offered, or taken from the price: the reopened sheet still follows the price.
+    for (const first of ["9", "£9"]) {
+      const offered = await start(failing());
+      await offered.type("Price paid", first);
+      await offered.press("Save");
+      await offered.type("Price paid", "€9");
+      assert.match(offered.text(), /EUR, from the price you typed\./, first);
+      await unmount();
+    }
+    // Tapped, also when it is the one that was offered: it stays.
+    for (const code of ["USD", "GBP"]) {
+      const tapped = await start(failing());
+      await tapped.press(code);
+      await tapped.type("Price paid", "9");
+      await tapped.press("Save");
+      await tapped.type("Price paid", "€9");
+      assert.match(tapped.text(), new RegExp(`The price says EUR, but this stays ${code} unless you change it\\.`));
+      await unmount();
+    }
+  });
+
+  it("leaves one that was saved or tapped, and says so", async () => {
+    const NOTE = /The price says EUR, but this stays GBP unless you change it\./;
+    const saved = await start(open({ purchasePrice: 5, purchaseCurrency: "GBP" }).api);
+    await saved.type("Price paid", "€9");
+    assert.match(saved.text(), NOTE);
+    await saved.press("Save");
+    assert.deepEqual(sent(saved), [9, "GBP"]);
+    await unmount();
+
+    const tapped = await start(open({}).api);
+    await tapped.press("GBP");
+    await tapped.type("Price paid", "€9");
+    assert.match(tapped.text(), NOTE);
+    await tapped.press("Save");
+    assert.deepEqual(sent(tapped), [9, "GBP"]);
+  });
+});
+
 describe("the status on Edit details", () => {
   const NOTE = /This polish held no bottles\. Starting at 1; change it if you have more\./;
 

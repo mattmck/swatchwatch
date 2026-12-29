@@ -4,30 +4,36 @@ import { resolveDisplayHexDetailed } from "./hex-reconciliation";
 /**
  * Who says that a polish has this color (#1039).
  * - `brand`: the brand's or a shop's own value in the catalog.
+ * - `checked`: somebody at SwatchWatch picked it, from a photo or by its code (#1132).
  * - `you`: the user picked it, for a polish that is only theirs.
  * - `user`: the user who made the polish picked it, before it came into the catalog.
  * - `photo`: measured from a picture.
  * - `name`: a guess from the color name.
  */
-export type ColorSource = "brand" | "you" | "user" | "photo" | "name";
-
-/** In a sentence, after the color: "#C2185B, from the brand". The words both apps use. */
-export const COLOR_SOURCE_TEXT: Readonly<Record<ColorSource, string>> = Object.freeze({
-  brand: "from the brand",
-  you: "picked by you",
-  user: "picked by a user",
-  photo: "measured from a photo",
-  name: "guessed from the name",
-});
-
-type WithColors = Pick<Polish, "vendorHex" | "detectedHex" | "nameHex" | "vendorHexPicked" | "ownSubmitted">;
+export type ColorSource = "brand" | "checked" | "you" | "user" | "photo" | "name";
 
 /**
- * `vendorHex` is the brand's color unless a user picked it (`vendorHexPicked`). On a private polish of the
- * caller's (`ownSubmitted`) no brand said anything, whatever is stored about it.
+ * The words both apps use for a source: `text` in a sentence, after the color ("#C2185B, from the brand"),
+ * `label` under a square of it ("Brand's color"). The only place they are written.
  */
-function vendorSource({ ownSubmitted, vendorHexPicked }: Pick<WithColors, "ownSubmitted" | "vendorHexPicked">): ColorSource {
+export const COLOR_SOURCE_WORDS: Readonly<Record<ColorSource, { text: string; label: string }>> = Object.freeze({
+  brand: { text: "from the brand", label: "Brand's color" },
+  checked: { text: "checked by SwatchWatch", label: "Checked color" },
+  you: { text: "picked by you", label: "Color you picked" },
+  user: { text: "picked by a user", label: "Picked by a user" },
+  photo: { text: "measured from a photo", label: "Measured from a photo" },
+  name: { text: "guessed from the name", label: "Guessed from the name" },
+});
+
+type WithColors = Pick<Polish, "vendorHex" | "detectedHex" | "nameHex" | "vendorHexPicked" | "vendorHexChecked" | "ownSubmitted">;
+
+/**
+ * `vendorHex` is the brand's color unless a user picked it (`vendorHexPicked`) or an admin did (`vendorHexChecked`).
+ * On a private polish of the caller's (`ownSubmitted`) no brand said anything, whatever is stored about it.
+ */
+function vendorSource({ ownSubmitted, vendorHexPicked, vendorHexChecked }: WithColors): ColorSource {
   if (ownSubmitted) return "you";
+  if (vendorHexChecked) return "checked";
   return vendorHexPicked ? "user" : "brand";
 }
 

@@ -87,6 +87,8 @@ export interface PolishEditForm {
   /** Price text as typed; empty = none. */
   price: string;
   currency: string;
+  /** The user tapped the currency; not one that was saved, offered or taken from the price (`isCurrencyChosen`, #1132). */
+  currencyTapped: boolean;
   /** `YYYY-MM-DD` as typed; empty = none. */
   purchaseDate: string;
   /** Catalog fields; used (and shown) only when the polish is the caller's own private shade. */
@@ -109,6 +111,7 @@ export function initialEditForm(polish: Polish, currency: string): PolishEditFor
     quantity: holdsBottles(polish.status) ? clampQuantity(polish.quantity ?? 1) : 1,
     price: priceToInput(polish.purchasePrice),
     currency,
+    currencyTapped: false,
     purchaseDate: polish.purchaseDate ? polish.purchaseDate.slice(0, 10) : "",
     brand: polish.brand,
     name: polish.name,
@@ -116,6 +119,11 @@ export function initialEditForm(polish: Polish, currency: string): PolishEditFor
     hex: normalizeHexParam(polish.vendorHex) ?? "",
     finishes: [...resolvePolishFinishes(polish)],
   };
+}
+
+/** Whether the currency on the form is the user's own, tapped or saved with the polish as it is now: a price typed with another one leaves it. */
+export function isCurrencyChosen(form: Pick<PolishEditForm, "currencyTapped">, polish: Pick<Polish, "purchaseCurrency">): boolean {
+  return form.currencyTapped || Boolean(polish.purchaseCurrency);
 }
 
 /** Tapping the current star clears the rating (sent as `rating: null` when one was saved). */
@@ -279,7 +287,8 @@ export function draftFor(form: PolishEditForm, before: Polish, now: Polish): Pol
   ) as Partial<PolishEditForm>;
   const chosen = form.status !== opened.status && form.status && now.status && statusChoicesFor(now.status).includes(form.status);
   const recount = holdsBottles(now.status) && placeOf(now) !== placeOf(before);
-  return { ...current, ...typed, status: chosen ? form.status : current.status, ...(recount ? { quantity: current.quantity } : {}) };
+  // A tapped currency counts as typed, also one that is the same as the sheet offered.
+  return { ...current, ...typed, ...(form.currencyTapped ? { currency: form.currency } : {}), status: chosen ? form.status : current.status, ...(recount ? { quantity: current.quantity } : {}) };
 }
 
 /**

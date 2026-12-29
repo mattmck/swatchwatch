@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { PolishDupe, PolishDupesResponse } from "swatchwatch-shared";
+import { resolveShownOwnFinishes, type PolishDupe, type PolishDupesResponse } from "swatchwatch-shared";
 import { useTwoColors } from "@/lib/use-two-colors";
 import { PolishTip } from "@/components/polish-tip";
 import { useReferenceData } from "@/hooks/use-reference-data";
@@ -25,7 +25,7 @@ export function OwnedDupeList({ target, dupes, label, returnTo, onOpen }: OwnedD
   return (
     <ul className="space-y-2" aria-label={label}>
       {dupes.map((dupe) => {
-        const finishes = dupe.finishes.map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ");
+        const finishes = resolveShownOwnFinishes(dupe).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ");
         return (
           <li key={dupe.shadeId}>
             <Link

@@ -17,7 +17,7 @@ import { PlaceTag } from "@/components/storage/place-tag";
 import Image from "next/image";
 import Link from "next/link";
 import type { ExtractedColor, MatchConfidence, PolishMatch } from "swatchwatch-shared";
-import { isEstimatedDisplayHex, resolveDisplayHex } from "swatchwatch-shared";
+import { isEstimatedDisplayHex, resolveDisplayHex, resolveShownFinishes, shownCollection } from "swatchwatch-shared";
 import { ArrowDown, Camera, CircleHelp, Crop, EyeOff, ImageUp, Loader2, Minus, Plus, Upload, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,8 @@ import {
 } from "@/lib/image-region";
 import { MATCH_PHOTO_ACCEPT } from "@/lib/match-photo";
 import { matchPlaceId } from "@/lib/photo-match-url";
-import { finishLabel } from "@/lib/constants";
+import { FinishBadges } from "@/components/finish-badges";
+import { resolveFinishLabel, type FinishTypeLike } from "@/lib/finish-options";
 import {
   PALETTE_KIND_LABELS,
   paletteChipState,
@@ -620,6 +621,8 @@ type MatchResultsListProps = {
   placeHref: (list: string, polishId: string) => string;
   /** Say which polishes are owned; not said where all of them are. */
   showOwned: boolean;
+  /** The reference finishes, for their names (`useReferenceData`). */
+  finishTypes: readonly FinishTypeLike[];
   /** Row actions (wishlist / own / menu), rendered outside the detail link. */
   renderActions?: (match: PolishMatch, rank: number) => ReactNode;
   /** The detail link of a row was followed. */
@@ -632,6 +635,7 @@ export function MatchResultsList({
   list,
   placeHref,
   showOwned,
+  finishTypes,
   renderActions,
   onOpen,
 }: MatchResultsListProps) {
@@ -642,7 +646,9 @@ export function MatchResultsList({
         const polishHex = resolveDisplayHex(polish);
         const rank = index + 1;
         const status = polish.status && (showOwned || polish.status !== "owned") ? POLISH_STATUS_LABELS[polish.status] : null;
-        const finish = polish.finish ? finishLabel(polish.finish) : null;
+        const { finishes, guessed } = resolveShownFinishes(polish);
+        const finishText = `${guessed ? "Guessed: " : ""}${finishes.map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`;
+        const collection = shownCollection(polish);
         return (
           <li
             key={polish.id}
@@ -667,15 +673,15 @@ export function MatchResultsList({
                 </p>
                 <p className="truncate text-sm text-muted-foreground">
                   {polish.brand}
-                  {polish.collection ? ` · ${polish.collection}` : ""}
+                  {collection ? ` · ${collection}` : ""}
                 </p>
                 <PlaceTag polish={polish} className="mt-0.5" />
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 @md:hidden">
                   <MatchScore match={match} />
                 </div>
-                {(status || finish) && (
+                {(status || finishText) && (
                   <p className="mt-0.5 truncate text-xs text-muted-foreground @2xl:hidden">
-                    {[status, finish].filter(Boolean).join(" · ")}
+                    {[status, finishText].filter(Boolean).join(" · ")}
                   </p>
                 )}
               </div>
@@ -693,11 +699,7 @@ export function MatchResultsList({
                   {status}
                 </Badge>
               )}
-              {polish.finish && (
-                <Badge variant="secondary" className="hidden shrink-0 @2xl:inline-flex">
-                  {finish}
-                </Badge>
-              )}
+              <FinishBadges polish={polish} finishTypes={finishTypes} max={2} className="hidden shrink-0 @2xl:inline-flex" />
               <span className="hidden shrink-0 items-center gap-2 @md:flex">
                 <MatchScore match={match} />
               </span>

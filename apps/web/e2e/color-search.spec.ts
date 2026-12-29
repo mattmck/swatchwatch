@@ -554,3 +554,15 @@ for (const width of [320, 375, 667, 768]) {
     expect(problems).toEqual([]);
   });
 }
+
+for (const width of [375, 1280]) {
+  test(`a shop's list or a finish is not shown as a collection at ${width} px (#1132)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const from = (id: number, name: string, collection: string) => ({ ...shade(id, name, "#C42060", null), collection });
+    await mockCatalog(page, [from(1, "One", "all-products"), from(2, "Two", "chrome"), from(3, "Three", "danse-macabre")]);
+    await page.goto("/polishes/search/?color=c2185b");
+    await expect(names(page).filter({ hasText: "Three" }).first()).toContainText("OPI · danse-macabre");
+    await expect(names(page).filter({ hasText: "One" }).first()).toBeVisible();
+    await expect(page.getByRole("main")).not.toContainText(/all-products|· chrome/i);
+  });
+}

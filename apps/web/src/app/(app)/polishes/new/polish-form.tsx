@@ -14,7 +14,7 @@ import type {
   PolishStatus,
   PolishUpdateRequest,
 } from "swatchwatch-shared";
-import { NO_PLACE, canHavePlace, normalizeHexColor, resolveDisplayHex, resolvePolishFinishes } from "swatchwatch-shared";
+import { NO_PLACE, canHavePlace, currencyForPrice, currencyNote, normalizeHexColor, resolveDisplayHex, resolvePolishFinishes, shownCollection } from "swatchwatch-shared";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { backSteps } from "@/lib/back-step";
 import { changedPolishFields, startsWithOneBottle, withStatus } from "@/lib/polish-form-changes";
@@ -145,6 +145,8 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     notes: "",
     tags: "",
   });
+  /** The currency is the user's own: saved with the polish, or typed. One filled in from the price is not. */
+  const [currencyChosen, setCurrencyChosen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   // The dupe check before a save. The button is not disabled for it: it would lose the focus, and the
   // dialog the check may open could not give it back.
@@ -240,6 +242,12 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     setFieldErrors((prev) => (prev[field as ManualAddField] ? { ...prev, [field]: undefined } : prev));
   }
 
+  /** The form with the currency typed in the price ("€9"), unless one was chosen (#1132). */
+  function withPriceCurrency(now: typeof form, purchasePrice = now.purchasePrice): typeof form {
+    const purchaseCurrency = currencyForPrice(purchasePrice, { currency: now.purchaseCurrency, chosen: currencyChosen });
+    return { ...now, purchasePrice, purchaseCurrency };
+  }
+
   const { comboboxProps, list: suggestionList } = useCatalogSuggestions({
     brand: form.brand,
     name: form.name,
@@ -310,6 +318,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
         // Not in the collection yet: this save adds it, with every field.
         loadedFormRef.current = data.status ? loadedForm : null;
         setForm(loadedForm);
+        setCurrencyChosen(Boolean(loadedForm.purchaseCurrency));
       })
       .catch((err: unknown) => {
         if (!cancelled) setLoadError(loadErrorMessage(err, "The polish could not be loaded."));
@@ -335,11 +344,14 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
     const anotherBottle = options.anotherBottle || (alreadyOwned && !finishesScan);
     setSubmitError(null);
     // An owned pick has no Quantity box, so nothing typed into it earlier counts.
-    const errors = validateManualAdd(alreadyOwned ? { ...form, quantity: "" } : form, { catalogPolish: catalogPolish || picked !== null, minQuantity });
+    // An emptied currency may be saved before its field was left.
+    const filled = withPriceCurrency(form);
+    if (filled.purchaseCurrency !== form.purchaseCurrency) setForm(filled);
+    const errors = validateManualAdd(alreadyOwned ? { ...filled, quantity: "" } : filled, { catalogPolish: catalogPolish || picked !== null, minQuantity });
     showFieldErrors(errors);
     if (firstInvalidField(errors)) return;
     const price = parsePrice(form.purchasePrice);
-    const currency = form.purchaseCurrency.trim().toUpperCase();
+    const currency = filled.purchaseCurrency.trim().toUpperCase();
     const hex = form.colorHex.trim() ? normalizeHexColor(form.colorHex) : null;
     // Editing sends null for emptied fields (price, currency, rating, notes, size, tags) so the API clears them; creating omits them.
     const emptyValue = isEditing ? null : undefined;
@@ -383,7 +395,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
       isEditing && loadedForm
         ? {
             ...Object.fromEntries(Object.entries(fullPayload).filter(([key]) => unansweredFieldsRef.current.has(key))),
-            ...changedPolishFields(loadedForm, form, fullPayload),
+            ...changedPolishFields(loadedForm, filled, fullPayload),
           }
         : fullPayload;
     // `status`, not `form.status`: an owned polish saved with 0 bottles is archived, not an add.
@@ -846,18 +858,34 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
                     inputMode="decimal"
                     placeholder="e.g. 12.50"
                     value={form.purchasePrice}
-                    onChange={(e) => update("purchasePrice", e.target.value)}
+                    onChange={(e) => {
+                      update("purchasePrice", e.target.value);
+                      setForm((prev) => withPriceCurrency(prev));
+                    }}
                   />
                 )}
               </FormField>
-              <FormField id="purchaseCurrency" label="Currency" error={fieldErrors.purchaseCurrency}>
+              <FormField
+                id="purchaseCurrency"
+                label="Currency"
+                error={fieldErrors.purchaseCurrency}
+                hint={
+                  <span role="status">
+                    {currencyNote(form.purchasePrice, { currency: form.purchaseCurrency, chosen: currencyChosen })}
+                  </span>
+                }
+              >
                 {(control) => (
                   <Input
                     {...control}
                     placeholder="e.g. USD"
                     maxLength={3}
                     value={form.purchaseCurrency}
-                    onChange={(e) => update("purchaseCurrency", e.target.value.toUpperCase())}
+                    onChange={(e) => {
+                      update("purchaseCurrency", e.target.value.toUpperCase());
+                      setCurrencyChosen(e.target.value.trim() !== "");
+                    }}
+                    onBlur={() => setForm((prev) => withPriceCurrency(prev))}
                   />
                 )}
               </FormField>
@@ -976,7 +1004,7 @@ function PickedPolish({
             From the catalog
           </p>
           <p id="picked-name" className="break-words text-base font-medium">{`${polish.brand} ${polish.name}`}</p>
-          {polish.collection && <p className="break-words text-muted-foreground">{polish.collection}</p>}
+          {shownCollection(polish) && <p className="break-words text-muted-foreground">{shownCollection(polish)}</p>}
           <FinishBadges polish={polish} finishTypes={finishTypes} />
         </div>
       </div>

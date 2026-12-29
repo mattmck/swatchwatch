@@ -10,6 +10,8 @@ import {
   draftFor,
   formatPurchaseLine,
   initialEditForm,
+  isCurrencyChosen,
+  type PolishEditForm,
   isShadeIdentityTaken,
   isValidPurchaseDate,
   nextEditRating,
@@ -54,7 +56,7 @@ describe("edit form", () => {
       "USD",
     );
     assert.deepEqual(form, {
-      rating: 4, notes: "nice", status: "owned", quantity: 2, price: "12.00", currency: "USD", purchaseDate: "2026-03-04",
+      rating: 4, notes: "nice", status: "owned", quantity: 2, price: "12.00", currency: "USD", currencyTapped: false, purchaseDate: "2026-03-04",
       brand: "Holo Taco", name: "Scattered", colorName: "Pink", hex: "", finishes: [],
     });
     assert.equal(priceToInput(null), "");
@@ -125,6 +127,17 @@ describe("edit form", () => {
     assert.deepEqual(draftFor(typed, owned, archived), { ...typed, status: "archived" });
     const noted = draftFor(typed, owned, polish({ rating: 5, purchasePrice: 9, purchaseCurrency: "EUR" }));
     assert.deepEqual([noted.notes, noted.rating, noted.price, noted.currency], ["x", 5, "9.00", "EUR"], "what was left alone is as it is now");
+    // A tapped currency stays the user's, whatever was saved or cleared elsewhere (#1132); one left alone does not.
+    const gbp = polish({ purchasePrice: 5, purchaseCurrency: "GBP" });
+    const chose = (form: PolishEditForm, before: Polish, now: Polish) => {
+      const draft = draftFor(form, before, now);
+      return [draft.currency, isCurrencyChosen(draft, now)];
+    };
+    const tapped = (before: Polish, currency: string) => ({ ...initialEditForm(before, currency), currency, currencyTapped: true });
+    assert.deepEqual(chose(tapped(gbp, "EUR"), gbp, owned), ["EUR", true], "tapped, then the saved one was cleared");
+    assert.deepEqual(chose(tapped(owned, "EUR"), owned, gbp), ["EUR", true], "tapped, then another one was saved");
+    assert.deepEqual(chose(initialEditForm(gbp, "GBP"), gbp, owned), ["GBP", false], "only saved, then cleared");
+    assert.deepEqual(chose(initialEditForm(owned, "USD"), owned, gbp), ["GBP", true], "only offered, then one was saved");
     const rebuy = { ...initialEditForm(archived, "USD"), status: "wishlist" as const };
     const bought = draftFor(rebuy, archived, polish({ quantity: 2 }));
     assert.deepEqual([bought.status, bought.quantity], ["owned", 2], "bought meanwhile: not to the wishlist, and with its bottles");

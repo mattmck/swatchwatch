@@ -526,9 +526,15 @@ dbTest("a color a user picked is never called the brand's, and gives way to a ve
   );
   await transaction((client) => promoteManualLabel(client, label.rows[0].id, users.other));
   assert.deepEqual(await source(), { hex: "#ABCDEF", source: "manual_label" });
-  assert.equal((await read(id)).vendorHexPicked, false);
+  // Not the user's pick any more, and not the brand's word either: everybody is told (#1132), but not who did it.
+  for (const user of ["owner", "other"]) {
+    const seen = await read(id, user);
+    assert.deepEqual([seen.vendorHexPicked, seen.vendorHexChecked], [false, true]);
+    assert.ok(!Object.keys(seen).some((key) => /vendorHex(Source|SetBy|SetAt|Previous|LabelId)/.test(key)));
+  }
   await transaction((client) => demoteShadeVendorHex(client, id, users.other));
   assert.deepEqual(await source(), { hex: MINE, source: "user" });
+  assert.equal((await read(id)).vendorHexChecked, false);
   await db.query(`DELETE FROM color_training_sample WHERE training_sample_id = $1`, [label.rows[0].id]);
   await db.query(`DELETE FROM admin_audit_event WHERE actor_user_id = $1`, [users.other]);
   // A shop that only fills what is empty.

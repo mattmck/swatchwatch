@@ -4,12 +4,13 @@ import { Linking, ScrollView, View } from "react-native";
 import {
   canBeInLook,
   canLogAsWorn,
-  COLOR_SOURCE_TEXT,
+  COLOR_SOURCE_WORDS,
   countsForWear,
   knownColors,
   quickLogRequest,
   resolveDisplayHex,
   resolveShownFinishes,
+  shownCollection,
   type ColorSource,
   type Manicure,
   type Polish,
@@ -323,9 +324,9 @@ export default function PolishDetailScreen() {
             <AppText variant="heading" accessibilityRole="header">
               {polish.name}
             </AppText>
-            {polish.collection ? (
+            {shownCollection(polish) ? (
               <AppText variant="tiny" muted>
-                {polish.collection}
+                {shownCollection(polish)}
               </AppText>
             ) : null}
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5), marginTop: theme.spacing(1) }}>
@@ -529,7 +530,7 @@ function HexRow({ source, hex }: { source: ColorSource; hex: string }) {
     <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
       <ColorDot hex={hex} size={18} />
       <AppText variant="small" style={{ flex: 1 }}>
-        {colorTitle(hex)}, {COLOR_SOURCE_TEXT[source]}
+        {colorTitle(hex)}, {COLOR_SOURCE_WORDS[source].text}
       </AppText>
       <AppText variant="small" muted selectable style={{ fontVariant: ["tabular-nums"] }}>
         {hex.toUpperCase()}
