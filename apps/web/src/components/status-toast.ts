@@ -3,7 +3,6 @@
 import {
   holdsBottles,
   statusChangeText,
-  statusNotUndoneText,
   statusUndoneText,
   undoOfStatusChange,
   type Polish,
@@ -12,16 +11,14 @@ import {
 import { toast } from "sonner";
 import { showArchivedToast } from "@/components/archived-toast";
 import { statusChangeEvent, type CollectionActionRequest } from "@/lib/collection-actions";
-import { changeFreshPolish, EarlierChangeFailedError, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notUndoneMessage, PolishChangedError } from "@/lib/fresh-row";
 import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
 import { notifyPolishChanged } from "@/lib/polish-changes";
+import { showPolishToast } from "@/lib/polish-toast";
 import { trackEvent } from "@/lib/telemetry";
 
 /** As long as the archive toast: long enough to read and reach Undo. */
 const STATUS_TOAST_MS = 10_000;
-
-/** The last one of each polish. The next change of it makes the Undo of the one before a refusal, so that one goes. */
-const shown = new Map<string, string | number>();
 
 interface StatusToastOptions extends StatusChangeKind {
   /** The polish as it was read right before the change, not as a row showed it: Undo puts this back. */
@@ -41,13 +38,10 @@ interface StatusToastOptions extends StatusChangeKind {
  * by then hears of it through `onPolishChanged`.
  */
 export function showStatusToast({ before, polish, offWishlist, canUndo = true, source }: StatusToastOptions): void {
-  const earlier = shown.get(polish.id);
-  if (earlier !== undefined) toast.dismiss(earlier);
-
   if (polish.status === "archived" && holdsBottles(before.status)) {
     // What the API recorded, which the toast offers to correct.
     const reason = before.status === "destash" ? "decluttered" : "used_up";
-    shown.set(polish.id, showArchivedToast({ polish, reason }));
+    showArchivedToast({ polish, reason });
     return;
   }
 
@@ -67,9 +61,7 @@ export function showStatusToast({ before, polish, offWishlist, canUndo = true, s
       .catch((err: unknown) => {
         if (err instanceof PolishChangedError) {
           notifyPolishChanged(err.current);
-          const isStillThere = (err.current.status ?? null) === (polish.status ?? null);
-          const { title, description } =
-            isStillThere && !(err instanceof EarlierChangeFailedError) ? statusNotUndoneText(err.current) : notWrittenMessage(err);
+          const { title, description } = notUndoneMessage(err, polish);
           toast(title, { description });
           return;
         }
@@ -82,8 +74,7 @@ export function showStatusToast({ before, polish, offWishlist, canUndo = true, s
   }
 
   const { title, description } = statusChangeText(before, polish, { offWishlist });
-  shown.set(
-    polish.id,
+  showPolishToast(polish.id, () =>
     toast.success(title, {
       description,
       duration: STATUS_TOAST_MS,

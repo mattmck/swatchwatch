@@ -23,7 +23,9 @@ const { Client } = createRequire(__filename)("pg") as { Client: new (config: obj
 
 const API = process.env.E2E_API_BASE ?? "http://localhost:7071/api";
 const BRAND = "__TEST__E2E STATUS__";
-const NAME = "Keepsake Red";
+/** Of this run alone: another spec's polish on the list would push this one under the messages. */
+const NAME = `Quillwort ${Date.now().toString(36)}`;
+const SEARCH = `q=${encodeURIComponent(NAME)}`;
 const LABEL = `${BRAND} ${NAME}`;
 const OWN = { rating: 5, notes: "Wedding polish" };
 
@@ -78,9 +80,16 @@ test.afterEach(async ({ request }) => {
   await deleteTestShades(db, [Number(id)]);
 });
 
+/** `inventory_event` types of the polish, in alphabetical order. */
+const events = async () =>
+  (await db.query(`SELECT event_type AS type FROM inventory_event WHERE user_id = $1 AND shade_id = $2 ORDER BY 1`, [userId, id])).rows.map(
+    ({ type }) => type,
+  );
+
 const features = (page: Page, storagePlaces: boolean) =>
   page.route("**/api/config/flags", (route) => route.fulfill({ json: { features: { ...allUserFeatures(true), storagePlaces } } }));
 const toast = (page: Page, text: string) => page.locator("[data-sonner-toast]").filter({ hasText: text });
+const archivedToast = (page: Page) => page.locator("[data-sonner-toast]").filter({ has: page.getByRole("button", { name: "Gave away" }) });
 /** The polish on the list: its card on a phone, its row on a desktop. */
 const row = (page: Page) => page.locator("[data-testid=polish-card], tbody tr").filter({ hasText: NAME });
 async function undo(page: Page, text: string) {
@@ -88,6 +97,8 @@ async function undo(page: Page, text: string) {
   await button.click();
   // It leaves with an animation, and sonner takes the focus back from what is opened before that is over.
   await expect(button).toHaveCount(0);
+  // A pointer that rests on the messages keeps them open.
+  await page.mouse.move(0, 0);
 }
 async function openList(page: Page, query = "status=owned") {
   await page.goto(`/polishes/?${query}`);
@@ -154,6 +165,31 @@ for (const { name: size, ...use } of [
       expect(await saved(request)).toBe("archived, 2, no place, 5, from the other tab");
     });
 
+    for (const { what, change, now } of [
+      { what: "its count", change: { quantity: 1 }, now: "archived, 1, no place, 5, Wedding polish" },
+      { what: "a note", change: { notes: "from the other tab" }, now: "archived, 3, no place, 5, from the other tab" },
+    ]) {
+      test(`Undo of Archived does not write over ${what} changed somewhere else, a reason picked or not`, async ({ page, request }) => {
+        for (const picksReason of [false, true]) {
+          await openList(page);
+          await choose(page, "Archived");
+          const message = archivedToast(page);
+          await expect(message).toBeVisible();
+          await elsewhere(request, change);
+          if (picksReason) {
+            // The reason may still be corrected; that does not make the other change one of this page's.
+            await message.getByRole("button", { name: "Gave away" }).click();
+            await expect.poll(events).toEqual(["decluttered"]);
+          }
+          await message.getByRole("button", { name: "Undo" }).click();
+          await expect(toast(page, "was not moved back")).toContainText("It was changed after you moved it, so Undo left it as it is.");
+          expect(await saved(request)).toBe(now);
+          await elsewhere(request, { undoArchive: true });
+          await elsewhere(request, { quantity: 3, notes: OWN.notes });
+        }
+      });
+    }
+
     test("with the feature for places off the Undo is the same, and says nothing of a place", async ({ page, request }) => {
       await features(page, false);
       for (const [item, says] of [["Wishlist", "Moved to your wishlist"], ["Destash", "Moved to Destash"]]) {
@@ -170,7 +206,7 @@ for (const { name: size, ...use } of [
 }
 
 test("Owned again starts at one bottle and says so, its Undo goes back, and the ♡ off still knows the three", async ({ page, request }) => {
-  await openList(page, "q=Keepsake");
+  await openList(page, SEARCH);
   await choose(page, "Wishlist");
   await choose(page, "Owned");
   await expect(toast(page, "Moved to your collection")).toContainText(`${LABEL}, 1 bottle`);
@@ -192,12 +228,8 @@ test("Owned again starts at one bottle and says so, its Undo goes back, and the 
 });
 
 test("out of Destash and out of the archive and back, with the reason there was", async ({ page, request }) => {
-  const events = async () =>
-    (await db.query(`SELECT event_type AS type FROM inventory_event WHERE user_id = $1 AND shade_id = $2 ORDER BY 1`, [userId, id])).rows.map(
-      ({ type }) => type,
-    );
   await elsewhere(request, { status: "destash" });
-  await openList(page, "q=Keepsake");
+  await openList(page, SEARCH);
   await choose(page, "Archived");
   // The API recorded that one, not "Used up".
   await expect(toast(page, "Archived").getByRole("button", { name: "Gave away" })).toHaveAttribute("aria-pressed", "true");
@@ -206,7 +238,7 @@ test("out of Destash and out of the archive and back, with the reason there was"
   expect(await events()).toEqual([]);
 
   await elsewhere(request, { status: "archived", archiveReason: "decluttered" });
-  await openList(page, "q=Keepsake");
+  await openList(page, SEARCH);
   await choose(page, "Destash");
   await expect(toast(page, "Moved to Destash")).toContainText("1 bottle");
   await undo(page, "Moved to Destash");
@@ -221,7 +253,7 @@ test("a polish that was on no list goes off it again, and a yes to deleting has 
     ["Wishlist", "wishlist", "Added to your wishlist"],
     ["Destash", "destash", "Added to Destash"],
   ] satisfies [string, PolishStatus, string][]) {
-    await openList(page, "q=Keepsake");
+    await openList(page, SEARCH);
     await choose(page, item);
     await expect(toast(page, says)).toBeVisible();
     expect((await api<Polish>(request, `/polishes/${id}`)).status).toBe(status);
@@ -266,6 +298,112 @@ test("an Undo that fails can be tried again, and one whose answer is lost is loo
   await toast(page, "was not moved back").getByRole("button", { name: "Try again" }).click();
   await expect(toast(page, "Back in your collection, 3 bottles")).toBeVisible();
   expect(await saved(request)).toBe(OWNED);
+});
+
+test("Undo of Archived right after a reason was picked waits for it, and takes it back too", async ({ page, request }) => {
+  await openList(page);
+  await choose(page, "Archived");
+  const message = archivedToast(page);
+  await expect(message).toBeVisible();
+  let undone = 0;
+  await page.route(/\/api\/polishes\/\d+$/, async (route) => {
+    const body = route.request().method() === "PUT" ? route.request().postDataJSON() : {};
+    if (body.archiveReason) await new Promise((resolve) => setTimeout(resolve, 1200));
+    // The first try of the Undo fails: "Try again" is about the polish with the reason as well.
+    if (body.undoArchive && (undone += 1) === 1) return route.fulfill({ status: 500, json: { error: "x" } });
+    return route.fallback();
+  });
+  await message.getByRole("button", { name: "Gave away" }).click();
+  await message.getByRole("button", { name: "Undo" }).click();
+  await toast(page, "is still archived").getByRole("button", { name: "Try again" }).click();
+  await expect(toast(page, "is back in your collection")).toContainText("3 bottles");
+  expect(await saved(request)).toBe(OWNED);
+  expect(await events()).toEqual([]);
+});
+
+test("the last bottle taken off with −: one message at a time, and its Undo knows the place", async ({ page, request }) => {
+  await elsewhere(request, { status: "destash", quantity: 1 });
+  await openList(page, SEARCH);
+  await choose(page, "Owned");
+  await expect(toast(page, "Moved to your collection")).toBeVisible();
+  await row(page).getByRole("button", { name: /^Remove last bottle/ }).click();
+  await expect(archivedToast(page)).toBeVisible();
+  // Its Undo would speak of a change "somewhere else" that was made right here.
+  await expect(toast(page, "Moved to your collection")).toHaveCount(0);
+  await undo(page, "Gave away");
+  await expect.poll(() => saved(request)).toBe("owned, 1, Bin 1, 5, Wedding polish");
+
+  // Archived again, added, and that taken back: the older message is gone, so nothing can bring the polish back
+  // without its place.
+  await row(page).getByRole("button", { name: /^Remove last bottle/ }).click();
+  await expect(archivedToast(page)).toBeVisible();
+  await row(page).getByRole("button", { name: `Add to collection: ${LABEL}` }).click();
+  await expect(toast(page, "Moved to your collection")).toContainText("1 bottle");
+  await expect(archivedToast(page)).toHaveCount(0);
+  await undo(page, "Moved to your collection");
+  await expect(toast(page, "Back in your archive")).toBeVisible();
+  expect(await saved(request)).toBe("archived, 0, no place, 5, Wedding polish");
+  expect(await events()).toEqual(["used_up"]);
+  await expect(page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" })).toHaveCount(0);
+});
+
+test("Undo of the other moves: Destash to Owned, the wishlist to Archived, and a polish added with Add", async ({ page, request }) => {
+  await elsewhere(request, { status: "destash" });
+  await openList(page, "status=destash");
+  await choose(page, "Owned");
+  await expect(toast(page, "Moved to your collection")).toContainText("3 bottles");
+  expect(await saved(request)).toBe(OWNED);
+  await undo(page, "Moved to your collection");
+  await expect(toast(page, "Back in Destash, 3 bottles")).toBeVisible();
+  expect(await saved(request)).toBe("destash, 3, Bin 1, 5, Wedding polish");
+
+  await elsewhere(request, { status: "wishlist" });
+  await openList(page, "status=wishlist");
+  await choose(page, "Archived");
+  // It was not used up or given away: no reason to pick.
+  await expect(toast(page, "Archived")).toContainText(LABEL);
+  await expect(archivedToast(page)).toHaveCount(0);
+  expect(await saved(request)).toBe("archived, 3, no place, 5, Wedding polish");
+  await undo(page, "Archived");
+  await expect(toast(page, "Back on your wishlist")).toBeVisible();
+  expect(await saved(request)).toBe("wishlist, 3, no place, 5, Wedding polish");
+  expect(await events()).toEqual(["wishlisted"]);
+  // And the ♡ off still knows where it was before.
+  expect((await api<{ polish: Polish }>(request, `/polishes/${id}`, "DELETE", { offWishlist: true })).polish).toMatchObject({
+    status: "destash",
+    quantity: 3,
+    storagePlace: { name: "Bin 1" },
+  });
+
+  await api(request, `/polishes/${id}`, "DELETE", { confirmed: true });
+  await openList(page, SEARCH);
+  await row(page).getByRole("button", { name: `Add to collection: ${LABEL}` }).click();
+  await expect(toast(page, "Added to your collection")).toContainText("1 bottle");
+  expect((await api<Polish>(request, `/polishes/${id}`)).status).toBe("owned");
+  await undo(page, "Added to your collection");
+  await expect(toast(page, "No longer on your list")).toBeVisible();
+  expect(await saved(request)).toBeNull();
+});
+
+test("the ♡ on a row, on and off, each with its Undo", async ({ page, request }) => {
+  await elsewhere(request, { status: "archived" });
+  await openList(page, SEARCH);
+  await row(page).getByRole("button", { name: `Add ${LABEL} to wishlist` }).click();
+  await expect(toast(page, "Moved to your wishlist")).toBeVisible();
+  expect(await saved(request)).toBe("wishlist, 3, no place, 5, Wedding polish");
+  await undo(page, "Moved to your wishlist");
+  await expect(toast(page, "Back in your archive")).toBeVisible();
+  expect(await saved(request)).toBe("archived, 3, no place, 5, Wedding polish");
+  expect(await events()).toEqual(["used_up"]);
+
+  await elsewhere(request, { undoArchive: true });
+  await elsewhere(request, { status: "wishlist" });
+  await openList(page, "status=wishlist");
+  await row(page).getByRole("button", { name: `Remove ${LABEL} from wishlist` }).click();
+  await expect(toast(page, "is off your wishlist")).toContainText("Back in your collection, 3 bottles");
+  await undo(page, "is off your wishlist");
+  await expect(toast(page, "Back on your wishlist")).toBeVisible();
+  expect(await saved(request)).toBe("wishlist, 3, no place, 5, Wedding polish");
 });
 
 test.describe("with the keyboard alone", () => {
