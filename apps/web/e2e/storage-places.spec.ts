@@ -273,11 +273,15 @@ for (const { name: size, ...use } of [
     test("what is ticked is still ticked after another page, and after a reload", async ({ page }) => {
       await page.goto(LIST);
       await startSelecting(page, 1, 4);
+      // What was chosen while selecting is still chosen too.
+      await page.getByRole("button", { name: /^Sorted (asc|desc)ending|^Sort by name/ }).first().click();
+      await expect(page).toHaveURL(/dir=desc/);
       await page.getByRole("navigation", { name: "Main" }).filter({ visible: true }).getByRole("link", { name: "Dashboard" }).click();
       await expect(page).toHaveURL(/\/dashboard\//);
       await page.goBack();
       await selected(page, 2);
       await expect(box(page, 4)).toBeChecked();
+      await expect(page).toHaveURL(/dir=desc/);
       await page.goto(`/polishes/detail/?id=${ids[1]}&returnTo=${encodeURIComponent(LIST)}`);
       await page.goto(LIST);
       await selected(page, 2);
@@ -295,6 +299,33 @@ for (const { name: size, ...use } of [
       await expect(bar(page)).toHaveCount(0);
     });
 
+    test("a filter chosen in the mode stays after a reload with nothing ticked", async ({ page }) => {
+      await page.goto(LIST);
+      await startSelecting(page);
+      await page.getByRole("button", { name: /^Sorted (asc|desc)ending|^Sort by name/ }).first().click();
+      await expect(page).toHaveURL(/dir=desc/);
+      await page.reload();
+      await expect(row(page, 9)).toBeVisible();
+      await page.waitForTimeout(600);
+      await expect(page).toHaveURL(/dir=desc/);
+    });
+
+    test("the numbers of a place follow what is archived", async ({ page, request }) => {
+      const [bin] = await make(request, "Bin 1");
+      await api(request, "/storage-places/assign", "PUT", { shadeIds: ids.slice(0, 2), storagePlaceId: bin.id });
+      await page.goto(`/polishes/?status=owned&place=${bin.id}`);
+      const count = (text: string) => expect(page.getByText(text, { exact: true }).first()).toBeVisible();
+      await count("2 polishes");
+      for (const [i, left] of [[0, "1 polish"], [1, "0 polishes"]] as const) {
+        await page.getByRole("button", { name: `More actions for ${BRAND} ${NAMES[i]}` }).click();
+        await page.getByRole("menuitemradio", { name: "Archived" }).click();
+        await count(left);
+        await page.waitForTimeout(500);
+        await expect(page.getByText(/Destash list/)).toHaveCount(0);
+      }
+      await expect(page.getByText("Nothing lives in Bin 1 yet")).toBeVisible();
+    });
+
     test("a place whose polishes are on the other list says so, and shows both", async ({ page, request }) => {
       const [bin] = await make(request, "Bin 1");
       await api(request, "/storage-places/assign", "PUT", { shadeIds: ids.slice(0, 3), storagePlaceId: bin.id });
@@ -305,6 +336,10 @@ for (const { name: size, ...use } of [
       await both().click();
       await expect(page.getByText("3 polishes", { exact: true }).first()).toBeVisible();
       await expect(both()).toHaveCount(0);
+      await startSelecting(page, 1);
+      await page.reload();
+      await selected(page, 1);
+      await page.getByRole("button", { name: "Stop selecting" }).click();
 
       await page.goto("/polishes/?status=destash&place=none");
       await expect(page.getByText("Every Destash polish has a place")).toBeVisible();

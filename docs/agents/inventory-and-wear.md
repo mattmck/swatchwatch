@@ -43,7 +43,7 @@ Covers inventory status rules (D5), storage places (which bin a polish lives in)
   - The mode itself is `useListSelection()` (`apps/web/src/hooks/`). While it is on a whole card or row is the box: nothing in it is a link.
   - **It ends** with its button, with Escape (when no dialog or menu is open), with the phone's Back, which stays on the page, and on a list where nothing can be ticked (the All or Wishlist tab). When something was ticked it says "Selection cleared" with an Undo, which also goes back to that list. There is no question before it.
   - A search, another page of the list, a place filter and a page that failed to load keep it. What is ticked is kept per list in `sessionStorage` (`lib/list-selections.ts`) for another page, Back and a reload, under the account that ticked it, and is dropped at sign-out and when somebody else signs in.
-- **A place's number is of everything there,** owned and Destash. A list of only one of the two says how many are on the other, with a button that shows both (`placedElsewhere`), also in place of an empty list.
+- **A place's number is of everything there,** owned and Destash. A list of only one of the two says how many are on the other, with a button that shows both (`placedElsewhere`), also in place of an empty list. The number comes from the places store and not from the list, so a page that changes a status calls `storagePlaces.refresh()`.
 
 ## Untried
 

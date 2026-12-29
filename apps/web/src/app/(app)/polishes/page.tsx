@@ -50,7 +50,7 @@ import { PlaceTag } from "@/components/storage/place-tag";
 import { SelectBox, SelectionBar } from "@/components/storage/selection-bar";
 import { useListSelection } from "@/hooks/use-list-selection";
 import { useStoragePlaces } from "@/hooks/use-storage-places";
-import { moveShades } from "@/lib/storage-places";
+import { moveShades, storagePlaces } from "@/lib/storage-places";
 import { onPlacesChanged } from "@/lib/storage-places-store";
 import { useUserFeatures, useUserFeaturesState } from "@/lib/use-user-features";
 import { WishlistShare } from "@/components/wishlist-share";
@@ -80,6 +80,7 @@ import {
   countActiveFilters,
   hasActiveFilters,
   listsPlacedOnly,
+  normalizeStatuses,
   parsePolishesListState,
   statusPresetFor,
   toApiFilters,
@@ -235,6 +236,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const [refreshTick, setRefreshTick] = useState(0);
   const pendingWritesRef = useRef(0);
   const refreshDueRef = useRef(false);
+  const placesDueRef = useRef(false);
   const { finishTypes } = useReferenceData();
   const features = useUserFeatures();
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
@@ -530,14 +532,19 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const settleWrite = useCallback(
     (before: Polish["status"], after: Polish["status"]) => {
       pendingWritesRef.current -= 1;
+      if (before !== after) placesDueRef.current = true;
       const listed = (status: Polish["status"]) => statusesKey === "" || statusesKey.split(",").includes(status ?? "");
       const moved = sortKey === "status" && before !== after;
       if (moved || listed(before) !== listed(after)) refreshDueRef.current = true;
-      if (pendingWritesRef.current > 0 || !refreshDueRef.current) return;
+      if (pendingWritesRef.current > 0) return;
+      // A place counts what the user has in it: one archived, bought or wished for changes that number.
+      if (placesDueRef.current && features.storagePlaces) void storagePlaces.refresh();
+      placesDueRef.current = false;
+      if (!refreshDueRef.current) return;
       refreshDueRef.current = false;
       setRefreshTick((tick) => tick + 1);
     },
-    [statusesKey, sortKey]
+    [statusesKey, sortKey, features.storagePlaces]
   );
 
   /** Marks this page's own changes, which its list shows already (`notifyPolishChanged`). */
@@ -551,6 +558,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         pendingWritesRef.current += 1;
         // It may not belong in this list any more, by its status or as untried.
         refreshDueRef.current = true;
+        placesDueRef.current = true;
         settleWrite("owned", changed.status);
       }, sourceRef.current),
     [settleWrite]
@@ -799,7 +807,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           total
         )
       : null;
-  const showBoth = () => elsewhere && setStatuses((current) => [...current, elsewhere.status]);
+  const showBoth = () => elsewhere && setStatuses((current) => normalizeStatuses([...current, elsewhere.status]));
 
   // Select mode (#1117): only where every row is a polish the user has, so each one can be put somewhere. How it
   // ends, and what survives that, is in `useListSelection`.
@@ -924,18 +932,18 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
           <p className="text-muted-foreground tabular-nums">
             {error ? "Not loaded" : `${total.toLocaleString()} ${total === 1 ? "polish" : "polishes"}`}
           </p>
-          {/* An empty list says it in its place. */}
-          {elsewhere && total > 0 && (
-            <p className="text-sm text-muted-foreground">
-              {moreElsewhereText(elsewhere)}{" "}
-              <Button type="button" variant="link" size="sm" className="h-auto px-1 py-0 pointer-coarse:min-h-11" onClick={showBoth}>
-                Show them too
-              </Button>
-            </p>
-          )}
         </div>
         <PolishesPageActions offline={offline} showImport={showHeaderImport} />
       </div>
+      {/* An empty list says it in its place. */}
+      {elsewhere && total > 0 && (
+        <p className="-mt-3 flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground">
+          {moreElsewhereText(elsewhere)}
+          <Button type="button" variant="link" size="sm" className="h-auto px-1 py-0 pointer-coarse:min-h-11" onClick={showBoth}>
+            Show them too
+          </Button>
+        </p>
+      )}
 
       {savedAt !== null && (
         <SavedCopyBanner savedAt={savedAt} subject="collection" retrying={loading} onRetry={retryNow} />

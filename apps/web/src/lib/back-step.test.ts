@@ -60,6 +60,8 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
       entries[at] = { path: `${before.split("?")[0]}?${query}`, state: null };
       addressChanged(before);
     },
+    /** The entry is the extra step, as a reload finds it. */
+    markStep: () => void (entries[at] = { ...entries[at], state: { swatchwatchBackStep: true } }),
     /** A reload begins, or a page load. */
     startLoading: () => loading(),
     /** Half a second passes. */
@@ -226,6 +228,26 @@ describe("backSteps", () => {
     assert.deepEqual([browser.path(), browser.depth()], ["/manis", 2]);
     browser.goBack();
     assert.equal(browser.path(), "/dashboard");
+  });
+
+  it("an address that changed while it was open is kept by a reload, and by a link that led away and Back (#1117)", () => {
+    const reloaded = fakeBrowser("/polishes", true);
+    reloaded.setQuery("page=3");
+    reloaded.markStep();
+    reloaded.steps.pageShown();
+    reloaded.settle();
+    assert.deepEqual([reloaded.path(), reloaded.depth()], ["/polishes?page=3", 2]);
+
+    const browser = fakeBrowser("/polishes");
+    const close = browser.steps.open(() => true);
+    browser.setQuery("page=3");
+    browser.goTo("/dashboard");
+    close();
+    browser.settle();
+    browser.wait();
+    browser.goBack();
+    browser.settle();
+    assert.deepEqual([browser.path(), browser.depth()], ["/polishes?page=3", 2]);
   });
 
   it("a reload that opens it again at once keeps its step", () => {
