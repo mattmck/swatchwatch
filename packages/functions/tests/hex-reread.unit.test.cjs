@@ -12,17 +12,24 @@ const ANSWERS = { "photo-1": answer("#D97AE0"), "photo-2": answer("#111111"), "p
 async function run(options = {}, { rows = ROWS, updated = [{ shade_id: 1 }], read } = {}) {
   const selects = [];
   const updates = [];
+  const statements = [];
   const asked = [];
   const deps = {
     deployment: DEPLOYMENT,
     query: async (sql, params) => {
-      if (/^\s*UPDATE/.test(sql)) {
-        updates.push({ sql, params });
-        return { rows: updated };
-      }
       selects.push({ sql, params });
       return { rows };
     },
+    // Every write is made in a transaction, on the client it hands out.
+    transaction: (work) =>
+      work({
+        query: async (sql, params) => {
+          statements.push(sql);
+          if (!/^\s*UPDATE/.test(sql)) return { rows: [] };
+          updates.push({ sql, params });
+          return { rows: updated };
+        },
+      }),
     read: read ?? (async (row) => {
       asked.push(row);
       if (!ANSWERS[row.storageUrl]) throw new Error("blob gone");
@@ -30,7 +37,7 @@ async function run(options = {}, { rows = ROWS, updated = [{ shade_id: 1 }], rea
     }),
   };
   const result = await runHexRereadBatch(deps, { afterShadeId: 0, limit: 40, includeConfirmed: false, dryRun: true, ...options });
-  return { result, selects, updates, asked };
+  return { result, selects, updates, statements, asked };
 }
 
 describe("runHexRereadBatch", () => {
@@ -48,6 +55,13 @@ describe("runHexRereadBatch", () => {
     const write = updates.find((u) => u.params[0] === 1);
     assert.deepEqual(write.params, [1, "#D97AE0", 0.9, "vision-direct", DEPLOYMENT, "p1", "#D5006D", "vision-direct"]);
     assert.doesNotMatch(write.sql, /finishes/, "finishes are left alone");
+  });
+
+  it("locks the polish before the write", async () => {
+    const { statements } = await run({ dryRun: false }, { rows: [ROWS[0]] });
+    assert.equal(statements.length, 2);
+    assert.match(statements[0], /FROM shade WHERE shade_id = \$1 FOR UPDATE/);
+    assert.match(statements[1], /^\s*UPDATE shade/);
   });
 
   it("marks an equal color as read by this model without listing a change", async () => {
@@ -74,10 +88,10 @@ describe("runHexRereadBatch", () => {
       {
         deployment: DEPLOYMENT,
         concurrency: 1,
-        query: async (sql) => {
-          if (!/^\s*UPDATE/.test(sql)) return { rows: [ROWS[0], shade(5, "B", "#222222")] };
+        query: async () => ({ rows: [ROWS[0], shade(5, "B", "#222222")] }),
+        transaction: async (work) => {
           if (++n === 2) throw new Error("deadlock");
-          return { rows: [{ shade_id: 1 }] };
+          return work({ query: async () => ({ rows: [{ shade_id: 1 }] }) });
         },
         read: async () => answer("#ABCDEF"),
       },

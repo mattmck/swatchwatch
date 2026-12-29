@@ -92,7 +92,7 @@ test.describe("every other job", () => {
     );
     await page.goto("/admin/?tab=backfills");
     const cards = page.getByRole("region").filter({ has: page.getByRole("button", { name: /^(Dry run|Run)$/ }) });
-    await expect(cards).toHaveCount(19);
+    await expect(cards).toHaveCount(20);
 
     let numbers = 0;
     for (const card of await cards.all()) {
@@ -108,7 +108,7 @@ test.describe("every other job", () => {
         numbers += 1;
       }
     }
-    expect(numbers).toBe(92);
+    expect(numbers).toBe(96);
   });
 });
 

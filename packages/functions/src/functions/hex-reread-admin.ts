@@ -4,7 +4,7 @@ import { detectHexWithAzureOpenAI } from "../lib/ai-color-detection";
 import { withAdmin } from "../lib/auth";
 import { resolveAzureOpenAiConfig } from "../lib/azure-openai-config";
 import { isCatalogStorageUrl, readBlobFromStorageUrl } from "../lib/blob-storage";
-import { query } from "../lib/db";
+import { query, transaction } from "../lib/db";
 import { internalServerError } from "../lib/errors";
 import { runHexRereadBatch, type HexRereadOptions } from "../lib/hex-reread";
 import { withCors } from "../lib/http";
@@ -71,6 +71,7 @@ export async function rereadHexes(request: HttpRequest, context: InvocationConte
     const result = await runHexRereadBatch(
       {
         query,
+        transaction,
         deployment,
         read: async (shade) =>
           detectHexWithAzureOpenAI(await photoDataUri(shade.storageUrl), {

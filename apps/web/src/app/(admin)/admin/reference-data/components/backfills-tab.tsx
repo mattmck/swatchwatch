@@ -277,7 +277,7 @@ const BACKFILLS: BackfillDefinition[] = [
     title: "Read unconfirmed colors again with AI",
     summary: "Asks today's AI model for a polish's color again, where an older model's color was a guess. Costs money: one AI call per polish.",
     description:
-      "Sends the shop photo of each color polish whose stored color an earlier AI model guessed to the model in use now, and stores its answer. A dry run only counts the polishes and is free. Polishes this model already read are skipped, so a stopped run can go on without paying twice. Store colors, hand-picked colors and finishes are not touched. Keep the downloaded report of an Apply: it is the only list of the old colors.",
+      "Sends the shop photo of each color polish whose stored color an earlier AI model guessed to the model in use now, and stores its answer. A dry run only counts the polishes and is free. Polishes this model already read are skipped, so a stopped run can go on without paying twice. Store colors, hand-picked colors, thermals whose two colors were checked and finishes are not touched. Keep the downloaded report of an Apply: it is the only list of the old colors.",
     command: "npm run backfill:hex-reread --workspace=swatchwatch-functions -- --write",
     path: "polishes-admin/hex-reread",
     cursorKey: "afterShadeId",

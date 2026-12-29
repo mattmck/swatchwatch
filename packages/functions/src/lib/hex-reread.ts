@@ -1,4 +1,5 @@
 import { HEX_DETECTION_METHOD_VISION_DIRECT, type HexDetectionResult } from "./ai-color-detection";
+import { thermalCheckHoldsSql } from "./extra-color";
 import { provenanceFromDetection } from "./hex-provenance";
 import { HEX_DETECTION_METHOD_VISION_SNAP } from "./hex-snap";
 
@@ -9,11 +10,14 @@ import { HEX_DETECTION_METHOD_VISION_SNAP } from "./hex-snap";
  * skin tones (docs/agents/hexes-and-images.md).
  *
  * Only a shade another deployment read is asked about, so a repeat or resumed run costs nothing
- * for the ones already done. Store colors (`vendor_hex`) win over detected ones and are skipped.
- * Finishes are left alone.
+ * for the ones already done. Every `vendor_hex` (a store's, a user's or a checked color) wins over the
+ * detected one: those shades are skipped, and `vendor_hex` is never written. Finishes are left alone, and so
+ * is a thermal whose two colors an admin checked: its first color is the detected one, and a new one there
+ * would undo the check (#1070, the rule of `lib/hex-remeasure.ts`).
  */
 
 type Row = Record<string, unknown>;
+type Queryable = { query: (sql: string, params: unknown[]) => Promise<{ rows: Row[] }> };
 
 export interface HexRereadShade {
   shadeId: number;
@@ -22,7 +26,8 @@ export interface HexRereadShade {
 }
 
 export interface HexRereadDeps {
-  query: (sql: string, params: unknown[]) => Promise<{ rows: Row[] }>;
+  query: Queryable["query"];
+  transaction: <T>(work: (client: Queryable) => Promise<T>) => Promise<T>;
   /** The deployment `read` asks, as stored in `shade.detected_hex_model`. */
   deployment: string;
   /** One AI call on the shade's photo; throws when the photo or the model cannot be reached. */
@@ -58,7 +63,7 @@ export interface HexRereadBatchResult {
   read: number;
   /** Shades that got another hex. */
   updated: number;
-  /** Shades whose color stays: the same answer, or changed by somebody else meanwhile. */
+  /** Shades whose color stays: the same answer, or changed or checked by somebody else meanwhile. */
   unchanged: number;
   /** Every change of the batch: the old hex is stored nowhere else, so this list is the way back. */
   changes: HexRereadChange[];
@@ -104,6 +109,7 @@ export async function runHexRereadBatch(deps: HexRereadDeps, options: HexRereadO
        AND s.detected_hex IS NOT NULL
        AND s.detected_hex_model IS DISTINCT FROM $3
        AND s.detected_hex_method = ANY($4::text[])
+       AND NOT ${thermalCheckHoldsSql("s.shade_id")}
      ORDER BY s.shade_id
      LIMIT $2`,
     [options.afterShadeId, options.limit, deps.deployment, methods]
@@ -142,17 +148,23 @@ export async function runHexRereadBatch(deps: HexRereadDeps, options: HexRereadO
     const { confidence, method, model, promptVersion } = provenanceFromDetection(detection);
     let written: { rows: Row[] };
     try {
-      // Only if nobody changed it since the SELECT. An equal hex is written too: the model name
-      // is what keeps the next run from paying for this shade again.
-      written = await deps.query(
-        `UPDATE shade
-         SET detected_hex = $2, detected_hex_confidence = $3, detected_hex_method = $4,
-             detected_hex_model = $5, detected_hex_prompt_version = $6,
-             detected_hex_at = now(), updated_at = now()
-         WHERE shade_id = $1 AND detected_hex = $7 AND detected_hex_method = $8
-         RETURNING shade_id`,
-        [shadeId, detection.hex, confidence, method, model, promptVersion, from, String(row.method)]
-      );
+      // Only if nobody changed or checked it since the SELECT. An equal hex is written too: the model
+      // name is what keeps the next run from paying for this shade again.
+      written = await deps.transaction(async (client) => {
+        // The lock first, in a statement of its own, or an UPDATE that waited for an admin's check
+        // would not see it (#1149, lib/hex-remeasure.ts).
+        await client.query(`SELECT 1 FROM shade WHERE shade_id = $1 FOR UPDATE`, [shadeId]);
+        return client.query(
+          `UPDATE shade
+           SET detected_hex = $2, detected_hex_confidence = $3, detected_hex_method = $4,
+               detected_hex_model = $5, detected_hex_prompt_version = $6,
+               detected_hex_at = now(), updated_at = now()
+           WHERE shade_id = $1 AND detected_hex = $7 AND detected_hex_method = $8
+             AND NOT ${thermalCheckHoldsSql("$1")}
+           RETURNING shade_id`,
+          [shadeId, detection.hex, confidence, method, model, promptVersion, from, String(row.method)]
+        );
+      });
     } catch (error) {
       // The other rows of the batch are written: a rejected batch would lose their old hexes.
       result.failures.push({ shadeId, error: `write failed: ${message(error)}` });
