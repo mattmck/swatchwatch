@@ -121,6 +121,16 @@ answers 501); the four designs in `docs/designs/`; any brand source or permissio
   once thermals are labeled, which happens on this line.
 - The "every row off" migration must still name `multiColor` and `storagePlaces`.
 
+## Added after the fourth merge of `dev` (2026-12-29, #1166)
+
+- **This line contains `dev` up to `23a32896`** (#1164). Step 2 of the order is one more merge only
+  if `dev` has moved on by then.
+- **Migrations:** `dev` added none, so the list above stands: 15 files to re-stamp.
+- **Reading colors again with AI** (#1164) has the same guard for checked thermals as the re-measure
+  job, on this line only. A run on `dev` before the join undoes nothing: `dev` has no second colors.
+- **The color model** is set per GitHub environment (`OPENAI_COLOR_MODEL_NAME` and `_VERSION`): the dev
+  environment has it, with the snap step off; in prod it is empty and nothing changes at the join.
+
 ## Open for the owner
 
 1. Okay this order, or change it.

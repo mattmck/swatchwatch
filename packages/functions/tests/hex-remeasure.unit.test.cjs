@@ -1,7 +1,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { runHexRemeasureBatch } = require("../dist/lib/hex-remeasure");
-const { parseHexRemeasureBody } = require("../dist/functions/hex-remeasure-admin");
+const { parseHexRemeasureBody, remeasureHexes } = require("../dist/functions/hex-remeasure-admin");
 
 const chips = (...pairs) => pairs.map(([hex, fraction]) => ({ hex, fraction }));
 const PHOTOS = {
@@ -122,5 +122,23 @@ describe("parseHexRemeasureBody", () => {
     assert.match(parseHexRemeasureBody({ afterShadeId: -1 }), /afterShadeId/);
     assert.match(parseHexRemeasureBody({ limit: 301 }), /limit/);
     assert.match(parseHexRemeasureBody({ dryRun: "false" }), /dryRun/);
+  });
+});
+
+describe("remeasureHexes", () => {
+  it("refuses while the snap step is off, so it cannot replace a stronger model's own answers", async () => {
+    const before = { storage: process.env.AZURE_STORAGE_CONNECTION, snap: process.env.HEX_DETECTION_SNAP_ENABLED };
+    process.env.AZURE_STORAGE_CONNECTION = "UseDevelopmentStorage=true";
+    process.env.HEX_DETECTION_SNAP_ENABLED = "false";
+    try {
+      const response = await remeasureHexes({ text: async () => "{}" }, {});
+      assert.equal(response.status, 409);
+      assert.match(response.jsonBody.error, /HEX_DETECTION_SNAP_ENABLED/);
+    } finally {
+      for (const [key, value] of [["AZURE_STORAGE_CONNECTION", before.storage], ["HEX_DETECTION_SNAP_ENABLED", before.snap]]) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 });
