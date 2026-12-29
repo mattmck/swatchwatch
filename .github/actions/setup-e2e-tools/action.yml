@@ -54,6 +54,20 @@ runs:
           ~/.e2e-tools/chromium-packages
         key: ${{ steps.versions.outputs.chromium-key }}
 
+    - name: Break what was restored (throwaway)
+      shell: bash
+      run: |
+        t=~/.e2e-tools/core-tools; p=~/.e2e-tools/chromium-packages; b=~/.cache/ms-playwright
+        exe=$(ls "$b"/chromium-*/chrome-linux64/chrome)
+        case "$BREAK" in
+          inventory) truncate -s 1000 "$t/lib/node_modules/azure-functions-core-tools/bin/func.dll"; truncate -s 1000 "$exe" ;;
+          browser-1) rm -rf "$t" "$p" "$b"; mkdir -p "$t" "$p" "$b" ;;
+          browser-2) chmod a-x "$t/lib/node_modules/azure-functions-core-tools/bin/func"; truncate -s 1000 "$p"/fonts-unifont*.deb ;;
+          browser-3) rm "$t/bin/func"; truncate -s 0 "$p"/*.deb ;;
+          browser-4) echo old > "$t/lib/node_modules/azure-functions-core-tools/lib/main.js"; rm "$p/complete" ;;
+        esac
+        echo "Broke: $BREAK"
+
     # Three jobs that do not need each other, at the same time. `wait <pid>` fails the step when that
     # one failed.
     - name: Start Azurite, install what the cache did not have
