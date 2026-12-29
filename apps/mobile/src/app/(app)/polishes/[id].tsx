@@ -4,7 +4,7 @@ import { Linking, ScrollView, View } from "react-native";
 import {
   canBeInLook,
   canLogAsWorn,
-  COLOR_SOURCE_TEXT,
+  COLOR_SOURCE_WORDS,
   countsForWear,
   knownColors,
   quickLogRequest,
@@ -529,7 +529,7 @@ function HexRow({ source, hex }: { source: ColorSource; hex: string }) {
     <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
       <ColorDot hex={hex} size={18} />
       <AppText variant="small" style={{ flex: 1 }}>
-        {colorTitle(hex)}, {COLOR_SOURCE_TEXT[source]}
+        {colorTitle(hex)}, {COLOR_SOURCE_WORDS[source].text}
       </AppText>
       <AppText variant="small" muted selectable style={{ fontVariant: ["tabular-nums"] }}>
         {hex.toUpperCase()}

@@ -105,6 +105,19 @@ describe("words", () => {
     assert.doesNotMatch(text, /from the brand|picked by you/);
   });
 
+  it("a color an admin picked is not the brand's either (#1132)", async () => {
+    const text = await detail(polish("1", "#55663A", { vendorHexChecked: true }));
+    assert.match(text, /Green, checked by SwatchWatch/);
+    assert.doesNotMatch(text, /from the brand/);
+  });
+
+  it("a shop's list is no collection and no finish (#1132)", async () => {
+    const text = await detail(polish("1", "#55663A", { collection: "all-products", finish: "all-products", finishes: [] }));
+    assert.match(text, /No finish recorded\./);
+    assert.doesNotMatch(text, /all-products/i);
+    assert.match(await detail(polish("1", "#55663A", { collection: "danse-macabre" })), /danse-macabre/);
+  });
+
   it("a color the user picked is not the brand's", async () => {
     const text = await detail(polish("1", "#55663A", { ownSubmitted: true }));
     assert.match(text, /Green, picked by you/);

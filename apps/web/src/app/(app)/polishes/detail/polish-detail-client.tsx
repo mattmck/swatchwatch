@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import type { ManicureWearStat, Polish, PolishDupesResponse } from "swatchwatch-shared";
 import {
   COLOR_FAMILY_LABELS,
-  COLOR_SOURCE_TEXT,
+  COLOR_SOURCE_WORDS,
   canBeInLook,
   displayColorSource,
   describeTwoColors,
@@ -833,7 +833,7 @@ export default function PolishDetailClient({
             {displayHex && (
               <span>
                 <span className="tabular-nums">{displayHex}</span>
-                {colorSource && `, ${COLOR_SOURCE_TEXT[colorSource]}`}
+                {colorSource && `, ${COLOR_SOURCE_WORDS[colorSource].text}`}
               </span>
             )}
             {polish.vendorHex && <AdminVendorHexSourceHint shadeId={polish.id} />}

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Camera, ImageOff, Lock, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { ColorSource, NailPhoto, knownColors } from "swatchwatch-shared";
+import { COLOR_SOURCE_WORDS, type NailPhoto, type knownColors } from "swatchwatch-shared";
 import { ApiError, deleteNailPhoto, getNailPhoto, uploadNailPhoto } from "@/lib/api";
 import { describeNailPhotoError, prepareNailPhotoUpload } from "@/lib/nail-photo";
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
@@ -20,14 +20,6 @@ interface NailPhotoPanelProps {
   /** The colors known of it, shown beside the photo (`knownColors`). */
   colors: ReturnType<typeof knownColors>;
 }
-
-const COLOR_TILE_LABELS: Record<ColorSource, string> = {
-  brand: "Brand's color",
-  you: "Color you picked",
-  user: "Picked by a user",
-  photo: "Measured from a photo",
-  name: "Guessed from the name",
-};
 
 type LoadState = "loading" | "ready" | "error";
 
@@ -217,7 +209,7 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, colors }: NailPho
             <figcaption className="text-[11px] text-muted-foreground">Your nail photo</figcaption>
           </figure>
           {colors.map(({ hex, source }) => (
-            <SwatchTile key={source} hex={hex} label={COLOR_TILE_LABELS[source]} />
+            <SwatchTile key={source} hex={hex} label={COLOR_SOURCE_WORDS[source].label} />
           ))}
           {colors.length === 0 && <SwatchTile label="Color not known yet" />}
         </div>

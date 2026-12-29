@@ -21,6 +21,8 @@ export interface Polish {
   /** `vendorHex` was picked by the user who made the polish: it is not the brand's color, also once it is in the catalog. */
   vendorHexPicked?: boolean;
   /** Hex detected by AI from the product image */
+  /** `vendorHex` was set by an admin (from a label, or typed): not the brand's word either (#1132). Who and when stay admin-only. */
+  vendorHexChecked?: boolean;
   detectedHex?: string;
   /** Hex inferred from the product color name via AI or builtin lookup */
   nameHex?: string;
