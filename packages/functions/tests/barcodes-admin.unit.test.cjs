@@ -42,6 +42,7 @@ for (const [id, exports] of Object.entries(mockModules)) {
 }
 
 const { promotionMinUsers } = require("../dist/lib/barcodes-admin");
+const { applyRuntimeOverrides } = require("../dist/lib/runtime-settings");
 require("../dist/functions/barcodes-admin");
 
 const saved = { bypass: process.env.AUTH_DEV_BYPASS, min: process.env.BARCODE_PROMOTION_MIN_USERS };
@@ -136,6 +137,14 @@ describe("sharing learned codes", () => {
       assert.equal(res.jsonBody.code, "promotion_off");
     }
     assert.deepEqual(calls, []);
+  });
+
+  it("follows an override from the Settings tab from one request to the next", async () => {
+    answer = (sql) => (/count\(\*\)::int AS total/.test(sql) ? [{ total: 0 }] : null);
+    for (const [stored, minUsers] of [["3", 3], ["5", 5], ["0", null], ["lots", null]]) {
+      applyRuntimeOverrides(new Map([["BARCODE_PROMOTION_MIN_USERS", stored]]));
+      assert.equal((await call("candidates")).jsonBody.minUsers, minUsers, stored);
+    }
   });
 
   it("on: refuses a candidate whose polish or count is no longer what the admin saw, and writes nothing", async () => {

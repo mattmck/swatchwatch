@@ -26,6 +26,7 @@ import type {
 import type { PoolClient, QueryResultRow } from "pg";
 import { recordAdminAuditEvent } from "./admin-users";
 import { ensureShadeSku, gtinLookupKeys, hasValidGtinCheckDigit, normalizeGtin } from "./barcodes";
+import { runtimeIntegerSetting } from "./runtime-settings";
 import { isoUtcSql } from "./sources-admin";
 
 type Run = <R extends QueryResultRow = QueryResultRow>(sql: string, params?: unknown[]) => Promise<{ rows: R[] }>;
@@ -42,20 +43,13 @@ export class BarcodeAdminError extends Error {
   }
 }
 
-/** Fewer agreeing users than this would share one person's scan with everyone. */
-export const MIN_PROMOTION_USERS = 2;
-const MAX_PROMOTION_USERS = 1000;
-
 /**
  * `BARCODE_PROMOTION_MIN_USERS`: how many users must have learned the same code for the same polish
- * before an admin may share it. Null (off) unless it is a whole number from 2 to 1000, so a typo
- * never shares anything.
+ * before an admin may share it. An admin changes it on the Settings tab (`runtime-settings.ts`, which
+ * holds its range). Null (off) at 0 and for anything that is not valid, so a typo never shares anything.
  */
 export function promotionMinUsers(env: NodeJS.ProcessEnv = process.env): number | null {
-  const raw = env.BARCODE_PROMOTION_MIN_USERS?.trim();
-  if (!raw || !/^\d+$/.test(raw)) return null;
-  const value = Number(raw);
-  return value >= MIN_PROMOTION_USERS && value <= MAX_PROMOTION_USERS ? value : null;
+  return runtimeIntegerSetting("BARCODE_PROMOTION_MIN_USERS", env) || null;
 }
 
 // ---------------------------------------------------------------------------

@@ -19,6 +19,8 @@ export interface RuntimeSetting {
   /** Integers only: the smallest and largest value accepted. */
   min?: number;
   max?: number;
+  /** Integers whose 0 means off: the smallest value that switches them on. Anything between is refused. */
+  minWhenOn?: number;
   /** What the code uses when neither a deployed value nor an override is set. */
   defaultValue: string;
   /** The value the deploy set on this instance (GitHub variable through Terraform), or null when unset. */

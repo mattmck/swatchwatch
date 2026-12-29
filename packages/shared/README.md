@@ -513,7 +513,7 @@ Looks (`/polishes/looks`) vocabulary and saved looks (`GET/POST/PATCH/DELETE /ap
 
 | Type | Description |
 |---|---|
-| `RuntimeSetting` | One app setting an admin can override: `key` (the environment variable), `label`, `description`, `group`, `type` (`flag` \| `integer`), `min` / `max`, `defaultValue`, `deployedValue`, `overrideValue`, `effectiveValue`, `quotedByPrivacyPolicy`, `updatedAt`, `updatedBy` |
+| `RuntimeSetting` | One app setting an admin can override: `key` (the environment variable), `label`, `description`, `group`, `type` (`flag` \| `integer`), `min` / `max`, `minWhenOn` (a number whose 0 means off: the smallest value that switches it on), `defaultValue`, `deployedValue`, `overrideValue`, `effectiveValue`, `quotedByPrivacyPolicy`, `updatedAt`, `updatedBy` |
 | `RuntimeSettingType`, `RuntimeSettingGroup`, `RUNTIME_SETTING_GROUPS` | `flag` or `integer`; the groups the tab shows (`features`, `capture`, `hex-detection`, `ingestion`) |
 | `RuntimeSettingsResponse` | `{ settings: RuntimeSetting[]; refreshSeconds: number }` — `GET /api/settings-admin` and the answer of both writes |
 | `RuntimeSettingUpdateRequest` | `{ value: string }` — body of `PUT /api/settings-admin/{key}` |

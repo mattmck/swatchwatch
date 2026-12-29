@@ -4,7 +4,8 @@
  *
  * Makes its own brand, shades, users and store products straight in the host's Postgres (named in
  * PGDATABASE or DATABASE_URL) and removes them. Needs the host to run with
- * BARCODE_PROMOTION_MIN_USERS=3 for the last two tests.
+ * BARCODE_PROMOTION_MIN_USERS=3 for the two tests about sharing. The last test changes that number
+ * through the Settings tab's API and puts back what was there; no other suite reads it.
  *
  * Skips when the host or the database cannot be reached, unless E2E_REQUIRE_HOST=true (CI).
  * Run: npm run test:e2e --workspace=swatchwatch-functions
@@ -376,4 +377,39 @@ hostTest("a code that stands for two polishes is a conflict, never a candidate, 
   conflict = await listed("conflicts", gtin);
   assert.equal(conflict.shared.shadeId, second);
   assert.deepEqual(conflict.learned.map(({ shade, userCount }) => [shade.shadeId, userCount]), [[first, 3]]);
+});
+
+hostTest("the number set on the Settings tab applies at once, 0 switches sharing off, and the change is recorded", async () => {
+  const KEY = "BARCODE_PROMOTION_MIN_USERS";
+  const path = `/settings-admin/${KEY}`;
+  const put = (value, token) => api(path, { method: "PUT", body: { value }, token });
+  const setting = async () => (await api("/settings-admin")).json.settings.find(({ key }) => key === KEY);
+  const minUsers = async () => (await api("/barcodes-admin/candidates")).json.minUsers;
+  const original = await setting();
+  const offered = await minUsers();
+  const lastEvent = (await one(`SELECT COALESCE(max(admin_audit_event_id), 0) AS id FROM admin_audit_event`)).id;
+  const events = `action LIKE 'setting.%' AND changes->>'setting' = $1 AND admin_audit_event_id > $2`;
+  try {
+    for (const [token, status] of [[null, 401], [USER, 403]]) assert.equal((await put("2", token)).status, status);
+    for (const value of ["1", "-1", "2.5", "1001", "many"]) assert.equal((await put(value)).status, 400, value);
+    assert.equal(await minUsers(), offered, "a refused change changes nothing");
+
+    assert.equal((await put("7")).status, 200);
+    assert.equal(await minUsers(), 7);
+    assert.equal((await put("0")).status, 200);
+    assert.equal(await minUsers(), null);
+    const promoted = await post("promote", { gtin: newGtin(), shadeId: 1, userCount: 9 });
+    assert.deepEqual([promoted.status, promoted.json.code], [409, "promotion_off"]);
+
+    const { rows } = await db.query(
+      `SELECT actor_user_id::int AS actor, action, changes->'value'->>'to' AS value FROM admin_audit_event WHERE ${events} ORDER BY admin_audit_event_id`,
+      [KEY, lastEvent]
+    );
+    assert.deepEqual(rows, ["7", "0"].map((value) => ({ actor: 2, action: "setting.override", value })));
+  } finally {
+    if (original.overrideValue === null) await api(path, { method: "DELETE" });
+    else await put(original.overrideValue);
+    await db.query(`DELETE FROM admin_audit_event WHERE ${events}`, [KEY, lastEvent]);
+  }
+  assert.equal(await minUsers(), offered);
 });

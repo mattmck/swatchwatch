@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { BarcodeCandidate } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,12 @@ import { formatDecisionDay, peopleText, polishText } from "@/lib/admin-barcodes"
 import { LearnedLines } from "./code-lookup";
 import { DecisionDialog } from "./decision-dialog";
 import { PagedSection, usePagedList } from "./paged-list";
+
+const SETTINGS_LINK = (
+  <Link href="/admin?tab=settings" className="font-medium text-foreground underline underline-offset-4">
+    Settings tab
+  </Link>
+);
 
 const listTotal = (data: { total: number }) => data.total;
 
@@ -40,15 +47,14 @@ export function LearnedSection({ version, onDecided, onOpenCode }: { version: nu
         <p className="text-sm text-muted-foreground">
           {off ? (
             <>
-              Switched off. A code that one person taught the app stays theirs. With{" "}
-              <code className="break-all">BARCODE_PROMOTION_MIN_USERS</code> set to 2 or more, codes that many people taught
-              for the same polish are listed here to be shared.
+              Switched off. A code that one person taught the app stays theirs. With the number of people needed set to 2 or
+              more on the {SETTINGS_LINK}, codes that many people taught for the same polish are listed here to be shared.
             </>
           ) : (
             <>
               Taught by {candidates.data ? `at least ${peopleText(candidates.data.minUsers ?? 0)}` : "several people"} for one
               polish, by nobody for another, and not shared yet. Sharing gives everyone the code and its polish, never who
-              taught it. Nothing is shared by itself.
+              taught it. Nothing is shared by itself. The number is set on the {SETTINGS_LINK}.
             </>
           )}
         </p>
