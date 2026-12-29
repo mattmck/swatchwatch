@@ -142,7 +142,7 @@ export async function changeWithUndo(
 /**
  * A save of the edit form that sets the status. What was typed is sent whatever the polish is by now, so nothing makes
  * it void; the read before it is for the message and its Undo, which must know the polish right before the write.
- * `lost` holds that one over from a save that got no answer: sent again, the polish can have moved already.
+ * `lost` holds that one over from a save that got no answer, so that the next one can still say that it moved.
  */
 export function saveEditedStatus(
   id: string,
@@ -160,13 +160,13 @@ export function saveEditedStatus(
       },
       keepsChanging: (now) => new PolishChangedError(now),
     });
-    // The lost one arrived when the polish has the status and the count that it sent, as in `hasLanded`. Another count
-    // is somebody else's, and then this save moved nothing.
-    const hadArrived = before.status === body.status && before.quantity === body.quantity;
-    const from = lost.before && hadArrived ? lost.before : before;
+    // Sent again, and it is there already: by the lost save or by another device, which the polish cannot tell. So it is
+    // said where it went, and no Undo puts back what may not have been there last.
+    const isMove = before.status !== body.status;
     // The Undo of an add takes the polish off the list, and here with what was just typed on it. The same for a name
     // that made it another polish.
-    return { before: from, polish, canUndo: Boolean(from.status) && polish.id === before.id };
+    const canUndo = isMove && Boolean(before.status) && polish.id === before.id;
+    return { before: isMove ? before : (lost.before ?? before), polish, canUndo };
   });
 }
 

@@ -338,7 +338,7 @@ for (const { name: size, ...use } of [
       await expect(page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" })).toHaveCount(0);
     });
 
-    test("the edit form after an answer that was lost: the next Save says where it went, with the Undo of the first (#1152)", async ({ page, request }) => {
+    test("the edit form after an answer that was lost: the next Save says where it went, without an Undo it could not be sure of (#1152)", async ({ page, request }) => {
       await openForm(page);
       await pickStatus(page, "Destash");
       await page.getByLabel("Quantity").fill("1");
@@ -353,9 +353,9 @@ for (const { name: size, ...use } of [
       await expect(page.getByRole("alert").filter({ hasText: "can't be reached" })).toBeVisible();
       expect(await saved(request)).toBe("destash, 1, Bin 1, 5, Wedding polish");
       await saveForm(page);
-      await undo(page, "Moved to Destash");
-      await expect(toast(page, "Back in your collection, 3 bottles")).toBeVisible();
-      expect(await saved(request)).toBe(OWNED);
+      await expect(toast(page, "Moved to Destash")).toContainText("1 bottle");
+      await expect(toast(page, "Moved to Destash").getByRole("button", { name: "Undo" })).toHaveCount(0);
+      expect(await saved(request)).toBe("destash, 1, Bin 1, 5, Wedding polish");
     });
 
     test("Back after Save goes to where the polish was opened from, not to the form (#1152)", async ({ page }) => {

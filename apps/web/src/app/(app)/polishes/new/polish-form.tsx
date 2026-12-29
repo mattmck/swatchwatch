@@ -181,7 +181,7 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
   const loadedFormRef = useRef<typeof form | null>(null);
   // Edit mode: the fields of saves that got no answer. They may be stored, so they are sent again.
   const unansweredFieldsRef = useRef(new Set<string>());
-  /** The polish as it was before such a save, which the Undo of its status puts back. */
+  /** The polish as it was before such a save, to say that it moved. */
   const beforeLostRef = useRef<{ before?: Polish }>({});
   // The optional fields: folded away on a new polish, open when editing.
   const [moreOpen, setMoreOpen] = useState(isEditing);
