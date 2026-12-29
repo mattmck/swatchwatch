@@ -241,7 +241,11 @@ for (const { name: size, ...use } of [
         await page.evaluate(() => window.scrollTo(0, 0));
         await startSelecting(page);
         await box(page, 9).click();
-        await page.evaluate(() => window.scrollTo(0, 260));
+        // The page hears of a scroll with the next frame, which a slow runner can take longer for than to go back.
+        await page.evaluate(() => {
+          window.scrollTo(0, 260);
+          return new Promise((heard) => requestAnimationFrame(() => requestAnimationFrame(heard)));
+        });
         const top = await page.evaluate(() => window.scrollY);
         expect(top).toBeGreaterThan(100);
         if (end === "back") await page.goBack();
