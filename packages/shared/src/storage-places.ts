@@ -34,19 +34,34 @@ export function placeOfPolish(polish: Pick<Polish, "status" | "storagePlace">): 
 
 export type StoragePlaceNameResult = { ok: true; name: string } | { ok: false; error: string };
 
-/** A name as it is stored: no spaces around it, single ones inside, no control characters. */
-export function parseStoragePlaceName(value: unknown): StoragePlaceNameResult {
-  if (typeof value !== "string") return { ok: false, error: "Give the place a name." };
-  // Control characters, and the invisible ones that would make two places look the same.
-  const name = value
+/** No spaces around it, single ones inside, and no control characters nor the invisible ones that would make two places look the same. */
+const storedName = (value: string) =>
+  value
     .normalize("NFC")
     .replace(/[\p{Cc}\p{Zs}\p{Zl}\p{Zp}\u200B\u2060\uFEFF]+/gu, " ")
     .trim();
+
+/** A name as it is stored (`storedName`), or what is wrong with it. */
+export function parseStoragePlaceName(value: unknown): StoragePlaceNameResult {
+  if (typeof value !== "string") return { ok: false, error: "Give the place a name." };
+  const name = storedName(value);
   if (!name) return { ok: false, error: "Give the place a name." };
   if ([...name].length > STORAGE_PLACE_NAME_MAX_LENGTH) {
     return { ok: false, error: `Use at most ${STORAGE_PLACE_NAME_MAX_LENGTH} characters.` };
   }
   return { ok: true, name };
+}
+
+/** From how many characters on a name's field counts them. */
+const NAME_COUNT_FROM = STORAGE_PLACE_NAME_MAX_LENGTH - 10;
+
+/** Under the name field once the limit is near, so that it is not first heard of when saving. Null before that. */
+export function placeNameCount(value: string): { text: string; over: boolean } | null {
+  const length = [...storedName(value)].length;
+  if (length < NAME_COUNT_FROM) return null;
+  const over = length - STORAGE_PLACE_NAME_MAX_LENGTH;
+  const text = `${length} of ${STORAGE_PLACE_NAME_MAX_LENGTH} characters`;
+  return over > 0 ? { text: `${text}, ${over} too many`, over: true } : { text, over: false };
 }
 
 /** Two names that count as the same place: "bin 3" is "Bin 3". */
@@ -79,6 +94,34 @@ export function moveInOrder(ids: readonly string[], id: string, direction: "up" 
   const next = [...ids];
   [next[from], next[to]] = [next[to], next[from]];
   return next;
+}
+
+/** The ids with one of them first. */
+export const moveToTop = (ids: readonly string[], id: string): string[] =>
+  ids.includes(id) ? [id, ...ids.filter((other) => other !== id)] : [...ids];
+
+/** By name as a person sorts them: "Bin 2" before "Bin 10", and "bag" beside "Bag". `locale`: the device's own when left out. */
+export function sortPlacesByName<T extends StoragePlaceRef>(places: readonly T[], locale?: string): T[] {
+  const { compare } = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
+  return [...places].sort((a, b) => compare(a.name, b.name));
+}
+
+/** With more places than this a list of them to choose from has a search field. */
+export const PLACE_SEARCH_ABOVE = 8;
+
+const foldName = (text: string) =>
+  text.normalize("NFD").replace(/\p{M}+/gu, "").replace(/\s+/gu, " ").trim().toLowerCase();
+
+/** The places whose name has what was typed in it, whatever the case and the accents. All of them for nothing. */
+export function searchPlaces<T extends StoragePlaceRef>(places: readonly T[], typed: string): T[] {
+  const wanted = foldName(typed);
+  return places.filter((place) => foldName(place.name).includes(wanted));
+}
+
+/** For choosing one: the place that was used last comes first, the others in the user's own order. */
+export function lastUsedFirst<T extends StoragePlaceRef>(places: readonly T[], lastUsed: string | null): T[] {
+  const last = places.find((place) => place.id === lastUsed);
+  return last ? [last, ...places.filter((place) => place !== last)] : [...places];
 }
 
 /** The wanted order over what there really is: unknown ids fall out, places left out follow in their old order. */

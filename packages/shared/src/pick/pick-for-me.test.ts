@@ -8,6 +8,7 @@ import {
   describeGapCell,
   formatRestPeriod,
   pickForMe,
+  pickFromText,
   pushPickHistory,
   scorePickCandidates,
   visiblePickReasons,
@@ -295,5 +296,32 @@ describe("a pick from a pile", () => {
       history = pushPickHistory(history, next.id);
     }
     assert.equal(pickForMe([...reds, topper], { now: NOW, random, among: new Set(["topper"]) }), null);
+  });
+});
+
+describe("a pick from a filtered list (#1134)", () => {
+  it("says where it comes from", () => {
+    for (const [scope, text] of [
+      [{}, "From your whole collection"],
+      [{ place: "Bin 1" }, "From Bin 1"],
+      [{ place: null }, "From your polishes without a place"],
+      [{ search: true }, "From your search"],
+      [{ filters: true }, "From your filtered list"],
+      [{ place: "Bin 1", search: true }, "From your search in Bin 1"],
+      [{ place: null, search: true }, "From your search in polishes without a place"],
+      [{ place: "Bin 1", filters: true }, "From Bin 1, with your filters"],
+      [{ search: true, filters: true }, "From your search, with your filters"],
+      [{ place: "Bin 1", search: true, filters: true }, "From your search in Bin 1, with your filters"],
+    ] as const) {
+      assert.equal(pickFromText(scope), text);
+    }
+  });
+
+  it("does not call the list a pile", () => {
+    // As many alike as in the pile's test, so that nothing speaks for one of them.
+    const reds = Array.from({ length: 12 }, (_, i) => polish(`r${i}`));
+    const pick = pickForMe(reds, { now: NOW, random: () => 0, among: new Set(["r2"]), amongIs: "list" })!;
+    assert.equal(pick.polish.id, "r2");
+    assert.deepEqual(pick.reasons.map(({ label }) => label), ["A random pick from this list"]);
   });
 });

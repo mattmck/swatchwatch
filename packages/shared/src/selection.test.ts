@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  addToSelection,
   emptySelection,
   isSelected,
   isSelectionFull,
   pageSelectionState,
+  selectAllOffer,
+  selectedAllText,
   selectionClearedText,
   selectionText,
   togglePageSelected,
@@ -48,5 +51,35 @@ describe("select mode", () => {
   it("says how many", () => {
     assert.equal(selectionText(pick(10, "1", "2")), "2 selected");
     assert.deepEqual([1, 40].map(selectionClearedText), ["1 polish was ticked.", "40 polishes were ticked."]);
+  });
+});
+
+describe("the rest of the list (#1134)", () => {
+  const page = ["1", "2"];
+
+  it("is offered once the page is ticked, and only when there is more", () => {
+    assert.equal(selectAllOffer(pick(250), page, 140), null);
+    assert.equal(selectAllOffer(pick(250, "1"), page, 140), null);
+    assert.equal(selectAllOffer(pick(250, "1", "2"), page, 2), null);
+    assert.deepEqual(selectAllOffer(pick(250, "2", "1", "9"), page, 140), { label: "Select all 140", note: null });
+    assert.deepEqual(selectAllOffer(pick(250, "1", "2"), page, 250), { label: "Select all 250", note: null });
+  });
+
+  it("says how many one go takes when the list is longer", () => {
+    assert.deepEqual(selectAllOffer(pick(250, "1", "2"), page, 1412), {
+      label: "Select the first 250",
+      note: "This list has 1,412, and 250 is the most at once.",
+    });
+    assert.equal(selectAllOffer(pick(2, "1", "2"), page, 1412), null, "nothing more fits");
+  });
+
+  it("says what is ticked then", () => {
+    assert.equal(selectedAllText(140, 140), "All 140 are ticked.");
+    assert.equal(selectedAllText(250, 1412), "The first 250 of 1,412 are ticked.");
+  });
+
+  it("ticks them on top of what is ticked, each once, as far as there is room", () => {
+    assert.deepEqual(addToSelection(pick(5, "9", "2"), ["1", "2", "3"]).ids, ["9", "2", "1", "3"]);
+    assert.deepEqual(addToSelection(pick(3, "9", "2"), ["1", "2", "3"]).ids, ["9", "2", "1"]);
   });
 });
