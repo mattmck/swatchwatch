@@ -118,7 +118,7 @@ Route → file (under `apps/web/`). Behaviour notes for every route: `docs/agent
 | `/admin` | `src/app/(admin)/admin/page.tsx` (tabs via `?tab=`) |
 | `/admin/reference-data`, `/admin/jobs` | legacy redirects to `/admin?tab=…` |
 | `/polishes` | `src/app/(app)/polishes/page.tsx` |
-| `/polishes/<sub>` for `new`, `detail`, `looks`, `gaps`, `match`, `import`, `search` | `src/app/(app)/polishes/<sub>/page.tsx` |
+| `/polishes/<sub>` for `new`, `detail`, `looks`, `gaps`, `match`, `import`, `search`, `places` | `src/app/(app)/polishes/<sub>/page.tsx` |
 | `/manis` | `src/app/(app)/manis/page.tsx` |
 | `/account` | `src/app/(app)/account/page.tsx` |
 | `/rapid-add` | `src/app/rapid-add/page.tsx` |

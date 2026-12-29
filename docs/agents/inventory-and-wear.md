@@ -1,6 +1,6 @@
 # Inventory, wear and collection stats
 
-Covers inventory status rules (D5), wear stats derived from the mani log, collection stats and the wishlist value.
+Covers inventory status rules (D5), storage places (which bin a polish lives in), wear stats derived from the mani log, collection stats and the wishlist value.
 
 ## Inventory status
 
@@ -25,6 +25,21 @@ Covers inventory status rules (D5), wear stats derived from the mani log, collec
 **Removing a polish** takes everything with it, so it needs a question first: a `DELETE` without `offWishlist` of a row with details, or of a wishlist polish that was somewhere before, answers 409 `polish_has_details` (with `details`, which is empty when the second is the only reason) unless the request says `confirmed: true`. The second is how a page or app from before `offWishlist` switches the ♡ off: such a client shows the refusal's text as it is, so it has to be true, and it has two forms (#1071). "Remove" on the polish's page asks and sends `confirmed`, with the polish as it was while it asked. Wear history stays either way (D8).
 
 **A limit of older rows:** a polish that went from owned or Destash to the wishlist before the server recorded it (#1039, #1071) has no `wishlisted` event, so nobody knows where it was. Bare, the ♡ off deletes it as it always did; with something of the user's own on it, the app asks and then deletes it. One that was archived has its archive event and goes back. "Added via Rapid Add capture", which builds before #1047 wrote into the notes, counts as a note.
+
+## Storage places
+
+**"Which bin is it in?" (#1117, feature `storagePlaces`, off).** A user makes her own places (`storage_place`: free names, her own order, at most 100) and each polish lives in one at most (`user_inventory_item.storage_place_id`). One place per polish, not per bottle. The rules and the words both apps say are in `packages/shared/src/storage-places.ts`, the SQL in `packages/functions/src/lib/storage-places.ts`.
+
+- **A place never says that a polish is owned.** It is read only for `owned` and `destash` (`PLACED_STATUSES`, `PLACED_SQL`): `Polish.storagePlace` is null for every other status, and nothing shows, counts or filters by it. In a client read it with `placeOfPolish`, which asks the status too.
+- **An archived row keeps its place,** so the Undo of the archive (and a ♡ switched off) brings it back. A polish that comes out of the wishlist or the archive any other way is a new bottle: it has no place unless the save names one.
+- **Whose place it is.** The foreign key does not check it. A place id from a request is used only through `OWN_PLACE_SQL`, a lookup with the caller's `user_id` in the same statement, and `assertOwnPlace` answers 404 `place_not_found` before anything is written. Never write `storage_place_id` from a request in another way.
+- **Moving:** `PUT /api/storage-places/assign` for one polish as for many. It decides from the locked rows: what the user does not have is skipped, what is there already is not written. It takes **no `expected`**: which place is a choice, not something made from an old copy, so the last one wins. Every move sets `updated_at`, so another write that does carry `expected` with it is refused. The Undo of a move sends the answer's `undo` back as `moves` with `onlyFrom`, and puts back only what still lives where the move left it; sent again after a lost answer it finds them `already` back, which counts as undone. `PUT /api/polishes/{id}` takes `storagePlaceId` too, and there `expected` holds as for any field.
+- **Rapid Add:** the place goes in **with the insert** (`auto-add`, `finalize`, `PUT`, `POST`), never in a second write, so the exact undo of inventory mode still knows its row. Neither a scan nor a create (`POST /api/polishes`) moves a polish the user has; only `assign` and a plain `PUT` do. The undo records (`saveUndo`, `review_save`) hold the place from before the save and put it back; a record from before #1117 has none and leaves the row's place.
+- **Merges:** the kept row's place, else the other's, but only a place that was shown (`mergedPlaceSql`): one that an archived row still carried is not where the polish is. An admin's merge of two accounts joins places of the same name and moves the others over (`mergePlaces`), before the rows move. Account deletion deletes the places by name of the table.
+- **Private.** A place's name is her own words ("Mum's bathroom"): in no shared page, event, log or model prompt. Events carry counts. It is in her own export, as the last column "Place", which the import leaves alone.
+- **Every write calls `invalidatePolishCachesForUser()`,** with `"all"` after a rename or a delete: list rows and polish pages carry the name.
+- **On the web** the places are one store (`lib/storage-places.ts`), kept in memory only and dropped with the other account data; a move goes through `movePolishes` / `moveShades`, which say what happened and offer Undo, and pages hear of it through `onPlacesChanged`. After a request without an answer look at the places before saying anything (`isUnanswered`), and keep a dialog open while its choice is on its way. `runPlace` (`lib/run-place.ts`) is "Putting these in: Bin 3" on Rapid Add, kept for the tab: wrap a new kind of save there in `runPlace.save`. A bottle that waits from an inventory run carries the place the run had when it was scanned (`ShelfEntry.place`).
+- **Select mode** (`packages/shared/src/selection.ts`, `components/storage/selection-bar.tsx`) knows nothing about places: `SelectionBar` takes its actions as children, so another one ("Start a pile") is a button beside "Move to…". At most 250, what one move takes.
 
 ## Untried
 

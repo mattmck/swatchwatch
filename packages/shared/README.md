@@ -80,6 +80,23 @@ Inventory status model (#261). Every `user_inventory_item` row has one status; "
 | `ARCHIVE_REASONS` / `ArchiveReason` / `ARCHIVE_REASON_LABELS` / `isArchiveReason(value)` | Why a polish was archived (D5c): `used_up` ("Used up") or `decluttered` ("Gave away"); sent as `archiveReason` and stored as the `inventory_event.event_type` |
 | `PolishExpectation` / `expectationOf(polish)` | How a polish was when the client read it (`status`, `null` for no list, `quantity?`, `updatedAt?`): the condition of a write (#1039) |
 
+### `types/storage-place.ts` and `storage-places.ts` (which bin a polish lives in, #1117)
+
+| Export | What it is |
+|---|---|
+| `StoragePlaceRef` (`Polish.storagePlace`), `StoragePlace`, `StoragePlacesResponse` | A place on a polish, with its count, and `GET /api/storage-places` |
+| `StoragePlaceCreateRequest`, `StoragePlaceRenameRequest`, `StoragePlaceOrderRequest`, `StoragePlaceAssignRequest`, `StoragePlaceMove`, and the `…Response` of each | The routes' bodies. An answer's `undo` is what the request that takes it back sends |
+| `STORAGE_PLACE_ERROR_CODES`, `StoragePlaceErrorResponse` | `place_name_taken`, `too_many_places`, `place_not_found` |
+| `STORAGE_PLACE_NAME_MAX_LENGTH` (40), `STORAGE_PLACES_MAX` (100), `STORAGE_ASSIGN_MAX` (250) | The limits |
+| `PLACED_STATUSES`, `canHavePlace(status)`, `placeOfPolish(polish)` | Only an `owned` or `destash` polish shows a place |
+| `parseStoragePlaceName`, `isSamePlaceName`, `findPlaceByName`, `suggestPlaceName` | A name as it is stored, whether two are the same place, and "Bin 4" after "Bin 3" |
+| `moveInOrder`, `completeOrder`, `parsePlaceFilter`, `NO_PLACE` | The order of the places and the `place=` filter |
+| `livesInText`, `movedMessage`, `moveUndoneMessage`, `deletePlaceQuestion`, `placeDeletedMessage`, `polishCount` | What both apps say |
+
+### `selection.ts` (select mode on a list, #1117)
+
+`Selection` with `emptySelection(max)`, `toggleSelected`, `togglePageSelected`, `pageSelectionState`, `isSelected`, `isSelectionFull` and `selectionText`. Pure, and it knows nothing about what is done with the ticked rows.
+
 ### `types/manicure.ts`
 
 Mani log (#269): `/api/manicures` payloads. Logging, editing or deleting a manicure recomputes `wearCount` / `lastWornAt` (and fills an empty `triedAt`) on the caller's inventory rows for its polishes.
@@ -465,7 +482,7 @@ Looks (`/polishes/looks`) vocabulary and saved looks (`GET/POST/PATCH/DELETE /ap
 |---|---|
 | `FEATURE_FLAG_NAMES` | `["shareableWishlist", "shareableLooks", "bottleCapture"]` — the flags `GET /api/config/flags` reports (internal flags never appear) |
 | `PublicFeatureFlagName` | Union of `FEATURE_FLAG_NAMES` |
-| `USER_FEATURE_NAMES` / `UserFeatureName` / `USER_FEATURES` | The user-facing features switched in the admin page (#969): `looks`, `trendingLooks`, `photoMatch`, `gapMap`, `maniLog`, `stats`, `manualAdd`, `inventoryMode` and `multiColor` (both start off), with the label and description the admin reads |
+| `USER_FEATURE_NAMES` / `UserFeatureName` / `USER_FEATURES` | The user-facing features switched in the admin page (#969): `looks`, `trendingLooks`, `photoMatch`, `gapMap`, `maniLog`, `stats`, `manualAdd`, `inventoryMode`, `multiColor` and `storagePlaces` (these three start off), with the label and description the admin reads |
 | `FEATURE_AUDIENCES` / `FeatureAudience` / `FEATURE_MAX_USERS` | Who sees a feature that is on: `everyone`, `admins` or `users` (at most 200 listed people) |
 | `UserFeatures` | `Record<UserFeatureName, boolean>`; `allUserFeatures(on)`, `parseUserFeatures(raw)` (known names, on only for `true`) and `isUserFeatureName(value)` go with it |
 | `AdminFeatureFlag` / `AdminFeatureFlagListResponse` / `AdminFeatureFlagUpdateRequest` | `/api/feature-flags-admin` payloads |
