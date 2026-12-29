@@ -256,6 +256,24 @@ the PR what changes for those callers.
    one of them may help.
 3. **`BARCODE_PROMOTION_MIN_USERS` on the Settings tab?** Today it needs a deploy to change.
 
+**A key to rotate (2026-12-29).** A lane printed `packages/functions/local.settings.json` while
+checking its setup and its masking missed one line: the real `AZURE_OPENAI_KEY` is in that agent's
+transcript on this machine. The lane reports it was not used and is in no commit or PR. Rotating
+it is yours. Every brief since says: never print that file or any `.env` file, masked or not.
+
+**Also for the owner, from pass 5 (2026-12-29)**
+
+- **The words for a color an admin picked:** "checked by SwatchWatch" and "Checked color" (#1140).
+  One line to change: `checked` in `COLOR_SOURCE_WORDS`, `packages/shared/src/color/color-source.ts`.
+- **A color typed in shade review** (not picked in the labeler) is stored as the brand's and still
+  reads "from the brand". Should it count as checked too?
+- **Hidden as shop lists:** `all-products`, `everything`, `retirement`, `dearly-departed`,
+  `best-seller`, `soon-retiring`, `nail-tool`, and a collection named exactly like a finish. Say if
+  `retirement` or `dearly-departed` should show as collections (one word each in `SHOP_LISTS`). A
+  real collection stored as a handle still shows as stored ("danse-macabre").
+- **Account deletion's text** does not list the places; same decision as the privacy sentence. The
+  places lane (#1134) proposes "the places you keep them in".
+
 **Also for the owner, from storage places (#1117, 2026-12-29)**
 
 - **A sentence for the privacy page**, before the `storagePlaces` flag goes on for anyone but
@@ -811,3 +829,77 @@ PR into `dev`. The Core Tools pin is raised by hand.
 
 **Started after this record:** the pile (#1130), "Slice 1" of `docs/designs/bins-and-storage.md`.
 Then audit pass 5.
+
+### Pass 5 (2026-12-29): the pile, a fourth audit, and its first lanes
+
+**The pile (#1130, PR #1136).** "Start a pile" on the select bar for 2 to 12 polishes, `?pile=` on
+Looks, the strip, the best contrasting pair, "Just pick one", "Add ideas from the rest of my
+collection". Rules in `packages/shared/src/looks/pile.ts`. No migration, no server change, no flag:
+Select shows when `looks` or `storagePlaces` is on.
+
+- Coordinator's run, own ports: one polish ticked says "Tick at least 2 polishes for a pile";
+  three open Looks with the pair and "Wear these"; the strip scrolls in itself at 375 px; taking
+  one out changes the address and Back restores it; "Just pick one"; at 1280 px an address with a
+  duplicate, a bad id and a polish not held gives eight polishes, the sentence about the one left
+  out, and three looks.
+- The independent review found nothing blocking and cleared the change to `back-step.ts`; old and
+  new recommender gave the same output on 400 random collections without a pile. Its four points
+  were fixed (two quick removals from the strip brought the first bottle back; wording with the
+  rest of the collection on; the no-pair text; two weak tests). The fix round was read, not re-run.
+- A flaky #1117 test (scroll, then Back, on a slow runner) now waits for the scroll event.
+- Not verified: the rest toggle, "Change pile", the cut at 12, keyboard only, `looks` on with
+  `storagePlaces` off, a real phone. Left alone: two vibe chips tapped quickly can lose the first;
+  Looks loads the collection once, so a polish archived in another tab stays until a reload.
+
+**Audit pass 5** (at `317915ab`, file `audit5-dev-future.md` in the sessions' notes folder). No
+crash, no sideways overflow, no access-control gap in what it tried (another user's place: 404 or
+an empty list; thermal and feature admin routes 403 / 401). Speed of the API alone: all reads
+under 25 ms on a 7,574-shade catalog. Its ranked list became these issues:
+
+| Issue | What | State |
+|---|---|---|
+| #1132 | A hand-picked color read "from the brand"; shop lists shown as a collection or finish; "€9" saved without a currency | merged, #1140 |
+| #1133 | A row's menu moved a polish to Wishlist or Destash with no message and no Undo; select mode lost a tab tap after a filter | merged, #1141 |
+| #1134 | Places, second round: Pick for me from the filtered list, a link to Places, select all N, "Putting these in" at the top, many places | running |
+| #1142 | The same silent status change in Photo Match and the Expo app; a missed archive message on the polish page | running |
+
+Not made a lane: importing a "Place" column (the design left it out), search that knows a finish
+or a place name, Back in the thermal labeler (owner only). The audit's ideas from other apps (a QR
+sticker per bin, long press to select, bulk Destash and Archive, named lists) are in its file.
+
+**#1140, words and sources.** API: polish reads gain the boolean `vendorHexChecked`. Shared:
+`COLOR_SOURCE_WORDS.checked`, `constants/shop-handles.ts`, `money/currency-codes.ts`, one price
+reader for the forms and the import. Nothing stored changes.
+
+- Reviews: access control none; code review one important point (EUR stayed after "€9" was
+  replaced by "$9") and four minor, all fixed; two real CodeRabbit findings in the Expo edit
+  sheet's merge of a refreshed polish, fixed.
+- Coordinator's run at the final head, 375 px: a `manual_label` polish reads "#C4113C, checked by
+  SwatchWatch" and "Checked color"; a brand color still "from the brand"; a collection of
+  `all-products` is not shown on the polish page; in the add form "€9" fills EUR with its
+  sentence, "$9" over it empties the currency, "9 pcs" fills nothing.
+- Not verified: Photo Match, Color Search and the dashboard's top finishes; saving; the import;
+  Expo. Known: the import still takes any three letters as a currency; "12€50" no longer imports;
+  in Expo, with a currency offered, "$9" is saved in that currency without a note (older).
+
+**#1141, My Collection.** Every status change from a row says where the polish went, with an
+Undo that restores status, count and place and refuses after any change made meanwhile. Server:
+`PUT /api/polishes/{id}` with `undoAdd` and `archived` keeps the archive reason. The lost tap is
+fixed by running the app's Back listener before the router's (`back-steps-first.tsx`). The desktop
+Collection column hides shop lists.
+
+- Reviews: access control none (it noted that the two-user test stops at the `expected` check);
+  code review one important point (the Undo of Archived did not refuse after a change elsewhere,
+  against the PR's own docs) and four minor, all fixed.
+- Coordinator's runs, 375 px, places on. First head: 3 bottles in Bin 1 with a rating and a note
+  to Wishlist, Undo, row read back owned / 3 / Bin 1 / rating / note; to Destash, note changed
+  through the API, Undo refused in words and the row left alone; Select, a tick, a search, one tap
+  on Wishlist lands there. Final head: archive, "Gave away", Undo at once gives 3 bottles back;
+  archive, note changed through the API, Undo refused.
+- Not verified: desktop, the Collection column, keyboard, and the listener order in Firefox or
+  Safari (the lane tested Chromium; if the order failed, only the old bug would return).
+
+**Process notes.** A lane overwrote three of the audit's screenshots in the shared temporary
+folder; briefs now give each lane a folder of its own. A lane printed the local settings file (see
+section 7); briefs now forbid it.
+
