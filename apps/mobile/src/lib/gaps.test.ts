@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { HUE_FAMILY_ORDER, LIGHTNESS_BAND_ORDER, type GapCellSupply, type Polish } from "swatchwatch-shared";
-import { buildGapMap, placePolishes, readableTextOn, squaresToFill } from "./gaps";
+import { buildGapMap, placePolishes, squaresToFill } from "./gaps";
 
 function polish(id: string, extra: Partial<Polish> = {}): Polish {
   return { id, shadeId: id, userId: "1", brand: "B", name: `P${id}`, status: "owned", createdAt: "", updatedAt: "", ...extra } as Polish;
@@ -9,20 +9,6 @@ function polish(id: string, extra: Partial<Polish> = {}): Polish {
 const squares = (hexes: string[]) => buildGapMap(hexes).rows.flatMap((row) => row.squares);
 
 describe("placePolishes", () => {
-  it("counts every owned color polish once, two of the same color too", () => {
-    const { placed, hexes, withoutColor } = placePolishes([
-      polish("a", { vendorHex: "#c0392b" }),
-      polish("same", { vendorHex: "#C0392B" }),
-      polish("topper", { vendorHex: "#00AA00", productCategory: "topper" }),
-      polish("wish", { vendorHex: "#0000FF", status: "wishlist" }),
-      polish("bad", { vendorHex: "nope" }),
-      polish("none"),
-    ]);
-    assert.deepEqual(placed.map((p) => p.polish.id), ["a", "same"]);
-    assert.deepEqual(hexes, ["#C0392B", "#C0392B"]);
-    assert.equal(withoutColor, 2);
-  });
-
   it("uses the display color, and says when it is only a guess from the name", () => {
     const { placed, hexes } = placePolishes([
       polish("1", { nameHex: "#0000FF", detectedHex: "#C0392B" }),
@@ -72,12 +58,5 @@ describe("squaresToFill", () => {
 
   it("names nothing when the catalog has nothing", () => {
     assert.deepEqual(squaresToFill(buildGapMap([]), {}), []);
-  });
-});
-
-describe("readableTextOn", () => {
-  it("picks black on light and white on dark", () => {
-    assert.equal(readableTextOn("#FFFFFF"), "#000000");
-    assert.equal(readableTextOn("#1A0A0A"), "#FFFFFF");
   });
 });

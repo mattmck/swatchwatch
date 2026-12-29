@@ -10,7 +10,7 @@
  * the shared catalog row's, so the form edits them only for the caller's own private
  * `user_submitted` shade (`polish.ownSubmitted`); for every other shade they are not sent.
  */
-import { parsePriceInput, resolvePolishFinishes, type FinishName, type Polish, type PolishStatus, type PolishUpdateRequest } from "swatchwatch-shared";
+import { formatPrice, parsePriceInput, resolvePolishFinishes, type FinishName, type Polish, type PolishStatus, type PolishUpdateRequest } from "swatchwatch-shared";
 import { normalizeHexParam } from "./color-search";
 import { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity, colorNameFor } from "./manual-add";
 import { bottlesText } from "./saved-message";
@@ -309,21 +309,8 @@ export function formatPurchaseLine(
   locale?: string,
 ): string | null {
   const parts: string[] = [];
-  const price = polish.purchasePrice;
-  if (typeof price === "number" && Number.isFinite(price) && price >= 0) {
-    const currency = polish.purchaseCurrency;
-    let text: string;
-    if (currency && /^[A-Z]{3}$/.test(currency)) {
-      try {
-        text = new Intl.NumberFormat(locale, { style: "currency", currency }).format(price);
-      } catch {
-        text = `${price.toFixed(2)} ${currency}`;
-      }
-    } else {
-      text = price.toFixed(2);
-    }
-    parts.push(`Paid ${text}`);
-  }
+  const price = (polish.purchasePrice ?? -1) >= 0 ? formatPrice(polish.purchasePrice, polish.purchaseCurrency, locale) : null;
+  if (price) parts.push(`Paid ${price}`);
   const date = polish.purchaseDate?.slice(0, 10);
   if (date && isValidPurchaseDate(date)) parts.push(parts.length ? date : `Bought ${date}`);
   return parts.length ? parts.join(" · ") : null;

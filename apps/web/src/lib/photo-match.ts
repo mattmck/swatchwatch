@@ -1,137 +1,36 @@
-import type {
-  ColorMatchGroup,
-  ExtractedColor,
-  MatchConfidence,
-  MatchScope,
-  PaletteColorKind,
-  Polish,
-  PolishImageMatchResponse,
-  PolishMatch,
+import {
+  activeColorGroups,
+  isEstimatedDisplayHex,
+  MATCH_SCOPE_OPTIONS,
+  normalizeHexColor as normalizePaletteHex,
+  type ColorMatchGroup,
+  type ExtractedColor,
+  type MatchConfidence,
+  type MatchScope,
+  type Polish,
+  type PolishImageMatchResponse,
+  type PolishMatch,
 } from "swatchwatch-shared";
-import { classifyPaletteColor, isEstimatedDisplayHex } from "swatchwatch-shared";
 
 /**
- * Photo match page helpers (#105). Pure functions only (no React, no fetch) so they are
- * unit-tested directly.
- *
- * The API returns the palette plus each color's own top matches (`colorMatches`). Which colors
- * take part in matching is decided here, on the client, so dropping or re-adding a chip never
- * re-uploads the photo:
- *
- * - Colors whose `kind` is `light` / `dark` (background) or `skin` are hidden by default, unless
- *   the whole palette is such colors (a photo of a nude polish on white must still match).
- * - "Show all colors" (`showAll`) brings the hidden kinds back.
- * - Tapping a chip flips it: an active chip goes into `drop`; a hidden one into `keep`.
+ * Photo match page helpers (#105). Which colors take part in matching, and what tapping a chip does, is shared with the
+ * Expo app (`packages/shared/src/color/photo-palette.ts`); how the matches are ranked and kept is here.
  */
-
-/** Uppercase `#RRGGBB` (input with or without `#`), or null when not a 6-digit hex. */
-export function normalizePaletteHex(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const match = /^#?([0-9a-f]{6})$/i.exec(value.trim());
-  return match ? `#${match[1].toUpperCase()}` : null;
-}
-
-/** The color's palette kind: the API's `kind`, else classified locally (older API responses). */
-export function paletteColorKind(color: Pick<ExtractedColor, "hex" | "kind">): PaletteColorKind {
-  return color.kind ?? classifyPaletteColor(color.hex);
-}
-
-/** Short label for a hidden kind, shown on its chip. */
-export const PALETTE_KIND_LABELS: Record<PaletteColorKind, string> = {
-  color: "Color",
-  light: "Background",
-  dark: "Shadow",
-  skin: "Skin tone",
-};
-
-export interface PaletteSelection {
-  /** Show the background / skin colors that are hidden by default. */
-  showAll: boolean;
-  /** Uppercase hexes the user removed from matching. */
-  drop: readonly string[];
-  /** Uppercase hexes of default-hidden colors the user added back individually. */
-  keep: readonly string[];
-}
-
-export const DEFAULT_PALETTE_SELECTION: PaletteSelection = { showAll: false, drop: [], keep: [] };
-
-export type PaletteChipState =
-  /** Used for matching. */
-  | "active"
-  /** Removed by the user. */
-  | "dropped"
-  /** Background or skin, hidden by default. */
-  | "hidden";
-
-/** True when `color` is hidden by default in this palette (see the module comment). */
-export function isHiddenByDefault(color: ExtractedColor, palette: readonly ExtractedColor[]): boolean {
-  if (paletteColorKind(color) === "color") return false;
-  return palette.some((entry) => paletteColorKind(entry) === "color");
-}
-
-export function paletteChipState(
-  color: ExtractedColor,
-  palette: readonly ExtractedColor[],
-  selection: PaletteSelection
-): PaletteChipState {
-  const hex = normalizePaletteHex(color.hex) ?? color.hex;
-  if (selection.drop.includes(hex)) return "dropped";
-  if (isHiddenByDefault(color, palette) && !selection.showAll && !selection.keep.includes(hex)) {
-    return "hidden";
-  }
-  return "active";
-}
-
-/** Palette colors used for matching, in palette order. */
-export function activePaletteColors(
-  palette: readonly ExtractedColor[],
-  selection: PaletteSelection
-): ExtractedColor[] {
-  return palette.filter((color) => paletteChipState(color, palette, selection) === "active");
-}
-
-/** How many colors are hidden by default right now (drives the "show all colors" link). */
-export function hiddenByDefaultCount(palette: readonly ExtractedColor[], selection: PaletteSelection): number {
-  return palette.filter((color) => paletteChipState(color, palette, selection) === "hidden").length;
-}
-
-/** Flip one chip in or out of matching. */
-export function togglePaletteColor(
-  hexInput: string,
-  palette: readonly ExtractedColor[],
-  selection: PaletteSelection
-): PaletteSelection {
-  const hex = normalizePaletteHex(hexInput);
-  const color = hex ? palette.find((entry) => normalizePaletteHex(entry.hex) === hex) : undefined;
-  if (!hex || !color) return selection;
-
-  const state = paletteChipState(color, palette, selection);
-  const without = (list: readonly string[]) => list.filter((entry) => entry !== hex);
-  if (state === "active") {
-    return { ...selection, drop: [...without(selection.drop), hex], keep: without(selection.keep) };
-  }
-  if (state === "dropped") {
-    const next = { ...selection, drop: without(selection.drop) };
-    // Coming back from "dropped" must not land in "hidden": keep it explicitly.
-    if (isHiddenByDefault(color, palette) && !selection.showAll) {
-      next.keep = [...without(selection.keep), hex];
-    }
-    return next;
-  }
-  return { ...selection, keep: [...without(selection.keep), hex] };
-}
-
-/** Per-color groups of the active colors, in palette order. */
-export function activeColorGroups(
-  groups: readonly ColorMatchGroup[],
-  active: readonly ExtractedColor[]
-): ColorMatchGroup[] {
-  const byHex = new Map(groups.map((group) => [normalizePaletteHex(group.hex), group]));
-  return active.flatMap((color) => {
-    const group = byHex.get(normalizePaletteHex(color.hex));
-    return group ? [group] : [];
-  });
-}
+export {
+  activeColorGroups,
+  activePaletteColors,
+  DEFAULT_PALETTE_SELECTION,
+  hiddenByDefaultCount,
+  isHiddenByDefault,
+  MATCH_SCOPE_OPTIONS,
+  normalizeHexColor as normalizePaletteHex,
+  PALETTE_KIND_LABELS,
+  paletteChipState,
+  paletteColorKind,
+  togglePaletteColor,
+  type PaletteChipState,
+  type PaletteSelection,
+} from "swatchwatch-shared";
 
 const CONFIDENCE_RANK: Record<MatchConfidence, number> = { high: 0, medium: 1, low: 2 };
 
@@ -178,12 +77,6 @@ export function confidenceCounts(matches: readonly PolishMatch[]): Record<MatchC
   for (const match of matches) counts[match.confidence] += 1;
   return counts;
 }
-
-export const MATCH_SCOPE_OPTIONS: ReadonlyArray<{ value: MatchScope; label: string; noun: string }> = [
-  { value: "owned", label: "My collection", noun: "owned" },
-  { value: "wishlist", label: "Wishlist", noun: "wishlisted" },
-  { value: "catalog", label: "Whole catalog", noun: "catalog" },
-];
 
 export function matchScopeLabel(scope: MatchScope): string {
   return MATCH_SCOPE_OPTIONS.find((option) => option.value === scope)?.label ?? scope;

@@ -81,17 +81,4 @@ export function rebuyUpdate(): PolishUpdateRequest {
 }
 
 /** Format a purchase price for display, e.g. `$12.50` (null when no price is recorded). */
-export function formatPurchasePrice(
-  price: number | null | undefined,
-  currency: string | null | undefined
-): string | null {
-  if (price === null || price === undefined || !Number.isFinite(price)) return null;
-  if (currency && /^[A-Z]{3}$/.test(currency)) {
-    try {
-      return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(price);
-    } catch {
-      // Unknown ISO code: fall through to the plain format.
-    }
-  }
-  return `${price.toFixed(2)}${currency ? ` ${currency}` : ""}`;
-}
+export { formatPrice as formatPurchasePrice } from "swatchwatch-shared";

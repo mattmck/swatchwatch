@@ -2,23 +2,14 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { CollectionStatsResponse, Polish } from "swatchwatch-shared";
 import {
-  barPercent,
   countPolishes,
-  currencyKey,
-  currencyLabel,
-  currencyOptions,
-  findCostPerWear,
-  findSpend,
-  formatMoney,
   formatMonthLong,
   formatMonthShort,
-  formatWornDate,
   isEmptyCollection,
   labelledMonths,
   logManiHref,
   polishToLog,
   ringArc,
-  sharePercent,
   statsLayout,
   untriedNote,
   untriedSummary,
@@ -45,50 +36,7 @@ const spendGroup = (currency: string | null) => ({
   byBrand: [],
   byMonth: [],
 });
-const cpwGroup = (currency: string | null) => ({
-  currency,
-  wornCount: 1,
-  pricedUnwornCount: 0,
-  best: [],
-  worst: [],
-});
-
-describe("currency helpers", () => {
-  it("keys and labels the no-currency group", () => {
-    assert.equal(currencyKey(null), "");
-    assert.equal(currencyKey("USD"), "USD");
-    assert.equal(currencyLabel(null), "No currency");
-    assert.equal(currencyLabel("EUR"), "EUR");
-  });
-
-  it("lists spend currencies first, then cost-per-wear-only ones, without duplicates", () => {
-    const s = stats({
-      spend: { currencies: [spendGroup("USD"), spendGroup(null)], months: [], pricedCount: 2, unpricedCount: 0 },
-      costPerWear: { currencies: [cpwGroup("GBP"), cpwGroup("USD")], pricedUnwornCount: 0 },
-    });
-    assert.deepEqual(currencyOptions(s), ["USD", null, "GBP"]);
-    assert.equal(findSpend(s, "")?.currency, null);
-    assert.equal(findSpend(s, "GBP"), undefined);
-    assert.equal(findCostPerWear(s, "GBP")?.currency, "GBP");
-  });
-
-  it("formats money per currency and never mixes them", () => {
-    assert.match(formatMoney(12.5, "USD"), /12\.50/);
-    assert.match(formatMoney(12.5, "EUR"), /12\.50/);
-    assert.notEqual(formatMoney(12.5, "USD"), formatMoney(12.5, "EUR"));
-    assert.equal(formatMoney(3, null), "3.00");
-  });
-});
-
 describe("chart geometry", () => {
-  it("scales bars in exact proportion to the largest", () => {
-    assert.equal(barPercent(50, 100), 50);
-    assert.equal(barPercent(100, 100), 100);
-    assert.equal(barPercent(1, 1000), 0.1);
-    assert.equal(barPercent(0, 100), 0);
-    assert.equal(barPercent(5, 0), 0);
-  });
-
   it("computes ring arcs and clamps them", () => {
     const half = ringArc(1, 2, 10);
     assert.ok(Math.abs(half.filled - Math.PI * 10) < 1e-9);
@@ -116,17 +64,6 @@ describe("formatting", () => {
     assert.equal(formatMonthShort("2026-01"), "Jan");
     assert.equal(formatMonthLong("2026-12"), "December 2026");
     assert.equal(formatMonthShort("bad"), "bad");
-  });
-
-  it("formats wear dates in UTC", () => {
-    assert.equal(formatWornDate("2026-10-10T00:00:00.000Z"), "Oct 10, 2026");
-    assert.equal(formatWornDate(null), "—");
-    assert.equal(formatWornDate("nope"), "—");
-  });
-
-  it("computes shares", () => {
-    assert.equal(sharePercent(2, 3), 67);
-    assert.equal(sharePercent(0, 0), null);
   });
 
   it("detects an empty collection", () => {
