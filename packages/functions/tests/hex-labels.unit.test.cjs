@@ -786,6 +786,58 @@ describe("hex-labels — DELETE label (undo)", () => {
   });
 });
 
+describe("hex-labels — a saved thermal change that cannot be read back (#1112)", () => {
+  const params = { shadeId: "10" };
+  const colors = {
+    first: { vendor_hex: "#101010", vendor_hex_source: "vendor" },
+    extra: { hex: "#F0A0B0", role: "warm", set_at: "2026-12-28T10:00:00Z" },
+    label: null,
+  };
+
+  /** Every read outside the transaction fails: the pool lost its connection right after the commit. */
+  function thermalResponder(sql, _params, via) {
+    if (/FROM app_user/.test(sql)) return undefined;
+    if (via === "pool" && /shade_extra_color/.test(sql)) throw new Error("connection terminated");
+    if (/FROM shade WHERE shade_id = \$1/.test(sql)) return { rows: [{}] };
+    if (/AS first/.test(sql)) return { rows: [structuredClone(colors)] };
+    if (/changes->'undo' AS undo/.test(sql)) {
+      const after = {
+        hex: "#101010", source: "vendor", extraHex: "#F0A0B0", extraRole: "warm",
+        extraSetAt: colors.extra.set_at, labelId: null, labelAt: null,
+      };
+      return { rows: [{ undo: { before: { ...colors, extra: null }, after } }] };
+    }
+    if (/AS id\s+FROM admin_audit_event/.test(sql)) return { rows: [{ id: "77" }] };
+    return undefined;
+  }
+
+  it("DELETE answers 200 with the undoId and leaves the color out", async () => {
+    responder = thermalResponder;
+    const res = await invoke("admin-hex-labels-shade-two-colors", { method: "DELETE", userId: ADMIN, params });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.jsonBody, { shadeId: "10", undoId: "77" });
+    assert.equal(transactionCount, 1);
+  });
+
+  it("Undo answers 200: it is undone", async () => {
+    responder = thermalResponder;
+    const res = await invoke("admin-hex-labels-shade-two-colors-undo", { method: "POST", userId: ADMIN, params, body: { undoId: "77" } });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.jsonBody, { shadeId: "10", undoId: null });
+  });
+
+  it("a change that failed in its transaction is still a 500, with no undoId", async () => {
+    responder = (sql, _params, via) => {
+      if (via === "tx") throw new Error("deadlock");
+      return undefined;
+    };
+    const res = await invoke("admin-hex-labels-shade-two-colors", { method: "DELETE", userId: ADMIN, params });
+    assert.equal(res.status, 500);
+    assert.equal(res.jsonBody.error, "Failed to change the two colors");
+    assert.equal(res.jsonBody.undoId, undefined);
+  });
+});
+
 describe("hex-labels — image helpers", () => {
   it("readableCatalogImageUrl: v2 proxy for catalog blobs, passthrough for CDN URLs, null otherwise", () => {
     const req = "http://localhost:7071/api/hex-labels-admin/queue";
