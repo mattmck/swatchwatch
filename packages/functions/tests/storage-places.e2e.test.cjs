@@ -215,6 +215,22 @@ hostTest("the ids of a whole list: what its pages have, in their order, and nobo
   assert.equal((await api("/polishes/ids", { user: null })).status, 401);
 });
 
+hostTest("the ids of the whole catalog leave out another user's private polish", async () => {
+  const name = `Private ${RUN_ID}`;
+  const secret = String(await createTestShade(db, { brand: BRAND, name, status: "user_submitted", createdByUserId: users.bea }));
+  shades.push(Number(secret));
+  // Newest first, so that it would be among them however long the catalog is.
+  for (const query of ["", "sortBy=createdAt&sortOrder=desc", "scope=catalog", "availability=not-owned", `search=${encodeURIComponent(name)}`]) {
+    const answer = await api(`/polishes/ids?${query}`);
+    assert.equal(answer.status, 200, answer.text);
+    assert.ok(!answer.json.ids.includes(secret), `Ada gets Bea's polish with "${query}"`);
+  }
+  // It is there for Bea, so it is the user that leaves it out.
+  const beas = await api(`/polishes/ids?search=${encodeURIComponent(name)}`, { user: "bea" });
+  assert.ok(beas.json.ids.includes(secret), beas.text);
+  assert.ok((await api("/polishes/ids", { user: "bea" })).json.ids.includes(secret));
+});
+
 hostTest("a place: make, rename, order, fill, count and filter", async () => {
   await clear();
   const bin1 = await create("  Bin   1 ");

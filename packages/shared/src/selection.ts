@@ -46,12 +46,30 @@ export const addToSelection = (selection: Selection, ids: readonly string[]): Se
   ids: [...new Set([...selection.ids, ...ids])].slice(0, selection.max),
 });
 
+/** Only these, in this order, as far as `max` goes: what was ticked before is let go. */
+export const selectOnly = (selection: Selection, ids: readonly string[]): Selection => addToSelection(emptySelection(selection.max), ids);
+
 /**
- * The answer to `selectAllOffer`: `ids` are the list's, in its order. Of a list that is longer than one go they are the
- * selection, since what was ticked further down would take the place of some of "the first 250".
+ * Whether a whole list still fits beside what is ticked on others (another search, before this one). Null when it does;
+ * else how many of it would (`fits`) beside those `others`. Nothing is ticked then without asking: a part of a list that
+ * was to be ticked as a whole looks like all of it.
  */
-export const selectWholeList = (selection: Selection, ids: readonly string[], total: number): Selection =>
-  addToSelection(total > selection.max ? emptySelection(selection.max) : selection, ids);
+export function wholeListOverflow(selection: Selection, ids: readonly string[]): { fits: number; others: number } | null {
+  const listed = new Set(ids);
+  const others = selection.ids.filter((id) => !listed.has(id)).length;
+  const fits = Math.max(0, selection.max - others);
+  return listed.size > fits ? { fits, others } : null;
+}
+
+/** What to say then, and the way on. `total`: how many the list has. */
+export const wholeListOverflowOffer = (
+  { max }: Pick<Selection, "max">,
+  { fits, others }: { fits: number; others: number },
+  total: number
+): { label: string; note: string } => ({
+  label: `Select only these ${count(total)}`,
+  note: `Only ${count(fits)} of these ${count(total)} fit beside the ${count(others)} ticked elsewhere. ${count(max)} is the most at once.`,
+});
 
 /**
  * Once a whole page is ticked: the way to the rest of the list (#1134). Null while there is nothing more to tick.
@@ -64,8 +82,10 @@ export function selectAllOffer(
 ): { label: string; note: string | null } | null {
   if (total <= pageIds.length || isSelectionFull(selection) || pageSelectionState(selection, pageIds) !== "all") return null;
   const { max } = selection;
+  // Those take the place of whatever is ticked; it says "only" when that is more than this page.
+  const only = selection.ids.length > pageIds.length ? "only " : "";
   return total > max
-    ? { label: `Select the first ${count(max)}`, note: `This list has ${count(total)}, and ${count(max)} is the most at once.` }
+    ? { label: `Select ${only}the first ${count(max)}`, note: `This list has ${count(total)}, and ${count(max)} is the most at once.` }
     : { label: `Select all ${count(total)}`, note: null };
 }
 

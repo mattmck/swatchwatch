@@ -83,6 +83,23 @@ const isPhone = (page: Page) => page.viewportSize()!.width < 1024;
 const noOverflow = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
+/** Holds the ids of a list; the function answers those asked for so far, and waits until the page has heard. */
+async function holdIds(page: Page) {
+  let waiting: (() => void)[] = [];
+  await page.route("**/api/polishes/ids?*", async (route) => {
+    await new Promise<void>((resolve) => waiting.push(resolve));
+    // One that was called off has nobody to answer.
+    await route.continue().catch(() => undefined);
+  });
+  return async () => {
+    await expect.poll(() => waiting.length).toBeGreaterThan(0);
+    const now = waiting;
+    waiting = [];
+    for (const answer of now) answer();
+    await page.waitForTimeout(500);
+  };
+}
+
 async function openPick(page: Page) {
   if (isPhone(page)) await page.getByRole("button", { name: /^More: / }).click();
   await page.getByRole(isPhone(page) ? "menuitem" : "button", { name: "Pick for me" }).click();
@@ -267,27 +284,102 @@ for (const { name: size, ...use } of [
       await expect(all.getByRole("button")).toHaveCount(0);
     });
 
-    test("an answer that comes after select mode ended ticks nothing in the next one", async ({ page }) => {
-      let release = () => {};
-      const held = new Promise<void>((resolve) => (release = resolve));
-      await page.route("**/api/polishes/ids?*", async (route) => {
-        await held;
-        return route.fallback();
-      });
+    test("whatever is done while all of them are being asked for calls it off", async ({ page, request }) => {
+      const [bin1, bin2] = await make(request, "Bin 1", "Bin 2");
+      const count = async (place: StoragePlace) => (await placesOf(request)).find(({ id }) => id === place.id)!.count;
+      const answer = await holdIds(page);
       await page.goto("/polishes/?status=owned&pageSize=10");
       const select = page.getByRole("button", { name: "Select", exact: true });
+      const pageBox = page.getByRole("checkbox", { name: "Select all on this page" });
+      const all = page.getByTestId("whole-list");
+      const askForAll = async () => {
+        await all.getByRole("button", { name: "Select all 14" }).click();
+        await expect(all.getByRole("button", { name: "Selecting…" })).toBeVisible();
+      };
       await select.click();
-      await page.getByRole("checkbox", { name: "Select all on this page" }).click();
-      await page.getByTestId("whole-list").getByRole("button", { name: "Select all 14" }).click();
+
+      // "Move to…" opened meanwhile moves what its title says, although the answer is there before the choice.
+      await pageBox.click();
+      await askForAll();
+      await bar(page).getByRole("button", { name: "Move to…" }).click();
+      const dialog = page.getByRole("dialog", { name: "Move 10 polishes" });
+      await expect(dialog).toBeVisible();
+      await answer();
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: /^Bin 1/ }).click();
+      await expect(toast(page).filter({ hasText: "10 polishes moved to Bin 1" })).toBeVisible();
+      expect(await count(bin1)).toBe(10);
+      await expect(bar(page)).toContainText("Tick the polishes");
+
+      // One that comes after a finished move does not tick everything again.
+      await pageBox.click();
+      await askForAll();
+      await bar(page).getByRole("button", { name: "Move to…" }).click();
+      await dialog.getByRole("button", { name: /^Bin 2/ }).click();
+      await expect(dialog).toHaveCount(0);
+      await answer();
+      await expect(bar(page)).toContainText("Tick the polishes");
+      expect([await count(bin1), await count(bin2)]).toEqual([0, 10]);
+
+      // Clear stays clear.
+      await pageBox.click();
+      await askForAll();
+      await bar(page).getByRole("button", { name: "Clear" }).click();
+      await answer();
+      await expect(bar(page)).toContainText("Tick the polishes");
+
+      // Select mode that ended and began again starts with nothing of it.
+      await pageBox.click();
+      await askForAll();
       await page.getByRole("button", { name: "Stop selecting" }).click();
       await expect(bar(page)).toHaveCount(0);
       await select.click();
       await page.getByRole("checkbox", { name: `Select ${BRAND} ${NAMES[0]}` }).click();
-      const answered = page.waitForResponse("**/api/polishes/ids?*");
-      release();
-      await answered;
-      await page.waitForTimeout(500);
+      await answer();
       await expect(bar(page).getByRole("status")).toHaveText("1 selected");
+
+      // And asked for again, it comes.
+      await pageBox.click();
+      await askForAll();
+      await answer();
+      await expect(bar(page).getByRole("status")).toHaveText("14 selected");
+    });
+
+    test("a list that does not fit beside the ticks of another search says so, and is not ticked in part", async ({ page, request }, info) => {
+      const [bin] = await make(request, "Bin 1");
+      // The search has 238 more than there are here.
+      const others = Array.from({ length: 238 }, (_, i) => String(900_000 + i));
+      await page.route(/\/api\/polishes\?.*search=/, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), total: 239 } });
+      });
+      await page.route(/\/api\/polishes\/ids\?.*search=/, (route) => route.fulfill({ json: { ids: [ids[13], ...others], total: 239 } }));
+      await page.goto(`/polishes/?status=owned&pageSize=10&q=${ODD}`);
+      await page.getByRole("button", { name: "Select", exact: true }).click();
+      const pageBox = page.getByRole("checkbox", { name: "Select all on this page" });
+      const all = page.getByTestId("whole-list");
+      await pageBox.click();
+      await all.getByRole("button", { name: "Select all 239" }).click();
+      const ticked = bar(page).getByRole("status");
+      await expect(ticked).toHaveText("239 selected");
+
+      await page.getByRole("textbox", { name: "Search polishes" }).fill("");
+      await expect(page.getByText("14 polishes", { exact: true }).first()).toBeVisible();
+      await pageBox.click();
+      await expect(ticked).toHaveText("249 selected");
+      await all.getByRole("button", { name: "Select all 14" }).click();
+      await expect(all.getByRole("status")).toHaveText("Only 12 of these 14 fit beside the 238 ticked elsewhere. 250 is the most at once.");
+      await expect(ticked).toHaveText("249 selected");
+      await noOverflow(page);
+      await page.screenshot({ path: info.outputPath("does-not-fit.png") });
+
+      await all.getByRole("button", { name: "Select only these 14" }).click();
+      await expect(ticked).toHaveText("14 selected");
+      await expect(all.getByRole("status")).toHaveText("All 14 are ticked.");
+      await bar(page).getByRole("button", { name: "Move to…" }).click();
+      await page.getByRole("dialog", { name: "Move 14 polishes" }).getByRole("button", { name: /^Bin 1/ }).click();
+      await expect(toast(page).filter({ hasText: "14 polishes moved to Bin 1" })).toBeVisible();
+      expect((await placesOf(request)).find(({ id }) => id === bin.id)!.count).toBe(14);
     });
 
     test("a list longer than one go takes says so, and a failed read ticks nothing more", async ({ page }, info) => {
@@ -374,6 +466,15 @@ for (const { name: size, ...use } of [
       await expect(page.getByRole("menuitem", { name: "Move to top" })).toHaveCount(0);
       await page.keyboard.press("Escape");
 
+      // A move after a sort is not undone with it.
+      await sort.click();
+      const sorted = toast(page).filter({ hasText: "Sorted by name" });
+      await expect(sorted).toBeVisible();
+      await page.getByRole("button", { name: "More for Travel bag" }).click();
+      await page.getByRole("menuitem", { name: "Move to top" }).click();
+      await expect(sorted).toHaveCount(0);
+      await expect.poll(saved).toEqual(["Travel bag", "Bin 1", "Bin 2", "Bin 10"]);
+
       // The Undo of a sort goes with the page.
       await sort.click();
       await expect(toast(page).filter({ hasText: "Sorted by name" })).toBeVisible();
@@ -439,6 +540,59 @@ for (const { name: size, ...use } of [
       await expect(page.getByRole("heading", { level: 1, name: "My Collection" })).toBeVisible();
       await expect(page.getByText("14 polishes", { exact: true }).first()).toBeVisible();
       await expect(page).not.toHaveURL(/place=/);
+    });
+
+    test("a new place is not called gone when the places could not be read again", async ({ page, request }) => {
+      await make(request, "Bin 1");
+      await page.goto("/polishes/places/");
+      await expect(page.getByTestId("place-row")).toHaveCount(1);
+      // Made on another device, and this page's next look at the places fails.
+      const bin = (await make(request, "Bin 2")).find(({ name }) => name === "Bin 2")!;
+      await put(request, ids.slice(0, 2), bin);
+      await page.route("**/api/storage-places", (route) => route.fulfill({ status: 500, json: { error: "x" } }));
+      const failed = page.waitForResponse((response) => response.url().endsWith("/api/storage-places") && response.status() === 500);
+      await page.getByRole("link", { name: "My Collection" }).click();
+      await failed;
+      await expect(page.getByText("14 polishes", { exact: true }).first()).toBeVisible();
+      await page.evaluate((id) => window.history.pushState(null, "", `/polishes/?status=owned&place=${id}`), bin.id);
+      await expect(page.getByText("2 polishes", { exact: true }).first()).toBeVisible();
+      await expect(page.getByText(NAMES[0]).first()).toBeVisible();
+      await expect(page.getByText("Place not found")).toHaveCount(0);
+      await expect(page.getByText("This place is not there any more")).toHaveCount(0);
+    });
+
+    test("Pick for me on a list says what is about the whole collection", async ({ page, request }, info) => {
+      const [bin] = await make(request, "Bin 1");
+      await put(request, [ids[0]], bin);
+      await db.query(`UPDATE shade SET vendor_hex = '#C0392B' WHERE shade_id = $1`, [ids[0]]);
+      await db.query(`UPDATE shade SET product_category = 'topper' WHERE shade_id = $1`, [ids[1]]);
+      // The rows are cached for a moment; a change of hers makes them new.
+      await api(request, `/polishes/${ids[0]}`, "PUT", { notes: "x" });
+      try {
+        const gap = "The gap is in your whole collection.";
+        const goes = "Goes with it, from your whole collection";
+        for (const [address, filtered] of [[`/polishes/?status=owned&place=${bin.id}`, true], ["/polishes/?status=owned&q=", false]] as const) {
+          await page.goto(address);
+          const dialog = await openPick(page);
+          if (filtered) {
+            await expect(dialog.getByRole("link", { name: NAMES[0] })).toBeVisible();
+            await expect(dialog).toContainText("Fills a gap");
+            await expect(dialog.getByText(gap)).toBeVisible();
+          } else {
+            await expect(dialog.getByRole("link", { name: ANY_NAME })).toBeVisible();
+            await expect(dialog.getByText(gap)).toHaveCount(0);
+          }
+          await dialog.getByRole("button", { name: "Pair it" }).click();
+          await expect(dialog.getByRole("region", { name: "Pairings" }).getByRole("link", { name: NAMES[1] })).toBeVisible();
+          await expect(dialog.getByText(goes)).toHaveCount(filtered ? 1 : 0);
+          await noOverflow(page);
+          if (filtered) await page.screenshot({ path: info.outputPath("pick-whole.png") });
+          await page.keyboard.press("Escape");
+          await expect(dialog).toHaveCount(0);
+        }
+      } finally {
+        await db.query(`UPDATE shade SET vendor_hex = NULL, product_category = 'color' WHERE shade_id = ANY($1::bigint[])`, [ids.slice(0, 2)]);
+      }
     });
 
     test("a place opened from the Places page has All chosen", async ({ page, request }) => {

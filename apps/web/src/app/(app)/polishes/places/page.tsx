@@ -110,6 +110,8 @@ export default function PlacesPage() {
     const ids = places.map((other) => other.id);
     const next = to === "top" ? moveToTop(ids, place.id) : moveInOrder(ids, place.id, to);
     if (next.indexOf(place.id) === ids.indexOf(place.id)) return;
+    // The order from before a sort does not have this move in it.
+    toast.dismiss(SORTED_TOAST);
     reorder(next);
     setSaid(`${place.name} is now ${next.indexOf(place.id) + 1} of ${next.length}`);
   }
@@ -373,6 +375,8 @@ async function bringBack(
 ): Promise<void> {
   try {
     const saved = await createStoragePlace({ name, undoDelete: undo });
+    // The order from before a sort does not know where this one was.
+    toast.dismiss(SORTED_TOAST);
     storagePlaces.put(saved);
     notifyPlacesChanged();
     const { count } = saved.place;

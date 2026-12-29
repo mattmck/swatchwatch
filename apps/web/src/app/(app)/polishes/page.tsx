@@ -7,6 +7,7 @@ import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shar
 import {
   NO_PLACE,
   STORAGE_ASSIGN_MAX,
+  addToSelection,
   canHavePlace,
   emptySelection,
   isSelected,
@@ -19,11 +20,13 @@ import {
   polishCount,
   resolveDisplayHex,
   selectAllOffer,
-  selectWholeList,
+  selectOnly,
   selectedAllText,
   shownCollection,
   togglePageSelected,
   toggleSelected,
+  wholeListOverflow,
+  wholeListOverflowOffer,
 } from "swatchwatch-shared";
 import { ApiError, getPolishDupes, listPolishIds, listPolishes, recalcPolishHex } from "@/lib/api";
 import { type Undertone } from "@/lib/color-utils";
@@ -276,8 +279,10 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const [placeFilter, setPlaceFilter] = useState(initialState.placeFilter);
   const { known: featuresKnown } = useUserFeaturesState();
   const places = useStoragePlaces();
-  // Deleted, or never the user's: the page says so (#1134). Without the filter it would show everything instead.
-  const placeGone = placeFilter !== "" && places.places !== null && !places.loading && placeFilterName(placeFilter, places.places) === null;
+  // Deleted, or never the user's: the page says so (#1134). Without the filter it would show everything instead. Not from
+  // places that could not be read again: this one may be new.
+  const placeGone =
+    placeFilter !== "" && places.places !== null && !places.loading && !places.failed && placeFilterName(placeFilter, places.places) === null;
   if (placeFilter && ((featuresKnown && !features.storagePlaces) || !canFilterByPlace({ statuses }))) {
     setPlaceFilter("");
   }
@@ -868,13 +873,13 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
     };
   }, [selecting]);
   const [movingOpen, setMovingOpen] = useState(false);
-  // Kept while the dialog closes, when nothing is ticked any more.
-  const [movingCount, setMovingCount] = useState(0);
+  /** What the dialog is about: fixed when it opens, and kept while it closes, when nothing is ticked any more. */
+  const [movingIds, setMovingIds] = useState<readonly string[]>([]);
   const pageIds = useMemo(() => pageItems.map((polish) => polish.id), [pageItems]);
   const pageState = pageSelectionState(selection, pageIds);
   const moveSelection = async (place: Parameters<typeof moveShades>[1]) => {
-    const [only] = selection.ids.length === 1 ? pageItems.filter((polish) => polish.id === selection.ids[0]) : [];
-    await moveShades(selection.ids, place, only && `${only.brand} ${only.name}`);
+    const [only] = movingIds.length === 1 ? pageItems.filter((polish) => polish.id === movingIds[0]) : [];
+    await moveShades(movingIds, place, only && `${only.brand} ${only.name}`);
     // Still in select mode: the next bin is the likely next step.
     setSelection(() => emptySelection(STORAGE_ASSIGN_MAX));
   };
@@ -883,34 +888,39 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
   const noPile = pileProblem(selection.ids.length);
   // All of the list and not only its page (#1134), once the page is ticked.
   const [wholeList, setWholeList] = useState<{ key: string; ids: string[]; total: number } | null>(null);
-  const [tickingAll, setTickingAll] = useState(false);
+  /** Asking for all of them. */
+  const [asking, setAsking] = useState<AbortController | null>(null);
   const wholeListRef = useRef<HTMLDivElement>(null);
-  const allOffer = selecting && !loading ? selectAllOffer(selection, pageIds, total) : null;
-  const wholeListTicked =
-    selecting && wholeList?.key === filtersKey && wholeList.ids.length > 0 && wholeList.ids.every((id) => isSelected(selection, id))
-      ? wholeList
-      : null;
-  /** Another object for every list and every time select mode begins; null when it has ended. */
-  const tickedListRef = useRef<object | null>(null);
-  useEffect(() => {
-    tickedListRef.current = selecting ? { filtersKey } : null;
-  }, [selecting, filtersKey]);
+  const readList = selecting && wholeList?.key === filtersKey && wholeList.ids.length > 0 ? wholeList : null;
+  const wholeListTicked = readList?.ids.every((id) => isSelected(selection, id)) ? readList : null;
+  const pageOffer = selecting && !loading && !wholeListTicked ? selectAllOffer(selection, pageIds, total) : null;
+  // It was asked for, and does not fit beside what is ticked on other lists.
+  const overflow = pageOffer && readList && readList.total <= STORAGE_ASSIGN_MAX ? wholeListOverflow(selection, readList.ids) : null;
+  const allOffer = overflow && readList ? wholeListOverflowOffer(selection, overflow, readList.total) : pageOffer;
+  // Whatever is done meanwhile calls the request off: another tick, Clear, a move, another search, the end of the mode.
+  // Its answer is about the list and the ticks as they were when it was asked for.
+  const askingRef = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => askingRef.current?.abort(), [selection, selecting, filtersKey, movingOpen]);
   const tickWholeList = async () => {
-    if (tickingAll) return;
-    setTickingAll(true);
-    const asked = tickedListRef.current;
+    if (asking) return;
+    const request = new AbortController();
+    askingRef.current = request;
+    setAsking(request);
     try {
-      const { ids, total: found } = await listPolishIds(toApiFilters(listState), { limit: STORAGE_ASSIGN_MAX });
-      // Another search by now, or select mode has ended, even if it began again: it is not what was asked for.
-      if (tickedListRef.current !== asked) return;
-      setSelection((current) => selectWholeList(current, ids, found));
+      const { ids, total: found } = await listPolishIds(toApiFilters(listState), { limit: STORAGE_ASSIGN_MAX, signal: request.signal });
+      if (request.signal.aborted) return;
       setWholeList({ key: filtersKey, ids, total: found });
+      const only = overflow !== null || found > STORAGE_ASSIGN_MAX;
+      // It is said instead, with the way to tick only these.
+      if (!only && wholeListOverflow(selection, ids)) return;
+      setSelection((current) => (only ? selectOnly(current, ids) : addToSelection(current, ids)));
       // The button goes, and the focus with it.
       wholeListRef.current?.focus({ preventScroll: true });
     } catch (err: unknown) {
+      if (request.signal.aborted) return;
       toast.error("They could not all be selected", { description: loadErrorMessage(err, "Try again in a moment.") });
     } finally {
-      setTickingAll(false);
+      setAsking((current) => (current === request ? null : current));
     }
   };
   /** While selecting, a polish is one large box: a tap beside the small one must not open its page. */
@@ -1175,9 +1185,9 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
                 ? selectedAllText(wholeListTicked.ids.length, wholeListTicked.total)
                 : allOffer && (allOffer.note ?? `All ${pageIds.length} on this page are ticked.`)}
             </p>
-            {allOffer && !wholeListTicked && (
-              <Button type="button" variant="link" className="h-auto px-0 py-1 pointer-coarse:min-h-11" aria-disabled={tickingAll} onClick={() => void tickWholeList()}>
-                {tickingAll ? "Selecting…" : allOffer.label}
+            {allOffer && (
+              <Button type="button" variant="link" className="h-auto px-0 py-1 pointer-coarse:min-h-11" aria-disabled={asking !== null} onClick={() => void tickWholeList()}>
+                {asking ? "Selecting…" : allOffer.label}
               </Button>
             )}
           </div>
@@ -1592,7 +1602,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
               className="aria-disabled:opacity-50"
               onClick={() => {
                 if (selection.ids.length === 0) return;
-                setMovingCount(selection.ids.length);
+                setMovingIds(selection.ids);
                 setMovingOpen(true);
               }}
             >
@@ -1615,7 +1625,7 @@ function PolishesPageContent({ isAdmin }: { isAdmin: boolean }) {
         <PlacePickerDialog
           open={movingOpen}
           onOpenChange={setMovingOpen}
-          title={`Move ${polishCount(movingCount)}`}
+          title={`Move ${polishCount(movingIds.length)}`}
           onPick={moveSelection}
         />
       )}

@@ -100,7 +100,7 @@ Inventory status model (#261). Every `user_inventory_item` row has one status; "
 
 ### `selection.ts` (select mode on a list, #1117)
 
-`Selection` with `emptySelection(max)`, `toggleSelected`, `togglePageSelected`, `pageSelectionState`, `isSelected`, `isSelectionFull`, `selectionText` and `selectionClearedText`. For the whole list and not only its page (#1134): `selectAllOffer(selection, pageIds, total)` (what to offer once the page is ticked, and the sentence when the list is longer than `max`), `selectWholeList(selection, ids, total)`, `addToSelection` and `selectedAllText`. Pure, and it knows nothing about what is done with the ticked rows.
+`Selection` with `emptySelection(max)`, `toggleSelected`, `togglePageSelected`, `pageSelectionState`, `isSelected`, `isSelectionFull`, `selectionText` and `selectionClearedText`. For the whole list and not only its page (#1134): `selectAllOffer(selection, pageIds, total)` (what to offer once the page is ticked, and the sentence when the list is longer than `max`), `addToSelection`, `selectOnly`, `selectedAllText`, and `wholeListOverflow(selection, ids)` with `wholeListOverflowOffer` for a list that does not fit beside what is ticked elsewhere. Pure, and it knows nothing about what is done with the ticked rows.
 
 ### `types/manicure.ts`
 

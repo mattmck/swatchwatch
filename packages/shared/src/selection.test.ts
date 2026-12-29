@@ -7,10 +7,12 @@ import {
   isSelectionFull,
   pageSelectionState,
   selectAllOffer,
-  selectWholeList,
+  selectOnly,
   selectedAllText,
   selectionClearedText,
   selectionText,
+  wholeListOverflow,
+  wholeListOverflowOffer,
   togglePageSelected,
   toggleSelected,
 } from "./selection";
@@ -80,8 +82,29 @@ describe("the rest of the list (#1134)", () => {
   });
 
   it("ticks exactly the first ones of a list that is longer than one go, whatever page was ticked", () => {
-    assert.deepEqual(selectWholeList(pick(3, "8", "9"), ["1", "2", "3"], 9).ids, ["1", "2", "3"]);
-    assert.deepEqual(selectWholeList(pick(5, "8", "2"), ["1", "2", "3"], 3).ids, ["8", "2", "1", "3"]);
+    assert.deepEqual(selectOnly(pick(3, "8", "9"), ["1", "2", "3"]).ids, ["1", "2", "3"]);
+    assert.deepEqual(selectOnly(pick(3, "8", "9"), ["1", "2", "3", "4"]).ids, ["1", "2", "3"]);
+    assert.equal(selectAllOffer(pick(5, "1", "2"), page, 9)!.label, "Select the first 5");
+    assert.equal(selectAllOffer(pick(5, "1", "2", "8"), page, 9)!.label, "Select only the first 5", "the 8 is let go");
+  });
+
+  it("does not fit when ticks of another search take the room, and says how many would", () => {
+    const list = Array.from({ length: 100 }, (_, i) => `l${i}`);
+    const others = Array.from({ length: 200 }, (_, i) => `o${i}`);
+    const ticked = addToSelection(emptySelection(250), [...others, ...list.slice(0, 25)]);
+    const overflow = wholeListOverflow(ticked, list);
+    assert.deepEqual(overflow, { fits: 50, others: 200 });
+    assert.deepEqual(wholeListOverflowOffer(ticked, overflow!, 100), {
+      label: "Select only these 100",
+      note: "Only 50 of these 100 fit beside the 200 ticked elsewhere. 250 is the most at once.",
+    });
+  });
+
+  it("fits up to the last one, and what is on both lists counts once", () => {
+    assert.equal(wholeListOverflow(pick(5, "8", "9"), ["1", "2", "3"]), null);
+    assert.equal(wholeListOverflow(pick(5, "8", "9", "3"), ["1", "2", "3"]), null);
+    assert.deepEqual(wholeListOverflow(pick(5, "7", "8", "9"), ["1", "2", "3"]), { fits: 2, others: 3 });
+    assert.deepEqual(wholeListOverflow(pick(2, "8", "9"), ["1"]), { fits: 0, others: 2 });
   });
 
   it("ticks them on top of what is ticked, each once, as far as there is room", () => {

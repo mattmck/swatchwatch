@@ -14,7 +14,8 @@ What the fifth audit of `dev-future` found about storage places and select mode,
 - **One route, `GET /api/polishes/ids`,** for both the pick and the ticks. The function of the list answers it, so the two cannot find different polishes; a unit test compares the SQL of both for every filter.
 - **Only the pick is from the list.** What is rare, and what goes with it ("Pair it"), is still about the whole collection: among only reds no red has an accent. A pile keeps both to itself (#1130).
 - **Wishlist and Destash** have nothing to pick, and the dialog says that before it offers the whole collection.
-- **"Select the first 250"** ticks exactly those, also when a later page was ticked first. "Select all 140" adds to what is ticked.
+- **"Select the first 250"** ticks exactly those, also when a later page was ticked first. "Select all 140" adds to what is ticked; when that does not fit, it ticks nothing more, says how many would, and offers "Select only these".
+- **Whatever is done while "Select all" is asking calls it off,** so an open "Move to…" moves what its title says.
 - **"All" for a place** is all of that place, owned and Destash, which is what the address asks for either way.
 - **A place that is gone is not dropped from the address any more.** Showing everything instead looked like the bin's content.
 - **The first place made on Rapid Add** is made in a dialog of the line that then moves, so the line waits until the dialog has closed.

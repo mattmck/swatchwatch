@@ -176,6 +176,8 @@ export function PickForMePanel({
 
   const polish = pick.polish;
   const pile = amongIs === "pile" ? among : undefined;
+  /** The pick is from a list; what is rare, and what goes with it, is about everything she owns. */
+  const isFromList = amongIs === "list" && among !== undefined;
   const reasons = visiblePickReasons(pick.reasons, features.maniLog);
   const companions = (pairings ?? []).map((p) => ({ id: p.polish.id, role: p.role }));
 
@@ -232,14 +234,20 @@ export function PickForMePanel({
               </li>
             ))}
           </ul>
+          {isFromList && reasons.some(({ kind }) => kind === "gap") && (
+            <p className="mt-1.5 text-xs text-muted-foreground">The gap is in your whole collection.</p>
+          )}
         </div>
       </div>
 
       {pairings !== null && (
         <section aria-label="Pairings" className="rounded-lg border p-3">
+          {isFromList && pairings.length > 0 && (
+            <p className="mb-2 text-xs text-muted-foreground">Goes with it, from your whole collection</p>
+          )}
           {pairings.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No close harmony in your {pile ? "pile" : "collection"} for this one. Try it solo, or pick again.
+              No close harmony in your {pile ? "pile" : isFromList ? "whole collection" : "collection"} for this one. Try it solo, or pick again.
             </p>
           ) : (
             <ul className="space-y-2">
