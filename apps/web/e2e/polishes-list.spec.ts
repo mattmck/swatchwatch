@@ -298,3 +298,19 @@ for (const width of [375, 1280]) {
     await expect(page).toHaveURL(/\/polishes\/new\/?\?id=1&returnTo=[^#]*#swatch$/);
   });
 }
+
+test("the Collection column shows no list of a shop's own, and what a user typed as they typed it (#1132)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await mockList(page, () => [
+    { ...polish(1), collection: "all-products" },
+    { ...polish(2), collection: "danse-macabre" },
+    { ...polish(3), collection: "everything", ownSubmitted: true },
+    polish(4),
+  ]);
+  await page.goto("/polishes/?status=owned");
+  const headers = page.getByRole("columnheader");
+  await expect(page.getByRole("columnheader", { name: "Collection" })).toBeVisible();
+  const column = (await headers.allInnerTexts()).findIndex((text) => text.includes("Collection"));
+  const cells = page.locator(`tbody tr > :nth-child(${column + 1})`);
+  await expect(cells).toHaveText(["—", "danse-macabre", "everything", "—"]);
+});

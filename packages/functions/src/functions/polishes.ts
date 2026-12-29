@@ -711,7 +711,8 @@ async function applyArchiveEventPlan(
  * back, whatever `status` and `quantity` say; they count only when the archive is older than its event
  * can be corrected. A polish that is not archived any more is left alone (a repeat of the undo). A move to
  * the wishlist records where the polish was in the same way (`recordWishlisted`), unless it is the Undo of
- * an add (`undoAdd`) or of an archive. For all of these the row is read under a lock first.
+ * an add (`undoAdd`) or of an archive. With `undoAdd` a polish that goes back to `archived` gets no second reason
+ * either: the first one is still there. For all of these the row is read under a lock first.
  *
  * A wishlist or archived row holds no bottles, whatever count it kept, so one that moves into `owned` or
  * `destash` without a number ends at exactly one. `keptIsNoCount` (an update, but not the Undo of an archive):
@@ -833,7 +834,9 @@ export async function upsertInventoryItem(
   const row = result.rows[0];
   if (row && touchesArchive) {
     const newStatus = row.status ?? fields.status ?? previousStatus ?? insertStatus;
-    const plan = planArchiveEvent(previousStatus, newStatus, fields);
+    // Back in the archive by the Undo of a move out of it: why it was archived is recorded already.
+    const isBack = body.undoAdd === true && fields.status === "archived" && !fields.archiveReason;
+    const plan: ArchiveEventPlan = isBack ? { kind: "none" } : planArchiveEvent(previousStatus, newStatus, fields);
     await applyArchiveEventPlan(client, row.inventoryItemId, previousStatus, previous?.quantity ?? null, plan);
   }
   if (row?.status === "wishlist" && previous && previous.status !== "wishlist" && !body.undoAdd && !fields.undoArchive) {

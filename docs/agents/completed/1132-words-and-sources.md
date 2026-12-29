@@ -41,7 +41,7 @@ Because the two readers agree on the rest now:
 
 ## Not done
 
-- **The Collection column of the desktop list on `/polishes`** (1280 px and wider) still shows the stored name: another change was rewriting that page. It needs `shownCollection(polish) ?? "—"` in place of `polish.collection ?? "—"`.
+- **The Collection column of the desktop list on `/polishes`** (1280 px and wider) still showed the stored name, because another change was rewriting that page. Done with that change (#1133).
 - The CSV and JSON export keep the stored values, as does the search in collection names.
 - A real collection stored as a handle is shown as it is stored ("danse-macabre", not "Danse Macabre").
 - Stored handles are not cleaned up. That needs ingestion to stop recognizing shades by them first.

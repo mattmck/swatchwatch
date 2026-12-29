@@ -274,6 +274,65 @@ for (const { name: size, ...use } of [
       await expect(box(page, 3)).toBeChecked();
     });
 
+    // The step that the mode has in the history still holds the address from before the change (#1133).
+    for (const { change, make: makeIt } of [
+      {
+        change: "a search",
+        make: async (page: Page) => {
+          await page.getByRole("textbox", { name: "Search polishes" }).fill("PLACEHOLDER");
+          await expect(page).toHaveURL(/q=PLACEHOLDER/);
+        },
+      },
+      {
+        change: "a color",
+        make: async (page: Page) => {
+          const filters = page.getByRole("button", { name: /^Filters/ });
+          if (await filters.isVisible()) await filters.click();
+          await page.getByRole("group", { name: "Filter by color family" }).getByRole("button", { name: "Red", exact: true }).click();
+          await expect(page).toHaveURL(/family=red/);
+        },
+      },
+      {
+        change: "page 2",
+        make: async (page: Page) => {
+          await page.getByRole("button", { name: "Next page" }).click();
+          await expect(page).toHaveURL(/page=2/);
+        },
+      },
+      {
+        change: "another order",
+        make: async (page: Page) => {
+          await page.getByRole("button", { name: /^Sorted (asc|desc)ending|^Sort by name/ }).first().click();
+          await expect(page).toHaveURL(/dir=desc/);
+        },
+      },
+    ]) {
+      for (const { tab, heading, address } of [
+        { tab: "Wishlist", heading: "Wishlist", address: /status=wishlist/ },
+        { tab: "All", heading: "All Polishes", address: /^(?!.*status=)/ },
+      ]) {
+        test(`${change} while selecting, then ${tab}: one tap goes there`, async ({ page, request }) => {
+          const eleventh = String(await createTestShade(db, { brand: BRAND, name: "Placeholder K" }));
+          ids.push(eleventh);
+          await api(request, "/polishes", "POST", { shadeId: eleventh });
+          await page.goto("/dashboard/");
+          await page.goto(`${LIST}&pageSize=10`);
+          await startSelecting(page, 0);
+          await makeIt(page);
+          await page.getByRole("button", { name: tab, exact: true }).click();
+          await expect(bar(page)).toHaveCount(0);
+          await expect(toast(page).filter({ hasText: "Selection cleared" })).toBeVisible();
+          await page.waitForTimeout(700);
+          await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+          expect(page.url()).toMatch(address);
+          await expect(page.getByRole("button", { name: tab, exact: true })).toHaveAttribute("aria-pressed", "true");
+          // The step is gone: one Back leaves the page.
+          await page.goBack();
+          await expect(page).toHaveURL(/\/dashboard\//);
+        });
+      }
+    }
+
     test("what is ticked is still ticked after another page, and after a reload", async ({ page }) => {
       await page.goto(LIST);
       await startSelecting(page, 1, 4);

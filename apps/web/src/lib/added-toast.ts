@@ -4,15 +4,23 @@ import { statusChangeEvent } from "./collection-actions";
 import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "./fresh-row";
 import { isApiUnreachable, loadErrorMessage } from "./offline";
 import { notifyPolishChanged } from "./polish-changes";
+import { showPolishToast } from "./polish-toast";
 import { trackEvent } from "./telemetry";
 
 /** Long enough to read and reach Undo. */
 const UNDO_TOAST = { duration: 8000 };
 
+/** Where the polish is after Undo, by the status it had. */
+const BACK: Record<string, string | undefined> = {
+  wishlist: "It’s back on your wishlist.",
+  destash: "It’s marked Destash again.",
+  archived: "It’s back in your archive.",
+};
+
 /**
  * "Added to your collection", with Undo: one tap on a row adds a bottle, so one tap takes it back.
- * Undo puts the polish where it was, unless it was changed again meanwhile. An archived polish has no
- * Undo here: why it was archived is not in the row, and archiving it again would record another reason.
+ * Undo puts the polish where it was, unless it was changed again meanwhile. One that was archived goes back
+ * with the reason it was archived for: `undoAdd` has the API keep it (#1133).
  * The page on screen by then hears of it through `onPolishChanged`.
  */
 export function showAddedToast(before: Polish, added: Polish): void {
@@ -23,13 +31,14 @@ export function showAddedToast(before: Polish, added: Polish): void {
       added,
       () =>
         status ? { method: "update", body: { status, quantity: before.quantity ?? 0, undoAdd: true } } : { method: "delete" },
-      { untouched: true }
+      // A polish that was on no list is deleted, so there a photo counts too, whenever it was added.
+      status ? { untouchedSince: added } : { untouched: true }
     )
       .then((polish) => {
         trackEvent("collection.status_changed", statusChangeEvent("owned", status ?? null, "quick-action"));
         notifyPolishChanged(polish);
         toast(`${label} is no longer in your collection`, {
-          description: status === "wishlist" ? "It’s back on your wishlist." : undefined,
+          description: BACK[status ?? ""],
         });
       })
       .catch((err: unknown) => {
@@ -49,9 +58,7 @@ export function showAddedToast(before: Polish, added: Polish): void {
         });
       });
   }
-  toast.success("Added to your collection", {
-    ...UNDO_TOAST,
-    description: label,
-    action: status === "archived" ? undefined : { label: "Undo", onClick: undo },
-  });
+  showPolishToast(added.id, () =>
+    toast.success("Added to your collection", { ...UNDO_TOAST, description: label, action: { label: "Undo", onClick: undo } })
+  );
 }

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Mona_Sans } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/components/auth-provider";
+import { BackStepsFirst } from "@/components/back-steps-first";
 import { TelemetryProvider } from "@/components/telemetry-provider";
 import { TITLE_TEMPLATE } from "@/lib/page-title";
 import "./globals.css";
@@ -87,6 +88,7 @@ export default function RootLayout({
       <body
         className={`${monaSans.variable} font-sans antialiased`}
       >
+        <BackStepsFirst />
         <AuthProvider>
           <TelemetryProvider>
             {children}

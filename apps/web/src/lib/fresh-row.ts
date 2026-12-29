@@ -5,6 +5,7 @@ import {
   hasLanded,
   isPolishUnchanged,
   outcomeUnknown,
+  statusNotUndoneText,
   writeFromWhatIsThere,
   type Polish,
   type PolishExpectation,
@@ -237,6 +238,15 @@ export function notWrittenMessage(error: PolishChangedError): { title: string; d
         description: "The change before this one did not go through, so this one was not made. Try that one again.",
       }
     : { title: `${label} wasn’t added`, description: "The add did not go through, so there is nothing to change yet. Try adding it again." };
+}
+
+/**
+ * What to tell the user when an Undo wrote nothing. `left` is the polish as the change to be undone left it: with
+ * the same status now, something else about it was changed since.
+ */
+export function notUndoneMessage(error: PolishChangedError, left: Pick<Polish, "status">): { title: string; description: string } {
+  const isStillThere = (error.current.status ?? null) === (left.status ?? null);
+  return isStillThere && !(error instanceof EarlierChangeFailedError) ? statusNotUndoneText(error.current) : notWrittenMessage(error);
 }
 
 /**

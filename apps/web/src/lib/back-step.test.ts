@@ -42,6 +42,7 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
   /** `drawn`: what React does with the page it returns to, before anybody else hears of it. */
   function goBack(drawn = () => {}) {
     at -= 1;
+    steps.beforeRouter();
     // The router writes the entry's own address again before anybody else hears of it.
     addressChanged(entries[at].path);
     drawn();
@@ -56,6 +57,7 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
     /** The browser's Forward: the next entry is still there. */
     goForward() {
       at += 1;
+      steps.beforeRouter();
       listener();
     },
     /** The page changes its own query. */
@@ -79,10 +81,10 @@ function fakeBrowser(first = "/manis", reloadedOnStep = false) {
       entryAdded();
     },
     /** `meanwhile` runs after `back()` was called and before it has arrived. */
-    settle(meanwhile = () => {}) {
+    settle(meanwhile = () => {}, drawn = () => {}) {
       for (const task of deferred.splice(0)) task();
       meanwhile();
-      for (; pending > 0; pending -= 1) goBack();
+      for (; pending > 0; pending -= 1) goBack(drawn);
     },
   };
 }
@@ -183,6 +185,19 @@ describe("backSteps", () => {
       closed();
       browser.settle();
       assert.deepEqual([browser.path(), browser.depth()], ["/polishes?q=red", 2], closing);
+    }
+  });
+
+  it("the router never finds the older address, which it would draw the page for (#1133)", () => {
+    for (const closing of ["Back", "a button"]) {
+      const browser = fakeBrowser("/polishes?status=owned");
+      const closed = browser.steps.open(() => true);
+      browser.setQuery("status=owned&q=red");
+      let drawn = "";
+      if (closing === "Back") browser.goBack(() => (drawn = browser.path()));
+      closed();
+      browser.settle(undefined, () => (drawn = browser.path()));
+      assert.equal(drawn, "/polishes?status=owned&q=red", closing);
     }
   });
 

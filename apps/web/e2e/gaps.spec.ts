@@ -301,6 +301,22 @@ test("Undo takes an added polish off the map again and puts it back in the list"
   expect(writes(mock)).toEqual(["PUT /polishes/11", "DELETE /polishes/11"]);
 });
 
+test("Undo of an add puts a polish that was archived back there, with the reason it had (#1133)", async ({ page }) => {
+  const mock = await mockApi(page);
+  const archived = mock.catalog.find((polish) => polish.name === "Sky High")!;
+  Object.assign(archived, { status: "archived", quantity: 3 });
+  const bodies: object[] = [];
+  page.on("request", (request) => void (request.method() === "PUT" && bodies.push(request.postDataJSON())));
+  await page.goto("/polishes/gaps/");
+  await square(page, LIGHT_BLUES).click();
+  await page.getByRole("button", { name: "Add to collection: OPI Sky High" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("It’s back in your archive.")).toBeVisible();
+  expect(archived.status).toBe("archived");
+  // `undoAdd`: the API keeps the reason there was.
+  expect(bodies.at(-1)).toMatchObject({ status: "archived", quantity: 3, undoAdd: true });
+});
+
 test("the ♡ switched off says where the polish went, and is no add (#1039)", async ({ page }) => {
   const mock = await mockApi(page);
   const wished = mock.catalog.find((polish) => polish.status === "wishlist")!;
