@@ -1,6 +1,6 @@
-import { isUntriedInventory, statusChangePatch, type Polish, type PolishStatus, type PolishUpdateRequest } from "swatchwatch-shared";
+import { isPastDay, isUntriedInventory, statusChangePatch, type Polish, type PolishStatus, type PolishUpdateRequest } from "swatchwatch-shared";
 
-export { statusChangePatch } from "swatchwatch-shared";
+export { isPastDay as isValidTriedDate, localIsoDate, statusChangePatch } from "swatchwatch-shared";
 
 /**
  * Row-level collection actions for the `/polishes` table (issue #262): status quick actions
@@ -32,22 +32,6 @@ export type InventoryPatch = Partial<Pick<Polish, "status" | "quantity" | "tried
 
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Today's date in the viewer's time zone as `YYYY-MM-DD` (what a date input and the API use). */
-export function localIsoDate(now: Date = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-/** True for a real calendar date `YYYY-MM-DD` that is not after `today` (also `YYYY-MM-DD`). */
-export function isValidTriedDate(value: string, today: string = localIsoDate()): boolean {
-  if (!YMD_RE.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) return false;
-  return value <= today;
-}
-
 /** The API request for an action, or null when the action does not apply to the row. */
 export function collectionActionRequest(
   polish: Pick<Polish, "status" | "quantity" | "triedAt">,
@@ -62,7 +46,7 @@ export function collectionActionRequest(
       return polish.status === "wishlist" ? { method: "delete" } : null;
     case "set-tried": {
       if (!canMarkTried(polish)) return null;
-      if (action.date !== null && !isValidTriedDate(action.date)) return null;
+      if (action.date !== null && !isPastDay(action.date)) return null;
       return { method: "update", body: { triedAt: action.date } };
     }
   }

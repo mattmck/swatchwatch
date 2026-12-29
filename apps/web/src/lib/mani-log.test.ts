@@ -6,26 +6,21 @@ import {
   allPages,
   addMonths,
   buildCalendarMonth,
-  buildManicureRequest,
   calendarMonthRange,
   canLogPolish,
-  defaultRoleFor,
   filterPickable,
   formatDateInWords,
   formatMonth,
-  formatWornOn,
   byMonth,
   maniOf,
   initialManiPhotoDraft,
   isManiDraftChanged,
   maniErrorMessage,
-  maniMatchesRequest,
   maniPhotoSaveAction,
   manicureHexes,
   monthOf,
   newClientRequestId,
   pickablePolishes,
-  quickLogRequest,
   quickPicks,
   startOfWeek,
   toLocalIsoDate,
@@ -99,14 +94,6 @@ describe("date helpers", () => {
     assert.match(words, /24/);
     assert.match(words, /2026/);
     assert.doesNotMatch(words, /12/, "the month is a word");
-  });
-
-  it("formatWornOn says Today / Yesterday, else a short date (year only when different)", () => {
-    assert.equal(formatWornOn("2026-10-17", "2026-10-17"), "Today");
-    assert.equal(formatWornOn("2026-10-16", "2026-10-17"), "Yesterday");
-    assert.match(formatWornOn("2026-10-12", "2026-10-17"), /12/);
-    assert.doesNotMatch(formatWornOn("2026-10-12", "2026-10-17"), /2026/);
-    assert.match(formatWornOn("2025-12-31", "2026-10-17"), /2025/);
   });
 });
 
@@ -202,56 +189,6 @@ describe("form helpers", () => {
     assert.match(validateManiForm({ ...ok, notes: "x".repeat(2001) }, "2026-10-17")!, /2000/);
   });
 
-  it("builds the API request in pick order, blank notes as null", () => {
-    assert.deepEqual(
-      buildManicureRequest({ wornOn: "2026-10-17", entries: [entry("2", "base"), entry("1")], notes: "  " }),
-      {
-        wornOn: "2026-10-17",
-        notes: null,
-        polishes: [
-          { shadeId: "2", role: "base" },
-          { shadeId: "1", role: "color" },
-        ],
-      }
-    );
-    assert.equal(buildManicureRequest({ wornOn: "2026-10-17", entries: [entry("1")], notes: " glossy " }).notes, "glossy");
-  });
-
-  it("toppers default to the topper role, everything else to color", () => {
-    assert.equal(defaultRoleFor({ finishes: ["glitter", "topper"] }), "topper");
-    assert.equal(defaultRoleFor({ finish: "creme" }), "color");
-    // Product category wins (#349): coats go under/over, a topper is a topper even without the finish.
-    assert.equal(defaultRoleFor({ finishes: ["glitter"], productCategory: "topper" }), "topper");
-    assert.equal(defaultRoleFor({ productCategory: "base_coat" }), "base");
-    assert.equal(defaultRoleFor({ productCategory: "treatment" }), "base");
-    assert.equal(defaultRoleFor({ productCategory: "top_coat" }), "topper");
-    assert.equal(defaultRoleFor({ productCategory: "accessory" }), "other");
-    assert.equal(defaultRoleFor({ finishes: ["creme"], productCategory: "color" }), "color");
-    assert.deepEqual(quickLogRequest({ id: "9", finishes: ["topper"] }, "2026-10-17"), {
-      wornOn: "2026-10-17",
-      polishes: [{ shadeId: "9", role: "topper" }],
-    });
-  });
-
-  it("quickLogRequest adds companions in order, dropping duplicate shade/role pairs", () => {
-    assert.deepEqual(
-      quickLogRequest({ id: "1", finish: "creme" }, "2026-10-17", [
-        { id: "2", role: "accent" },
-        { id: "3", role: "topper" },
-        { id: "2", role: "accent" },
-        { id: "1", role: "color" },
-      ]),
-      {
-        wornOn: "2026-10-17",
-        polishes: [
-          { shadeId: "1", role: "color" },
-          { shadeId: "2", role: "accent" },
-          { shadeId: "3", role: "topper" },
-        ],
-      }
-    );
-  });
-
   it("the picker offers owned polishes, filtered on brand + name terms", () => {
     const polishes = [
       polish("1", { status: "owned", brand: "Holo Taco", name: "Rainbow Bridge" }),
@@ -323,16 +260,6 @@ describe("mani form draft", () => {
     const withPhoto: ManiDraft = { ...start, photo: { kind: "saved", imageId: "9", url: null } };
     assert.equal(isManiDraftChanged(withPhoto, withPhoto), false);
     assert.equal(isManiDraftChanged({ ...withPhoto, photo: { kind: "none" } }, withPhoto), true, "photo removed");
-  });
-
-  it("maniMatchesRequest tells whether an update is still needed", () => {
-    const saved = { ...manicure("1", "2026-10-17", [mp("2", "topper", "#000000", 1), mp("1", "color", "#000000", 0)]), notes: "glossy" };
-    const request = buildManicureRequest({ wornOn: "2026-10-17", notes: "glossy ", entries: [picked("1"), picked("2", "topper")] });
-    assert.equal(maniMatchesRequest(saved, request), true);
-    assert.equal(maniMatchesRequest(saved, { ...request, notes: null }), false);
-    assert.equal(maniMatchesRequest(saved, { ...request, wornOn: "2026-10-16" }), false);
-    assert.equal(maniMatchesRequest(saved, { ...request, polishes: [...request.polishes].reverse() }), false);
-    assert.equal(maniMatchesRequest({ ...saved, notes: null }, { ...request, notes: null }), true);
   });
 
   it("newClientRequestId makes UUIDs, also where crypto.randomUUID is missing (http on a LAN)", () => {

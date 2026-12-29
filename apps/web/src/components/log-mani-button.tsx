@@ -110,7 +110,7 @@ export function LogManiButton({
   /** The API refused it. When a polish was archived or removed meanwhile, say so and tell the page. */
   async function describeRefusal(err: unknown): Promise<string> {
     if (err instanceof ApiError && [400, 404].includes(err.status)) {
-      const current = await findNotLoggable([polish.id, ...companions.map((companion) => companion.id)]);
+      const current = await findNotLoggable([polish.id, ...companions.map((companion) => companion.id)], getPolish).catch(() => null);
       if (current) {
         onNotLoggable?.(current);
         notifyPolishChanged(current);
@@ -126,15 +126,13 @@ export function LogManiButton({
     setPending(true);
     try {
       const request = quickLogRequest(polish, toLocalIsoDate(new Date()), companions);
-      const { logged, isRepeat } = await quickLog(request, createManicure);
+      const { logged, isRepeat, undoable } = await quickLog(request, createManicure);
       onWearStatsChange?.(logged.wearStats);
       notifyManisChanged(logged.wearStats);
       if (!isRepeat) {
         trackManiLogged({ polishCount: logged.polishes.length, via: "quick" });
         onLogged?.(logged.id);
       }
-      // A mani from earlier may have a photo, notes or more polishes by now, which Undo would delete too (#1017).
-      const undoable = !logged.alreadyLogged || isBareQuickLog(logged, request);
       const stat = logged.wearStats.find((s) => s.shadeId === polish.id);
       toast.success(isRepeat ? "Already in today's log" : "Logged today's mani", {
         ...UNDO_TOAST,

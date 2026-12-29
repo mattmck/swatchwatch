@@ -7,8 +7,8 @@ import {
   COLOR_SOURCE_TEXT,
   countsForWear,
   knownColors,
+  quickLogRequest,
   resolveDisplayHex,
-  resolvePolishFinishes,
   resolveShownFinishes,
   type ColorSource,
   type Manicure,
@@ -58,7 +58,6 @@ import {
   isOwnedPolish,
   localIsoDate,
   POLISH_STATUS_LABELS,
-  quickLogRole,
   statusActionsFor,
   type StatusAction,
 } from "@/lib/status";
@@ -153,7 +152,6 @@ export default function PolishDetailScreen() {
   }
   if (!polish) return <CenteredState loading />;
 
-  const finishes = resolvePolishFinishes(polish);
   const shown = resolveShownFinishes(polish);
   const buyPriceLine = formatBuyPriceLine(polish);
   const purchaseLine = formatPurchaseLine(polish);
@@ -274,10 +272,7 @@ export default function PolishDetailScreen() {
     setBusy("mani");
     setActionError(null);
     try {
-      const { logged, isRepeat, undoable } = await logWithOneTap({
-        wornOn: localIsoDate(),
-        polishes: [{ shadeId: polish.id, role: quickLogRole(finishes) }],
-      });
+      const { logged, isRepeat, undoable } = await logWithOneTap(quickLogRequest(polish, localIsoDate()));
       const stat = logged.wearStats.find((s) => s.shadeId === polish.id);
       replace(polish.id, withWearStat(polish, logged.wearStats));
       setNotice(null);

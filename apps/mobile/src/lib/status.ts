@@ -1,7 +1,7 @@
 import type { PolishFilters, PolishStatus } from "swatchwatch-shared";
 
 /** The rules both apps share (`packages/shared/src/inventory/status.ts`). */
-export { POLISH_STATUS_LABELS, heldBottles, holdsBottles, isOwnedPolish, statusChangePatch } from "swatchwatch-shared";
+export { POLISH_STATUS_LABELS, heldBottles, holdsBottles, isOwnedPolish, localIsoDate, statusChangePatch } from "swatchwatch-shared";
 
 export interface CollectionPreset {
   key: "owned" | "untried" | "wishlist" | "destash" | "archived" | "all";
@@ -18,14 +18,6 @@ export const COLLECTION_PRESETS: readonly CollectionPreset[] = [
   { key: "archived", label: "Archived", filters: { status: ["archived"] } },
   { key: "all", label: "All mine", filters: { status: ["owned", "wishlist", "destash", "archived"] } },
 ];
-
-/** Today's date in the device time zone as `YYYY-MM-DD`. */
-export function localIsoDate(now: Date = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 /**
  * Status actions offered for a polish. Archived → wishlist only through an explicit Rebuy
@@ -68,9 +60,4 @@ export function statusActionsFor(status: PolishStatus | null | undefined): Statu
 /** The status itself and those its buttons offer: what the "Edit details" sheet lets one choose. */
 export function statusChoicesFor(status: PolishStatus): PolishStatus[] {
   return [status, ...statusActionsFor(status).flatMap((action) => (action.kind === "status" ? [action.status] : []))];
-}
-
-/** Role for a one-tap mani log (web: `defaultRoleFor`): toppers log as `topper`. */
-export function quickLogRole(finishes: readonly string[]): "topper" | "color" {
-  return finishes.some((f) => f.toLowerCase() === "topper") ? "topper" : "color";
 }

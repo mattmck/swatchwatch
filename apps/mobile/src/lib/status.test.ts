@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { COLLECTION_PRESETS, quickLogRole, statusActionsFor } from "./status";
+import { COLLECTION_PRESETS, statusActionsFor } from "./status";
 
 describe("status helpers", () => {
   it("only an archived polish can be rebought onto the wishlist (D5)", () => {
@@ -13,10 +13,5 @@ describe("status helpers", () => {
 
   it("the untried preset filters owned rows only", () => {
     assert.deepEqual(COLLECTION_PRESETS.find((p) => p.key === "untried")?.filters, { status: ["owned"], untried: true });
-  });
-
-  it("toppers log as topper", () => {
-    assert.equal(quickLogRole(["shimmer", "Topper"]), "topper");
-    assert.equal(quickLogRole(["creme"]), "color");
   });
 });

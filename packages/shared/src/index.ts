@@ -96,3 +96,5 @@ export * from "./manual-add/saved-case";
 export * from "./money/typed-price";
 export * from "./manis/days";
 export * from "./manis/entries";
+export * from "./manis/mani";
+export * from "./manis/quick-log";

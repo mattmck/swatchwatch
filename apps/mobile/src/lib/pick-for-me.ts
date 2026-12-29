@@ -15,14 +15,14 @@ import {
   analyzeCollectionGaps,
   classifyHexToGapCell,
   gapCellKey,
+  quickLogRequest,
   resolveDisplayHex,
-  resolvePolishFinishes,
   resolveProductCategory,
   type ManicureCreateRequest,
   type PairSuggestion,
   type Polish,
 } from "swatchwatch-shared";
-import { isOwnedPolish, quickLogRole } from "./status";
+import { isOwnedPolish } from "./status";
 
 export { MAX_PAIRINGS, PAIR_MAX_DISTANCE, suggestPairings, type PairSuggestion } from "swatchwatch-shared";
 
@@ -189,24 +189,13 @@ export function pushPickHistory(history: readonly string[], id: string): string[
   return [...history.filter((h) => h !== id), id].slice(-PICK_HISTORY_SIZE);
 }
 
-/**
- * The `POST /api/manicures` body for "Log today's mani" on the pick card: the pick as the main
- * polish (`color`, or `topper` for a topper finish) followed by the selected pairings with their
- * suggested roles (accent / topper), like the web's `ManiLogForm` prefill.
- */
+/** The `POST /api/manicures` body for "Log today's mani" on the pick card: the pick, then the selected pairings. */
 export function buildPickManicure(
   pick: Polish,
   pairings: readonly PairSuggestion<Polish>[],
   selectedIds: ReadonlySet<string>,
   wornOn: string,
 ): ManicureCreateRequest {
-  return {
-    wornOn,
-    polishes: [
-      { shadeId: pick.id, role: quickLogRole(resolvePolishFinishes(pick)) },
-      ...pairings
-        .filter((p) => selectedIds.has(p.polish.id) && p.polish.id !== pick.id)
-        .map((p) => ({ shadeId: p.polish.id, role: p.role })),
-    ],
-  };
+  const companions = pairings.filter((p) => selectedIds.has(p.polish.id) && p.polish.id !== pick.id);
+  return quickLogRequest(pick, wornOn, companions.map((p) => ({ id: p.polish.id, role: p.role })));
 }

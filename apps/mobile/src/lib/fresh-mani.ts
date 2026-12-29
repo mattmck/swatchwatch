@@ -4,9 +4,21 @@
  * One that Undo could not bring back as it was is asked about. When the answer to the delete is lost,
  * the app looks again before it says anything.
  */
-import { canLogAsWorn, type Manicure, type ManicureCreateRequest, type ManicureWearStat, type Polish } from "swatchwatch-shared";
-import { outcomeUnknown } from "./collection-writes";
+import {
+  isSameMani,
+  outcomeUnknown,
+  restoreRequest,
+  whatIsLostForGood,
+  type LostForGood,
+  type Manicure,
+  type ManicureCreateRequest,
+  type ManicureWearStat,
+  type Polish,
+} from "swatchwatch-shared";
 import { SIGNED_OUT } from "./polish-write";
+
+/** Shared with the web (`packages/shared/src/manis/mani.ts`). */
+export { findNotLoggable, type LostForGood } from "swatchwatch-shared";
 
 export interface ManiDeleteApi {
   read: (id: string) => Promise<Manicure>;
@@ -15,9 +27,6 @@ export interface ManiDeleteApi {
   /** Taken at the start; false once someone else may be signed in. */
   session: () => () => boolean;
 }
-
-/** Why a deleted mani could not come back as it was: its photo goes with it, or a polish can't be logged now. */
-export type LostForGood = { kind: "photo" } | { kind: "polish"; polish: Polish } | { kind: "unknown" };
 
 export type ManiDelete =
   | { kind: "cancelled" }
@@ -33,29 +42,6 @@ export type ManiDelete =
   | { kind: "unclear"; error: unknown };
 
 const isGone = (error: unknown) => (error as { status?: unknown } | null)?.status === 404;
-
-const polishesOf = (mani: Manicure) => [...mani.polishes].sort((a, b) => a.position - b.position).map(({ shadeId, role }) => ({ shadeId, role }));
-
-/** Same date, notes, photo and polishes. */
-export function isSameMani(a: Manicure, b: Manicure): boolean {
-  return (
-    a.wornOn === b.wornOn &&
-    (a.notes ?? null) === (b.notes ?? null) &&
-    (a.photoImageId ?? null) === (b.photoImageId ?? null) &&
-    JSON.stringify(polishesOf(a)) === JSON.stringify(polishesOf(b))
-  );
-}
-
-/** What logs the mani again as it was, its look included. The photo cannot be part of it. */
-export function restoreRequest(mani: Manicure): ManicureCreateRequest {
-  return { wornOn: mani.wornOn, notes: mani.notes ?? null, polishes: polishesOf(mani), ...(mani.look ? { look: mani.look } : {}) };
-}
-
-/** Of these polishes, the first that can't be logged as worn now; null when all can. Rejects when that can't be read. */
-export async function findNotLoggable(shadeIds: readonly string[], read: ManiDeleteApi["readPolish"]): Promise<Polish | null> {
-  const now = await Promise.all([...new Set(shadeIds)].map((id) => read(id)));
-  return now.find((polish) => !canLogAsWorn(polish)) ?? null;
-}
 
 export function createManiDelete(api: ManiDeleteApi) {
   /** Deletes sent without an answer, by mani, with what puts it back: one that is gone later was deleted by them. */
@@ -78,21 +64,11 @@ export function createManiDelete(api: ManiDeleteApi) {
   async function look(shown: Manicure, id = shown.id): Promise<{ kind: "same"; mani: Manicure } | ManiDelete> {
     try {
       const mani = await api.read(id);
-      return isSameMani(mani, shown) ? { kind: "same", mani } : { kind: "changed", current: mani };
+      return isSameMani(mani, shown, { photo: true }) ? { kind: "same", mani } : { kind: "changed", current: mani };
     } catch (error) {
       if (isGone(error)) return goneNow(id);
       // After a delete that got no answer, nobody can say that it is still there.
       return { kind: unanswered.has(id) ? "unclear" : "kept", error };
-    }
-  }
-
-  async function lostForGood(mani: Manicure): Promise<LostForGood | null> {
-    if (mani.photoImageId) return { kind: "photo" };
-    try {
-      const polish = await findNotLoggable(mani.polishes.map((p) => p.shadeId), api.readPolish);
-      return polish && { kind: "polish", polish };
-    } catch {
-      return { kind: "unknown" };
     }
   }
 
@@ -119,7 +95,7 @@ export function createManiDelete(api: ManiDeleteApi) {
       const sameSession = api.session();
       const first = await look(shown);
       if (first.kind !== "same") return first;
-      const why = await lostForGood(first.mani);
+      const why = await whatIsLostForGood(first.mani, api.readPolish);
       if (!why) return send(shown.id, restoreRequest(first.mani), sameSession);
       if (!(await ask(why))) return { kind: "cancelled" };
       // The question can have been open for a long time.
