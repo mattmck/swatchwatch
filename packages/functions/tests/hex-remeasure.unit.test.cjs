@@ -77,6 +77,27 @@ describe("runHexRemeasureBatch", () => {
     assert.equal(result.unchanged, 1);
   });
 
+  it("keeps the changes it wrote when another write fails", async () => {
+    const rows = [ROWS[0], ROWS[1]];
+    const deps = {
+      query: async (sql, params) => {
+        if (!/^\s*UPDATE/.test(sql)) return { rows };
+        if (params[0] === 2) throw new Error("deadlock detected");
+        return { rows: [{ shade_id: params[0] }] };
+      },
+      measure: async (url) => PHOTOS[url],
+    };
+    const result = await runHexRemeasureBatch(deps, { afterShadeId: 0, limit: 100, dryRun: false });
+    assert.deepEqual(result.changes, [
+      { shadeId: 1, brand: "Brand", name: "Vixen", from: "#A500B5", to: "#5A0227", rule: "hue" },
+    ]);
+    assert.deepEqual(result.failures, [{ shadeId: 2, error: "write failed: deadlock detected" }]);
+    assert.deepEqual(
+      { measured: result.measured, updated: result.updated, unchanged: result.unchanged },
+      { measured: 2, updated: 1, unchanged: 1 }
+    );
+  });
+
   it("returns a cursor only for a full batch", async () => {
     assert.equal((await run({ limit: 5 })).result.nextAfterShadeId, 5);
     assert.equal((await run({ limit: 6 })).result.nextAfterShadeId, null);

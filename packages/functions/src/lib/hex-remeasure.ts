@@ -52,6 +52,7 @@ export interface HexRemeasureBatchResult {
   unreadableImages: number;
   /** Every change of the batch: the old hex is stored nowhere else, so this list is the way back. */
   changes: HexRemeasureChange[];
+  /** Photos that could not be read, and writes that failed ("write failed: …"); the batch goes on. */
   failures: { shadeId: number; error: string }[];
   /** Pass as `afterShadeId` for the next batch; null when the scan is finished. */
   nextAfterShadeId: number | null;
@@ -125,13 +126,25 @@ export async function runHexRemeasureBatch(
     }
     if (!options.dryRun) {
       // Only if nobody changed it since the SELECT. detected_hex_at stays: the photo was read then.
-      const written = await deps.query(
-        `UPDATE shade
-         SET detected_hex = $2, detected_hex_method = $3, updated_at = now()
-         WHERE shade_id = $1 AND detected_hex = $4 AND detected_hex_method = $5
-         RETURNING shade_id`,
-        [shadeId, detection.hex, HEX_DETECTION_METHOD_VISION_SNAP, hex, method]
-      );
+      let written: { rows: Row[] };
+      try {
+        written = await deps.query(
+          `UPDATE shade
+           SET detected_hex = $2, detected_hex_method = $3, updated_at = now()
+           WHERE shade_id = $1 AND detected_hex = $4 AND detected_hex_method = $5
+           RETURNING shade_id`,
+          [shadeId, detection.hex, HEX_DETECTION_METHOD_VISION_SNAP, hex, method]
+        );
+      } catch (error) {
+        // One failed write must not reject the batch: the rows already written are listed nowhere
+        // but in this result, and a later run skips them, so their old hexes would be lost.
+        result.unchanged += 1;
+        result.failures.push({
+          shadeId,
+          error: `write failed: ${error instanceof Error ? error.message : String(error)}`,
+        });
+        return;
+      }
       if (written.rows.length === 0) {
         result.unchanged += 1;
         return;
