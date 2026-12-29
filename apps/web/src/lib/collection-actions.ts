@@ -88,7 +88,7 @@ export function optimisticPolish(polish: Polish, action: CollectionAction): Poli
 export function statusChangeEvent(
   from: PolishStatus | null | undefined,
   to: PolishStatus | null,
-  via: "quick-action" | "menu" | "stepper"
+  via: "quick-action" | "menu" | "stepper" | "form"
 ): { from: string; to: string; via: string } {
   return { from: from ?? "none", to: to ?? "none", via };
 }

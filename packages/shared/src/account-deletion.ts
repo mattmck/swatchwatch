@@ -4,6 +4,28 @@
  */
 import { ACCOUNT_DELETE_CONFIRMATION, type DeleteAccountErrorCode } from "./types/account";
 
+interface AccountHas {
+  /** The feature `storagePlaces` is on for the user: only then has the app shown any places. */
+  storagePlaces: boolean;
+}
+
+/** What goes with the account, line by line: the first question of both apps. */
+export function deletedWithAccount({ storagePlaces }: AccountHas): string[] {
+  return [
+    "Your collection and wishlist",
+    ...(storagePlaces ? ["The places you keep them in"] : []),
+    "Your mani log and wear history",
+    "Your nail and mani photos",
+    "Your saved looks, and every wishlist or look link you shared",
+  ];
+}
+
+/** The same in one sentence, for the page that leads to the question. */
+export function accountDeletionText({ storagePlaces }: AccountHas): string {
+  const places = storagePlaces ? "the places you keep them in, " : "";
+  return `Permanently deletes your collection, wishlist, ${places}mani log, photos, saved looks and shared links. It cannot be undone.`;
+}
+
 /** True when the typed text is the confirmation word. Case and outer spaces are forgiven: phone keyboards capitalise only the first letter. */
 export function isDeleteConfirmationTyped(input: string): boolean {
   return input.trim().toUpperCase() === ACCOUNT_DELETE_CONFIRMATION;

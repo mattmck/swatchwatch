@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ACCOUNT_DELETE_IDENTITY_NOTE, type AccountProfile } from "swatchwatch-shared";
+import { ACCOUNT_DELETE_IDENTITY_NOTE, accountDeletionText, type AccountProfile } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CollectionExportButtons, EXPORT_CONTENTS_NOTE } from "@/components/collection-export-menu";
@@ -116,8 +116,7 @@ function AccountView({
         <CardHeader>
           <CardTitle>Delete account</CardTitle>
           <CardDescription>
-            Permanently deletes your collection, wishlist, {storagePlaces && "the places you keep them in, "}mani log, photos,
-            saved looks and shared links. It cannot be undone.
+            {accountDeletionText({ storagePlaces })}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

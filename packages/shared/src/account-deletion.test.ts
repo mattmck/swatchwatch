@@ -4,8 +4,24 @@ import {
   ACCOUNT_DELETE_UNCONFIRMED_MESSAGE,
   ACCOUNT_NOT_DELETED_MESSAGE,
   accountDeleteErrorMessage,
+  accountDeletionText,
+  deletedWithAccount,
   isDeleteConfirmationTyped,
 } from "./account-deletion";
+
+describe("what goes with the account", () => {
+  it("names the places only for somebody who has them, in the list and in the sentence", () => {
+    for (const storagePlaces of [true, false]) {
+      assert.equal(deletedWithAccount({ storagePlaces }).includes("The places you keep them in"), storagePlaces);
+      assert.equal(accountDeletionText({ storagePlaces }).includes("the places you keep them in"), storagePlaces);
+    }
+    assert.deepEqual(deletedWithAccount({ storagePlaces: false }).length, 4);
+    assert.equal(
+      accountDeletionText({ storagePlaces: false }),
+      "Permanently deletes your collection, wishlist, mani log, photos, saved looks and shared links. It cannot be undone."
+    );
+  });
+});
 
 describe("isDeleteConfirmationTyped", () => {
   it("accepts only the word, in any case and with outer spaces", () => {

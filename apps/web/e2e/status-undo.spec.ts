@@ -122,6 +122,19 @@ async function openPhotoMatch(page: Page, request: APIRequestContext) {
   await page.locator("input[type=file]").first().setInputFiles(path.join(__dirname, "fixtures", "bottle-front.jpg"));
   await expect(page.getByRole("button", { name: `More actions for ${LABEL}` })).toBeEnabled();
 }
+/** The edit form as she gets there: from the list, over the polish's page. */
+async function openForm(page: Page, query = SEARCH) {
+  await openList(page, query);
+  await row(page).getByRole("link", { name: new RegExp(NAME) }).first().click();
+  await expect(words(page)).toBeVisible();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.getByLabel("Notes")).toHaveValue(OWN.notes);
+}
+async function pickStatus(page: Page, status: string) {
+  await page.getByLabel("Status").click();
+  await page.getByRole("option", { name: status, exact: true }).click();
+}
+const saveForm = (page: Page) => page.getByRole("button", { name: "Save Changes" }).click();
 async function choose(page: Page, item: string) {
   // One that is still closing takes the next one with it.
   await expect(page.getByRole("menu")).toHaveCount(0);
@@ -261,6 +274,109 @@ for (const { name: size, ...use } of [
         await expect(toast(page, "No longer on your list").first()).toBeVisible();
         await expect(page.getByRole("button", { name: button, exact: true })).toBeEnabled();
         expect(await saved(request)).toBeNull();
+      }
+    });
+
+    // Notes changed in the same save stay: the Undo is that of the move (#1152).
+    for (const { from, before, to, says, now, undone, back } of [
+      { from: {}, before: "owned, 3, Bin 1", to: "Wishlist", says: "Moved to your wishlist", now: "wishlist, 3, no place", undone: "Back in your collection, 3 bottles", back: "Owned" },
+      { from: {}, before: "owned, 3, Bin 1", to: "Destash", says: "Moved to Destash", now: "destash, 3, Bin 1", undone: "Back in your collection, 3 bottles", back: "Owned" },
+      { from: { status: "destash" }, before: "destash, 3, Bin 1", to: "Owned", says: "Moved to your collection", now: "owned, 3, Bin 1", undone: "Back in Destash, 3 bottles", back: "Destash" },
+      { from: { status: "wishlist" }, before: "wishlist, 3, no place", to: "Owned", says: "Moved to your collection", now: "owned, 1, no place", undone: "Back on your wishlist", back: "Wishlist" },
+      { from: { status: "archived" }, before: "archived, 3, no place", to: "Destash", says: "Moved to Destash", now: "destash, 1, no place", undone: "Back in your archive", back: "Archived" },
+    ]) {
+      test(`the edit form, ${before} → ${to}: says where it went, and Undo moves it back and keeps the other edits (#1152)`, async ({ page, request }, info) => {
+        if (from.status) await elsewhere(request, from);
+        await openForm(page);
+        await pickStatus(page, to);
+        await page.getByLabel("Notes").fill("typed with it");
+        await saveForm(page);
+        await expect(toast(page, says)).toContainText(LABEL);
+        await expect(words(page)).toContainText(to);
+        expect(await saved(request)).toBe(`${now}, 5, typed with it`);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+        await expect(toast(page, says)).toHaveCSS("opacity", "1");
+        await page.screenshot({ path: info.outputPath("form-moved.png") });
+        await undo(page, says);
+        await expect(toast(page, undone)).toContainText(NAME);
+        expect(await saved(request)).toBe(`${before}, 5, typed with it`);
+        await expect(words(page)).toContainText(back);
+        await page.screenshot({ path: info.outputPath("form-undone.png") });
+      });
+    }
+
+    test("the edit form: Undo puts back the count from before a save that changed it too, and is refused after another change (#1152)", async ({ page, request }) => {
+      await openForm(page);
+      await pickStatus(page, "Destash");
+      await page.getByLabel("Quantity").fill("2");
+      await saveForm(page);
+      await expect(toast(page, "Moved to Destash")).toContainText("2 bottles");
+      expect(await saved(request)).toBe("destash, 2, Bin 1, 5, Wedding polish");
+      await undo(page, "Moved to Destash");
+      await expect(toast(page, "Back in your collection, 3 bottles")).toBeVisible();
+      expect(await saved(request)).toBe(OWNED);
+
+      for (const [status, says, now] of [
+        ["Wishlist", "Moved to your wishlist", "wishlist, 3, no place"],
+        ["Destash", "Moved to Destash", "destash, 3, Bin 1"],
+      ]) {
+        await openForm(page);
+        await pickStatus(page, status);
+        await saveForm(page);
+        await expect(toast(page, says)).toBeVisible();
+        await elsewhere(request, { rating: 2 });
+        await undo(page, says);
+        await expect(toast(page, "was not moved back")).toContainText("It was changed after you moved it, so Undo left it as it is.");
+        expect(await saved(request)).toBe(`${now}, 2, Wedding polish`);
+        await elsewhere(request, { status: "owned", quantity: 3, quantityTyped: true, rating: 5, storagePlaceId: bin });
+      }
+      // No move, no message.
+      await openForm(page);
+      await page.getByLabel("Notes").fill("only a note");
+      await saveForm(page);
+      await expect(words(page)).toBeVisible();
+      await expect(page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" })).toHaveCount(0);
+    });
+
+    test("the edit form after an answer that was lost: the next Save says where it went, without an Undo it could not be sure of (#1152)", async ({ page, request }) => {
+      await openForm(page);
+      await pickStatus(page, "Destash");
+      await page.getByLabel("Quantity").fill("1");
+      let lose = true;
+      await page.route(`**/api/polishes/${id}`, async (route) => {
+        if (route.request().method() !== "PUT" || !lose) return route.fallback();
+        lose = false;
+        await route.fetch();
+        return route.abort();
+      });
+      await saveForm(page);
+      await expect(page.getByRole("alert").filter({ hasText: "can't be reached" })).toBeVisible();
+      expect(await saved(request)).toBe("destash, 1, Bin 1, 5, Wedding polish");
+      await saveForm(page);
+      await expect(toast(page, "Moved to Destash")).toContainText("1 bottle");
+      await expect(toast(page, "Moved to Destash").getByRole("button", { name: "Undo" })).toHaveCount(0);
+      expect(await saved(request)).toBe("destash, 1, Bin 1, 5, Wedding polish");
+    });
+
+    test("Back after Save goes to where the polish was opened from, not to the form (#1152)", async ({ page }) => {
+      await openForm(page);
+      await page.getByLabel("Notes").fill("saved");
+      await saveForm(page);
+      await expect(page).toHaveURL(/\/polishes\/detail/);
+      await expect(page.getByText("saved", { exact: true })).toBeVisible();
+      await page.goBack();
+      await expect(page).toHaveURL(/\/polishes\/?\?/);
+      await expect(row(page)).toBeVisible();
+
+      // Opened by itself, with and without a page to return to: the polish's page takes the form's place.
+      for (const returnTo of ["", `&returnTo=${encodeURIComponent(`/polishes?${SEARCH}`)}`]) {
+        await page.goto("/dashboard/");
+        await page.goto(`/polishes/new/?id=${id}${returnTo}`);
+        await page.getByLabel("Notes").fill(`saved${returnTo.length}`);
+        await saveForm(page);
+        await expect(page.getByText(`saved${returnTo.length}`, { exact: true })).toBeVisible();
+        await page.goBack();
+        await expect(page).toHaveURL(/\/dashboard/);
       }
     });
 
@@ -424,25 +540,6 @@ for (const { where, open } of [
     expect(await toast(page, "Removed from your wishlist").getByRole("button", { name: "Undo" }).count()).toBe(0);
   });
 }
-
-test("the address alone: no reason is claimed for an archive the form did not just make, and it is cleaned", async ({ page, request }) => {
-  await elsewhere(request, { status: "destash" });
-  await elsewhere(request, { status: "archived" });
-  for (const flag of ["owned", "1"]) {
-    await page.goto(`/polishes/detail/?id=${id}&archived=${flag}`);
-    await expect(words(page)).toContainText("Archived");
-    await expect(page).not.toHaveURL(/archived=/);
-    await expect(archivedToast(page)).toHaveCount(flag === "1" ? 1 : 0);
-  }
-  for (const name of ["Used up", "Gave away"]) {
-    await expect(archivedToast(page).getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
-  }
-  await archivedToast(page).getByRole("button", { name: "Used up" }).click();
-  await expect.poll(events).toEqual(["used_up"]);
-  await undo(page, "Gave away");
-  await expect(toast(page, "is marked Destash again")).toBeVisible();
-  expect(await saved(request)).toBe("destash, 3, Bin 1, 5, Wedding polish");
-});
 
 test("an Undo that fails can be tried again, and one whose answer is lost is looked up", async ({ page, request }) => {
   let next: "fail" | "lose" | null = null;

@@ -251,7 +251,7 @@ export default function PolishDetailScreen() {
       changedMeanwhile = replacesPlace && !known;
       return changedMeanwhile ? { kind: "nothing" } : { kind: "write", patch, landed: (after) => isPatchSaved(after, patch) };
     })
-      .then(({ polish: updated }) => {
+      .then(({ polish: updated, before: was, wrote }) => {
         if (!changedMeanwhile && patch.purchaseCurrency && scope) void save(scope, LAST_CURRENCY_KEY, patch.purchaseCurrency);
         if (!isMounted()) return;
         if (changedMeanwhile) {
@@ -262,7 +262,10 @@ export default function PolishDetailScreen() {
         }
         unansweredPlaces.current.clear();
         setPolish(updated.id === before.id ? keepShownExtras(updated, before) : updated);
-        setNotice(patch.status === undefined ? "Details saved." : `Details saved. ${statusNotice(updated)}`);
+        const said = patch.status === undefined ? "Details saved." : `Details saved. ${statusNotice(updated)}`;
+        setNotice(said);
+        // Its Undo is that of the status buttons: it moves the polish back and leaves the other details as saved.
+        setMove(patch.status !== undefined && wrote && updated.id === was.id ? { said, move: { before: was, now: updated } } : null);
         // Renaming a private shade resolves it by its new identity, which can be another shade.
         if (updated.id !== before.id) router.replace({ pathname: "/polishes/[id]", params: { id: updated.id } });
       })

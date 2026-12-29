@@ -225,9 +225,10 @@ export function runSummary(entries: readonly ShelfEntry[], run: string | null): 
   for (const entry of entries) {
     if (run === null || entry.run !== run) continue;
     if (entry.auto === "added") summary.added += 1;
+    // First: it keeps `acted` while the user still has a bottle of the same polish, from another scan.
+    else if (entry.auto === "undone") summary.undone += 1;
     else if (entry.acted === "wishlisted") summary.wishlisted += 1;
     else if (entry.acted) summary.addedByHand += 1;
-    else if (entry.auto === "undone") summary.undone += 1;
     else if (entry.hold?.state === "waiting") summary.waiting += 1;
     else if (entry.hold?.state === "skipped") summary.skipped += 1;
     else if (entry.hold?.reason === "owned") summary.alreadyOwned += 1;

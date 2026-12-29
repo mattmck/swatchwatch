@@ -25,7 +25,7 @@ interface StatusToastOptions extends StatusChangeKind {
   before: Polish;
   /** The polish as the change left it. */
   polish: Polish;
-  /** False when the change deleted something that does not come back (the user was asked). */
+  /** False when the change deleted something that does not come back, or when it is not sure what there was before. */
   canUndo?: boolean;
   /** Where the change was made, for the telemetry of its Undo. */
   source: Parameters<typeof statusChangeEvent>[2];
@@ -40,7 +40,7 @@ interface StatusToastOptions extends StatusChangeKind {
  */
 export function showStatusToast({ before, polish, offWishlist, canUndo = true, source }: StatusToastOptions): void {
   if ((polish.status ?? null) === (before.status ?? null)) return;
-  if (polish.status === "archived" && holdsBottles(before.status)) {
+  if (canUndo && polish.status === "archived" && holdsBottles(before.status)) {
     showArchivedToast({ polish, from: before.status });
     return;
   }

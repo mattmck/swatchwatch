@@ -430,6 +430,23 @@ describe("the summary", () => {
     );
     assert.equal(runSummaryText(runSummary([], "r1")), "0 added");
   });
+
+  it("a bottle taken back while another scan of it stays is taken back, not added by hand (#1152)", () => {
+    const again = owned("b", { hold: { reason: "owned", state: "waiting" } });
+    const both = reduce(
+      { ...EMPTY_SHELF, entries: [again, auto("a")] },
+      { type: "acted", key: "capture:b", acted: "bought_another", quantity: 2 },
+      { type: "auto_undone", key: "capture:a", quantity: 1 },
+    );
+    assert.equal(runSummaryText(runSummary(both.entries, "r1")), "0 added, 1 added by hand, 1 taken back");
+    // Added again by hand: it is in the collection, by hand, and taken back no more.
+    const undone = reduce({ ...EMPTY_SHELF, entries: [auto("a")] }, { type: "auto_undone", key: "capture:a" });
+    const back = reduce(undone, { type: "acted", key: "capture:a", acted: "added", quantity: 1 });
+    assert.equal(runSummaryText(runSummary(back.entries, "r1")), "0 added, 1 added by hand");
+    // The same from its card.
+    const saved = reduce(undone, { type: "verdict_updated", key: "capture:a", entry: { ...undone.entries[0], acted: "added" } });
+    assert.equal(runSummaryText(runSummary(saved.entries, "r1")), "0 added, 1 added by hand");
+  });
 });
 
 describe("what is said", () => {

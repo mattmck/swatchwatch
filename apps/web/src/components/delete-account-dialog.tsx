@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { ACCOUNT_DELETE_CONFIRMATION, ACCOUNT_DELETE_IDENTITY_NOTE } from "swatchwatch-shared";
+import { ACCOUNT_DELETE_CONFIRMATION, ACCOUNT_DELETE_IDENTITY_NOTE, deletedWithAccount } from "swatchwatch-shared";
 import { CollectionExportButtons, EXPORT_CONTENTS_NOTE } from "@/components/collection-export-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { accountDeleteErrorMessage, isDeleteConfirmationTyped } from "@/lib/account-deletion";
+import { useUserFeatures } from "@/lib/use-user-features";
 
 interface DeleteAccountDialogProps {
   open: boolean;
@@ -30,6 +31,7 @@ interface DeleteAccountDialogProps {
  * cannot be closed while the request is in flight.
  */
 export function DeleteAccountDialog({ open, onOpenChange, onDelete, onDeleted }: DeleteAccountDialogProps) {
+  const { storagePlaces } = useUserFeatures();
   const [step, setStep] = useState<"warn" | "type">("warn");
   const [typed, setTyped] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -81,10 +83,9 @@ export function DeleteAccountDialog({ open, onOpenChange, onDelete, onDeleted }:
               </DialogDescription>
             </DialogHeader>
             <ul className="list-disc space-y-1 pl-5 text-sm">
-              <li>Your collection and wishlist</li>
-              <li>Your mani log and wear history</li>
-              <li>Your nail and mani photos</li>
-              <li>Your saved looks, and every wishlist or look link you shared</li>
+              {deletedWithAccount({ storagePlaces }).map((item) => (
+                <li key={item}>{item}</li>
+              ))}
             </ul>
             <div className="space-y-2 rounded-lg border p-3">
               <p className="text-sm font-medium">Keep a copy first?</p>

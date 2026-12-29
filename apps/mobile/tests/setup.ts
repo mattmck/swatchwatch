@@ -64,6 +64,7 @@ const STAND_INS: Record<string, unknown> = {
     router: { push: go, navigate: go, replace: go, dismissTo: go, back: nothing, setParams: route.setParams },
     useLocalSearchParams: () => useSyncExternalStore(watchRoute, () => route.params),
     useFocusEffect,
+    usePreventRemove: nothing,
     Stack,
   },
   "expo-image": { Image: ({ accessibilityLabel }: { accessibilityLabel?: string }) => createElement("img", { alt: accessibilityLabel ?? "" }) },

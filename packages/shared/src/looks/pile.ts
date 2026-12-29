@@ -30,24 +30,35 @@ export function pileProblem(count: number): string | null {
 
 export interface Pile {
   polishes: Polish[];
-  /** Ids in the address that are no polish the user owns now. */
+  /** The user's own, marked Destash: not worn, so in no look, but not somebody else's either. */
+  destash: number;
+  /** Ids in the address that are neither: on another list of the user's, on none, or no polish at all. */
   notOwned: number;
   /** Owned ones past `PILE_MAX`. */
   cut: number;
 }
 
-/** The polishes of a pile's address, from the user's collection by shade id. */
+/** The polishes of a pile's address, from the user's collection by shade id, with what is marked Destash. */
 export function pileOf(ids: readonly string[], collection: ReadonlyMap<string, Polish>): Pile {
-  const owned = ids.flatMap((id) => {
-    const polish = collection.get(id);
-    return polish && isOwnedPolish(polish) ? [polish] : [];
-  });
-  return { polishes: owned.slice(0, PILE_MAX), notOwned: ids.length - owned.length, cut: Math.max(0, owned.length - PILE_MAX) };
+  const found = ids.flatMap((id) => collection.get(id) ?? []);
+  const owned = found.filter(isOwnedPolish);
+  const destash = found.filter((polish) => polish.status === "destash").length;
+  return {
+    polishes: owned.slice(0, PILE_MAX),
+    destash,
+    notOwned: ids.length - owned.length - destash,
+    cut: Math.max(0, owned.length - PILE_MAX),
+  };
 }
 
+/** Said while a pile is ticked with a Destash polish in it. */
+export const PILE_DESTASH_NOTE = "Polishes marked Destash are left out of a pile.";
+
 /** What was left out of a pile's address, a sentence for each reason. */
-export function pileDroppedText({ notOwned, cut }: Pick<Pile, "notOwned" | "cut">): string[] {
+export function pileDroppedText({ destash, notOwned, cut }: Pick<Pile, "destash" | "notOwned" | "cut">): string[] {
   return [
+    ...(destash === 1 ? ["1 polish in this pile is marked Destash, so it was left out."] : []),
+    ...(destash > 1 ? [`${destash} polishes in this pile are marked Destash, so they were left out.`] : []),
     ...(notOwned === 1 ? ["1 polish in this pile isn't one you own, so it was left out."] : []),
     ...(notOwned > 1 ? [`${notOwned} polishes in this pile aren't ones you own, so they were left out.`] : []),
     ...(cut > 0 ? [`A pile takes ${PILE_MAX} polishes at most, so the last ${cut === 1 ? "one was" : `${cut} were`} left out.`] : []),

@@ -438,6 +438,8 @@ for (const { name, phone, use } of SIZES) {
       await expect(button("On wishlist")).toBeVisible();
       await undo.click();
       await expect(page.getByText("No longer on your list")).toBeVisible();
+      // A message leaves with an animation: the next one can be there before its Undo is gone.
+      await expect(undo).toHaveCount(0);
       await expect(button("Wishlist")).toHaveAttribute("aria-disabled", "false");
       await button("Wishlist").click();
       await expect(button("On wishlist")).toBeVisible();

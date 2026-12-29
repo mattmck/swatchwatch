@@ -440,8 +440,10 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         for (const field of ["shadeId", "display", "hex", "finishes", "quantity", "brand", "shadeName"] as const) {
           if (incoming[field] !== undefined) (next as unknown as Record<string, unknown>)[field] = incoming[field];
         }
-        if (incoming.acted) next.acted = incoming.acted;
-        else if (action.clearActed) delete next.acted;
+        if (incoming.acted) {
+          next.acted = incoming.acted;
+          if (next.auto === "undone") delete next.auto;
+        } else if (action.clearActed) delete next.acted;
         return next;
       });
     case "acted":
@@ -452,6 +454,8 @@ export function shelfReducer(state: ShelfState, action: ShelfAction): ShelfState
         delete next.attempt;
         delete next.undoRefused;
         if (action.acted && next.hold) next.hold = { ...next.hold, state: "done" };
+        // Added again by hand, here or from its card (`verdict_updated`): not taken back any more.
+        if (action.acted && next.auto === "undone") delete next.auto;
         if (typeof action.quantity === "number") next.quantity = action.quantity;
         return next;
       });

@@ -250,6 +250,21 @@ for (const [device, viewport] of [["375 px", phone], ["desktop", desktop]] as co
       await expect(page.getByRole("link", { name: "View polish" })).toHaveAttribute("href", /\/polishes\/detail\/?\?id=12&/);
     });
 
+    test("Back after an add never shows the form again (#1152)", async ({ page }) => {
+      const save = () => ({ status: 201, json: { ...catalogRow({ id: "90", ownSubmitted: true, status: "owned" }), saved: { as: "private", alreadyHeld: false } } });
+      await mockAddForm(page, { save });
+      for (const query of ["", `?returnTo=${encodeURIComponent("/polishes/gaps")}`]) {
+        await page.goto("/account/");
+        await page.goto(`/polishes/new/${query}`);
+        await fillRequired(page);
+        await page.getByRole("button", { name: "Save Polish" }).click();
+        await page.getByRole("link", { name: "View polish" }).click();
+        await expect(page).toHaveURL(/\/polishes\/detail/);
+        await page.goBack();
+        await expect(page).toHaveURL(/\/account/);
+      }
+    });
+
     test("a polish that is not listed is saved as the user's own, and the page says so", async ({ page }) => {
       const { saves } = await mockAddForm(page, {
         search: () => [catalogRow()],

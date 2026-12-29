@@ -505,7 +505,14 @@ for (const { name: size, ...use } of [
       await expect(rows).toHaveText([/^Étagère/]);
       await page.screenshot({ path: info.outputPath("picker-search.png") });
       await noOverflow(page);
-      await rows.first().click();
+      // Enter takes the one that is left, and nothing while there are more (#1152).
+      await search.fill("bin");
+      await search.press("Enter");
+      await expect(rows).toHaveCount(8);
+      await expect(line).toContainText("no place yet");
+      await search.fill("ETAG");
+      await search.press("Enter");
+      await expect(dialog).toHaveCount(0);
       await expect(line).toContainText("Lives in: Étagère");
 
       // First from now on, also after a reload; the others in their own order.
@@ -634,6 +641,9 @@ for (const { name: size, ...use } of [
         await page.goto("/account/");
         await expect(page.getByText(/Permanently deletes your collection/)).toBeVisible();
         await expect(page.getByText(/the places you keep them in/)).toHaveCount(on ? 1 : 0);
+        await page.getByRole("button", { name: "Delete account" }).click();
+        await expect(page.getByRole("dialog").getByRole("listitem")).toHaveCount(on ? 5 : 4);
+        await expect(page.getByRole("dialog").getByText("The places you keep them in")).toHaveCount(on ? 1 : 0);
       }
     });
   });

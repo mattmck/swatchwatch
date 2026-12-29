@@ -160,6 +160,52 @@ for (const [device, viewport] of [["375 px", { width: 375, height: 812 }], ["des
       expect(calls[1].body).toEqual({ undoId: "1" });
     });
 
+    test("two in a row: what the first save says never lies on the second one's controls, and can still be undone (#1152)", async ({ page }, info) => {
+      const shades = [shade("1", "Broken Promises", { pictures: 1 }), shade("2", "Never Found It"), shade("3", "Third Time")];
+      const calls = await openThermals(page, shades);
+      const label = async (name: string) => {
+        await page.getByRole("button", { name: `Label Mooncat ${name}` }).click();
+        await page.getByRole("textbox", { name: "Cold color as a hex code" }).fill(PLUM);
+        await page.getByRole("textbox", { name: "Warm color as a hex code" }).fill(PINK);
+      };
+      const save = page.getByRole("button", { name: "Save both colors" });
+      const undo = page.getByRole("button", { name: "Undo", exact: true });
+      await label("Broken Promises");
+      await save.click();
+      const said = page.getByRole("status").filter({ hasText: "Mooncat Broken Promises: both colors saved" });
+      await expect(said).toBeInViewport();
+      await expect(undo).toBeInViewport();
+      await page.screenshot({ path: info.outputPath("saved-list.png") });
+
+      await page.getByRole("button", { name: "Label Mooncat Never Found It" }).click();
+      // Opened at its top, with the line above it.
+      await expect(page.getByRole("button", { name: "Pick cold" })).toBeInViewport();
+      await expect(undo).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: info.outputPath("next-editor.png") });
+      await page.getByRole("textbox", { name: "Cold color as a hex code" }).fill(PLUM);
+      await page.getByRole("textbox", { name: "Warm color as a hex code" }).fill(PINK);
+      for (const name of ["Save both colors", "Cancel", "No picture shows both colors", "Swap cold and warm"]) {
+        // At once: a message that has to go first would hold it.
+        await page.getByRole("button", { name }).click({ trial: true, timeout: 2_000 });
+      }
+      await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath("next-save.png") });
+      expect(await fits(page)).toBe(true);
+      await save.click({ timeout: 2_000 });
+      await expect(page.getByRole("status").filter({ hasText: "Mooncat Never Found It: both colors saved" })).toBeVisible();
+      await expect(said).toHaveCount(0);
+
+      // The Undo is for the last one, also with the next editor open, which stays as it is.
+      await label("Third Time");
+      await undo.click();
+      await expect(page.getByRole("status").filter({ hasText: "Mooncat Never Found It: undone" })).toBeVisible();
+      await expect(undo).toHaveCount(0);
+      expect(calls.at(-1)).toMatchObject({ path: "/shades/2/two-colors/undo", body: { undoId: "2" } });
+      await expect(page.getByRole("textbox", { name: "Cold color as a hex code" })).toHaveValue(PLUM);
+      await save.click({ timeout: 2_000 });
+      await expect(page.getByRole("button", { name: "Labeled (2)" })).toBeVisible();
+    });
+
     test("a label can be found, swapped and removed, each with one Undo", async ({ page }) => {
       const shades = [labeled("1", "Broken Promises"), labeled("2", "Never Found It")];
       const calls = await openThermals(page, shades);

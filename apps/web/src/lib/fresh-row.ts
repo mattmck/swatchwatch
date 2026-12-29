@@ -10,6 +10,7 @@ import {
   type PolishExpectation,
   type PolishHasDetailsResponse,
   type PolishStatus,
+  type PolishUpdateRequest,
   type SentPolishChange,
 } from "swatchwatch-shared";
 import { askBeforeRemoval, type RemovalQuestion } from "./removal-question";
@@ -22,7 +23,7 @@ import { optimisticPolish, type CollectionActionRequest } from "./collection-act
  * wishlist, its Add would set the bottle count back to one, and its + would count from the old number.
  *
  * Every status or bottle count the web writes from a row goes through here; Rapid Add's saves are named and
- * counted on the server instead, and the edit form sends what was typed. The polish is read first, and
+ * counted on the server instead, and the edit form sends what was typed (`saveEditedStatus`). The polish is read first, and
  * what was read is sent along as a condition: the API writes only while it still holds. That loop is shared with
  * the Expo app (`packages/shared/src/inventory/polish-write.ts`); what makes a change void is decided here.
  */
@@ -136,6 +137,37 @@ export async function changeWithUndo(
     options
   );
   return { before, polish, canUndo: !isDeletedForGood(polish) };
+}
+
+/**
+ * A save of the edit form that sets the status. What was typed is sent whatever the polish is by now, so nothing makes
+ * it void; the read before it is for the message and its Undo, which must know the polish right before the write.
+ * `lost` holds that one over from a save that got no answer, so that the next one can still say that it moved.
+ */
+export function saveEditedStatus(
+  id: string,
+  body: PolishUpdateRequest,
+  lost: { before?: Polish },
+  api: Pick<typeof API, "getPolish" | "updatePolish"> = API
+): Promise<UndoableChange> {
+  return inTurn(id, async () => {
+    const { before, polish } = await writeFromWhatIsThere(await api.getPolish(id), {
+      decide: () => body,
+      send: (now, change, expected) => api.updatePolish(now.id, { ...change, expected }),
+      failed: (error, now) => {
+        if (outcomeUnknown(error) && now.status !== body.status) lost.before = now;
+        throw error;
+      },
+      keepsChanging: (now) => new PolishChangedError(now),
+    });
+    // Sent again, and it is there already: by the lost save or by another device, which the polish cannot tell. So it is
+    // said where it went, and no Undo puts back what may not have been there last.
+    const isMove = before.status !== body.status;
+    // The Undo of an add takes the polish off the list, and here with what was just typed on it. The same for a name
+    // that made it another polish.
+    const canUndo = isMove && Boolean(before.status) && polish.id === before.id;
+    return { before: isMove ? before : (lost.before ?? before), polish, canUndo };
+  });
 }
 
 async function readAndChange(

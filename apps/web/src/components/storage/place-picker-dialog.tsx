@@ -168,6 +168,12 @@ function PlacePicker({ current, onPick, noneLabel = "No place", onDone, onSaving
           aria-label="Search your places"
           placeholder="Search your places"
           onChange={(event) => setTyped(event.target.value)}
+          onKeyDown={(event) => {
+            // The Enter that ends a composed character is not one for the list.
+            if (event.key !== "Enter" || event.nativeEvent.isComposing || busy || !searched || shown.length !== 1) return;
+            event.preventDefault();
+            void pick(shown[0]);
+          }}
         />
       )}
       {hasSearch && (

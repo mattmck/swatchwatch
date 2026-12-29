@@ -11,6 +11,7 @@ import {
   isDeletedForGood,
   notWrittenMessage,
   PolishChangedError,
+  saveEditedStatus,
 } from "./fresh-row";
 import { quantityChangeUpdate } from "./inventory-status";
 
@@ -437,6 +438,65 @@ describe("changeFreshPolish, for a removal the user said yes to", () => {
     assert.deepEqual(questions, [["notes"], ["notes", "photo"]]);
     assert.deepEqual(sent.map(({ confirmed = false }) => confirmed), [false, true, false, true]);
     assert.equal(sent[1].expected?.updatedAt, "2026-01-01T00:00:00.000Z", "as it was when the user was asked");
+  });
+});
+
+describe("saveEditedStatus, for the edit form", () => {
+  const edit: PolishUpdateRequest = { status: "destash", quantity: 1, notes: "chipped" };
+
+  it("sends what was typed whatever the polish is by now, and gives it as it was right before", async () => {
+    for (const row of [polish({ status: "owned", quantity: 4 }), polish({ status: "archived", quantity: 2 })]) {
+      const { api, writes } = server(row);
+      const { before, polish: now, canUndo } = await saveEditedStatus("7", edit, {}, api);
+      assert.deepEqual([before, now.status, canUndo], [row, "destash", true]);
+      assert.deepEqual(writes, [`PUT ${JSON.stringify(edit)}`]);
+    }
+  });
+
+  it("changed between the read and the write: sent again, and that is what it was before", async () => {
+    let row = polish({ status: "owned", quantity: 4 });
+    const other = polish({ status: "owned", quantity: 5, updatedAt: "2026-02-02T00:00:00.000Z" });
+    const api = {
+      getPolish: async () => row,
+      updatePolish: async (_id: string | number, { expected, ...body }: PolishUpdateRequest) => {
+        if (expected?.quantity !== 5) {
+          row = other;
+          throw new ApiError(409, "changed", { code: "polish_changed", polish: other });
+        }
+        return { ...row, ...body } as Polish;
+      },
+    };
+    const { before } = await saveEditedStatus("7", edit, {}, api);
+    assert.equal(before, other);
+  });
+
+  it("sent again after an answer that was lost: no Undo when the polish is there already, whoever moved it", async () => {
+    const owned = polish({ status: "owned", quantity: 4 });
+    const lose = async (row: Polish) => {
+      const lost = {};
+      const down = { getPolish: async () => row, updatePolish: async () => Promise.reject(new TypeError("Failed to fetch")) };
+      await assert.rejects(saveEditedStatus("7", edit, lost, down));
+      return lost;
+    };
+    // The first one arrived, or another device did the very same, or the same with another count: the row cannot say which.
+    for (const quantity of [1, 6]) {
+      const lost = await lose(owned);
+      const { before, polish: now, canUndo } = await saveEditedStatus("7", edit, lost, server(polish({ status: "destash", quantity })).api);
+      assert.deepEqual([before.status, now.status, canUndo], ["owned", "destash", false], `${quantity} there now`);
+    }
+    // Not arrived, and the count changed elsewhere since: this save is the one that moves it, from there.
+    const since = polish({ status: "owned", quantity: 6 });
+    const moved = await saveEditedStatus("7", edit, await lose(owned), server(since).api);
+    assert.deepEqual([moved.before, moved.canUndo], [since, true]);
+  });
+
+  it("a polish that was on no list has no Undo: it would take what was just typed", async () => {
+    const { api } = server(LISTED);
+    assert.equal((await saveEditedStatus("7", edit, {}, api)).canUndo, false);
+    // Nor has one that its new name made another polish.
+    const owned = polish({ status: "owned", quantity: 4 });
+    const other = { getPolish: async () => owned, updatePolish: async () => polish({ id: "8", status: "destash", quantity: 1 }) };
+    assert.equal((await saveEditedStatus("7", edit, {}, other)).canUndo, false);
   });
 });
 
