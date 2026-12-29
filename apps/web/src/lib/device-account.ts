@@ -9,6 +9,7 @@ import { gettingStartedStorageKey } from "swatchwatch-shared";
 import { ADD_GUARD_SESSION_KEY, safeSessionStorage } from "./add-guard";
 import { clearApiCache, clearCache } from "./api-cache";
 import { notForMeKey } from "./gap-families";
+import { lastUsedPlace } from "./last-used-place";
 import { LIST_SELECTIONS_KEY } from "./list-selections";
 import {
   mergeSavedLooks,
@@ -71,6 +72,7 @@ function forgetCopies(storage: Storage | null | undefined): void {
   quickLogAttempts.clear();
   storagePlaces.clear();
   runPlace.clear();
+  lastUsedPlace.clear();
   try {
     safeSessionStorage()?.setItem(LIST_SELECTIONS_KEY, "null");
     safeSessionStorage()?.setItem(ADD_GUARD_SESSION_KEY, "[]");

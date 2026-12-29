@@ -42,8 +42,15 @@ interface StatusFilterProps {
  * with the mani log on (#969), "Untried" (owned, never tried). The presets are shortcuts for the status list,
  * so there is one source of truth (`status=` in the URL).
  */
-export function StatusPresets({ statuses, onStatusesChange, className }: StatusFilterProps & { className?: string }) {
-  const preset = statusPresetFor(statuses);
+export function StatusPresets({
+  chosen: preset,
+  onStatusesChange,
+  className,
+}: Pick<StatusFilterProps, "onStatusesChange"> & {
+  /** `chosenPreset` of the list; for `custom` none is marked. */
+  chosen: StatusPreset;
+  className?: string;
+}) {
   return (
     <ViewSwitch
       label="Show"

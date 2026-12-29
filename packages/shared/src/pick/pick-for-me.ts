@@ -35,13 +35,14 @@
  * ## From a pile
  *
  * `among` (#1130, "Just pick one" on Looks) draws from those polishes only. They are still weighed against the whole
- * collection, so "Fills a gap" stays true.
+ * collection, so "Fills a gap" stays true. The same for a filtered list (#1134, "From Bin 1": `pickFromText`).
  */
 import { hexToOklch } from "../color/color-family";
 import { analyzeCollectionGaps, classifyHexToGapCell, gapCellKey } from "../color/gaps";
 import { resolveProductCategory } from "../constants/product-categories";
 import { isOwnedPolish } from "../inventory/status";
 import type { RandomSource } from "../looks/seeded-random";
+import type { PolishStatus } from "../types/inventory";
 import type { HueFamily, LightnessBand } from "../types/palette";
 import { resolveDisplayHex, type Polish } from "../types/polish";
 
@@ -246,13 +247,42 @@ export interface PickOptions {
   exclude?: readonly string[];
   /** Draw only from these (polish ids). */
   among?: ReadonlySet<string>;
+  /** What `among` is, for the words: a pile unless said otherwise. */
+  amongIs?: "pile" | "list";
+}
+
+/** What narrows the list a pick is made from. */
+export interface PickScope {
+  /** The one status it lists, when that is not `owned`: nothing in it can be picked, and it is called by its name. */
+  status?: Exclude<PolishStatus, "owned">;
+  /** The name of the place it is narrowed to; null for the polishes that live nowhere. Left out: no place. */
+  place?: string | null;
+  search?: boolean;
+  /** Any other filter: a color, a finish, a category, an undertone, untried only. */
+  filters?: boolean;
+}
+
+const STATUS_LIST = { wishlist: "your wishlist", destash: "your Destash list", archived: "your archive" } as const;
+
+/** Where a pick comes from: "From Bin 1", "From your search", "From your whole collection". */
+export function pickFromText({ status, place, search = false, filters = false }: PickScope): string {
+  const nowhere = "polishes without a place";
+  let from: string;
+  if (place === undefined && !search && status) from = STATUS_LIST[status];
+  else if (place === undefined) from = search ? "your search" : filters ? "your filtered list" : "your whole collection";
+  else if (search) from = place === null ? `your search in ${nowhere}` : `your search in ${place}`;
+  else from = place === null ? `your ${nowhere}` : place;
+  // "Your filtered list" says so already.
+  const also = filters && from !== "your filtered list" ? ", with your filters" : "";
+  return `From ${from}${also}`;
 }
 
 /**
  * Pick one owned polish. Returns null only when the user owns no color polish, or `among` has none.
  */
 export function pickForMe(polishes: readonly Polish[], options: PickOptions): PickResult | null {
-  const { among } = options;
+  const { among, amongIs = "pile" } = options;
+  const randomLabel = !among ? "A random pick from your collection" : `A random pick from ${amongIs === "pile" ? "your pile" : "this list"}`;
   const candidates = scorePickCandidates(polishes, options.now).filter((c) => !among || among.has(c.polish.id));
   if (candidates.length === 0) return null;
 
@@ -279,7 +309,7 @@ export function pickForMe(polishes: readonly Polish[], options: PickOptions): Pi
       polish: candidate.polish,
       candidate,
       reasons:
-        candidate.reasons.length > 0 ? candidate.reasons : [{ kind: "random", label: `A random pick from your ${among ? "pile" : "collection"}` }],
+        candidate.reasons.length > 0 ? candidate.reasons : [{ kind: "random", label: randomLabel }],
       poolSize: pool.length,
     };
   }

@@ -476,6 +476,17 @@ export interface PolishListResponse {
   pageSize: number;
 }
 
+/** Most ids one `GET /api/polishes/ids` sends. */
+export const POLISH_IDS_MAX = 5_000;
+
+/** `GET /api/polishes/ids`: everything the filters of the list find, by id and in the list's order. */
+export interface PolishIdsResponse {
+  /** At most `limit` of them (default and most `POLISH_IDS_MAX`). */
+  ids: string[];
+  /** How many there are. */
+  total: number;
+}
+
 export interface PolishFilters {
   brand?: string;
   /** Matches shades that have this finish among their finishes (or as the legacy `finish`). */

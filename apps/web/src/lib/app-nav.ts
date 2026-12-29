@@ -14,6 +14,7 @@ export type AppNavId =
   | "search"
   | "match"
   | "gaps"
+  | "places"
   | "manis"
   | "new"
   | "admin"
@@ -31,6 +32,9 @@ export const RAPID_ADD_HREF = "/rapid-add";
 /** `/polishes` showing the user's own polishes; without the filter it lists the whole catalog. */
 export const COLLECTION_HREF = "/polishes?status=owned";
 
+/** The user's own bins and boxes (#1117). */
+export const PLACES_HREF = "/polishes/places";
+
 /**
  * Every signed-in user's links (hidden ones too), in display order. Rapid Add is the main way to add
  * polishes; third, it is in the middle of a phone's bar of five and never behind "More".
@@ -43,6 +47,7 @@ export const APP_NAV_ITEMS: readonly AppNavItem[] = [
   { id: "search", href: "/polishes/search", label: "Color Search" },
   { id: "match", href: "/polishes/match", label: "Photo Match", feature: "photoMatch" },
   { id: "gaps", href: "/polishes/gaps", label: "Gap Map", feature: "gapMap" },
+  { id: "places", href: PLACES_HREF, label: "Places", feature: "storagePlaces" },
   { id: "manis", href: "/manis", label: "Mani Log", feature: "maniLog" },
   { id: "new", href: "/polishes/new", label: "Add Polish", feature: "manualAdd" },
 ];

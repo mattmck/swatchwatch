@@ -78,6 +78,7 @@ import type {
   PolishDeleteRequest,
   PolishDeleteResponse,
   PolishUpdateRequest,
+  PolishIdsResponse,
   PolishListResponse,
   PolishFilters,
   GapSquaresResponse,
@@ -321,14 +322,8 @@ export async function deleteAccount(): Promise<DeleteAccountResponse> {
   return handleResponse<DeleteAccountResponse>(response);
 }
 
-/**
- * `options.signal` aborts the request; such a call is not shared with other callers of the
- * same URL (an abort must not cancel their request).
- */
-export async function listPolishes(
-  filters?: PolishFilters,
-  options?: { signal?: AbortSignal } & AccessTokenOptions
-): Promise<PolishListResponse> {
+/** The filters and the order of a list, as `GET /api/polishes` and `GET /api/polishes/ids` take them. */
+function polishFilterParams(filters: PolishFilters | undefined): URLSearchParams {
   const params = new URLSearchParams();
 
   if (filters?.search) params.set("search", filters.search);
@@ -353,6 +348,32 @@ export async function listPolishes(
   if (filters?.within) params.set("within", String(filters.within));
   if (filters?.sortBy) params.set("sortBy", filters.sortBy);
   if (filters?.sortOrder) params.set("sortOrder", filters.sortOrder);
+  return params;
+}
+
+/**
+ * The ids of everything these filters find, over all pages and in the list's order (#1134), and how many there
+ * are. `limit`: no more than this many ids.
+ */
+export async function listPolishIds(
+  filters: Omit<PolishFilters, "page" | "pageSize">,
+  options: { limit?: number; signal?: AbortSignal } = {}
+): Promise<PolishIdsResponse> {
+  const params = polishFilterParams(filters);
+  if (options.limit) params.set("limit", String(options.limit));
+  const response = await fetch(`${API_BASE_URL}/polishes/ids?${params}`, { headers: await getAuthHeaders(), signal: options.signal });
+  return handleResponse<PolishIdsResponse>(response);
+}
+
+/**
+ * `options.signal` aborts the request; such a call is not shared with other callers of the
+ * same URL (an abort must not cancel their request).
+ */
+export async function listPolishes(
+  filters?: PolishFilters,
+  options?: { signal?: AbortSignal } & AccessTokenOptions
+): Promise<PolishListResponse> {
+  const params = polishFilterParams(filters);
   if (filters?.page) params.set("page", String(filters.page));
   if (filters?.pageSize) params.set("pageSize", String(filters.pageSize));
 

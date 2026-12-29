@@ -1,10 +1,11 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
-import { parseStoragePlaceName } from "swatchwatch-shared";
+import { parseStoragePlaceName, placeNameCount } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { loadErrorMessage } from "@/lib/offline";
+import { cn } from "@/lib/utils";
 
 /**
  * The name of a new or renamed place, with what is wrong with it said under the field. `onSubmit` gets the name as
@@ -30,6 +31,7 @@ export function PlaceNameForm({
   const [value, setValue] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const count = placeNameCount(value);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -66,14 +68,18 @@ export function PlaceNameForm({
         autoComplete="off"
         enterKeyHint="done"
         placeholder="Bin 1, top drawer, in my bag…"
-        aria-invalid={error !== null}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-invalid={error !== null || count?.over === true}
+        aria-describedby={error ? `${id}-error` : count ? `${id}-count` : undefined}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => {
           setValue(event.target.value);
           setError(null);
         }}
       />
+      {/* The error says the same limit. Always there, so that going over it is heard. */}
+      <p id={`${id}-count`} aria-live={count?.over ? "polite" : "off"} className={cn("text-xs tabular-nums empty:hidden", count?.over ? "text-destructive" : "text-muted-foreground")}>
+        {!error && count?.text}
+      </p>
       {error && (
         <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
           {error}

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Dices, Loader2, Palette, Shuffle } from "lucide-react";
-import type { Polish, UserFeatures } from "swatchwatch-shared";
+import type { Polish, PolishFilters, UserFeatures } from "swatchwatch-shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card";
@@ -23,7 +23,7 @@ import { FinishBadges } from "@/components/finish-badges";
 import { LogManiButton } from "@/components/log-mani-button";
 import { NavIcon } from "@/components/nav-icon";
 import { useReferenceData } from "@/hooks/use-reference-data";
-import { listAllPolishes } from "@/lib/api";
+import { listAllPolishes, listPolishIds } from "@/lib/api";
 import { appNavItems, type AppNavId } from "@/lib/app-nav";
 import { getHarmonyTypeOptions } from "@/lib/color-harmonies";
 import { isOwnedPolish } from "@/lib/inventory-status";
@@ -31,10 +31,12 @@ import { applyWearStats } from "@/lib/mani-log";
 import {
   canBePicked,
   pickForMe,
+  pickFromText,
   pushPickHistory,
   suggestPairings,
   type PairSuggestion,
   type PickResult,
+  type PickScope,
   visiblePickReasons,
 } from "@/lib/pick-for-me";
 import { trackEvent } from "@/lib/telemetry";
@@ -44,6 +46,12 @@ import { useUserFeatures } from "@/lib/use-user-features";
 
 /** Where the pick UI is shown; sent with every telemetry event. */
 type PickSource = "dashboard" | "polishes" | "looks-pile";
+
+/** A narrowed list to pick from (#1134): what finds its owned polishes (null: it has none), and how it is called. */
+export interface PickList {
+  filters: Omit<PolishFilters, "page" | "pageSize"> | null;
+  scope: PickScope;
+}
 
 interface PickState {
   result: PickResult | null;
@@ -58,9 +66,10 @@ function draw(
   history: string[],
   draw: number,
   rerolled: boolean,
-  among?: ReadonlySet<string>
+  among?: ReadonlySet<string>,
+  amongIs?: "pile" | "list"
 ): PickState {
-  const result = pickForMe(polishes, { now: Date.now(), random: Math.random, exclude: history, among });
+  const result = pickForMe(polishes, { now: Date.now(), random: Math.random, exclude: history, among, amongIs });
   return {
     result,
     history: result ? pushPickHistory(history, result.polish.id) : history,
@@ -81,11 +90,22 @@ export function pickDescription({ maniLog }: UserFeatures, fromPile = false): st
     : "A random polish you own, leaning toward colors you have fewer of.";
 }
 
+/** The same on a list: what the pick is made from, and what comes up more often. */
+function listPickDescription({ maniLog }: UserFeatures, scope: PickScope): string {
+  return `${pickFromText(scope)}. ${
+    maniLog ? "Untried shades and ones you haven't worn lately come up more often." : "Colors you have fewer of come up more often."
+  }`;
+}
+
 interface PickForMePanelProps {
   /** The user's polishes; only `owned` ones are candidates. */
   polishes: Polish[];
-  /** Draw, and pair, only from these (ids): a pile on Looks (#1130). */
+  /** Draw only from these (ids): a pile on Looks (#1130), or what a list is narrowed to (#1134). */
   among?: ReadonlySet<string>;
+  /** What `among` is. A pile is what she has at hand, so "Pair it" stays in it; of a list only the pick is. */
+  amongIs?: "pile" | "list";
+  /** With a list: to pick from everything instead, offered when nothing in it can be picked. */
+  onWholeCollection?: () => void;
   source: PickSource;
   /** A pick turned out to be archived or removed meanwhile: the list this was made from is out of date. */
   onOutdated?: () => void;
@@ -96,11 +116,18 @@ interface PickForMePanelProps {
  * Pick again (never repeats the last 3 picks), Pair it, and one-tap "Log today's mani" that
  * includes any shown pairings. Shows an empty state when the user owns nothing.
  */
-export function PickForMePanel({ polishes: initialPolishes, among, source, onOutdated }: PickForMePanelProps) {
+export function PickForMePanel({
+  polishes: initialPolishes,
+  among,
+  amongIs = "pile",
+  source,
+  onOutdated,
+  onWholeCollection,
+}: PickForMePanelProps) {
   const { finishTypes, harmonyTypes } = useReferenceData();
   const features = useUserFeatures();
   const [polishes, setPolishes] = useState<Polish[]>(() => initialPolishes.filter(isOwnedPolish));
-  const [state, setState] = useState<PickState>(() => draw(polishes, [], 1, false, among));
+  const [state, setState] = useState<PickState>(() => draw(polishes, [], 1, false, among, amongIs));
   /** Polishes a log was refused for. */
   const dropped = useRef(new Set<string>());
   const [pairings, setPairings] = useState<PairSuggestion[] | null>(null);
@@ -125,6 +152,17 @@ export function PickForMePanel({ polishes: initialPolishes, among, source, onOut
     [harmonyTypes]
   );
 
+  if (!pick && amongIs === "list" && onWholeCollection && polishes.some(canBePicked)) {
+    return (
+      <EmptyState
+        title="Nothing here to pick"
+        description="This list has no nail color you own."
+        actionLabel="Pick from your whole collection"
+        onAction={onWholeCollection}
+        className="min-h-[220px] py-4"
+      />
+    );
+  }
   if (!pick) {
     return (
       <EmptyState
@@ -137,12 +175,15 @@ export function PickForMePanel({ polishes: initialPolishes, among, source, onOut
   }
 
   const polish = pick.polish;
+  const pile = amongIs === "pile" ? among : undefined;
+  /** The pick is from a list; what is rare, and what goes with it, is about everything she owns. */
+  const isFromList = amongIs === "list" && among !== undefined;
   const reasons = visiblePickReasons(pick.reasons, features.maniLog);
   const companions = (pairings ?? []).map((p) => ({ id: p.polish.id, role: p.role }));
 
   function pickAgain() {
     setPairings(null);
-    setState((current) => draw(polishes, current.history, current.draw + 1, true, among));
+    setState((current) => draw(polishes, current.history, current.draw + 1, true, among, amongIs));
   }
 
   /**
@@ -155,14 +196,14 @@ export function PickForMePanel({ polishes: initialPolishes, among, source, onOut
     setPolishes((latest) => latest.filter(isLeft));
     setPairings(null);
     setState((shown) =>
-      shown.result?.polish.id === current.id ? draw(polishes.filter(isLeft), shown.history, shown.draw + 1, true, among) : shown
+      shown.result?.polish.id === current.id ? draw(polishes.filter(isLeft), shown.history, shown.draw + 1, true, among, amongIs) : shown
     );
     onOutdated?.();
   }
 
   function pairIt() {
     if (!pick) return;
-    const suggestions = suggestPairings(pick.polish, among ? polishes.filter(({ id }) => among.has(id)) : polishes);
+    const suggestions = suggestPairings(pick.polish, pile ? polishes.filter(({ id }) => pile.has(id)) : polishes);
     setPairings(suggestions);
     trackEvent("pick_for_me_paired", { source, pairings: suggestions.length });
   }
@@ -193,14 +234,20 @@ export function PickForMePanel({ polishes: initialPolishes, among, source, onOut
               </li>
             ))}
           </ul>
+          {isFromList && reasons.some(({ kind }) => kind === "gap") && (
+            <p className="mt-1.5 text-xs text-muted-foreground">The gap is in your whole collection.</p>
+          )}
         </div>
       </div>
 
       {pairings !== null && (
         <section aria-label="Pairings" className="rounded-lg border p-3">
+          {isFromList && pairings.length > 0 && (
+            <p className="mb-2 text-xs text-muted-foreground">Goes with it, from your whole collection</p>
+          )}
           {pairings.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No close harmony in your {among ? "pile" : "collection"} for this one. Try it solo, or pick again.
+              No close harmony in your {pile ? "pile" : isFromList ? "whole collection" : "collection"} for this one. Try it solo, or pick again.
             </p>
           ) : (
             <ul className="space-y-2">
@@ -313,42 +360,89 @@ export function PickForMeCard({ onOutdated }: { onOutdated?: () => void }) {
   );
 }
 
-/** The "Pick for me" dialog; loads the owned list when it opens. */
-export function PickForMeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+/**
+ * The "Pick for me" dialog; loads the owned list when it opens. `from`: what the list under it is narrowed to; the
+ * pick is then one of those (#1134).
+ */
+export function PickForMeDialog({
+  open,
+  onOpenChange,
+  from = null,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  from?: PickList | null;
+}) {
   const features = useUserFeatures();
+  /** Nothing in the list could be picked, and she took the whole collection; until the dialog closes. */
+  const [whole, setWhole] = useState(false);
+  if (whole && !open) setWhole(false);
+  const list = whole ? null : from;
+  const resultRef = useRef<HTMLDivElement>(null);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Pick for me</DialogTitle>
-          <DialogDescription>{pickDescription(features)}</DialogDescription>
+          <DialogDescription className="break-words">{listPickDescription(features, list?.scope ?? {})}</DialogDescription>
         </DialogHeader>
         {/* Mounted only while open, so the collection loads on demand. */}
-        {open && <OwnedPickLoader source="polishes" />}
+        {open && (
+          <div ref={resultRef} tabIndex={-1} role="group" aria-label="Your pick" className="outline-none">
+            <OwnedPickLoader
+              key={whole ? "whole" : "list"}
+              source="polishes"
+              list={list}
+              onRetry={() => resultRef.current?.focus({ preventScroll: true })}
+              onWholeCollection={() => {
+                setWhole(true);
+                // The button goes away when it is used: what it brings takes the focus.
+                resultRef.current?.focus({ preventScroll: true });
+              }}
+            />
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
+/** The ids of a list; of one that is longer than one answer takes, from its pages. */
+async function listAllIds(filters: Omit<PolishFilters, "page" | "pageSize">): Promise<string[]> {
+  const { ids, total } = await listPolishIds(filters);
+  return ids.length >= total ? ids : (await listAllPolishes(filters)).map(({ id }) => id);
+}
+
 /** `onRetry` lets the owner take the focus, since "Try again" goes away when it is used. */
 function OwnedPickLoader({
   source,
+  list = null,
   onRetry,
   onOutdated,
+  onWholeCollection,
 }: {
   source: PickSource;
+  /** Read once: a list that changes needs another `key`. */
+  list?: PickList | null;
+  onWholeCollection?: () => void;
   onRetry?: () => void;
   onOutdated?: () => void;
 }) {
-  const [owned, setOwned] = useState<Polish[] | null>(null);
+  const [loaded, setLoaded] = useState<{ owned: Polish[]; among?: ReadonlySet<string> } | null>(null);
+  const [filters] = useState(list?.filters);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    listAllPolishes({ status: ["owned"], sortBy: "createdAt", sortOrder: "desc" })
-      .then((rows) => {
-        if (!cancelled) setOwned(rows.filter(isOwnedPolish));
+    // The whole collection either way: it says what is rare in it, and what goes with the pick.
+    Promise.all([
+      listAllPolishes({ status: ["owned"], sortBy: "createdAt", sortOrder: "desc" }),
+      filters ? listAllIds(filters) : [],
+    ])
+      .then(([rows, ids]) => {
+        if (cancelled) return;
+        setLoaded({ owned: rows.filter(isOwnedPolish), among: filters === undefined ? undefined : new Set(ids) });
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(loadErrorMessage(err, "Your collection could not be loaded."));
@@ -356,7 +450,7 @@ function OwnedPickLoader({
     return () => {
       cancelled = true;
     };
-  }, [attempt]);
+  }, [attempt, filters]);
 
   if (error) {
     return (
@@ -379,7 +473,7 @@ function OwnedPickLoader({
       </div>
     );
   }
-  if (!owned) {
+  if (!loaded) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
         <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -387,5 +481,14 @@ function OwnedPickLoader({
       </p>
     );
   }
-  return <PickForMePanel polishes={owned} source={source} onOutdated={onOutdated} />;
+  return (
+    <PickForMePanel
+      polishes={loaded.owned}
+      among={loaded.among}
+      amongIs="list"
+      source={source}
+      onOutdated={onOutdated}
+      onWholeCollection={onWholeCollection}
+    />
+  );
 }

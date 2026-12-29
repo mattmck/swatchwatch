@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { PLACES_HREF } from "@/lib/app-nav";
 import type { StoragePlacesState } from "@/lib/storage-places-store";
 
 /** What the filter is set to, in words; null while the places are not known. */
@@ -81,7 +82,7 @@ export function PlaceFilter({
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href="/polishes/places">{places?.length === 0 ? "Set up your places" : "Manage places"}</Link>
+          <Link href={PLACES_HREF}>{places?.length === 0 ? "Set up your places" : "Manage places"}</Link>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

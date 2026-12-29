@@ -11,6 +11,7 @@ export {
   PICK_HISTORY_SIZE,
   PICK_WEIGHTS,
   pickForMe,
+  pickFromText,
   pushPickHistory,
   scorePickCandidates,
   suggestPairings,
@@ -24,5 +25,6 @@ export {
   type PickReason,
   type PickReasonKind,
   type PickResult,
+  type PickScope,
   type RandomSource,
 } from "swatchwatch-shared";

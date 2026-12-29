@@ -7,16 +7,21 @@ import {
   completeOrder,
   deletePlaceQuestion,
   findPlaceByName,
+  lastUsedFirst,
   livesInText,
   moreElsewhereText,
   moveInOrder,
+  moveToTop,
   moveUndoneMessage,
   movedMessage,
   parsePlaceFilter,
   parseStoragePlaceName,
   placeDeletedMessage,
+  placeNameCount,
   placeOfPolish,
   placedElsewhere,
+  searchPlaces,
+  sortPlacesByName,
   suggestPlaceName,
 } from "./storage-places";
 import { POLISH_CSV_COLUMNS } from "./types/collection-export";
@@ -174,5 +179,51 @@ describe("a place's polishes that a list leaves out", () => {
       title: "Every owned polish has a place",
       description: "1 polish on your Destash list has none.",
     });
+  });
+});
+
+describe("many places (#1134)", () => {
+  const many = ["Bin 10", "travel bag", "Bin 2", "Étagère", "Bin 1", "Travel box"].map((name, i) => ({ id: String(i), name }));
+  const names = (list: { name: string }[]) => list.map((place) => place.name);
+
+  it("moves one to the top, and leaves an unknown one alone", () => {
+    assert.deepEqual(moveToTop(["1", "2", "3"], "3"), ["3", "1", "2"]);
+    assert.deepEqual(moveToTop(["1", "2"], "1"), ["1", "2"]);
+    assert.deepEqual(moveToTop(["1", "2"], "9"), ["1", "2"]);
+  });
+
+  it("sorts by name with the numbers as numbers", () => {
+    assert.deepEqual(names(sortPlacesByName(many, "en")), ["Bin 1", "Bin 2", "Bin 10", "Étagère", "travel bag", "Travel box"]);
+    assert.equal(many[0].name, "Bin 10", "the list itself stays as it is");
+  });
+
+  it("finds a place by a part of its name, whatever the case and the accents", () => {
+    assert.deepEqual(names(searchPlaces(many, " TRAVEL ")), ["travel bag", "Travel box"]);
+    assert.deepEqual(names(searchPlaces(many, "etag")), ["Étagère"]);
+    assert.deepEqual(names(searchPlaces(many, "bin  1")), ["Bin 10", "Bin 1"]);
+    assert.equal(searchPlaces(many, "").length, many.length);
+    assert.deepEqual(searchPlaces(many, "shelf"), []);
+  });
+
+  it("offers the place used last first, and the rest in their own order", () => {
+    assert.deepEqual(names(lastUsedFirst(many.slice(0, 3), "2")), ["Bin 2", "Bin 10", "travel bag"]);
+    assert.deepEqual(names(lastUsedFirst(many.slice(0, 2), "gone")), ["Bin 10", "travel bag"]);
+    assert.deepEqual(names(lastUsedFirst(many.slice(0, 2), null)), ["Bin 10", "travel bag"]);
+  });
+});
+
+describe("the limit of a name, before it is saved", () => {
+  it("counts near the limit, and says by how much it is over", () => {
+    assert.equal(placeNameCount("Bin 1"), null);
+    assert.equal(placeNameCount("x".repeat(29)), null);
+    assert.deepEqual(placeNameCount("x".repeat(30)), { text: "30 of 40 characters", over: false });
+    assert.deepEqual(placeNameCount("x".repeat(40)), { text: "40 of 40 characters", over: false });
+    assert.deepEqual(placeNameCount("x".repeat(43)), { text: "43 of 40 characters, 3 too many", over: true });
+  });
+
+  it("agrees with the check about what counts", () => {
+    for (const name of [`  ${"x".repeat(40)}  `, "é".normalize("NFD").repeat(40), "💅".repeat(40), `${"x".repeat(20)}   ${"y".repeat(19)}`, "x".repeat(41)]) {
+      assert.equal(placeNameCount(name)!.over, !parseStoragePlaceName(name).ok, name);
+    }
   });
 });

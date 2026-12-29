@@ -40,6 +40,7 @@ describe("APP_NAV_ITEMS", () => {
         "/polishes/search",
         "/polishes/match",
         "/polishes/gaps",
+        "/polishes/places",
         "/manis",
         "/polishes/new",
       ]
@@ -72,7 +73,7 @@ describe("appNavItems", () => {
   });
 
   it("each feature takes out its own link and no other", () => {
-    const linkOf = { looks: "looks", trendingLooks: null, photoMatch: "match", gapMap: "gaps", maniLog: "manis", stats: null, manualAdd: "new", inventoryMode: null, multiColor: null, storagePlaces: null };
+    const linkOf = { looks: "looks", trendingLooks: null, photoMatch: "match", gapMap: "gaps", maniLog: "manis", stats: null, manualAdd: "new", inventoryMode: null, multiColor: null, storagePlaces: "places" };
     for (const name of USER_FEATURE_NAMES) {
       assert.deepEqual(
         ids(false, { ...ALL_ON, [name]: false }),
@@ -97,7 +98,7 @@ describe("splitPhoneNav", () => {
 
   it("with every feature on, has four places and the rest behind More, in display order", () => {
     const bar = ["dashboard", "polishes", "rapid-add", "looks"];
-    const more = ["search", "match", "gaps", "manis", "new"];
+    const more = ["search", "match", "gaps", "places", "manis", "new"];
     assert.deepEqual(split(false, ALL_ON), { bar, more: [...more, "account"] });
     assert.deepEqual(split(true, ALL_ON), { bar, more: [...more, "admin", "account"] });
   });
@@ -105,7 +106,7 @@ describe("splitPhoneNav", () => {
   it("puts Color Search in the fourth place without Looks", () => {
     const { bar, more } = split(false, { ...ALL_ON, looks: false });
     assert.equal(bar[3], "search");
-    assert.deepEqual(more, ["match", "gaps", "manis", "new", "account"]);
+    assert.deepEqual(more, ["match", "gaps", "places", "manis", "new", "account"]);
   });
 
   it("for every set of features: Rapid Add in the third place, no link lost or shown twice, no More for one link", () => {
