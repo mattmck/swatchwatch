@@ -103,6 +103,23 @@ answers 501); the four designs in `docs/designs/`; any brand source or permissio
   the one that remains. `dev`'s copy of the install retry lacks the `func --version` check.
 - **Dependabot's #1036** conflicts with the workflow on `dev` and needs a rebase there.
 
+## Added after the third merge of `dev` (2026-12-29, #1148)
+
+- **Re-stamp all 15 of this line's migrations, not nine.** `dev`'s newest migration
+  (`20261229050000000_ask-existing-accounts-about-email`) is later than every file of this line,
+  the storage-places ones included. The list is the ledger in `docs/dev-future-plan.md`,
+  section 8.
+- The re-stamped `feature-flags` and `barcode-corrections` still need `setting.override` and
+  `setting.reset` in their audit-action lists. Tried on a scratch database at `dev`'s head with a
+  `setting.override` row: without them the run stops at `feature-flags`; with them the normal
+  migrate command completes and the schema is the same.
+- **Email.** `dev` has it on; prod has it off. This line adds nothing to it. The account page
+  now carries both the Emails card and the sentence about places.
+- **The color re-measure job** on this line leaves out thermals whose pair an admin has checked.
+  That change exists only here, so until the join `dev`'s job has no such guard; it matters only
+  once thermals are labeled, which happens on this line.
+- The "every row off" migration must still name `multiColor` and `storagePlaces`.
+
 ## Open for the owner
 
 1. Okay this order, or change it.
