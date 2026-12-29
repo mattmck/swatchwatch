@@ -4,13 +4,16 @@ import {
   COLOR_FAMILIES,
   COLOR_FAMILY_LABELS,
   COLOR_FAMILY_SWATCH_HEX,
+  NO_PLACE,
   PRODUCT_CATEGORIES,
   PRODUCT_CATEGORY_LABELS,
+  type StoragePlaceRef,
 } from "swatchwatch-shared";
 import {
   activeFilterCount,
   clearBarFilters,
   COLLECTION_SORTS,
+  presetHasPlaces,
   toggleInList,
   type CollectionView,
 } from "@/lib/collection-filters";
@@ -27,11 +30,14 @@ export function CollectionFilterBar({
   view,
   onChange,
   showUntried,
+  places,
 }: {
   view: CollectionView;
   onChange: (next: CollectionView) => void;
   /** "Untried only", while the mani log is on. */
   showUntried: boolean;
+  /** The user's storage places (#1117); empty while the feature is off, or when there is nothing to choose. */
+  places: readonly StoragePlaceRef[];
 }) {
   const theme = useTheme();
   const count = activeFilterCount(view);
@@ -115,6 +121,29 @@ export function CollectionFilterBar({
               />
             ))}
           </ScrollView>
+
+          {places.length > 0 && presetHasPlaces(view.preset) && (
+            <>
+              <AppText variant="label" muted style={{ paddingHorizontal: theme.spacing(4) }}>
+                Place
+              </AppText>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: theme.spacing(2), paddingHorizontal: theme.spacing(4) }}
+              >
+                {[{ id: "", name: "Any" }, ...places, { id: NO_PLACE, name: "No place" }].map(({ id, name }) => (
+                  <Chip
+                    key={id}
+                    label={name}
+                    accessibilityLabel={id && id !== NO_PLACE ? `Lives in ${name}` : `${name}${id ? "" : " place"}`}
+                    selected={view.place === id}
+                    onPress={() => onChange({ ...view, place: id })}
+                  />
+                ))}
+              </ScrollView>
+            </>
+          )}
 
           {showUntried && view.preset === "owned" && (
             <View style={{ flexDirection: "row", paddingHorizontal: theme.spacing(4) }}>

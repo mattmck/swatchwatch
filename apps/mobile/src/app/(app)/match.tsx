@@ -8,6 +8,7 @@ import { FeatureGate } from "@/components/feature-gate";
 import { PhotoErrorBanner } from "@/components/photo-error";
 import { ColorDot } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
+import { usePlaceName } from "@/lib/place";
 import { colorTitle, colorWords } from "@/lib/color-words";
 import {
   activeColorGroups,
@@ -347,6 +348,7 @@ function MatchRow({
 }) {
   const theme = useTheme();
   const { polish } = match;
+  const placeName = usePlaceName();
   const owned = isOwnedPolish(polish);
   return (
     <View style={{ gap: theme.spacing(1.5) }}>
@@ -363,6 +365,7 @@ function MatchRow({
         <View style={{ flex: 1 }}>
           <AppText variant="tiny" muted numberOfLines={1}>
             {polish.brand}
+            {placeName(polish) ? ` · ${placeName(polish)}` : ""}
           </AppText>
           <AppText style={{ fontWeight: "600" }} numberOfLines={2}>
             {polish.name}

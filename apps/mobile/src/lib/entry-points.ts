@@ -30,6 +30,8 @@ const NEEDS = {
   looksWear: ["maniLog"],
   /** Insights: worn vs waiting, cost per wear, most worn. */
   insightsWear: ["maniLog"],
+  /** Collection: the Place filter; the place on rows; "Lives in" on the polish screen (#1117). */
+  storagePlaces: ["storagePlaces"],
   /** "Cost per wear" in the mani log's own text is a stat. */
   manisCostPerWear: ["stats"],
 } as const satisfies Record<string, readonly UserFeatureName[]>;

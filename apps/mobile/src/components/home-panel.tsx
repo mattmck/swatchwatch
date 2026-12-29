@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { Manicure, Polish } from "swatchwatch-shared";
 import { useAuth } from "@/auth/auth-provider";
+import { usePlaceName } from "@/lib/place";
 import { cacheWriter, readCache } from "@/lib/api-cache";
 import { errorMessage, listAllPolishes, listPolishes } from "@/api/client";
 import { GettingStarted } from "./getting-started";
@@ -51,6 +52,7 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
   const theme = useTheme();
   const { user } = useAuth();
   const features = useUserFeatures();
+  const placeName = usePlaceName();
   const show = useEntryPoints();
   const scope = user ? String(user.userId) : null;
   const [data, setData] = useState<HomeData | null>(null);
@@ -222,6 +224,7 @@ export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onR
             <View style={{ flex: 1, gap: 2 }}>
               <AppText variant="tiny" muted numberOfLines={1}>
                 {pick.polish.brand}
+                {placeName(pick.polish) ? ` · ${placeName(pick.polish)}` : ""}
               </AppText>
               <AppText variant="heading" numberOfLines={2}>
                 {pick.polish.name}

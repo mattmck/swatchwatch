@@ -42,6 +42,7 @@ import { LookName } from "@/components/look-name";
 import { Swatch } from "@/components/swatch";
 import { EmptyState, startCollectionActions } from "@/components/empty-state";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner } from "@/components/ui";
+import { usePlaceName } from "@/lib/place";
 import { confirmAddWithDupes } from "@/lib/add-guard";
 import { cacheWriter, readCache, writeCache } from "@/lib/api-cache";
 import {
@@ -798,6 +799,7 @@ function LookCard({
   actions: ReactNode;
 }) {
   const theme = useTheme();
+  const placeName = usePlaceName();
   return (
     <Card testID="look-card">
       <View style={{ gap: 2 }}>
@@ -839,6 +841,11 @@ function LookCard({
                 {polish && isEstimatedDisplayHex(polish) && (
                   <AppText variant="tiny" muted>
                     Estimated color
+                  </AppText>
+                )}
+                {polish && placeName(polish) && (
+                  <AppText variant="tiny" muted numberOfLines={1}>
+                    Lives in {placeName(polish)}
                   </AppText>
                 )}
                 {onSwap && step.source === "owned" && step.alternatives?.length === 0 && (

@@ -7,9 +7,11 @@ import {
   collectionViewKey,
   parseCollectionParams,
   polishFiltersKey,
+  presetHasPlaces,
   setPreset,
   toPolishFilters,
   toggleInList,
+  withoutPlace,
   withoutUntried,
 } from "./collection-filters";
 import { COLOR_FAMILIES } from "swatchwatch-shared";
@@ -26,7 +28,7 @@ describe("collection filters", () => {
 
   it("maps family, category, untried and sort to API params", () => {
     const f = toPolishFilters(
-      { preset: "owned", untried: true, families: ["red", "pink"], categories: ["topper"], sort: "brand" },
+      { preset: "owned", untried: true, families: ["red", "pink"], categories: ["topper"], place: "", sort: "brand" },
       "opi",
     );
     assert.deepEqual(f, {
@@ -65,6 +67,20 @@ describe("collection filters", () => {
     assert.equal(parseCollectionParams({ status: "wishlist" }).preset, "wishlist");
     assert.equal(parseCollectionParams({ sort: "bogus" }).sort, "recent");
     assert.deepEqual(parseCollectionParams({}), DEFAULT_COLLECTION_VIEW);
+  });
+
+  it("keeps a place only where every polish is one the user has (#1117)", () => {
+    const view = parseCollectionParams({ place: "31" });
+    assert.equal(toPolishFilters(view).place, "31");
+    assert.equal(activeFilterCount(view), 1);
+    assert.equal(clearBarFilters(view).place, "");
+    assert.equal(withoutPlace(view).place, "");
+    assert.notEqual(collectionViewKey(view), collectionViewKey(DEFAULT_COLLECTION_VIEW));
+    assert.equal("place" in toPolishFilters(DEFAULT_COLLECTION_VIEW), false);
+    assert.equal(setPreset(view, "wishlist").place, "");
+    assert.equal(parseCollectionParams({ status: "wishlist", place: "31" }).place, "");
+    assert.equal(parseCollectionParams({ place: "Bin 3" }).place, "");
+    assert.deepEqual([presetHasPlaces("owned"), presetHasPlaces("wishlist")], [true, false]);
   });
 
   it("counts and clears active filters but keeps the status preset", () => {

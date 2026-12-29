@@ -1,6 +1,7 @@
 import { Pressable, View } from "react-native";
 import { PRODUCT_CATEGORY_LABELS, resolveProductCategory, type Polish } from "swatchwatch-shared";
 import { finishLine } from "@/lib/finishes";
+import { usePlaceName } from "@/lib/place";
 import { POLISH_STATUS_LABELS } from "@/lib/status";
 import { useThermalWords } from "@/lib/thermal";
 import { useEntryPoints } from "@/lib/use-user-features";
@@ -13,11 +14,12 @@ export function PolishRow({ polish, onPress, note }: { polish: Polish; onPress: 
   const theme = useTheme();
   const show = useEntryPoints();
   const thermal = useThermalWords();
+  const place = usePlaceName()(polish);
   const finishes = finishLine(polish);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[`${polish.brand} ${polish.name}`, note?.toLowerCase(), thermal.both(polish) ?? thermal.mark(polish)].filter(Boolean).join(", ")}
+      accessibilityLabel={[`${polish.brand} ${polish.name}`, note?.toLowerCase(), thermal.both(polish) ?? thermal.mark(polish), place && `lives in ${place}`].filter(Boolean).join(", ")}
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: "row",
@@ -39,6 +41,11 @@ export function PolishRow({ polish, onPress, note }: { polish: Polish; onPress: 
         {finishes && (
           <AppText variant="tiny" muted numberOfLines={1}>
             {finishes}
+          </AppText>
+        )}
+        {place && (
+          <AppText variant="tiny" muted numberOfLines={1} testID="place">
+            {place}
           </AppText>
         )}
         {note ? (

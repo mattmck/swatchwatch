@@ -27,6 +27,7 @@ import { DupeList } from "@/components/dupe-list";
 import { EditDetailsSheet } from "@/components/edit-details-sheet";
 import { GoesWith } from "@/components/goes-with";
 import { NailPhotoSection } from "@/components/nail-photo-section";
+import { PlaceLine } from "@/components/place-line";
 import { WearHistory } from "@/components/wear-history";
 import { ColorDot, Swatch } from "@/components/swatch";
 import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, Notice } from "@/components/ui";
@@ -384,6 +385,15 @@ export default function PolishDetailScreen() {
         {show.polishWear && polish.status && (canLogAsWorn(polish) || Boolean(polish.wearCount)) && <WearHistory shadeId={polish.id} wearCount={polish.wearCount ?? 0} />}
 
         {show.polishNailPhoto && <NailPhotoSection polish={polish} />}
+
+        <PlaceLine
+          polish={polish}
+          onMoved={(storagePlace) => {
+            setPolish((now) => (now ? { ...now, storagePlace } : now));
+            // Its `updatedAt` moved on too, and other changes here are made from it.
+            void load();
+          }}
+        />
 
         <Card>
           <AppText variant="label" muted>

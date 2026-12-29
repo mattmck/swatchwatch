@@ -129,9 +129,12 @@ export const currentSession = apiCache.session;
 /** One display hex per owned color polish, for the gap map. */
 export const GAPS_CACHE_KEY = "gaps-colors";
 
+/** The user's storage places with their counts (#1117). */
+export const STORAGE_PLACES_CACHE_KEY = "storage-places";
+
 /** Cache entries that depend on the inventory (Collection pages, Home counts, Insights, gaps). */
 export function isInventoryCacheKey(key: string): boolean {
-  return key.startsWith("polishes:") || key === "home-summary" || key === "collection-stats" || key === "wishlist-value" || key === GAPS_CACHE_KEY;
+  return key.startsWith("polishes:") || key === STORAGE_PLACES_CACHE_KEY || key === "home-summary" || key === "collection-stats" || key === "wishlist-value" || key === GAPS_CACHE_KEY;
 }
 
 /** The saved first page of the mani log. */

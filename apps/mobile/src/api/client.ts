@@ -55,6 +55,11 @@ import {
   type PolishListResponse,
   type PolishStatus,
   type PolishUpdateRequest,
+  type StoragePlaceAssignRequest,
+  type StoragePlaceAssignResponse,
+  type StoragePlaceCreateRequest,
+  type StoragePlaceSavedResponse,
+  type StoragePlacesResponse,
   type SavedLook,
   type SavedLookInput,
   type SavedLookRenameRequest,
@@ -213,6 +218,7 @@ export function listPolishes(filters: PolishFilters = {}): Promise<PolishListRes
       scope: filters.scope && filters.scope !== "all" ? filters.scope : undefined,
       status: filters.status?.length ? filters.status.join(",") : undefined,
       untried: filters.untried ? "true" : undefined,
+      place: filters.place,
       family: filters.families?.length ? filters.families.join(",") : undefined,
       category: filters.categories?.length ? filters.categories.join(",") : undefined,
       nearHex: filters.nearHex?.length ? filters.nearHex.map((hex) => hex.replace(/^#/, "").toUpperCase()).join(",") : undefined,
@@ -299,6 +305,24 @@ export function updatePolish(id: string | number, data: PolishUpdateRequest): Pr
 export function deletePolish(id: string | number, request?: PolishDeleteRequest): Promise<PolishDeleteResponse> {
   return collectionWrite(apiRequest<PolishDeleteResponse>(`/polishes/${encodeURIComponent(String(id))}`, { method: "DELETE", body: request }), {
     polish: (answer) => answer.polish,
+  });
+}
+
+// ── Storage places (#1117) ──────────────────────────────────────────────────
+
+/** The caller's places in their order, with how many polishes live in each. */
+export function listStoragePlaces(): Promise<StoragePlacesResponse> {
+  return apiRequest<StoragePlacesResponse>("/storage-places");
+}
+
+export function createStoragePlace(data: StoragePlaceCreateRequest): Promise<StoragePlaceSavedResponse> {
+  return apiRequest<StoragePlaceSavedResponse>("/storage-places", { method: "POST", body: data });
+}
+
+/** Put polishes in a place, in none, or (with `moves`) back where they were. */
+export function assignStoragePlace(data: StoragePlaceAssignRequest): Promise<StoragePlaceAssignResponse> {
+  return collectionWrite(apiRequest<StoragePlaceAssignResponse>("/storage-places/assign", { method: "PUT", body: data }), {
+    wrote: (answer) => answer.moved > 0,
   });
 }
 
