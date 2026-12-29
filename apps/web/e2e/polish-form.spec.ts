@@ -787,6 +787,7 @@ for (const width of [375, 1280]) {
       await page.getByRole("button", { name: "Save Changes" }).click();
       await expect.poll(() => bodies.length).toBe(1);
       expect(bodies[0]).toEqual({ purchasePrice: 9, purchaseCurrency: "USD" });
+      await expect(page.getByRole("alert").filter({ hasText: "Stopped by the test" })).toBeVisible();
 
       // Emptied, it is filled from the price: also when the form is sent from the field itself.
       await currency.fill("");

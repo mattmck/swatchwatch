@@ -177,7 +177,7 @@ for (const width of [375, 1280]) {
   test(`a shop's list is no collection and no finish on the polish page at ${width} px (#1132)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     let answer: Record<string, unknown> = { ...catalogPolish, brand: "Mooncat", collection: "all-products", finish: "all-products", finishes: [] };
-    await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [{ ...answer, id: "8", name: "Neighbor" }], total: 1, page: 1, pageSize: 6 } }));
+    await page.route("**/api/polishes?*", (route) => route.fulfill({ json: { polishes: [{ ...answer, id: "8", shadeId: "8", name: "Neighbor", colorDistance: 0.01 }], total: 1, page: 1, pageSize: 6 } }));
     await page.route("**/api/polishes/7/dupes*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
     await page.route("**/api/polishes/7", (route) => route.fulfill({ json: answer }));
     await page.goto("/polishes/detail/?id=7");

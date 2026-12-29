@@ -236,7 +236,7 @@ for (const device of [
         row("1", "Hot Pink", { vendorHex: "#C2185C" }, "high", { ...shop, finishes: ["thermal", "shimmer"] }),
         row("2", "Unsorted", { vendorHex: "#C2185D" }, "high", { ...shop, finishes: [] }),
         row("4", "Guess", { vendorHex: "#C2185F" }, "high", { finishes: [], detectedFinishes: ["creme"] }),
-        row("3", "Real One", { vendorHex: "#C2185E" }, "high", { ...shop, collection: "danse-macabre", finishes: ["creme"] }),
+        row("3", "Real One", { vendorHex: "#1F6FB3" }, "high", { ...shop, matchedColor: BLUE, collection: "danse-macabre", finishes: ["creme"] }),
       ];
       await page.goto("/polishes/match/");
       await choose(page);
