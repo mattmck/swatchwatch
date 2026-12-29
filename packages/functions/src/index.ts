@@ -27,6 +27,7 @@ export * from './functions/images';
 export * from './functions/image-variants-admin';
 export * from './functions/gallery-dedupe-admin';
 export * from './functions/hex-remeasure-admin';
+export * from './functions/hex-reread-admin';
 export * from './functions/source-images-admin';
 export * from './functions/barcodes-admin';
 export * from './functions/makeupapi-dedupe-admin';
