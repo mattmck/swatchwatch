@@ -5,9 +5,10 @@ import { isThermal, type ExtraColor, type HexLabelPromoteResponse, type HexLabel
  *
  * - `none`: no saved label, or it is flagged unreliable / has no hex. Nothing to promote.
  * - `available`: a saved, approved label that is not promoted.
- * - `promoted`: `vendor_hex` is this label's hex.
- * - `stale`: an admin set `vendor_hex`, and the saved label says something newer: it was re-saved with
- *   another hex or another second color, or it is not the label the hex came from. Promote updates both.
+ * - `promoted`: an admin set `vendor_hex`, and it is what the saved label says, whether it came from that
+ *   label or was typed in shade review (#1158). There is nothing to promote, only Undo.
+ * - `stale`: an admin set `vendor_hex`, and the saved label says another hex or another second color.
+ *   Promote updates both.
  * - `orphaned`: an admin set `vendor_hex` and there is no label to promote: its label was deleted, or the
  *   color was typed in shade review (#1158). Only Undo is offered.
  */
@@ -27,8 +28,7 @@ export function vendorHexPromotionState(item: HexLabelQueueItem): VendorHexPromo
     if (!promotable) return { kind: "orphaned", promotedHex: item.vendorHex, previous };
     const second = promotedSecondColor(item);
     const isShown = !second || (second.hex === item.extraColor?.hex && second.role === item.extraColor.role);
-    const isPromoted = item.promotedLabelId === promotable.labelId && promotable.hex === item.vendorHex && isShown;
-    if (isPromoted) return { kind: "promoted", ...promotable, previous };
+    if (promotable.hex === item.vendorHex && isShown) return { kind: "promoted", ...promotable, previous };
     return { kind: "stale", ...promotable, promotedHex: item.vendorHex, previous };
   }
   return promotable ? { kind: "available", ...promotable } : { kind: "none" };

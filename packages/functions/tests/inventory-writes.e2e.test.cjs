@@ -546,7 +546,7 @@ dbTest("a color a user picked is never called the brand's, and gives way to a ve
 
 dbTest("a color an admin types in shade review counts as checked, and one left as it was does not (#1158)", async () => {
   const { approveShade } = require("../dist/lib/shade-review");
-  const { demoteShadeVendorHex, planIngestedVendorHex, ingestedVendorHexSetSql, ingestedVendorHexParams, SHADE_VENDOR_HEX_COLUMNS } =
+  const { promoteManualLabel, demoteShadeVendorHex, planIngestedVendorHex, ingestedVendorHexSetSql, ingestedVendorHexParams, SHADE_VENDOR_HEX_COLUMNS } =
     require("../dist/lib/vendor-hex");
   const { transaction } = require("../dist/lib/db");
   const [MINE, TYPED, BRANDS] = ["#2A9D8F", "#C2185B", "#445566"];
@@ -603,6 +603,24 @@ dbTest("a color an admin types in shade review counts as checked, and one left a
     await transaction((client) => demoteShadeVendorHex(client, undone, users.other));
     assert.deepEqual([(await stored(undone)).vendorHex, (await stored(undone)).vendorHexSource], [MINE, "user"]);
     assert.equal((await db.query(`SELECT hex FROM shade_extra_color WHERE shade_id = $1`, [undone])).rows[0]?.hex, "#FFFFFF");
+
+    // A label promoted over the typed color and deleted since: Undo takes back its second color, not one a merge brought.
+    for (const [labeled, merged] of [["#FFFFFF", null], [null, "#C0E0F0"], ["#FFFFFF", "#C0E0F0"]]) {
+      const shade = await submit(`Typed, labeled ${labeled} ${merged}`, { vendorHex: MINE, finishes: ["thermal"] });
+      await approve(shade, TYPED);
+      if (merged) await db.query(`INSERT INTO shade_extra_color (shade_id, position, hex, role) VALUES ($1, 1, $2, 'cold')`, [shade, merged]);
+      const label = await db.query(
+        `INSERT INTO color_training_sample (shade_id, source_type, hex, training_status, label_meta)
+         VALUES ($1, 'manual', '#50244C', 'approved', $2) RETURNING training_sample_id AS id`,
+        [shade, JSON.stringify(labeled ? { extraColor: { hex: labeled, role: "warm" } } : {})]
+      );
+      const extra = async () => (await db.query(`SELECT hex FROM shade_extra_color WHERE shade_id = $1`, [shade])).rows[0]?.hex ?? null;
+      assert.equal((await transaction((client) => promoteManualLabel(client, label.rows[0].id, users.other))).ok, true);
+      assert.equal(await extra(), labeled ?? merged);
+      await db.query(`DELETE FROM color_training_sample WHERE training_sample_id = $1`, [label.rows[0].id]);
+      await transaction((client) => demoteShadeVendorHex(client, shade, users.other));
+      assert.deepEqual([(await stored(shade)).vendorHex, (await stored(shade)).vendorHexSource, await extra()], [MINE, "user", merged]);
+    }
 
     // The same color sent again, whatever its spelling, is nobody's check.
     const same = await submit("Same", { vendorHex: MINE });

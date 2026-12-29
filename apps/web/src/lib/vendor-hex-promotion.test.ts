@@ -88,6 +88,12 @@ describe("vendorHexPromotionState", () => {
       previous: "#111111",
     });
   });
+
+  it("offers no change for a label with the color the shade already has, wherever that came from (#1158)", () => {
+    for (const promotedLabelId of [null, "8"]) {
+      assert.equal(vendorHexPromotionState({ ...promoted, promotedLabelId }).kind, "promoted");
+    }
+  });
 });
 
 it("a label whose second color users do not see yet is stale (#1070)", () => {

@@ -332,29 +332,46 @@ export function extraColorChange(from: ExtraColor | null, to: ExtraColor | null)
 
 /**
  * What a promotion replaced, by its audit record. `source` is whose the hex was: a user's pick, unless a
- * vendor's color has taken its place in `vendor_hex_previous` since; else a vendor's. `typed`: the color came
- * from shade review (#1158), so no label gave the shade anything.
+ * vendor's color has taken its place in `vendor_hex_previous` since; else a vendor's. `extraColor` is the second
+ * color before the first label: a color typed in shade review (#1158) can come before it and has none to give.
+ * `byLabel`: some label was promoted since, or nothing is recorded.
  */
 async function beforePromotion(
   client: Pick<PoolClient, "query">,
   shade: Pick<LockedShadeRow, "shadeId" | "vendorHexPrevious">
-): Promise<{ source: VendorHexSource; extraColor: ExtraColor | null; typed: boolean }> {
+): Promise<{ source: VendorHexSource; extraColor: ExtraColor | null; byLabel: boolean }> {
   const { rows } = await client.query<{
     hex: string | null;
     source: string | null;
     labelId: string | null;
     extraColor: ExtraColor | null;
   }>(
-    `SELECT changes->'vendorHex'->>'from' AS hex, changes->'vendorHexSource'->>'from' AS source,
-            changes->>'labelId' AS "labelId",
-            NULLIF(changes->'extraColor'->'from', 'null'::jsonb) AS "extraColor"
-     FROM admin_audit_event
-     WHERE action = 'shade.vendor_hex_promote'
-       AND changes->>'shadeId' = $1::text
-       AND changes->'vendorHexSource' IS NOT NULL
-       AND changes->'vendorHexSource'->>'from' IS DISTINCT FROM '${VENDOR_HEX_SOURCE_MANUAL_LABEL}'
-     ORDER BY created_at DESC
-     LIMIT 1`,
+    `WITH promotions AS (
+       SELECT admin_audit_event_id AS id, created_at, changes
+       FROM admin_audit_event
+       WHERE action = 'shade.vendor_hex_promote'
+         AND changes->>'shadeId' = $1::text
+         AND changes->'vendorHexSource' IS NOT NULL
+     ), replaced AS (
+       SELECT id, changes
+       FROM promotions
+       WHERE changes->'vendorHexSource'->>'from' IS DISTINCT FROM '${VENDOR_HEX_SOURCE_MANUAL_LABEL}'
+       ORDER BY created_at DESC
+       LIMIT 1
+     )
+     SELECT replaced.changes->'vendorHex'->>'from' AS hex,
+            replaced.changes->'vendorHexSource'->>'from' AS source,
+            label.changes->>'labelId' AS "labelId",
+            NULLIF(label.changes->'extraColor'->'from', 'null'::jsonb) AS "extraColor"
+     FROM replaced
+     LEFT JOIN LATERAL (
+       SELECT changes
+       FROM promotions
+       WHERE id >= replaced.id
+         AND changes->>'labelId' IS NOT NULL
+       ORDER BY id
+       LIMIT 1
+     ) label ON true`,
     [shade.shadeId]
   );
   const [before] = rows;
@@ -362,7 +379,7 @@ async function beforePromotion(
   return {
     source: isUsers ? VENDOR_HEX_SOURCE_USER : VENDOR_HEX_SOURCE_VENDOR,
     extraColor: before?.extraColor ?? null,
-    typed: before?.labelId === null,
+    byLabel: !before || before.labelId !== null,
   };
 }
 
@@ -387,8 +404,8 @@ export async function demoteShadeVendorHex(
 
   const before = await beforePromotion(client, shade);
   const restoredSource = shade.vendorHexPrevious ? before.source : null;
-  // Two missing labels are one and the same only when a label was promoted and deleted since.
-  const cameWithIt = stored.labelId === shade.vendorHexLabelId && !(stored.labelId === null && before.typed);
+  // Both without a label: it was deleted, or there never was one and the second color came from elsewhere.
+  const cameWithIt = stored.labelId === shade.vendorHexLabelId && before.byLabel;
   const restoredExtra = stored.color && cameWithIt ? before.extraColor : stored.color;
   if (!sameExtraColor(stored.color, restoredExtra)) {
     await writeExtraColor(client, shade.shadeId, restoredExtra, { labelId: null, adminUserId });
