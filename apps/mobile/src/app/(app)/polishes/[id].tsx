@@ -265,7 +265,7 @@ export default function PolishDetailScreen() {
         const said = patch.status === undefined ? "Details saved." : `Details saved. ${statusNotice(updated)}`;
         setNotice(said);
         // Its Undo is that of the status buttons: it moves the polish back and leaves the other details as saved.
-        setMove(patch.status !== undefined && wrote ? { said, move: { before: was, now: updated } } : null);
+        setMove(patch.status !== undefined && wrote && updated.id === was.id ? { said, move: { before: was, now: updated } } : null);
         // Renaming a private shade resolves it by its new identity, which can be another shade.
         if (updated.id !== before.id) router.replace({ pathname: "/polishes/[id]", params: { id: updated.id } });
       })

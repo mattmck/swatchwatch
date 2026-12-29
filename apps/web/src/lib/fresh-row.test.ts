@@ -506,6 +506,10 @@ describe("saveEditedStatus, for the edit form", () => {
   it("a polish that was on no list has no Undo: it would take what was just typed", async () => {
     const { api } = server(LISTED);
     assert.equal((await saveEditedStatus("7", edit, {}, api)).canUndo, false);
+    // Nor has one that its new name made another polish.
+    const owned = polish({ status: "owned", quantity: 4 });
+    const other = { getPolish: async () => owned, updatePolish: async () => polish({ id: "8", status: "destash", quantity: 1 }) };
+    assert.equal((await saveEditedStatus("7", edit, {}, other)).canUndo, false);
   });
 });
 
