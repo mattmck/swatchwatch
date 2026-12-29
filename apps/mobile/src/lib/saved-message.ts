@@ -2,9 +2,10 @@
  * What the app says after adding a polish by hand, from what the API answered (`saved`), never from what
  * was asked (web: `savedMessage` in `lib/manual-add-form.ts`; the add rule: `docs/agents/inventory-and-wear.md`).
  */
-import type { Polish, PolishCreateResponse, PolishSaved, PolishStatus } from "swatchwatch-shared";
+import { bottleCount as bottlesText, heldBottles, type Polish, type PolishCreateResponse, type PolishSaved, type PolishStatus } from "swatchwatch-shared";
 import { namedPolish } from "./manual-add";
-import { heldBottles } from "./status";
+
+export { bottleCount as bottlesText } from "swatchwatch-shared";
 
 /** `saved` of a create's answer. An API from before it had none still says whose the polish is. */
 export function savedOf(created: Polish & Partial<Pick<PolishCreateResponse, "saved">>): PolishSaved {
@@ -33,8 +34,6 @@ const LIST: Record<PolishStatus, string> = { owned: "collection", wishlist: "wis
 
 /** "Moved from your wishlist". */
 export const movedTitle = (from: PolishStatus): string => `Moved from your ${LIST[from]}`;
-
-export const bottlesText = (count: number) => `${count} ${count === 1 ? "bottle" : "bottles"}`;
 
 const WHERE: Record<PolishStatus, string> = {
   owned: "is in your collection",

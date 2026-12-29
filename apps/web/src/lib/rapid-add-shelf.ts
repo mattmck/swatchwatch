@@ -29,6 +29,8 @@ import type { CaptureVerdict } from "./capture-verdict";
 import { HOLD_REASONS, type HoldReason } from "./inventory-mode";
 import { clearStoredScans } from "./rapid-add-resume";
 
+export { shelfQuantity } from "swatchwatch-shared";
+
 /** The chip a shelf entry shows. `pick` and `create` are made by inventory mode only. */
 export type ShelfVerdict = "owned" | "wishlist" | "near_dupe" | "new" | "not_found" | "pick" | "create";
 
@@ -642,19 +644,6 @@ export const SHELF_VERDICT_LABELS: Record<ShelfVerdict, string> = {
   pick: "Which one?",
   create: "Not in the catalog",
 };
-
-/**
- * The bottle count a shelf action sets, from the polish as it is now, for an entry without a scan the server
- * could count by. The entry's own count can be days old, and counting from it would lower the count or miss
- * a bottle. A wishlist or archived polish holds no bottles, whatever count it kept; one in Destash does.
- */
-export function shelfQuantity(
-  current: { status?: string | null; quantity?: number | null },
-  action: "add" | "bought_another",
-): number {
-  const held = current.status === "owned" || current.status === "destash" ? Math.max(current.quantity ?? 1, 1) : 0;
-  return action === "bought_another" ? held + 1 : Math.max(held, 1);
-}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A scan the server knows, by whose name it can count a save once and take it back. */

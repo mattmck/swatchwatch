@@ -1,6 +1,6 @@
-import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
-import { isUntriedInventory } from "swatchwatch-shared";
-import { heldBottles } from "./inventory-status";
+import { isUntriedInventory, statusChangePatch, type Polish, type PolishStatus, type PolishUpdateRequest } from "swatchwatch-shared";
+
+export { statusChangePatch } from "swatchwatch-shared";
 
 /**
  * Row-level collection actions for the `/polishes` table (issue #262): status quick actions
@@ -46,24 +46,6 @@ export function isValidTriedDate(value: string, today: string = localIsoDate()):
   const parsed = new Date(`${value}T00:00:00Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) return false;
   return value <= today;
-}
-
-/**
- * The fields a status change writes.
- *
- * - `owned` / `destash` (bottles you physically have) keep the bottle count between them, with at least one.
- *   A wishlist or archived polish holds no bottles, whatever count it kept: owning it again is one (#1039).
- *   Only the Undo of an archive brings the earlier count back.
- * - `wishlist` / `archived` leave `quantity` alone: it is ignored while the polish is not owned.
- */
-export function statusChangePatch(
-  polish: Pick<Polish, "status" | "quantity">,
-  status: PolishStatus
-): { status: PolishStatus; quantity?: number } {
-  if (status === "owned" || status === "destash") {
-    return { status, quantity: heldBottles(polish) || 1 };
-  }
-  return { status };
 }
 
 /** The API request for an action, or null when the action does not apply to the row. */

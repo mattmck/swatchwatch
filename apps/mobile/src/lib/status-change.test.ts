@@ -92,7 +92,7 @@ describe("changeStatus", () => {
 
   it("a write whose answer was lost is looked up: done when it went through, failed when not", async () => {
     const lost = () => Promise.reject(Object.assign(new Error("lost"), { status: 0 }));
-    const through = collection(null, { write: () => ((through.store.status = "owned"), lost()) });
+    const through = collection(null, { write: () => (Object.assign(through.store, { status: "owned", quantity: 1 }), lost()) });
     assert.equal((await through.change(polish(null), "owned", add)).kind, "done");
     const failed = collection(null, { write: lost });
     await assert.rejects(failed.change(polish(null), "owned", add), /lost/);

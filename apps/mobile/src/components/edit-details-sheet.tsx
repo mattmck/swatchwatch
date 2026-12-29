@@ -188,7 +188,7 @@ function SheetBody({ polish, initialForm, initialErrors, failure, onClose, onSav
               label="Bottles"
               error={errors.quantity}
               hint={
-                startsWithOneBottle(polish, form)
+                startsWithOneBottle(polish.status, form.status)
                   ? "This polish held no bottles. Starting at 1; change it if you have more."
                   : "Out of this polish? Set its status to Archived."
               }

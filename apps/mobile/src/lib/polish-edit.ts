@@ -17,6 +17,7 @@ import { bottlesText } from "./saved-message";
 import { heldBottles, holdsBottles, statusChoicesFor } from "./status";
 import { outdatedMessage } from "./status-change";
 
+export { startsWithOneBottle } from "swatchwatch-shared";
 export { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity };
 
 /** Largest price `NUMERIC(10,2)` holds (matches `MAX_PURCHASE_PRICE` in the API). */
@@ -163,11 +164,6 @@ export function initialEditForm(polish: Polish, currency: string): PolishEditFor
     hex: normalizeHexParam(polish.vendorHex) ?? "",
     finishes: [...resolvePolishFinishes(polish)],
   };
-}
-
-/** The polish held no bottles and is to hold some: the sheet says that the count starts at one (web: `startsWithOneBottle`). */
-export function startsWithOneBottle(polish: Pick<Polish, "status">, form: Pick<PolishEditForm, "status">): boolean {
-  return !holdsBottles(polish.status) && holdsBottles(form.status);
 }
 
 /** Tapping the current star clears the rating (sent as `rating: null` when one was saved). */

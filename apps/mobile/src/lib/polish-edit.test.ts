@@ -145,14 +145,14 @@ describe("edit form", () => {
     for (const status of ["wishlist", "archived"] as const) {
       const kept = polish({ status, quantity: 3 });
       const form = { ...initialEditForm(kept, "USD"), status: "owned" as const };
-      assert.equal(startsWithOneBottle(kept, form), true);
+      assert.equal(startsWithOneBottle(kept.status, form.status), true);
       const { status: to, quantity, quantityTyped } = buildEditPatch(form, kept)!;
       assert.deepEqual([to, quantity, quantityTyped], ["owned", 1, true]);
       assert.equal(buildEditPatch({ ...form, quantity: 3 }, kept)?.quantity, 3, "typed, it is meant");
     }
     const destash = polish({ status: "destash", quantity: 3 });
     const kept = { ...initialEditForm(destash, "USD"), status: "owned" as const };
-    assert.deepEqual([startsWithOneBottle(destash, kept), buildEditPatch(kept, destash)?.quantity], [false, 3]);
+    assert.deepEqual([startsWithOneBottle(destash.status, kept.status), buildEditPatch(kept, destash)?.quantity], [false, 3]);
   });
 
   it("goes on from what the polish is now, and never offers a move its buttons do not", () => {

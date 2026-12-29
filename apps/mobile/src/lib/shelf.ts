@@ -8,7 +8,7 @@
  * The shelf is persisted per user through `api-cache` (`readCache` / `writeCache`, wiped on
  * sign-out with the rest of the cache). No React or network here.
  */
-import type { Polish } from "swatchwatch-shared";
+import { shelfQuantity, type Polish } from "swatchwatch-shared";
 import type { RapidAddVerdict } from "./rapid-add";
 import { outdatedMessage } from "./status-change";
 
@@ -249,19 +249,18 @@ export interface ShelfWrite {
  * there now, that try went through, and trying again must not add one more.
  */
 export function shelfWrite(action: ShelfQuickAction, now: Pick<Polish, "name" | "status" | "quantity">, unanswered?: number): ShelfWrite {
-  /** A polish marked for destash is still there. */
-  const bottles = now.status === "owned" || now.status === "destash" ? Math.max(1, now.quantity ?? 1) : 0;
+  /** What an add leaves: a polish marked for destash is still there, with its bottles. */
+  const bottles = shelfQuantity(now, "add");
   if (action === "bought_another") {
     if (now.status === "owned" && bottles === unanswered) return { patch: null, acted: "bought_another", quantity: bottles };
-    const quantity = bottles + 1;
+    const quantity = shelfQuantity(now, action);
     return { patch: { status: "owned", quantity }, acted: "bought_another", quantity };
   }
   if (now.status === "owned") {
     return { patch: null, acted: "added", quantity: bottles, message: action === "wishlist" ? outdatedMessage(now) : undefined };
   }
   if (action === "add") {
-    const quantity = Math.max(1, bottles);
-    return { patch: { status: "owned", quantity }, acted: "added", quantity };
+    return { patch: { status: "owned", quantity: bottles }, acted: "added", quantity: bottles };
   }
   if (now.status === "wishlist") return { patch: null, acted: "wishlisted" };
   if (now.status) return { patch: null, acted: null, message: outdatedMessage(now) };

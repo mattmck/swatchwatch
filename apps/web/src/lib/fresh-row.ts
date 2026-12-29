@@ -1,14 +1,19 @@
 import {
-  expectationOf,
+  backWhereItWas,
+  conflictBody,
+  createTurns,
+  hasLanded,
+  isPolishUnchanged,
+  outcomeUnknown,
+  writeFromWhatIsThere,
   type Polish,
-  type PolishChangedResponse,
-  type PolishDetailKind,
+  type PolishExpectation,
   type PolishHasDetailsResponse,
   type PolishStatus,
+  type SentPolishChange,
 } from "swatchwatch-shared";
-import { heldBottles } from "./inventory-status";
 import { askBeforeRemoval, type RemovalQuestion } from "./removal-question";
-import { ApiError, deletePolish, getNailPhoto, getPolish, updatePolish } from "./api";
+import { deletePolish, getNailPhoto, getPolish, updatePolish } from "./api";
 import { optimisticPolish, type CollectionActionRequest } from "./collection-actions";
 
 /**
@@ -18,7 +23,8 @@ import { optimisticPolish, type CollectionActionRequest } from "./collection-act
  *
  * Every status or bottle count the web writes from a row goes through here; Rapid Add's saves are named and
  * counted on the server instead, and the edit form sends what was typed. The polish is read first, and
- * what was read is sent along as a condition: the API writes only while it still holds.
+ * what was read is sent along as a condition: the API writes only while it still holds. That loop is shared with
+ * the Expo app (`packages/shared/src/inventory/polish-write.ts`); what makes a change void is decided here.
  */
 
 /** The polish is not as the list showed it; nothing was written. `current` is how it is now. */
@@ -44,30 +50,13 @@ export class EarlierChangeFailedError extends PolishChangedError {
 /** The status each polish really had when a change of it failed. Rows drawn ahead of that change may show another. */
 const failedFrom = new Map<string, PolishStatus | null>();
 
-/** The last change of each polish that is still on its way. */
-const lastChange = new Map<string, Promise<unknown>>();
-
-/**
- * Runs `change` after the changes of the same polish before it, whether they worked or not. Two quick
- * taps on + would else both read one bottle, and both write two.
- */
-function inTurn<T>(id: string, change: () => Promise<T>): Promise<T> {
-  const run = (lastChange.get(id) ?? Promise.resolve()).then(change, change);
-  lastChange.set(id, run);
-  const done = () => {
-    if (lastChange.get(id) === run) lastChange.delete(id);
-  };
-  run.then(done, done);
-  return run;
-}
+/** Changes of one polish, one after another. */
+const inTurn = createTurns();
 
 /** The last change of a polish that got no answer, and could not be looked up: it may have been written. */
 const unsettled = new Map<string, { before: Polish; change: CollectionActionRequest }>();
 
 const API = { getPolish, updatePolish, deletePolish, getNailPhoto };
-
-/** Reads of a polish that keeps changing under the write; more than two in a row is no accident. */
-const MAX_TRIES = 3;
 
 /**
  * Reads the polish as it is now, and sends what `request` makes of that. Throws `PolishChangedError`
@@ -123,46 +112,52 @@ async function readAndChange(
   api: typeof API,
   ask: RemovalQuestion
 ): Promise<Polish> {
-  let current = await api.getPolish(shown.id);
-  for (let tries = 1; ; tries += 1) {
+  /** Null: nothing to send. Throws when the button that was tapped belongs to another state. */
+  async function decide(current: Polish): Promise<CollectionActionRequest | null> {
     // Tapped again after a change that seemed to fail, and it had been written: this tap is that change.
     // Not once the row shows what was written: the user then means another one.
     const open = unsettled.get(shown.id);
     const isRepeat = open && isSameShown(shown, open.before) && isSameChange(request(open.before), open.change);
-    if (isRepeat && isWritten(open.change, open.before, current)) {
+    if (isRepeat && hasLanded(sentChange(open.change, open.before), open.before, current)) {
       unsettled.delete(shown.id);
-      return current;
+      return null;
     }
     const status = current.status ?? null;
     if (status !== (shown.status ?? null)) {
       const isAsBeforeFailure = failedFrom.has(shown.id) && failedFrom.get(shown.id) === status;
       throw isAsBeforeFailure ? new EarlierChangeFailedError(current) : new PolishChangedError(current);
     }
-    if (untouchedSince && !(isUnchanged(untouchedSince, current) && isSameShown(untouchedSince, current))) {
+    if (untouchedSince && !isPolishUnchanged(untouchedSince, current)) {
       throw new PolishChangedError(current);
     }
     // One whose photo was there already is not the bare polish that the add made.
     if (untouched && current.inventoryItemId && (await api.getNailPhoto(current.inventoryItemId)).photo) {
       throw new PolishChangedError(current);
     }
-    const change = request(current);
-    if (!change) return current;
-    try {
-      const written = await send(current, change, api, ask);
+    return request(current);
+  }
+
+  const { polish } = await writeFromWhatIsThere(await api.getPolish(shown.id), {
+    decide,
+    async send(current, change, expected) {
+      const written = await send(current, change, expected, api, ask);
       // One still on its way was made from an older polish: the API refuses it now.
       unsettled.delete(shown.id);
       return written;
-    } catch (error) {
-      const now = changedPolish(error);
-      if (!now) return settleUnanswered(error, current, change, api);
-      if (tries === MAX_TRIES) throw new PolishChangedError(now);
-      current = now;
-    }
-  }
+    },
+    failed: (error, current, change) => settleUnanswered(error, current, change, api),
+    keepsChanging: (now) => new PolishChangedError(now),
+  });
+  return polish;
 }
 
-async function send(current: Polish, change: CollectionActionRequest, api: typeof API, ask: RemovalQuestion): Promise<Polish> {
-  const expected = expectationOf(current);
+async function send(
+  current: Polish,
+  change: CollectionActionRequest,
+  expected: PolishExpectation,
+  api: typeof API,
+  ask: RemovalQuestion
+): Promise<Polish> {
   if (change.method === "update") return api.updatePolish(current.id, { ...change.body, expected });
   const offWishlist = current.status === "wishlist" && !change.confirmed;
   const how = change.confirmed ? { confirmed: true } : { offWishlist };
@@ -171,26 +166,12 @@ async function send(current: Polish, change: CollectionActionRequest, api: typeo
     answer = await api.deletePolish(current.id, { ...how, expected });
   } catch (error) {
     // The API knows of what the page does not, a nail photo or a wear.
-    const details = offWishlist ? detailsInTheWay(error) : null;
-    if (!details) throw error;
-    if (!(await ask(current, details))) return current;
+    const refused = offWishlist ? conflictBody<PolishHasDetailsResponse>(error, "polish_has_details") : null;
+    if (!refused) throw error;
+    if (!(await ask(current, refused.details ?? []))) return current;
     answer = await api.deletePolish(current.id, { offWishlist, confirmed: true, expected });
   }
   return answer.polish ?? optimisticPolish(current, { kind: "remove-from-wishlist" });
-}
-
-/** The polish as it is now, when the API refused the write because it is not as it was read. */
-export function changedPolish(error: unknown): Polish | null {
-  if (!(error instanceof ApiError) || error.status !== 409) return null;
-  const body = error.body as Partial<PolishChangedResponse> | null | undefined;
-  return body?.code === "polish_changed" && body.polish ? body.polish : null;
-}
-
-/** What the API will not delete without a question; null for any other failure. */
-function detailsInTheWay(error: unknown): PolishDetailKind[] | null {
-  if (!(error instanceof ApiError) || error.status !== 409) return null;
-  const body = error.body as Partial<PolishHasDetailsResponse> | null | undefined;
-  return body?.code === "polish_has_details" ? (body.details ?? []) : null;
 }
 
 /**
@@ -203,41 +184,25 @@ async function settleUnanswered(
   change: CollectionActionRequest,
   api: typeof API
 ): Promise<Polish> {
-  if (error instanceof ApiError && error.status < 500) throw error;
+  if (!outcomeUnknown(error)) throw error;
   const after = await api.getPolish(before.id).catch(() => null);
-  if (!after || isUnchanged(before, after)) {
+  if (!after || isPolishUnchanged(before, after)) {
     unsettled.set(before.id, { before, change });
     throw error;
   }
-  if (landed(change, before, after)) return after;
+  if (hasLanded(sentChange(change, before), before, after)) return after;
   throw new PolishChangedError(after);
 }
-
-const isUnchanged = (before: Polish, after: Polish) =>
-  after.updatedAt === before.updatedAt && (after.status ?? null) === (before.status ?? null);
 
 const isSameShown = (shown: Polish, before: Polish) =>
   (shown.status ?? null) === (before.status ?? null) && (shown.quantity ?? 0) === (before.quantity ?? 0);
 
-const isWritten = (change: CollectionActionRequest, before: Polish, now: Polish) =>
-  !isUnchanged(before, now) && landed(change, before, now);
-
 const isSameChange = (a: CollectionActionRequest | null, b: CollectionActionRequest) => JSON.stringify(a) === JSON.stringify(b);
 
-function landed(change: CollectionActionRequest, before: Polish, after: Polish): boolean {
-  if (change.method === "delete") {
-    return before.status === "wishlist" && !change.confirmed ? after.status !== "wishlist" : !after.status;
-  }
-  const { status, quantity, undoArchive, triedAt } = change.body;
-  // The API knows better than the request what the polish was before its archive.
-  if (undoArchive) return after.status !== "archived";
-  return (
-    (status === undefined || after.status === status) &&
-    (quantity === undefined || after.quantity === quantity) &&
-    // A date is sent as a day and stored with a time.
-    (triedAt === undefined || (after.triedAt ?? "").slice(0, 10) === (triedAt ?? "").slice(0, 10))
-  );
-}
+const sentChange = (change: CollectionActionRequest, before: Polish): SentPolishChange =>
+  change.method === "update"
+    ? { kind: "update", patch: change.body }
+    : { kind: before.status === "wishlist" && !change.confirmed ? "off-wishlist" : "remove" };
 
 const STATUS_NOW: Record<PolishStatus, string> = {
   owned: "is already in your collection",
@@ -274,12 +239,6 @@ export function notWrittenMessage(error: PolishChangedError): { title: string; d
     : { title: `${label} wasn’t added`, description: "The add did not go through, so there is nothing to change yet. Try adding it again." };
 }
 
-const BACK_IN: Record<Exclude<PolishStatus, "wishlist">, string> = {
-  owned: "Back in your collection",
-  destash: "Back in Destash",
-  archived: "Back in your archive",
-};
-
 /**
  * What became of a polish whose ♡ was switched off. Null when it is on no list now, which is what was asked
  * and what the row shows, and when it stays on the wishlist. Else it is back where it was before the ♡.
@@ -287,11 +246,6 @@ const BACK_IN: Record<Exclude<PolishStatus, "wishlist">, string> = {
 export function offWishlistMessage(
   now: Pick<Polish, "brand" | "name" | "status" | "quantity">
 ): { title: string; description: string } | null {
-  if (!now.status || now.status === "wishlist") return null;
-  // The count, because it can be from months ago: a collection says how many bottles it got back.
-  const held = heldBottles(now);
-  return {
-    title: held > 0 ? `${BACK_IN[now.status]}, ${held} ${held === 1 ? "bottle" : "bottles"}` : BACK_IN[now.status],
-    description: `${now.brand} ${now.name} is off your wishlist, with everything on it.`,
-  };
+  const title = backWhereItWas(now);
+  return title === null ? null : { title, description: `${now.brand} ${now.name} is off your wishlist, with everything on it.` };
 }

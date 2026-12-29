@@ -12,7 +12,6 @@ import {
   optimisticPolish,
   rollbackOptimistic,
   statusChangeEvent,
-  statusChangePatch,
 } from "./collection-actions";
 
 function polish(overrides: Partial<Polish> = {}): Polish {
@@ -41,25 +40,6 @@ describe("localIsoDate / isValidTriedDate", () => {
     assert.equal(isValidTriedDate("2026-02-30", "2026-10-17"), false);
     assert.equal(isValidTriedDate("17/10/2026", "2026-10-17"), false);
     assert.equal(isValidTriedDate("", "2026-10-17"), false);
-  });
-});
-
-describe("statusChangePatch", () => {
-  it("owning or destashing keeps at least one bottle", () => {
-    assert.deepEqual(statusChangePatch({ quantity: 0 }, "owned"), { status: "owned", quantity: 1 });
-    assert.deepEqual(statusChangePatch({}, "owned"), { status: "owned", quantity: 1 });
-    assert.deepEqual(statusChangePatch({ status: "owned", quantity: 3 }, "destash"), { status: "destash", quantity: 3 });
-    assert.deepEqual(statusChangePatch({ status: "destash", quantity: 3 }, "owned"), { status: "owned", quantity: 3 });
-    // These hold no bottles, whatever count they kept (#1039).
-    for (const status of ["archived", "wishlist"] as const) {
-      assert.deepEqual(statusChangePatch({ status, quantity: 3 }, "owned"), { status: "owned", quantity: 1 });
-      assert.deepEqual(statusChangePatch({ status, quantity: 3 }, "destash"), { status: "destash", quantity: 1 });
-    }
-  });
-
-  it("wishlist and archive leave the bottle count alone", () => {
-    assert.deepEqual(statusChangePatch({ quantity: 2 }, "wishlist"), { status: "wishlist" });
-    assert.deepEqual(statusChangePatch({ quantity: 2 }, "archived"), { status: "archived" });
   });
 });
 
