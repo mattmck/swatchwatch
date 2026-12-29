@@ -1,7 +1,8 @@
 /**
  * Measuring stored colors again (`lib/hex-remeasure.ts`, #1129) beside the colors somebody decided: a
  * vendor hex from a label (`manual_label`), a user's pick, and the two colors of a thermal (#1070).
- * Needs a migrated Postgres only. Each case runs in a transaction that is rolled back; no photo is read.
+ * Needs a migrated Postgres only; no photo is read. Each case runs in a transaction that is rolled back,
+ * but for the two at the end: they need two connections, so they save their rows and remove them.
  * Other suites write to the same database meanwhile, so each case looks at its own rows only.
  */
 const { test, before, after } = require("node:test");
@@ -55,11 +56,12 @@ function dbTest(name, run) {
 
 const insert = async (sql, params) => (await db.query(sql, params)).rows[0].id;
 
-/** A catalog polish whose detected color no photo confirmed, with a store photo. */
-async function shade(name, columns = {}) {
-  const brand = await insert(`INSERT INTO brand (name_canonical) VALUES ($1) RETURNING brand_id::text AS id`, [
-    `Remeasure ${name} ${RUN}`,
-  ]);
+const brandOf = (name) => `__TEST__ Remeasure ${name} ${RUN}`;
+const photoOf = (id) => `remeasure-${id}-${RUN}`;
+
+/** A catalog polish whose detected color no photo confirmed, with a photo of the store `sourceId`. */
+async function shade(name, columns = {}, sourceId = 1) {
+  const brand = await insert(`INSERT INTO brand (name_canonical) VALUES ($1) RETURNING brand_id::text AS id`, [brandOf(name)]);
   const all = {
     brand_id: brand,
     shade_name_canonical: name,
@@ -75,8 +77,8 @@ async function shade(name, columns = {}) {
     Object.values(all)
   );
   const image = await insert(
-    `INSERT INTO image_asset (owner_type, owner_id, storage_url) VALUES ('source', 1, $1) RETURNING image_id::text AS id`,
-    [`remeasure-${id}-${RUN}`]
+    `INSERT INTO image_asset (owner_type, owner_id, storage_url) VALUES ('source', $1, $2) RETURNING image_id::text AS id`,
+    [sourceId, photoOf(id)]
   );
   await db.query(`INSERT INTO swatch (shade_id, swatch_type, image_id_original) VALUES ($1, 'source_product', $2)`, [
     id,
@@ -89,9 +91,9 @@ const person = (id) =>
   insert(`INSERT INTO app_user (handle) VALUES ($1) RETURNING user_id::text AS id`, [`remeasure-${id}-${RUN}`]);
 
 /** A second color, checked beside `firstHex`, or by nobody when that is null. */
-async function secondColor(id, firstHex) {
-  const admin = await person(id);
-  await db.query(
+async function secondColor(id, firstHex, { client = db, admin } = {}) {
+  admin ??= await person(id);
+  await client.query(
     `INSERT INTO shade_extra_color (shade_id, position, hex, role, set_by_user_id, checked_at, checked_by_user_id, checked_first_hex)
      VALUES ($1, 1, $2, 'warm', $3, $4, $5, $6)`,
     [id, PINK, admin, firstHex && new Date(), firstHex && admin, firstHex]
@@ -109,7 +111,7 @@ const checkedAt = async (id) => (await readExtraColor(db, id)).color.checkedAt;
 
 const remeasureFrom = (id, measure = async () => PHOTO) =>
   runHexRemeasureBatch(
-    { query: (sql, params) => db.query(sql, params), measure, concurrency: 1 },
+    { query: (sql, params) => db.query(sql, params), transaction: (work) => work(db), measure, concurrency: 1 },
     { afterShadeId: Number(id) - 1, limit: 100, dryRun: false }
   );
 
@@ -148,7 +150,7 @@ dbTest("a check made while the photo was being measured holds too", async () => 
     if (reads.length === 1) await secondColor(id, GUESSED);
     return PHOTO;
   });
-  assert.equal(reads[0], `remeasure-${id}-${RUN}`, "the photo was measured before the check stood in the way");
+  assert.equal(reads[0], photoOf(id), "the photo was measured before the check stood in the way");
   assert.deepEqual(changesOf(result, id), [null]);
   assert.equal((await stored(id)).detected_hex, GUESSED);
   assert.ok(await checkedAt(id));
@@ -165,3 +167,99 @@ dbTest("a thermal without a check that counts gets its first color measured; its
   assert.deepEqual([await extraRow(never), await extraRow(outdated)], extras);
   assert.deepEqual([await checkedAt(never), await checkedAt(outdated)], [null, null]);
 });
+
+/**
+ * An admin's check (`checkThermalLabel`) locks the shade and writes only the second color. The job's write
+ * waits for that lock and must then see what was saved under it (#1149).
+ */
+for (const { name, checkedBeside, becomes } of [
+  { name: "a check saved while the job waits for the polish stops the job's write", checkedBeside: GUESSED, becomes: null },
+  { name: "a second color nobody checked does not stop a write that had to wait", checkedBeside: null, becomes: MEASURED },
+]) {
+  test(name, async (t) => {
+    if (!db) {
+      if (REQUIRE_HOST) assert.fail(unavailable);
+      return t.skip(unavailable);
+    }
+    const { Client } = require("pg");
+    const admin = new Client(pgConfig());
+    const job = new Client(pgConfig());
+    const label = `Two connections ${checkedBeside ? "checked" : "unchecked"}`;
+    let id;
+    let sourceId;
+    let adminId;
+    let running;
+    try {
+      await Promise.all([admin.connect(), job.connect()]);
+      sourceId = await insert(
+        `INSERT INTO data_source (name, source_type) VALUES ($1, 'api') RETURNING data_source_id::text AS id`,
+        [`__TEST__ remeasure ${label} ${RUN}`]
+      );
+      id = await shade(label, { finishes: ["thermal"] }, sourceId);
+      adminId = await person(id);
+      const was = await stored(id);
+
+      await admin.query("BEGIN");
+      await admin.query(`SELECT 1 FROM shade WHERE shade_id = $1 FOR UPDATE`, [id]);
+      await secondColor(id, checkedBeside, { client: admin, admin: adminId });
+
+      let ended = false;
+      running = runHexRemeasureBatch(
+        {
+          query: (sql, params) => job.query(sql, params),
+          // As `transaction` in lib/db.ts.
+          transaction: async (work) => {
+            await job.query("BEGIN");
+            try {
+              const result = await work(job);
+              await job.query("COMMIT");
+              return result;
+            } catch (error) {
+              await job.query("ROLLBACK");
+              throw error;
+            }
+          },
+          measure: async (storageUrl) => {
+            assert.equal(storageUrl, photoOf(id));
+            return PHOTO;
+          },
+          concurrency: 1,
+        },
+        // One polish only: this run is not rolled back.
+        { afterShadeId: Number(id) - 1, limit: 1, dryRun: false }
+      ).finally(() => (ended = true));
+      running.catch(() => {}); // awaited below
+      let waits = false;
+      for (let i = 0; i < 500 && !waits && !ended; i += 1) {
+        const { rows } = await db.query(`SELECT $1::int = ANY(pg_blocking_pids($2::int)) AS waits`, [admin.processID, job.processID]);
+        waits = rows[0].waits;
+        if (!waits) await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.ok(waits, "the job's write waits for the admin's lock");
+      await admin.query("COMMIT");
+
+      const result = await running;
+      assert.deepEqual(result.failures, []);
+      assert.deepEqual(changesOf(result, id), [becomes]);
+      const now = await stored(id);
+      if (becomes) assert.deepEqual([now.detected_hex, now.detected_hex_method, now.vendor_hex], [becomes, "vision-snap", null]);
+      else assert.deepEqual(now, was);
+      const { hex, checkedAt } = (await readExtraColor(db, id)).color;
+      assert.equal(hex, PINK);
+      assert.equal(Boolean(checkedAt), Boolean(checkedBeside), "the check still counts, if there was one");
+    } finally {
+      // Ends the admin's transaction, so that the job's write is not left waiting.
+      await admin.end().catch(() => {});
+      await running?.catch(() => {});
+      await job.end().catch(() => {});
+      if (id) {
+        await db.query(`DELETE FROM swatch WHERE shade_id = $1`, [id]);
+        await db.query(`DELETE FROM image_asset WHERE storage_url = $1`, [photoOf(id)]);
+        await db.query(`DELETE FROM shade WHERE shade_id = $1`, [id]); // and its second color
+      }
+      await db.query(`DELETE FROM brand WHERE name_canonical = $1`, [brandOf(label)]);
+      if (adminId) await db.query(`DELETE FROM app_user WHERE user_id = $1`, [adminId]);
+      if (sourceId) await db.query(`DELETE FROM data_source WHERE data_source_id = $1`, [sourceId]);
+    }
+  });
+}

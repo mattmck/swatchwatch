@@ -18,9 +18,11 @@ import type { SnapCandidate } from "./hex-snap";
  */
 
 type Row = Record<string, unknown>;
+type Queryable = { query: (sql: string, params: unknown[]) => Promise<{ rows: Row[] }> };
 
 export interface HexRemeasureDeps {
-  query: (sql: string, params: unknown[]) => Promise<{ rows: Row[] }>;
+  query: Queryable["query"];
+  transaction: <T>(work: (client: Queryable) => Promise<T>) => Promise<T>;
   /** Colors measured in the image behind a storage URL; throws when it cannot be read. */
   measure: (storageUrl: string) => Promise<SnapCandidate[]>;
   /** Parallel image reads (default 6). */
@@ -134,14 +136,19 @@ export async function runHexRemeasureBatch(
       // Only if nobody changed or checked it since the SELECT. detected_hex_at stays: the photo was read then.
       let written: { rows: Row[] };
       try {
-        written = await deps.query(
-          `UPDATE shade
-           SET detected_hex = $2, detected_hex_method = $3, updated_at = now()
-           WHERE shade_id = $1 AND detected_hex = $4 AND detected_hex_method = $5
-             AND NOT ${thermalCheckHoldsSql("$1")}
-           RETURNING shade_id`,
-          [shadeId, detection.hex, HEX_DETECTION_METHOD_VISION_SNAP, hex, method]
-        );
+        written = await deps.transaction(async (client) => {
+          // The lock first, in a statement of its own: a check locks the shade but changes only
+          // `shade_extra_color`, so an UPDATE that waited for it would not look at the check again (#1149).
+          await client.query(`SELECT 1 FROM shade WHERE shade_id = $1 FOR UPDATE`, [shadeId]);
+          return client.query(
+            `UPDATE shade
+             SET detected_hex = $2, detected_hex_method = $3, updated_at = now()
+             WHERE shade_id = $1 AND detected_hex = $4 AND detected_hex_method = $5
+               AND NOT ${thermalCheckHoldsSql("$1")}
+             RETURNING shade_id`,
+            [shadeId, detection.hex, HEX_DETECTION_METHOD_VISION_SNAP, hex, method]
+          );
+        });
       } catch (error) {
         // One failed write must not reject the batch: the rows already written are listed nowhere
         // but in this result, and a later run skips them, so their old hexes would be lost.
