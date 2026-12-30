@@ -82,7 +82,7 @@ export async function rereadHexes(request: HttpRequest, context: InvocationConte
       },
       options
     );
-    if (result.updated > 0) {
+    if (result.updated + (options.dryRun ? 0 : result.cleared) > 0) {
       await invalidateCatalogWideCaches(result.changes.map((change) => change.shadeId));
     }
     trackEvent("hex_reread.batch", {
@@ -91,6 +91,7 @@ export async function rereadHexes(request: HttpRequest, context: InvocationConte
       scanned: String(result.scanned),
       read: String(result.read),
       updated: String(result.updated),
+      cleared: String(result.cleared),
       failed: String(result.failures.length),
     });
     return { status: 200, jsonBody: result };
