@@ -5,6 +5,7 @@ import { isChinaGlazePolish } from "./china-glaze.js";
 import { isCirqueColorsPolish } from "./cirque-colors.js";
 import { isCndPolish } from "./cnd.js";
 import { isCotePolish } from "./cote.js";
+import { isFunLacquerPolish } from "./fun-lacquer.js";
 import { isGlamPolishPolish } from "./glam-polish.js";
 import { isHarlowAndCoPolish } from "./harlow-and-co.js";
 import { isHypnoticPolishPolish } from "./hypnotic-polish.js";
@@ -86,6 +87,7 @@ export const SHOPIFY_STORE_PRODUCT_FILTERS: Readonly<Record<string, StoreProduct
   // Gel next to regular polish: what is sold as gel only is dropped.
   DndShopify: isNotGelOnly,
   KiaraSkyShopify: isNotGelOnly,
+  FunLacquerShopify: isFunLacquerPolish,
   // No product types at all; every polish says so in its description.
   GlamPolishShopify: isGlamPolishPolish,
   // Eight stores with untyped polishes (Loud Babbs, Lights Lacquer, Moon Shine Mani, …).

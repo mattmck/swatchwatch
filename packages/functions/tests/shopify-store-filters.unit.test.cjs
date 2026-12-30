@@ -410,6 +410,7 @@ describe("store-filters — shopifyStoreProductVerdict", () => {
       "CoteShopify",
       "DndShopify",
       "DrunkFairyPolishShopify",
+      "FunLacquerShopify",
       "GardenPathLacquersShopify",
       "GlamPolishShopify",
       "HarlowAndCoShopify",
