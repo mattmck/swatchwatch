@@ -230,7 +230,7 @@ jobs:
         with:
           node-version: '22'
 
-      # Core Tools and Chromium come from the Actions cache (#1171). This workflow only reads it: a PR's own
+      # Core Tools and Chromium come from the Actions cache (#1171). This step only reads it: a PR's own
       # entries are seen by that PR alone. warm-ci-caches.yml stores them on a push to dev or main.
       - name: Start Azurite, install Core Tools and Chromium
         uses: ./.github/actions/setup-e2e-tools

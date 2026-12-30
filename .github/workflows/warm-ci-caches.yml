@@ -3,17 +3,19 @@ name: Warm CI caches
 # A PR can read the Actions caches of its own runs, of its base branch and of the default branch
 # (main), and nothing else. CI runs on PRs only, so without this workflow nothing would be stored
 # where the PRs into dev can read it: every PR downloaded Core Tools and Chromium on each runner
-# and stored about 970 MB of node_modules for itself alone (#1171).
+# and stored about 970 MB of node_modules and npm downloads for itself alone (#1171).
 #
 # It runs nothing but the two setup actions. With everything already stored it restores and stops.
 on:
   push:
     branches: [dev, main]
+  # To fill the cache again by hand, after GitHub dropped entries or the runner image changed.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# One at a time on a branch, and none cancelled: the run in front may be the one that stores.
+# One at a time on a branch. The run in front is never cancelled: it may be the one that stores.
 concurrency:
   group: warm-ci-caches-${{ github.ref }}
   cancel-in-progress: false

@@ -80,8 +80,8 @@ check on `dev` and `main`: keep that name, and never require an "E2E (…)" job,
   job's matrix, or raise the number of shards; compare the times per file first, more shards can be slower.
 - **Downloads come from the Actions cache (#1171):** `.github/actions/setup-e2e-tools` starts Azurite and restores Core
   Tools, Chromium and the Ubuntu packages Chromium needs; what the cache does not have, or what does not run once
-  restored, is downloaded. `ci.yml` only reads the cache. `warm-ci-caches.yml` stores it, and `node_modules`, on a push
-  to `dev` or `main`; it runs no tests. Core Tools is pinned in the action (`CORE_TOOLS`): raise it by hand. After
+  restored, is downloaded. That step only reads the cache. `warm-ci-caches.yml` stores it, and `node_modules`, on a push
+  to `dev` or `main` (or run by hand, once it is on `main`); it runs no tests. Core Tools is pinned in the action (`CORE_TOOLS`): raise it by hand. After
   changing what is stored, or to drop a bad entry, raise `CACHE_FORMAT` in the same file.
 - To run one shard on your machine, against a host and database of your own (`apps/web/README.md`, Browser smoke test):
   ```bash
