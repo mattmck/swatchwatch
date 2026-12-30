@@ -2043,6 +2043,7 @@ async function prepareHoloTacoImageData(
           // Post-processing (HEX_DETECTION_SNAP_ENABLED): re-read the image the model was shown
           // and replace its hex with the nearest measured palette chip. Never throws.
           const snapped = await snapDetectionToImage(rawDetection, () => loadDetectionImageBytes(imageForAi), {
+            source: sourceName,
             label: record.externalId,
             onLog: snapLogger(record.externalId),
           });
@@ -2266,7 +2267,7 @@ async function prepareHoloTacoImageData(
               const snapped = await snapDetectionToImage(
                 rawDetection,
                 () => loadDetectionImageBytes(queued.imageUrlOrDataUri),
-                { label: queued.customId, onLog: snapLogger(queued.customId) }
+                { source: sourceName, label: queued.customId, onLog: snapLogger(queued.customId) }
               );
               const detection = snapped.detection;
               if (snapped.skipped === null) {
