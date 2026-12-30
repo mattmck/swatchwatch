@@ -28,7 +28,10 @@
  *   a retailer shade is taken over as decision D26 describes). Several matches, a match that is
  *   excluded or listed by another brand store, a category mismatch with a brand-store target, or
  *   same-name shades that are no identity match (a re-release, a seeded shade with another
- *   finish) → skipped and logged, never a second same-name shade.
+ *   finish) → skipped and logged, never a second same-name shade. One exception: when several
+ *   match and the stored name is the clean one with HTML codes in it (`It&apos;s a Girl!`), the
+ *   shade is renamed in place, because the codes are wrong whichever copy it belongs with; the
+ *   same-name job (lib/name-duplicates.ts) then sees it beside those copies.
  * - A mini (`otherSize`) whose polish has a shade of its own is left for the same-name job
  *   (lib/name-duplicates.ts), which shows the merge in a dry run and keeps the survivor's picture;
  *   one sold only small just loses the size from its name.
@@ -43,6 +46,7 @@
 import type { PoolClient } from "pg";
 import { shadeNameKey } from "swatchwatch-shared";
 import { pickSameNameCandidate, recordVendorCodeKey, vendorCodeKeys, vendorCodesDiffer } from "./same-name-candidates";
+import { htmlToPlainText } from "./product-text";
 import { isBrandSourceSql } from "./source-settings";
 import { mergeShadeInto, NailPhotosOnBothError, type MergeShadeOptions, type MergeShadeOutcome } from "./shade-review";
 
@@ -130,6 +134,12 @@ export function correctionNameKey(name: string): string {
   return name.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
+/** True when `stored` is `clean` with HTML codes left in it ("It&apos;s a Girl!"), case and spacing aside. */
+function isHtmlCodedName(stored: string, clean: string): boolean {
+  const decoded = htmlToPlainText(stored, undefined, { sentenceBreaks: false });
+  return decoded !== null && decoded !== stored && correctionNameKey(decoded) === correctionNameKey(clean);
+}
+
 /** True when the shade may be corrected by ingestion at all. */
 export function isCorrectableShade(shade: CorrectionShade): boolean {
   return (
@@ -183,7 +193,12 @@ export function planBrandStoreCorrection(
   );
   let pick: CorrectionCandidate;
   let via: "identity" | "retailer";
-  if (exact.length > 1) return { action: "skip", reason: "ambiguous_target", candidateShadeIds };
+  // Which copy to merge into is a person's call, but a name that is only garbled is still repaired.
+  const ambiguous: BrandStoreCorrectionPlan =
+    !brandChanged && isHtmlCodedName(shade.name, record.name)
+      ? { action: "move", brandChanged: false, renamed: true }
+      : { action: "skip", reason: "ambiguous_target", candidateShadeIds };
+  if (exact.length > 1) return ambiguous;
   if (exact.length === 1) {
     pick = exact[0];
     via = "identity";
@@ -208,7 +223,7 @@ export function planBrandStoreCorrection(
       recordCode,
       nameKey
     );
-    if (decision.pick.outcome === "ambiguous") return { action: "skip", reason: "ambiguous_target", candidateShadeIds };
+    if (decision.pick.outcome === "ambiguous") return ambiguous;
     if (decision.pick.outcome === "none") return { action: "skip", reason: "same_name_not_identity", candidateShadeIds };
     const adoptedShadeId = decision.pick.shadeId;
     pick = adoptable.find((candidate) => candidate.shadeId === adoptedShadeId)!;

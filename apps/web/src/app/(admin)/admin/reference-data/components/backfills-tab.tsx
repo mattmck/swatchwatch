@@ -269,6 +269,33 @@ const BACKFILLS: BackfillDefinition[] = [
     applyConfirm: "Write the measured colors? Download the report afterwards: it holds the old ones.",
   },
   {
+    id: "hex-reread",
+    title: "Read unconfirmed colors again with AI",
+    summary: "Asks today's AI model for a polish's color again, where an older model's color was a guess. Costs money: one AI call per polish.",
+    description:
+      "Sends the shop photo of each color polish whose stored color an earlier AI model guessed to the model in use now, and stores its answer. A dry run only counts the polishes and is free. Polishes this model already read are skipped, so a stopped run can go on without paying twice. Store colors, hand-picked colors and finishes are not touched. Keep the downloaded report of an Apply: it is the only list of the old colors.",
+    command: "npm run backfill:hex-reread --workspace=swatchwatch-functions -- --write",
+    path: "polishes-admin/hex-reread",
+    cursorKey: "afterShadeId",
+    nextKey: "nextAfterShadeId",
+    dryRun: true,
+    defaultLimit: 40,
+    maxLimit: 100,
+    options: [{ key: "includeConfirmed", label: "Also colors a photo confirmed", defaultValue: false }],
+    metrics: [
+      { key: "scanned", label: "Polishes to read", hint: "Color polishes an earlier AI model read. Apply makes one AI call for each." },
+      { key: "read", label: "Colors read", hint: "Photos the AI gave a color for. Always 0 in a dry run.", applyOnly: true },
+      { key: "updated", label: "Colors changed", hint: "Polishes that got another color. Always 0 in a dry run.", applyOnly: true },
+      { key: "unchanged", label: "Unchanged", hint: "The AI gave the same color, or somebody changed it meanwhile. Always 0 in a dry run.", applyOnly: true },
+    ],
+    lists: [
+      { key: "changes", label: "Changes", format: (c) => `${c.brand} "${c.name}" ${c.shadeId}: ${c.from} → ${c.to}` },
+      { key: "failures", label: "Failures", format: (f) => `shade ${f.shadeId}: ${f.error}` },
+    ],
+    uncappedLists: ["changes", "failures"],
+    applyConfirm: "Read these colors again with the AI? Each polish is one paid AI call. Download the report afterwards: it holds the old colors.",
+  },
+  {
     id: "source-images-remove",
     title: "Remove a source's images",
     summary: "Deletes every catalog picture of one store, for when it asks us to stop using them.",

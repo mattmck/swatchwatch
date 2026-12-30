@@ -134,6 +134,23 @@ variable "openai_model_version" {
   default     = "2024-07-18"
 }
 
+variable "openai_color_model_name" {
+  description = "Model for reading polish colors (hex detection, sync and batch), e.g. gpt-5.4-mini. When set with create_openai_resources=true, Terraform adds the deployments <model>-color and <model>-color-batch and points AZURE_OPENAI_DEPLOYMENT_HEX(_BATCH) at them; the openai_deployment_name ones stay for the other callers. Empty = hex detection uses openai_deployment_name. Turn hex_detection_snap_enabled off with a model stronger than gpt-4o-mini."
+  type        = string
+  default     = ""
+}
+
+variable "openai_color_model_version" {
+  description = "Model version for openai_color_model_name"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = trimspace(var.openai_color_model_name) == "" || trimspace(var.openai_color_model_version) != ""
+    error_message = "Set openai_color_model_version together with openai_color_model_name."
+  }
+}
+
 variable "openai_deployment_capacity" {
   description = "Azure OpenAI deployment capacity units for the hex detection deployment"
   type        = number
