@@ -273,7 +273,7 @@ const BACKFILLS: BackfillDefinition[] = [
     title: "Read unconfirmed colors again with AI",
     summary: "Asks today's AI model for a polish's color again, where an older model's color was a guess. Costs money: one AI call per polish.",
     description:
-      "Sends the shop photo of each color polish whose stored color an earlier AI model guessed to the model in use now, and stores its answer. A dry run only counts the polishes and is free. Polishes this model already read are skipped, so a stopped run can go on without paying twice. Store colors, hand-picked colors and finishes are not touched. Keep the downloaded report of an Apply: it is the only list of the old colors.",
+      "Sends the shop photo of each color polish whose stored color an earlier AI model guessed to the model in use now, and stores its answer. A dry run only counts the polishes and is free. Polishes this model already read are skipped, so a stopped run can go on without paying twice. Store colors, hand-picked colors and finishes are not touched. Where five or more polishes share one stand-in picture, the color taken from it is removed instead, without an AI call. Keep the downloaded report of an Apply: it is the only list of the old colors.",
     command: "npm run backfill:hex-reread --workspace=swatchwatch-functions -- --write",
     path: "polishes-admin/hex-reread",
     cursorKey: "afterShadeId",
@@ -286,10 +286,11 @@ const BACKFILLS: BackfillDefinition[] = [
       { key: "scanned", label: "Polishes to read", hint: "Color polishes an earlier AI model read. Apply makes one AI call for each." },
       { key: "read", label: "Colors read", hint: "Photos the AI gave a color for. Always 0 in a dry run.", applyOnly: true },
       { key: "updated", label: "Colors changed", hint: "Polishes that got another color. Always 0 in a dry run.", applyOnly: true },
+      { key: "cleared", label: "Colors removed", hint: "Polishes that share one stand-in picture, so its color says nothing about them. In a dry run: what Apply would remove." },
       { key: "unchanged", label: "Unchanged", hint: "The AI gave the same color, or somebody changed it meanwhile. Always 0 in a dry run.", applyOnly: true },
     ],
     lists: [
-      { key: "changes", label: "Changes", format: (c) => `${c.brand} "${c.name}" ${c.shadeId}: ${c.from} → ${c.to}` },
+      { key: "changes", label: "Changes", format: (c) => `${c.brand} "${c.name}" ${c.shadeId}: ${c.from} → ${c.to ?? "no color"}` },
       { key: "failures", label: "Failures", format: (f) => `shade ${f.shadeId}: ${f.error}` },
     ],
     uncappedLists: ["changes", "failures"],

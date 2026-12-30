@@ -19,7 +19,7 @@ const REPO_ROOT = resolve(__dirname, "../../..");
 /** Names were added to every source later (source-display-names.unit.test.cjs), not by its own migration. */
 const withoutDisplayName = (key, value) => (key === "displayName" ? undefined : value);
 /** These got their vendorAliases later too (split-brands.unit.test.cjs). */
-const ALIASED_LATER = ["GlamPolishShopify", "MavalaShopify"];
+const ALIASED_LATER = ["GlamPolishShopify", "MavalaShopify", "DndShopify"];
 /** Known-blocked since 2026-12-28: only the terms link, notes, verification and `blocked` changed. */
 const BLOCKED_LATER = ["RevlonShopify"];
 const SEED_SQL = readFileSync(resolve(REPO_ROOT, "docs/seed_data_sources.sql"), "utf8");

@@ -88,7 +88,7 @@ import {
   MAX_PAGE_SIZE,
   withPipelineMetrics,
 } from "../lib/ingestion-job-request";
-import { markExternalProductsMissing } from "../lib/listing-freshness";
+import { markExternalProductsMissing, markListingsUnlisted } from "../lib/listing-freshness";
 import { transaction } from "../lib/db";
 import { isStoreClosedError, type StoreClosedError } from "../lib/connectors/store-closed";
 import { isFeatureEnabled } from "../lib/feature-flags";
@@ -752,7 +752,9 @@ export async function processIngestionJobQueueMessage(
     const catalogCache = createIngestionCatalogCache({
       jobId: payload.jobId,
       source: payload.request.source,
-      snapshot: startCheckpoint ? readCatalogSnapshotFromMetrics(existingMetrics) : null,
+      snapshot:
+        payload.request.savedListings ?? (startCheckpoint ? readCatalogSnapshotFromMetrics(existingMetrics) : null),
+      snapshotOnly: payload.request.savedListings !== undefined,
       onSnapshotSaved: (snapshot) =>
         logger.updateBaseMetrics({ [CATALOG_SNAPSHOT_METRICS_KEY]: snapshot }),
       log: (level, message, data) =>
@@ -998,6 +1000,12 @@ export async function processIngestionJobQueueMessage(
           });
           throw materializeError;
         }
+      }
+
+      if (payload.request.savedListings) {
+        // After the materializer, which reads them as live listings: no buy link to a page nobody checked.
+        const externalIds = connectorResult.records.map((record) => record.externalId);
+        await transaction((client) => markListingsUnlisted(client, source.dataSourceId, externalIds));
       }
 
       materializationMetricsAggregate = mergeMetrics(
