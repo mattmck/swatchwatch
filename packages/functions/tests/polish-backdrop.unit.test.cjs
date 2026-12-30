@@ -48,6 +48,13 @@ describe("lib/polish-backdrop", () => {
     const url = "https://x.blob.core.windows.net/source-images/opisitemap/-products-lush-hour.jpg";
     assert.equal(sourceOfPhoto(url), "opisitemap");
     assert.equal(sourceOfPhoto(null), null);
+    assert.equal(sourceOfPhoto("https://x.blob.core.windows.net/user-media/opisitemap/a.jpg"), null);
+    process.env.SOURCE_IMAGE_CONTAINER = "photos";
+    try {
+      assert.equal(sourceOfPhoto(url.replace("source-images", "photos")), "opisitemap");
+    } finally {
+      delete process.env.SOURCE_IMAGE_CONTAINER;
+    }
     assert.equal(isBackdropSource("OpiSitemap"), true);
     assert.equal(isBackdropSource("EssieSitemap"), false);
     assert.equal(isBackdropSource(undefined), false);

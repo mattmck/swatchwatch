@@ -27,9 +27,12 @@ export function isBackdropSource(source: string | null | undefined): boolean {
   return BACKDROP_SOURCES.has((source ?? "").trim().toLowerCase());
 }
 
-/** The store a catalog photo came from: `…/source-images/<source>/<file>` (lower case), or null. */
+/** The store a catalog photo came from: `…/<SOURCE_IMAGE_CONTAINER>/<source>/<file>` (lower case), or null. */
 export function sourceOfPhoto(storageUrl: string | null | undefined): string | null {
-  return /\/source-images\/([^/]+)\//.exec(storageUrl ?? "")?.[1] ?? null;
+  const container = process.env.SOURCE_IMAGE_CONTAINER?.trim() || "source-images";
+  const parts = (storageUrl ?? "").split("/");
+  const at = parts.indexOf(container);
+  return at >= 0 && at + 2 < parts.length ? parts[at + 1] : null;
 }
 
 type Pixel = readonly [number, number, number];
