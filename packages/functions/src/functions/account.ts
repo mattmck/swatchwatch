@@ -4,7 +4,8 @@
  *
  * `POST` is the only way an account is created. Every other route answers a sign-in without one
  * with 401 `no_account`, so nothing that was still signed in when an account was deleted can bring
- * back an empty one. Repeating it returns the account that is already there.
+ * back an empty one. Repeating it returns the account that is already there. An address that is not on
+ * the invite list gets 403 `not_invited` (#1177, `lib/invitations.ts`).
  *
  * The profile is the stored display name and email, and the choices about optional email while site
  * email is on (#1081). `POST` and `PATCH` can store those choices. While it is off `POST` ignores them

@@ -16,6 +16,8 @@ export type AccountGate =
    * `emailChoiceFor`: where emails would go; null does not ask about email.
    */
   | { state: "no-account"; deleted: boolean; emailChoiceFor: string | null }
+  /** No account, and the address is not on the invite list (#1177). `deleted` as above. */
+  | { state: "not-invited"; deleted: boolean }
   | { state: "suspended" }
   | { state: "rejected" }
   | { state: "unreachable" };
@@ -37,8 +39,11 @@ export function emailChoiceIsDue(profile: AccountProfile): boolean {
 }
 
 function gateForFailure(error: unknown, readyBefore: boolean): AccountGate {
-  if (isNoAccountError(error)) return { state: "no-account", deleted: readyBefore, emailChoiceFor: null };
-  const { status, body } = (error ?? {}) as { status?: unknown; body?: { code?: unknown } };
+  const { status, body } = (error ?? {}) as { status?: unknown; body?: { code?: unknown; invited?: unknown } };
+  if (isNoAccountError(error)) {
+    if (body?.invited === false) return { state: "not-invited", deleted: readyBefore };
+    return { state: "no-account", deleted: readyBefore, emailChoiceFor: null };
+  }
   if (status === 403 && body?.code === "account_suspended") return { state: "suspended" };
   if (status === 401 || status === 403) return { state: "rejected" };
   // 404 / 405: an API from before the profile route.

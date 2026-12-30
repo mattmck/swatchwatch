@@ -26,6 +26,11 @@ export const FEATURE_FLAGS = {
   ingestionStrandedSweep: { env: "INGESTION_STRANDED_SWEEP_ENABLED", public: false },
   /** Site email (#1081): the question, the queueing and the sending; internal, never sent to clients. */
   email: { env: "EMAIL_ENABLED", public: false },
+  /**
+   * Lets every sign-in start an account, invited or not (#1177). Off, the default, is the invited beta:
+   * a lost setting can only close the door. Not in the admin Settings tab for the same reason.
+   */
+  openSignUp: { env: "OPEN_SIGN_UP_ENABLED", public: false },
   /** Leaves every timer and queue consumer out of this app (#885); see `background-functions.ts`. */
   backgroundFunctionsDisabled: { env: "BACKGROUND_FUNCTIONS_DISABLED", public: false },
 } as const satisfies Record<string, FeatureFlagDefinition>;

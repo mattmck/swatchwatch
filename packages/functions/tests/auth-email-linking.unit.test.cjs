@@ -111,6 +111,8 @@ for (const [id, exports] of Object.entries(mocks)) {
 
 const { authenticateRequest, createAccount, isEmailVerifiedClaim } = require("../dist/lib/auth");
 
+// Anyone may start an account here; the invite list has its own suite (invitations.e2e).
+process.env.OPEN_SIGN_UP_ENABLED = "true";
 process.env.AZURE_AD_B2C_TENANT = "testtenant";
 process.env.AZURE_AD_B2C_CLIENT_ID = "test-client";
 delete process.env.AUTH_DEV_BYPASS;

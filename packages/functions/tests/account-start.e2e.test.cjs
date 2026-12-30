@@ -40,6 +40,8 @@ for (const key of ["PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD"]) {
 }
 process.env.AZURE_AD_B2C_TENANT = "e2etenant";
 process.env.AZURE_AD_B2C_CLIENT_ID = CLIENT_ID;
+// Anyone may start an account here; the invite list has its own suite (invitations.e2e).
+process.env.OPEN_SIGN_UP_ENABLED = "true";
 delete process.env.AUTH_DEV_BYPASS;
 delete process.env.REDIS_URL;
 delete process.env.APPLICATIONINSIGHTS_CONNECTION_STRING;

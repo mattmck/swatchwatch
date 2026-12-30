@@ -36,6 +36,8 @@ export interface LoginOptions {
    * there first and `handleRedirectPromise` then navigates here.
    */
   redirectStartPage?: string;
+  /** `create` asks Entra to open on "Create account". Entra may show its sign-in page anyway. */
+  prompt?: "create";
 }
 
 /** Where a sign-in started from the marketing pages lands (#525). */
@@ -80,6 +82,7 @@ export function useAuth(): UseAuthReturn {
       scopes: buildLoginRequestScopes(),
       extraQueryParameters: buildPolicyQueryParameters(),
       ...(options?.redirectStartPage ? { redirectStartPage: options.redirectStartPage } : {}),
+      ...(options?.prompt ? { prompt: options.prompt } : {}),
     });
   };
 

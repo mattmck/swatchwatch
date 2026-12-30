@@ -7,7 +7,7 @@ A draft for the owner to edit and send. Only the two parts below the line go to 
 These are still open, and each one changes the text (`docs/mvp-launch-plan.md`, sections 6 and 8):
 
 - [ ] **The release to production.** The text describes `dev`. Production needs the release, and then its catalog filled: until that is done most scans and searches there find nothing.
-- [ ] **Sign-up restricted in the production tenant.** Follow the runbook in `docs/agents/auth-telemetry-backups.md`. Create each tester's account with the address you invite, and send the first password separately from this note. Confirm what the first sign-in asks for and correct step 1.
+- [ ] **Invites (#1177) live in production.** Admin → Invites emails each address its link and lets only those addresses in; no password is sent. Follow the order in `docs/agents/auth-telemetry-backups.md` → Invited-only sign-up. That email has a short text of its own (`buildInvitation` in `packages/functions/src/lib/email/kinds.ts`), so send this note only if you want to say more.
 - [ ] **The feedback address.** Replace `[FEEDBACK ADDRESS]` in both parts. Set `NEXT_PUBLIC_CONTACT_EMAIL` for the production build if "Send feedback" should appear in the account menu.
 - [ ] **Your own dry run on production (L1).** Follow "What to try" on a real iPhone and Android phone, and correct anything that differs. The camera flow, the home screen steps and deleting a real account have not been checked on a phone.
 - [ ] **What the first tester said stopped her (L3).** Fix it, or add it to "What does not work yet".
@@ -25,7 +25,7 @@ I have been building SwatchWatch, a free web app that keeps track of the nail po
 
 It is here: https://www.swatchwatch.app
 
-It is invite-only, so please sign in with the email address I sent this to. I will send your first password separately.
+It is invite-only, so please use the email address I sent this to. You will get a second email with a link to set up your account.
 
 This is an early beta and it will have defects. What helps me most is hearing where you got stuck, any bottle it got wrong, and whether you would open it again next week. Blunt is fine.
 
@@ -40,8 +40,8 @@ Have your phone and about five bottles near you, including one or two from small
 
 ### 1. Sign in
 
-1. Open https://www.swatchwatch.app in Safari on an iPhone, or in Chrome on Android.
-2. Tap **Sign In** at the top. Use the email address you were invited with and the password you were sent. You may be asked to choose a new password.
+1. Open the link in your invitation in Safari on an iPhone, or in Chrome on Android.
+2. Tap **Create my account**. Use the email address you were invited with, enter the code you are emailed, and choose a password.
 3. If you are asked "What should we call you?", type your name and tap **Continue**.
 
 You should land on the Dashboard.
