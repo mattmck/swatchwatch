@@ -45,7 +45,7 @@ let afterShadeId = intOption("after", 0);
 
 async function main() {
   const limit = intOption("limit", 40);
-  const totals = { scanned: 0, read: 0, updated: 0, unchanged: 0 };
+  const totals = { scanned: 0, read: 0, updated: 0, cleared: 0, unchanged: 0 };
   const collected = { changes: [], failures: [] };
   const report = openReport({ outPath, dryRun: !write, after: afterShadeId, totals, collected });
   console.log(write ? "Reading colors again (paid AI calls)." : "Dry run (pass --write to apply).");
@@ -64,7 +64,7 @@ async function main() {
     for (const key of Object.keys(totals)) totals[key] += batch[key];
     for (const key of Object.keys(collected)) collected[key].push(...batch[key]);
     for (const change of batch.changes) {
-      console.log(`  ${change.brand} "${change.name}" ${change.shadeId}: ${change.from} → ${change.to}`);
+      console.log(`  ${change.brand} "${change.name}" ${change.shadeId}: ${change.from} → ${change.to ?? "no color"}`);
     }
     for (const failure of batch.failures) console.warn(`  shade ${failure.shadeId}: ${failure.error}`);
     report.save(batch.nextAfterShadeId);
@@ -74,8 +74,8 @@ async function main() {
 
   console.log(
     write
-      ? `Done: ${totals.scanned} shades, ${totals.read} read, ${totals.updated} updated, ${totals.unchanged} unchanged, ${collected.failures.length} failed.`
-      : `Done (dry run): ${totals.scanned} shades to read, one AI call each.`
+      ? `Done: ${totals.scanned} shades, ${totals.read} read, ${totals.updated} updated, ${totals.cleared} removed (stand-in picture), ${totals.unchanged} unchanged, ${collected.failures.length} failed.`
+      : `Done (dry run): ${totals.scanned} shades to read, one AI call each; ${totals.cleared} colors from a stand-in picture to remove.`
   );
 }
 

@@ -91,3 +91,17 @@ export async function markExternalProductsMissing(
 
   return { marked: marked.rowCount ?? 0, cleared: cleared.rowCount ?? 0, skipped: false };
 }
+
+/** Marks these listings as no longer listed: they came from a saved list, not from the store. */
+export async function markListingsUnlisted(
+  client: Pick<PoolClient, "query">,
+  dataSourceId: number,
+  externalIds: string[]
+): Promise<void> {
+  await client.query(
+    `UPDATE external_product
+     SET missing_since = COALESCE(missing_since, now())
+     WHERE data_source_id = $1 AND external_id = ANY($2::text[])`,
+    [dataSourceId, externalIds]
+  );
+}

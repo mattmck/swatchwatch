@@ -16,5 +16,5 @@ In `.github/workflows/ci.yml`, step "Start Azurite, install Core Tools and Chrom
 
 ## Checked, and not
 
-- The PR's own run: all three runners installed at the first try and the suites passed.
+- The PR's own run ([52653505727](https://github.com/mattmck/swatchwatch/actions/runs/52653505727)): all three runners installed at the first try and the suites passed.
 - **Not seen:** a run on `dev` where a retry was needed. It happens about once in 60 installs and cannot be forced from a PR.
