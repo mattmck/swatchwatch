@@ -1,6 +1,6 @@
 -- Up Migration
 
--- 20261229180000000_beta-invitations.sql
+-- 20261230040000000_beta-invitations.sql
 -- The invite list (#1177): only an address on it may start an account during the beta, and each gets an
 -- email. Accounts that exist need no invitation, but their addresses go on the list so that someone who
 -- deletes their account can start a new one, as the app tells them.

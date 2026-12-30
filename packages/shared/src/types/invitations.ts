@@ -67,7 +67,7 @@ export function parseInviteList(text: string): { emails: string[]; invalid: stri
   for (const entry of text.split(/[\n\r,;]+/)) {
     const piece = entry.trim();
     if (!piece) continue;
-    const words = piece.split(/\s+/).map((word) => word.replace(/^[<("']+|[>)"'.]+$/g, ""));
+    const words = piece.split(/[\s<>()"]+/).map((word) => (word.endsWith(".") ? word.slice(0, -1) : word));
     const candidates = words.filter((word) => word.includes("@"));
     if (candidates.length === 0) invalid.add(piece);
     for (const candidate of candidates) {

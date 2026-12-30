@@ -4,7 +4,7 @@ import { normalizeInviteEmail, parseInviteList } from "./invitations";
 
 describe("parseInviteList", () => {
   it("reads one per line, separated lists, names and repeats", () => {
-    assert.deepEqual(parseInviteList("Ann@Example.com\n bo@example.com, cy@example.com;ann@example.com\r\n\nDee Lee <dee@example.com>\neve f@example.com"), {
+    assert.deepEqual(parseInviteList("Ann@Example.com\n bo@example.com, cy@example.com;ann@example.com\r\n\n\"Dee Lee\" <dee@example.com>\neve f@example.com."), {
       emails: ["ann@example.com", "bo@example.com", "cy@example.com", "dee@example.com", "f@example.com"],
       invalid: [],
     });
