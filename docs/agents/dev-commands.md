@@ -88,7 +88,9 @@ required check on `dev` and `main`: keep that name, and never require an "E2E (â
   job's matrix and take it out of the other `files` patterns, or raise the number of shards.
 - **Downloads come from the Actions cache (#1095):** `.github/actions/setup-e2e-tools` starts Azurite and restores Core
   Tools, Chromium and the Ubuntu packages Chromium needs; what the cache does not have, or what does not run once
-  restored, is downloaded. Only a push to `dev-future` stores. Core Tools is pinned there (`CORE_TOOLS`): raise it by hand.
+  restored, is downloaded. A PR's run only reads the cache. For `dev-future`, CI's run on a push stores it; for `dev` and
+  `main`, where CI does not run on a push, `warm-ci-caches.yml` stores it and `node_modules` (#1171; it runs no tests,
+  and can be run by hand once it is on `main`). Core Tools is pinned in the action (`CORE_TOOLS`): raise it by hand.
   After changing what is stored, or to drop a bad entry, raise `CACHE_FORMAT` in the same file.
 - To run one shard on your machine, against your own host and database (`apps/web/README.md`, Browser smoke test):
   ```bash
