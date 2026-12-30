@@ -241,9 +241,11 @@ jobs:
             > "$RUNNER_TEMP/azurite.log" 2>&1 &
           azurite=$!
           # Its installer downloads a zip and gives up at the first network error, about 1 install in 60 (#1097).
+          # A try counts when `func` runs: once the second try "succeeded" and left one that could not be
+          # executed (exit 126, #1170), so what a failed try left is removed first.
           (for try in 1 2 3; do
-            npm i -g azure-functions-core-tools@4 --unsafe-perm true && exit 0
-            echo "Try $try of 3 failed"; sleep 5
+            npm i -g azure-functions-core-tools@4 --unsafe-perm true && func --version && exit 0
+            echo "Try $try of 3 failed"; npm rm -g azure-functions-core-tools || true; sleep 5
           done; exit 1) > "$RUNNER_TEMP/core-tools.log" 2>&1 &
           core_tools=$!
           (cd apps/web && npx playwright install --with-deps --no-shell chromium) > "$RUNNER_TEMP/chromium.log" 2>&1 &
