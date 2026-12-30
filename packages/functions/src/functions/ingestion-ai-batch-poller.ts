@@ -20,6 +20,7 @@ import { trackMetric } from "../lib/telemetry";
 import { provenanceFromDetection } from "../lib/hex-provenance";
 import { isHexSnapEnabled, snapDetectionToImage } from "../lib/hex-snap";
 import { loadDetectionImageBytes } from "../lib/detection-image";
+import { isBackdropSource } from "../lib/polish-backdrop";
 import pLimit = require("p-limit");
 import {
   AI_BATCHES_METRICS_KEY,
@@ -206,17 +207,20 @@ const SNAP_CONCURRENCY = 4;
 /**
  * `HEX_DETECTION_SNAP_ENABLED` post-processing for a completed batch: re-read the image
  * each row was shown (from the submitted input file, `custom_id → image_url`) and snap the
- * model's hex to its nearest measured palette chip. Rows are returned unchanged when the
- * flag is off, the input file cannot be read, a row has no image, or no chip is close enough;
+ * model's hex to its nearest measured palette chip. Stores with a smear of the polish behind the
+ * bottle (`lib/polish-backdrop.ts`) are measured with the flag off too. Rows are returned unchanged
+ * when the flag is off, the input file cannot be read, a row has no image, or no chip is close enough;
  * problems are logged and never fail the batch.
  */
 async function snapBatchDetections(
   detections: ParsedBatchDetections,
   entry: IngestionAiBatchEntry,
   batchId: string,
+  source: string,
   context: InvocationContext
 ): Promise<{ detections: ParsedBatchDetections; hexSnapped: number }> {
-  if (!isHexSnapEnabled() || !detections.some((row) => row.detection?.hex)) {
+  const snapEnabled = isHexSnapEnabled();
+  if ((!snapEnabled && !isBackdropSource(source)) || !detections.some((row) => row.detection?.hex)) {
     return { detections, hexSnapped: 0 };
   }
 
@@ -250,7 +254,8 @@ async function snapBatchDetections(
           return row;
         }
         const result = await snapDetectionToImage(row.detection, () => loadDetectionImageBytes(imageUrl), {
-          enabled: true,
+          enabled: snapEnabled,
+          source,
           label: `batch ${batchId} ${row.customId}`,
           onLog: (level, message, data) => {
             if (level === "warn") context.warn(message, data ?? "");
@@ -334,6 +339,7 @@ async function applyCompletedBatch(
     rawDetections,
     entry,
     batchStatus.id,
+    job.source,
     context
   );
   const tokenUsage = sumBatchTokenUsage(parsedDetections);
