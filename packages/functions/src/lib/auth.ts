@@ -752,12 +752,11 @@ async function resolveUserLegacy(
   role: EntraRole,
   start?: AccountStart
 ): Promise<ResolvedUser> {
-  if (!start) {
-    const known = await query(`SELECT 1 FROM app_user WHERE external_id = $1`, [externalId]);
-    if (known.rows.length === 0) throw noAccount(email);
-  } else {
-    const known = await query(`SELECT 1 FROM app_user WHERE external_id = $1`, [externalId]);
-    if (known.rows.length === 0 && !(await mayStartAccount({ query }, email, role))) throw notInvited();
+  const known = await query(`SELECT 1 FROM app_user WHERE external_id = $1`, [externalId]);
+  if (known.rows.length === 0) {
+    const invited = await mayStartAccount({ query }, email, role);
+    if (!start) throw noAccount(email, invited);
+    if (!invited) throw notInvited();
   }
   const result = await (async () => {
     try {
