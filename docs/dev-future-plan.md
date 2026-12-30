@@ -242,8 +242,9 @@ the PR what changes for those callers.
 
 **Where the track stands (2026-12-29, after pass 7).** The track met its stop rule in pass 6: the
 sixth audit found nothing worth another round of lanes. Since then the owner answered six of the
-questions in this list, and pass 7 built the answers (#1160, #1163, #1162). `dev-future` holds all
-of `dev` up to `23a32896` (fourth merge, #1167). Nothing is running.
+questions in this list, and pass 7 built the answers (#1160, #1163, #1162). The two CI changes for
+`dev` are merged there (#1173, #1174). `dev-future` holds all of `dev` up to `eb8f70e3` (fifth
+merge, #1179). Nothing is running.
 What is left is in this list, and it is yours: the decisions still open below, the join (see
 `docs/dev-future-join-plan.md`), and the follow-up issues named in the pass records. The records
 are "Pass 6" and "Pass 7" in section 10.
@@ -260,13 +261,13 @@ are "Pass 6" and "Pass 7" in section 10.
 - The words "checked by SwatchWatch" / "Checked color": "Keep them". Nothing changed.
 - A color typed in shade review counts as checked: "Yes, count as checked". Done, #1162.
 - Skipped, so unchanged: whether `retirement` or `dearly-departed` show as collections.
-- **Not granted until typed in the coordinator's session:** the install-retry PR against `dev`
-  and porting CI download caching to `dev`. The relay reports a yes on both cards; a relayed yes
-  does not open a PR against `dev`.
+- ~~Not granted until typed in the coordinator's session: the install-retry PR against `dev` and
+  porting CI download caching to `dev`.~~ The owner typed "Yes, both PRs" and then "Yes, merge
+  both" in the coordinator's session on 2026-12-29. Done: #1173 and #1174, both on `dev`.
 
-**Waiting on the owner (written 2026-12-28, evening): one question left of three**
+**Waiting on the owner (written 2026-12-28, evening): none left of three**
 
-1. **The install retry on `dev`.** The CI split on `dev` (#1098) retries the Azure Functions Core
+1. ~~The install retry on `dev`.~~ Done, #1173 (2026-12-29). As it was asked: The CI split on `dev` (#1098) retries the Azure Functions Core
    Tools install up to three times. The first time a retry was needed (on this line, during
    #1103) the second try left a `func` that could not run (exit 126). On `dev-future` a try now
    counts only when `func --version` works; **`dev` still has the old lines.** The fix is a few
@@ -1191,3 +1192,34 @@ entry, two Terraform variables for the deployment name). No new migration: the c
   The Backfills tab's "Unchanged" hint for the re-read says "somebody changed it meanwhile"; that
   count now also holds thermals somebody checked meanwhile.
 
+### Two CI PRs into `dev`, and the fifth merge of `dev` (2026-12-29)
+
+The owner typed "Yes, both PRs" (to open them) and "Yes, merge both" in the coordinator's session.
+
+| PR | Into | What | Issue |
+|---|---|---|---|
+| #1173 | `dev`, squash `45065fae` | A Core Tools install try counts only when `func --version` works; what a failed try left is removed before the next | #1170 |
+| #1174 | `dev`, squash `eb8f70e3` | `.github/actions/setup-e2e-tools` copied unchanged from this line; CI's PR runs only read the cache; new `warm-ci-caches.yml` stores Core Tools, Chromium and both `node_modules` entries on a push to `dev` or `main`, or by hand, and runs no tests. Core Tools is pinned at 4.17.0 on `dev` too | #1171 |
+| #1179 | `dev-future`, merge commit `e8eccb53` | `dev` up to `eb8f70e3`: the two above and #1172 (gel-only DND and Kiara Sky products stay out of ingestion) | #1176 |
+
+- **A choice the plan did not have:** caching on `dev` was described as needing all of CI on every
+  push to `dev`. A small workflow that only fills the cache does it instead. It also ends each PR
+  into `dev` storing about 970 MB of `node_modules` for itself alone.
+- **Conflicts.** #1174 after #1173 landed: `ci.yml`'s install step and the #1170 record, #1174's
+  side kept for both. #1179: `ci.yml` keeps this line's install step (it stores on its own push)
+  with one comment line that names `warm-ci-caches.yml`; `docs/agents/dev-commands.md` keeps this
+  line's text and names both ways the cache is stored. `warm-ci-caches.yml` does not run on
+  `dev-future`. No new migration.
+- **Verified:** CI green on every head of the three PRs. #1173: all three runners installed at the
+  first try. #1174: every runner missed the cache, downloaded and passed. An independent review of
+  both `dev` PRs found no defect in the workflow or shell code; its corrections to the records and
+  its manual trigger are in #1174. The first "Warm CI caches" run on `dev` (52667150730) passed,
+  68 s and 33 s for its two jobs, and `refs/heads/dev` now holds Core Tools (68 MB), Chromium
+  (211 MB), `node_modules` (256 MB), with the mobile app (440 MB) and the npm downloads (466 MB).
+- **Not verified:** a PR into `dev` reading those entries (none has run since); a run that needed
+  a retry (about 1 install in 60); the manual trigger, which works once the file is on `main`.
+  #1179 had no independent review: its code is `dev`'s, already reviewed there, and CodeRabbit
+  was at its review limit.
+- **A side effect to know:** each merge into `dev` starts "Deploy Dev", as every push to `dev`
+  does. Both ran; both changes are workflow and docs only.
+- Closed by hand: #1170, #1171, #1095, #1176.
