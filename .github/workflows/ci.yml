@@ -278,6 +278,7 @@ jobs:
 
       # Core Tools and Chromium come from the cache (#1095). Runs on a push to dev-future store them: PRs into
       # dev-future read what their base branch stored, and nobody else reads what a PR would store.
+      # For dev and main, warm-ci-caches.yml stores them (#1171): CI does not run on a push there.
       - name: Start Azurite, install Core Tools and Chromium
         uses: ./.github/actions/setup-e2e-tools
         with:

@@ -14,6 +14,7 @@ import { isLondontownPolish } from "./londontown.js";
 import { isManucuristPolish } from "./manucurist.js";
 import { isNoodlesPolish } from "./noodles.js";
 import { isOliveAndJunePolish } from "./olive-and-june.js";
+import { isNotGelOnly } from "./gel-only.js";
 import { isOrlyPolish } from "./orly.js";
 import { isPahlishPolish } from "./pahlish.js";
 import { isPaintedPolishPolish } from "./painted-polish.js";
@@ -82,6 +83,9 @@ export const SHOPIFY_STORE_PRODUCT_FILTERS: Readonly<Record<string, StoreProduct
   SwampGlossShopify: isSwampGlossPolish,
   // Polishes tagged for a kit, untyped collaborations and FX lines; the rest defers.
   OrlyShopify: isOrlyPolish,
+  // Gel next to regular polish: what is sold as gel only is dropped.
+  DndShopify: isNotGelOnly,
+  KiaraSkyShopify: isNotGelOnly,
   // No product types at all; every polish says so in its description.
   GlamPolishShopify: isGlamPolishPolish,
   // Eight stores with untyped polishes (Loud Babbs, Lights Lacquer, Moon Shine Mani, …).
