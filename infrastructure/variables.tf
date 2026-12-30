@@ -241,6 +241,12 @@ variable "catalog_refresh_enabled" {
   default     = false
 }
 
+variable "open_sign_up_enabled" {
+  description = "Let every sign-in start an account (OPEN_SIGN_UP_ENABLED, #1177). Off by default: only addresses on the admin invite list may."
+  type        = bool
+  default     = false
+}
+
 variable "email_enabled" {
   description = "Enable site email (EMAIL_ENABLED, #1081): queueing and sending. Off by default; before turning it on, set resend_api_key, and in prod update the privacy page first."
   type        = bool

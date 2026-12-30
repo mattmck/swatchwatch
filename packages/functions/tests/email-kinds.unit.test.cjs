@@ -144,3 +144,16 @@ describe("escapeHtml", () => {
     assert.equal(escapeHtml(`&<>"' &amp;`), "&amp;&lt;&gt;&quot;&#39; &amp;amp;");
   });
 });
+
+describe("invitation email", () => {
+  const { html, text, subject } = EMAIL_KINDS.invitation.build(
+    context({ displayName: null, unsubscribeUrl: null, subjectPrefix: "[dev] ", webUrl: "https://web.test/" })
+  );
+
+  it("needs no choice, and links only to the join page", () => {
+    assert.equal(EMAIL_KINDS.invitation.group, "invitation");
+    assert.equal(subject, "[dev] You're invited to SwatchWatch");
+    assert.deepEqual(htmlLinks(html), [["Accept your invitation", "https://web.test/join/"]]);
+    assert.deepEqual(textLinks(text), [["Accept your invitation", "https://web.test/join/"]]);
+  });
+});

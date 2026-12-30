@@ -104,6 +104,19 @@ describe("checkAccount", () => {
     }
   });
 
+  it("does not ask someone who is not invited for a name (#1177)", async () => {
+    const error = failure(401, "no_account");
+    (error as unknown as { body: Record<string, unknown> }).body.invited = false;
+    const load = async () => {
+      throw error;
+    };
+    for (const readyBefore of [false, true]) {
+      const { args, saved } = sources({ load, tokenName: "Ada", readyBefore });
+      assert.deepEqual(await checkAccount(args), { state: "not-invited", deleted: readyBefore });
+      assert.deepEqual(saved, []);
+    }
+  });
+
   it("holds a first-timer while the API is down, and lets a returning one through", async () => {
     for (const error of [failure(500), failure(503), new TypeError("Failed to fetch")]) {
       const load = async () => {

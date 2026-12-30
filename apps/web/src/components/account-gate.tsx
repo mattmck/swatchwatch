@@ -64,7 +64,7 @@ export function AccountGate({
   const [wantsEmail, setWantsEmail] = useState(() => readWantsEmailDraft(safeSessionStorage(), accountId));
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
 
   const apply = useCallback(
     (next: Gate) => {
@@ -74,7 +74,7 @@ export function AccountGate({
         appShown.current = true;
       }
       // A look still waiting to upload must not land in the next account.
-      if (next.state === "no-account" && next.deleted) clearLocalAccountData(safeLocalStorage());
+      if ((next.state === "no-account" || next.state === "not-invited") && next.deleted) clearLocalAccountData(safeLocalStorage());
       if (next.state === "ready" && next.profile) {
         accountProfileStore.set(next.profile);
         if (next.profile.displayName) markAccountReady(safeLocalStorage(), accountId, true);
@@ -241,6 +241,37 @@ export function AccountGate({
         )}
         <Button variant="link" onClick={logout}>
           Sign out
+        </Button>
+      </Screen>
+    );
+  }
+  if (gate.state === "not-invited") {
+    return (
+      <Screen
+        title={gate.deleted ? "Your account was deleted" : "SwatchWatch is in an invited beta"}
+        body={
+          gate.deleted
+            ? "Everything in it is gone. To start a new one, ask the person who invited you for a new invitation."
+            : `${user?.email ?? "The address you signed in with"} is not on the invite list.`
+        }
+      >
+        {!gate.deleted && (
+          <p className="mb-3 text-balance text-muted-foreground">
+            If you were invited, sign out, then use the email address your invitation was sent to.
+          </p>
+        )}
+        {contact && (
+          <p className="text-sm">
+            <a className="underline underline-offset-4" href={`mailto:${contact}`}>
+              {contact}
+            </a>
+          </p>
+        )}
+        <Button size="lg" onClick={logout}>
+          Sign out
+        </Button>
+        <Button variant="link" onClick={retry}>
+          Check again
         </Button>
       </Screen>
     );

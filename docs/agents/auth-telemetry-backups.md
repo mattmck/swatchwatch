@@ -37,9 +37,18 @@ Covers authentication (Entra External ID, web token renewal, admin user manageme
 
 ## Invited-only sign-up (#578)
 
-**Decision (2026-12-23):** the beta is invited only, and the gate is the Entra External ID tenant, not an API allowlist. Only the owner changes a tenant; agents may read it. This section is the owner's runbook.
+**Decision (2026-12-29, #1177), replaces the one below:** the gate is an invite list in SwatchWatch, so that the owner can invite people by email instead of making each one in Entra.
 
-**Why the tenant is the only gate:** `withAuth` (`packages/functions/src/lib/auth.ts`) checks the token's signature, issuer, audience and expiry, then `findOrLinkUser` looks for the account, and `POST /api/account` creates one for any Entra user who asks. It has no list of invited people, by decision. So anyone the tenant issues a token to can start a SwatchWatch account. If sign-up is left on in any user flow of the tenant, the beta is open. The per-person tools after that are **Suspend** in admin User Management (403 `account_suspended`) and deleting the Entra user.
+- *The rule* (`mayStartAccount`, `packages/functions/src/lib/invitations.ts`): `POST /api/account` starts an account only when the address the token proves (`isEmailVerifiedClaim`) is in `beta_invitation`, or the token has the admin role, or `OPEN_SIGN_UP_ENABLED` is `true`. Otherwise 403 `not_invited`. It is asked only when a sign-in has no account: an existing account never needs an invitation, and removing one does not lock anybody out (Suspend does).
+- *What people see:* the 401 `no_account` body carries `invited: false`, so the web shows the invited-beta screen instead of asking for a name. The phone app shows the message of the 403 after the name.
+- *Inviting:* admin → Invites. Each new address gets an email (kind `invitation`) while site email is on, with a link to `/join/`. The link carries no code: forwarding it lets nobody in.
+- *It relies on Entra checking the address.* Self-service sign-up with a password asks for an emailed code (owner test, 2026-12-24). An account made by hand in the admin center skips that check, so do not make accounts there for invited people.
+- *A deleted account's address stays on the list*, so the person can start again, as the app tells them; the privacy page says so. Migration `20261229180000000` put the addresses of existing accounts on it.
+- **Order in each environment:** (1) deploy this, (2) check that a sign-in that is not invited is refused, (3) only then turn sign-up on in the tenant (`isSignUpAllowed: true` on `signupsignin`; the runbook's step 3 with `true`), (4) turn site email on. On 2026-12-29 the sign-in pages of dev and prod showed no "Create one" link, so sign-up is off in both. The leftover Quickstart flows no longer matter for who gets in.
+
+**Earlier decision (2026-12-23), with its runbook:** the beta is invited only, and the gate is the Entra External ID tenant, not an API allowlist. Only the owner changes a tenant; agents may read it. The rest of this section describes that set-up.
+
+**Why the tenant was the only gate:** `withAuth` (`packages/functions/src/lib/auth.ts`) checks the token's signature, issuer, audience and expiry, then `findOrLinkUser` looks for the account, and `POST /api/account` creates one for any Entra user who asks. It has no list of invited people, by decision. So anyone the tenant issues a token to can start a SwatchWatch account. If sign-up is left on in any user flow of the tenant, the beta is open. The per-person tools after that are **Suspend** in admin User Management (403 `account_suspended`) and deleting the Entra user.
 
 **What an account needs (#701):** a user id, an email and a name.
 - *Email* comes only from a proven sign-in claim (`isEmailVerifiedClaim`), never from the user: a typed address could take over another person's account. An account without one works; it is just harder for an admin to recognise.
@@ -210,6 +219,8 @@ Email the site itself sends, through Resend; Entra still sends the sign-in codes
 - *Web, before the app* (`AccountGate`, `checkAccount()` in `lib/account-gate.ts`): one box, ticked at first, sets both choices, and nothing is sent before the button is pressed. Starting an account sends them in the same `POST` as the name, and asks only when the refusal of `GET /api/account` carries `emailChoiceFor`. An existing account is asked when `emailPreferences` is null and it has an address ("Your emails", with its name filled in; "Not now" only after a failed save, for anyone with a name, stored or from the sign-in). Someone already using the app is not interrupted: `swatchwatch:email-choice-due:<account id>` in the browser makes the next visit wait for the check first. The mark is taken away when that wait starts and set again by an answer, so an API that does not answer delays one visit, not each one, and still opens the app. **The question must never hold someone out of the app who could get in without it.**
 - *Web, later:* the switch "Tips and news" on `/account`. The address is shown on these screens and never put in browser storage, a page address or telemetry.
 - The phone app sends no choices: its accounts have no preference row and get no optional email until they are asked on the web.
+
+**Invitations (#1177)** use the same table and sender: an `email_message` row has either `user_id` or `beta_invitation_id`. Group `invitation` has no choice to check and no unsubscribe link: an admin asked for that one email, and it says it can be ignored.
 
 **The privacy page describes site email** (the two kinds of email, what is stored, Resend and its 30 days). It must be live in production before `EMAIL_ENABLED` is turned on there, because the page promises to say so before anyone new gets data.
 

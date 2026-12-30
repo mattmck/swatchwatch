@@ -5,7 +5,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { EMAIL_WORDING_VERSION } from "swatchwatch-shared";
 import { account, ADDRESS, BOTH_OFF, BOTH_ON, mockAccount } from "./mock-account";
-import { signIn } from "./mock-sign-in";
+import { mockSignInHost, signIn } from "./mock-sign-in";
 import { alerts } from "./rapid-add-mock-api";
 
 test.use({ viewport: { width: 375, height: 667 } });
@@ -251,5 +251,38 @@ test.describe("before the app (#1081)", () => {
     await expect.poll(() => kept(page, DUE_KEY)).toHaveLength(1);
     await page.getByRole("switch", { name: "Tips and news" }).click();
     await expect.poll(() => kept(page, DUE_KEY)).toEqual([]);
+  });
+});
+
+test.describe("the invited beta (#1177)", () => {
+  test("someone who is not invited is told so, with their address, and is never asked for a name", async ({ page }) => {
+    const api = await mockAccount(page, null, ADDRESS);
+    api.invited = false;
+    await signIn(page, "/account/", "Angela");
+    await expect(page.getByRole("heading", { name: "SwatchWatch is in an invited beta" })).toBeVisible();
+    await expect(page.getByText(`${ADDRESS} is not on the invite list.`)).toBeVisible();
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+
+    api.invited = true;
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(page.getByRole("heading", { name: "Set up your account" })).toBeVisible();
+    expect(api.writes).toEqual([]);
+  });
+
+  test("the invitation page leads to sign-up, then to the start of an account", async ({ page }) => {
+    await mockAccount(page, null, ADDRESS);
+    await mockSignInHost(page, "Angela");
+    const prompts: (string | null)[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith("/authorize")) prompts.push(url.searchParams.get("prompt"));
+    });
+    await page.goto("/join/");
+    await expect(page.getByRole("heading", { name: "You're invited to SwatchWatch" })).toBeVisible();
+    await page.getByRole("button", { name: "Create my account" }).click();
+    await expect(page).toHaveURL(/\/dashboard\/$/);
+    await expect(page.getByRole("heading", { name: "Set up your account" })).toBeVisible();
+    expect(prompts[0]).toBe("create");
   });
 });

@@ -7,7 +7,8 @@ import { isDevBypassEnabled, reportDevBypassRefusedIfNeeded } from "./runtime-en
 import { isEmailVerifiedClaim } from "./email-claims";
 import { saveEmailChoice, type EmailChoice } from "./email/preferences";
 import { isFeatureEnabled } from "./feature-flags";
-import { NO_ACCOUNT_CODE, type NoAccountErrorBody } from "swatchwatch-shared";
+import { mayStartAccount } from "./invitations";
+import { NO_ACCOUNT_CODE, NOT_INVITED_CODE, type NoAccountErrorBody } from "swatchwatch-shared";
 
 export interface AuthResult {
   userId: number;
@@ -95,7 +96,7 @@ export interface AccountStart {
 
 /**
  * Create the account of a sign-in that has none, because the person asked for it. The only place
- * an `app_user` row is created. Safe to repeat and to run in parallel: a sign-in that already has
+ * an `app_user` row is created, and only for an invited address (`NotInvitedError`, #1177). Safe to repeat and to run in parallel: a sign-in that already has
  * an account gets that one, with its stored name unchanged and the email choice saved (#1081).
  * Account and choice are one transaction. Dev bypass creates nothing: it looks its user up and saves
  * the choice.
@@ -585,7 +586,9 @@ async function resolveUserWithLinkedIdentities(
       }
     }
 
-    if (!start) throw noAccount(email);
+    const invited = await mayStartAccount(client, email, role);
+    if (!start) throw noAccount(email, invited);
+    if (!invited) throw notInvited();
     const { displayName } = start;
 
     let created = await insertNewUser(email || externalId);
@@ -752,6 +755,9 @@ async function resolveUserLegacy(
   if (!start) {
     const known = await query(`SELECT 1 FROM app_user WHERE external_id = $1`, [externalId]);
     if (known.rows.length === 0) throw noAccount(email);
+  } else {
+    const known = await query(`SELECT 1 FROM app_user WHERE external_id = $1`, [externalId]);
+    if (known.rows.length === 0 && !(await mayStartAccount({ query }, email, role))) throw notInvited();
   }
   const result = await (async () => {
     try {
@@ -799,7 +805,11 @@ export class NoAccountError extends AuthError {
   /** Private, so that logging or serializing the error cannot show the address. */
   readonly #provenEmail: string | null;
 
-  constructor(provenEmail: string | null = null) {
+  /** `invited`: false when starting an account would be refused; true also when that was not checked. */
+  constructor(
+    provenEmail: string | null = null,
+    readonly invited = true
+  ) {
     super("There is no SwatchWatch account for this sign-in.");
     this.name = "NoAccountError";
     this.#provenEmail = provenEmail;
@@ -812,9 +822,24 @@ export class NoAccountError extends AuthError {
 }
 
 /** `provenEmail`: the token's address if it may be stored, else null. Only ever sent to that caller. */
-function noAccount(provenEmail: string | null): NoAccountError {
+function noAccount(provenEmail: string | null, invited = true): NoAccountError {
   trackEvent("auth.failure", { reason: "no_account", mode: "jwt" });
-  return new NoAccountError(provenEmail);
+  return new NoAccountError(provenEmail, invited);
+}
+
+/** `POST /api/account` by a sign-in whose proven address is not on the invite list (#1177). */
+export class NotInvitedError extends AuthError {
+  readonly code = NOT_INVITED_CODE;
+
+  constructor() {
+    super("SwatchWatch is in an invited beta, and this email address has not been invited.");
+    this.name = "NotInvitedError";
+  }
+}
+
+function notInvited(): NotInvitedError {
+  trackEvent("auth.failure", { reason: "not_invited", mode: "jwt" });
+  return new NotInvitedError();
 }
 
 /** The account was suspended by an admin (issue #45). The wrappers answer 403, not 401. */
@@ -849,7 +874,7 @@ export function authUnavailableResponse(): HttpResponseInit {
   };
 }
 
-/** The response for anything thrown while authenticating: 403 suspended, 401 bad sign-in or no account, 503 our fault. */
+/** The response for anything thrown while authenticating: 403 suspended or not invited, 401 bad sign-in or no account, 503 our fault. */
 export function authFailureResponse(
   error: unknown,
   context: InvocationContext,
@@ -858,11 +883,15 @@ export function authFailureResponse(
   if (error instanceof AccountSuspendedError) {
     return accountSuspendedResponse();
   }
+  if (error instanceof NotInvitedError) {
+    return { status: 403, jsonBody: { error: error.message, code: error.code }, headers: { "Cache-Control": "private, no-store" } };
+  }
   if (error instanceof NoAccountError) {
     // 401, not 403: a client that does not know the code then ends its session.
     const body: NoAccountErrorBody = { error: error.message, code: error.code };
     const emailChoiceFor = isFeatureEnabled("email") ? error.provenEmail() : null;
     if (emailChoiceFor) body.emailChoiceFor = emailChoiceFor;
+    if (!error.invited) body.invited = false;
     return { status: 401, jsonBody: body, headers: { "Cache-Control": "private, no-store" } };
   }
   if (error instanceof AuthError) {

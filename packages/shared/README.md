@@ -323,6 +323,15 @@ Pure TypeScript (Hermes-safe, no dependencies) for the apps' on-device text reco
 | `AdminUserMergeRequest` | Admin payload for duplicate-account repair (`sourceUserId`, `targetUserId`) |
 | `AdminUserMergeResponse` | Admin merge result summary (moved row counts incl. `mergedManicureRows` and `mergedLookRows` + merge status/message) |
 
+### `types/invitations.ts` (the beta's invite list, #1177)
+
+| Export | Description |
+|---|---|
+| `AdminInvitation`, `AdminInvitationListResponse` | `GET /api/invitations-admin`: address, when invited, joined, state of the latest invite email |
+| `AdminInviteRequest`, `AdminInviteResponse` | `POST /api/invitations-admin` |
+| `parseInviteList`, `normalizeInviteEmail` | Addresses in pasted text, and what is not one; the form an address is stored in |
+| `NOT_INVITED_CODE`, `MAX_INVITES_PER_REQUEST` | `code` of the 403 for an address not on the list; 200 |
+
 ### `types/account.ts` (the caller's own account: profile #701, self-serve deletion #539)
 
 | Type | Description |

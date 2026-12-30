@@ -1,4 +1,4 @@
-export const ADMIN_TABS = ["configuration", "settings", "job-runs", "admin-jobs", "sources", "users", "review-queue", "hex-labeling", "bottle-eval", "backfills"] as const;
+export const ADMIN_TABS = ["configuration", "settings", "job-runs", "admin-jobs", "sources", "invites", "users", "review-queue", "hex-labeling", "bottle-eval", "backfills"] as const;
 
 export type AdminTab = (typeof ADMIN_TABS)[number];
 
@@ -9,6 +9,7 @@ export const ADMIN_TAB_INFO: Record<AdminTab, { label: string; description: stri
   "job-runs": { label: "Job Runs", description: "The history of every ingestion job. To start one, use Admin Jobs." },
   "admin-jobs": { label: "Admin Jobs", description: "Start ingestion jobs, watch them run and read their logs." },
   sources: { label: "Sources", description: "Every store and data source: its permission, and whether it is on." },
+  invites: { label: "Invites", description: "Invite people to the beta, and see who has joined." },
   users: { label: "User Management", description: "Find, suspend and merge accounts." },
   "review-queue": { label: "Review Queue", description: "Shades people added themselves, and the category of any shade." },
   "hex-labeling": { label: "Hex Labeling", description: "Pick the true color of a polish from its pictures, to test color detection." },

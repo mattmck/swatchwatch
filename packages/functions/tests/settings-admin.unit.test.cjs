@@ -92,10 +92,11 @@ const overrideRows = (values) => ({
 });
 
 describe("the list of runtime settings", () => {
-  it("covers every feature flag except the per-app one", () => {
+  it("covers every feature flag except the per-app one and the one that opens the beta", () => {
+    const deployedOnly = ["backgroundFunctionsDisabled", "openSignUp"];
     const keys = new Set(RUNTIME_SETTINGS.map((setting) => setting.key));
     for (const [name, flag] of Object.entries(FEATURE_FLAGS)) {
-      assert.equal(keys.has(flag.env), name !== "backgroundFunctionsDisabled", flag.env);
+      assert.equal(keys.has(flag.env), !deployedOnly.includes(name), flag.env);
     }
   });
 
