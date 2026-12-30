@@ -72,6 +72,8 @@ export async function rereadHexes(request: HttpRequest, context: InvocationConte
       {
         query,
         deployment,
+        // Terraform gives the batch deployment imports use the same model.
+        sameModel: [process.env.AZURE_OPENAI_DEPLOYMENT_HEX_BATCH?.trim()].filter((name): name is string => Boolean(name)),
         read: async (shade) =>
           detectHexWithAzureOpenAI(await photoDataUri(shade.storageUrl), {
             deployment,
@@ -80,7 +82,7 @@ export async function rereadHexes(request: HttpRequest, context: InvocationConte
       },
       options
     );
-    if (result.updated > 0) {
+    if (result.updated + (options.dryRun ? 0 : result.cleared) > 0) {
       await invalidateCatalogWideCaches(result.changes.map((change) => change.shadeId));
     }
     trackEvent("hex_reread.batch", {
@@ -89,6 +91,7 @@ export async function rereadHexes(request: HttpRequest, context: InvocationConte
       scanned: String(result.scanned),
       read: String(result.read),
       updated: String(result.updated),
+      cleared: String(result.cleared),
       failed: String(result.failures.length),
     });
     return { status: 200, jsonBody: result };

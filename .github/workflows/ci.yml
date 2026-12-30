@@ -230,34 +230,10 @@ jobs:
         with:
           node-version: '22'
 
-      # Three downloads that do not need each other, at the same time. `wait <pid>` fails the step when
-      # that one failed.
+      # Core Tools and Chromium come from the Actions cache (#1171). This step only reads it: a PR's own
+      # entries are seen by that PR alone. warm-ci-caches.yml stores them on a push to dev or main.
       - name: Start Azurite, install Core Tools and Chromium
-        run: |
-          # Azurite needs command-line flags, so it is started here, not as a service container.
-          docker run -d --name azurite -p 10000:10000 -p 10001:10001 -p 10002:10002 \
-            mcr.microsoft.com/azure-storage/azurite \
-            azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck --loose \
-            > "$RUNNER_TEMP/azurite.log" 2>&1 &
-          azurite=$!
-          # Its installer downloads a zip and gives up at the first network error, about 1 install in 60 (#1097).
-          (for try in 1 2 3; do
-            npm i -g azure-functions-core-tools@4 --unsafe-perm true && exit 0
-            echo "Try $try of 3 failed"; sleep 5
-          done; exit 1) > "$RUNNER_TEMP/core-tools.log" 2>&1 &
-          core_tools=$!
-          (cd apps/web && npx playwright install --with-deps --no-shell chromium) > "$RUNNER_TEMP/chromium.log" 2>&1 &
-          chromium=$!
-
-          failed=0
-          wait "$azurite" || { echo "::error::Azurite did not start"; failed=1; }
-          wait "$core_tools" || { echo "::error::Azure Functions Core Tools did not install"; failed=1; }
-          wait "$chromium" || { echo "::error::Chromium did not install"; failed=1; }
-          for log in azurite core-tools chromium; do
-            echo "::group::$log"; cat "$RUNNER_TEMP/$log.log"; echo "::endgroup::"
-          done
-          [ "$failed" = 0 ]
-          func --version
+        uses: ./.github/actions/setup-e2e-tools
 
       - name: Start the Functions host
         working-directory: packages/functions

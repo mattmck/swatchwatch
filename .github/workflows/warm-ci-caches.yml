@@ -1,0 +1,54 @@
+name: Warm CI caches
+
+# A PR can read the Actions caches of its own runs, of its base branch and of the default branch
+# (main), and nothing else. CI runs on PRs only, so without this workflow nothing would be stored
+# where the PRs into dev can read it: every PR downloaded Core Tools and Chromium on each runner
+# and stored about 970 MB of node_modules and npm downloads for itself alone (#1171).
+#
+# It runs nothing but the two setup actions. With everything already stored it restores and stops.
+on:
+  push:
+    branches: [dev, main]
+  # To fill the cache again by hand, after GitHub dropped entries or the runner image changed.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One at a time on a branch. The run in front is never cancelled: it may be the one that stores.
+concurrency:
+  group: warm-ci-caches-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  web:
+    name: node_modules, Core Tools and Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      # Stores node_modules for web, functions and shared on a miss.
+      - uses: ./.github/actions/setup-deps
+
+      # As the E2E runners do in ci.yml, so that Core Tools is installed by the same npm.
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+
+      - name: Start Azurite, install Core Tools and Chromium
+        uses: ./.github/actions/setup-e2e-tools
+        with:
+          save: 'true'
+
+  mobile:
+    name: node_modules with the mobile app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      # The Mobile job's own cache, which also holds apps/mobile.
+      - uses: ./.github/actions/setup-deps
+        with:
+          include-mobile: 'true'
