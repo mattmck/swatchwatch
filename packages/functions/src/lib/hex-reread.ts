@@ -8,7 +8,7 @@ import { HEX_DETECTION_METHOD_VISION_SNAP } from "./hex-snap";
  * (`lib/hex-snap.ts`) was built for gpt-4o-mini, and moves a stronger model's right answers to
  * skin tones (docs/agents/hexes-and-images.md).
  *
- * Only a shade another deployment read is asked about, so a repeat or resumed run costs nothing
+ * Only a shade another model read is asked about, so a repeat or resumed run costs nothing
  * for the ones already done. Store colors (`vendor_hex`) win over detected ones and are skipped.
  * Finishes are left alone.
  */
@@ -25,6 +25,8 @@ export interface HexRereadDeps {
   query: (sql: string, params: unknown[]) => Promise<{ rows: Row[] }>;
   /** The deployment `read` asks, as stored in `shade.detected_hex_model`. */
   deployment: string;
+  /** Another deployment of the same model (imports use a batch one): its colors are not read again. */
+  sameModel?: string[];
   /** One AI call on the shade's photo; throws when the photo or the model cannot be reached. */
   read: (shade: HexRereadShade) => Promise<HexDetectionResult>;
   /** Parallel AI calls (default 6). */
@@ -102,11 +104,11 @@ export async function runHexRereadBatch(deps: HexRereadDeps, options: HexRereadO
        AND s.product_category = 'color'
        AND s.vendor_hex IS NULL
        AND s.detected_hex IS NOT NULL
-       AND s.detected_hex_model IS DISTINCT FROM $3
+       AND (s.detected_hex_model IS NULL OR s.detected_hex_model <> ALL($3::text[]))
        AND s.detected_hex_method = ANY($4::text[])
      ORDER BY s.shade_id
      LIMIT $2`,
-    [options.afterShadeId, options.limit, deps.deployment, methods]
+    [options.afterShadeId, options.limit, [deps.deployment, ...(deps.sameModel ?? [])], methods]
   );
 
   const result: HexRereadBatchResult = {

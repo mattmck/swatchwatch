@@ -15,6 +15,7 @@ async function run(options = {}, { rows = ROWS, updated = [{ shade_id: 1 }], rea
   const asked = [];
   const deps = {
     deployment: DEPLOYMENT,
+    sameModel: ["color-batch"],
     query: async (sql, params) => {
       if (/^\s*UPDATE/.test(sql)) {
         updates.push({ sql, params });
@@ -94,8 +95,8 @@ describe("runHexRereadBatch", () => {
 
   it("skips shades this model already read, and confirmed colors unless asked", async () => {
     const plain = (await run()).selects[0];
-    assert.match(plain.sql, /detected_hex_model IS DISTINCT FROM/);
-    assert.ok(plain.params.includes(DEPLOYMENT));
+    assert.match(plain.sql, /detected_hex_model <> ALL\(\$3::text\[\]\)/);
+    assert.deepEqual(plain.params[2], [DEPLOYMENT, "color-batch"], "nor one the same model read in an import");
     assert.deepEqual(plain.params.at(-1), ["vision-direct"]);
     assert.deepEqual((await run({ includeConfirmed: true })).selects[0].params.at(-1), ["vision-direct", "vision-snap"]);
   });

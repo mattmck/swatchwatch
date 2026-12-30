@@ -72,6 +72,8 @@ export async function rereadHexes(request: HttpRequest, context: InvocationConte
       {
         query,
         deployment,
+        // Terraform gives the batch deployment imports use the same model.
+        sameModel: [process.env.AZURE_OPENAI_DEPLOYMENT_HEX_BATCH?.trim()].filter((name): name is string => Boolean(name)),
         read: async (shade) =>
           detectHexWithAzureOpenAI(await photoDataUri(shade.storageUrl), {
             deployment,

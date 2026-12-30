@@ -46,6 +46,7 @@ export * from './functions/ingestion-jobs-admin';
 export * from './functions/batch-files-admin';
 export * from './functions/ingestion-stranded-sweep';
 export * from './functions/ingestion';
+export * from './functions/catalog-transfer-admin';
 export * from './functions/nail-photos';
 export * from './functions/orphan-media-sweep';
 export * from './functions/capture-frame-sweep';
