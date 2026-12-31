@@ -2,6 +2,7 @@ import { hexToOklab, hexToOklch, MEDIUM_CONFIDENCE_MAX_DISTANCE, oklabDistance }
 import type { HexDetectionResult } from "./ai-color-detection";
 import { isFeatureEnabled, parseFlagValue } from "./feature-flags";
 import { extractPaletteCandidates } from "./palette-pick-detection";
+import { isBackdropSource, measurePolishBackdrop, POLISH_BACKDROP_VERSION } from "./polish-backdrop";
 
 /**
  * Snap a model-reported hex to the nearest color actually measured from the photo.
@@ -277,6 +278,8 @@ export interface SnapDetectionToImageOptions {
   enabled?: boolean;
   /** Overrides `resolveHexSnapMaxDistance()`. */
   maxDistance?: number;
+  /** The store the photo is from: some are measured whatever the flag says (`lib/polish-backdrop.ts`). */
+  source?: string | null;
   /** Short label for log lines (external id, shade id, batch row). */
   label?: string;
   onLog?: (level: HexSnapLogLevel, message: string, data?: Record<string, unknown>) => void;
@@ -296,8 +299,9 @@ export async function snapDetectionToImage<T extends SnappableDetection>(
   loadImage: () => Promise<Buffer | null | undefined>,
   options?: SnapDetectionToImageOptions
 ): Promise<SnappedDetection<T>> {
+  const backdrop = isBackdropSource(options?.source);
   const enabled = options?.enabled ?? isHexSnapEnabled();
-  if (!enabled) {
+  if (!enabled && !backdrop) {
     return { detection, snap: null, skipped: "disabled" };
   }
   if (!detection.hex) {
@@ -320,6 +324,24 @@ export async function snapDetectionToImage<T extends SnappableDetection>(
   if (!bytes || bytes.length === 0) {
     options?.onLog?.("warn", `${prefix} Image unavailable; keeping the model hex`, { modelHex: detection.hex });
     return { detection, snap: null, skipped: "image_unavailable" };
+  }
+
+  if (backdrop) {
+    try {
+      const hex = await measurePolishBackdrop(bytes);
+      if (hex) {
+        options?.onLog?.("info", `${prefix} Measured the polish behind the bottle`, { modelHex: detection.hex, hex });
+        // The certainty was the model's, about its own answer.
+        const measured = { ...detection, hex, confidence: null, promptVersion: POLISH_BACKDROP_VERSION };
+        return { detection: measured, snap: null, skipped: null };
+      }
+    } catch (error) {
+      options?.onLog?.("warn", `${prefix} The polish behind the bottle could not be measured; keeping the model hex`, {
+        modelHex: detection.hex,
+        error: describe(error),
+      });
+    }
+    if (!enabled) return { detection, snap: null, skipped: "disabled" };
   }
 
   let candidates: SnapCandidate[];
