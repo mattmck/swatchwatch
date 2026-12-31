@@ -38,6 +38,18 @@ describe("listing transfer", () => {
     assert.match(sql, /s\.status = 'active'/);
   });
 
+  it("finds the polish of a listing whose link is missing by the photo stored for it", async () => {
+    let sql;
+    await exportListings(async (text) => ((sql = text), { rows: [] }), { afterId: 0, limit: 1 });
+    assert.match(sql, /COALESCE\(link\.shade_id, photo\.shade_id\)/);
+    const [, pattern] = sql.match(/regexp_match\(ia\.storage_url, '([^']+)'\)/);
+    const key = (url) => new RegExp(pattern).exec(url)?.[1] ?? null;
+    const base = "https://a.blob.core.windows.net/source-images/";
+    assert.equal(key(`${base}penelopeluzshopify/9241863389349-e56fd5cb86ae.jpg`), "penelopeluzshopify/9241863389349");
+    assert.equal(key(`${base}coloresdecarolbigcartel/blue-moon-e56fd5cb86ae.png`), "coloresdecarolbigcartel/blue-moon");
+    assert.equal(key(`${base}other.jpg`), null);
+  });
+
   it("keeps the saved list on the job request, and refuses a malformed one", () => {
     const savedListings = { url: "https://x.blob/c/a.json.gz", productCount: 3, savedAt: "2026-12-30T02:00:00.000Z" };
     const request = buildBulkRunRequest("BeyondPolishShopify");
