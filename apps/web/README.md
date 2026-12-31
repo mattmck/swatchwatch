@@ -22,6 +22,7 @@ npm run test:e2e --workspace=apps/web   # Browser smoke test (below)
 Setup and limits:
 
 - **Host:** a Functions host on port 7071 started as for the capture tests (`AUTH_DEV_BYPASS=true`, `BOTTLE_CAPTURE_ENABLED=true`, `AI_REPLAY_MODE=replay` and the placeholder Azure settings; see `packages/functions/README.md`, Testing), a built `packages/functions/dist`, and its Postgres. Install the browser once: `cd apps/web && npx playwright install --no-shell chromium` (full Chromium: the headless shell has no camera support).
+- **Switch the features on:** a database built from the migrations has every feature off (#1190). Once per test database: `PGDATABASE=swatchwatch_mine npm run e2e:features --workspace=swatchwatch-functions`.
 - **Name the database:** the `manis`, `stats` and `rapid-add` specs write to Postgres themselves, beside the host. Set `PGDATABASE` (or `DATABASE_URL`) to the database that host uses; without it they refuse to run (#1014). They never take the name from `local.settings.json`, which is usually the shared database, only the server, user and password. For example, against a host of your own on port 7112:
   ```bash
   PGDATABASE=swatchwatch_mine E2E_API_BASE=http://localhost:7112/api npm run test:e2e --workspace=apps/web

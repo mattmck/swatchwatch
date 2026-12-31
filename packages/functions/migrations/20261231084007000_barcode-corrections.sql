@@ -1,6 +1,6 @@
 -- Up Migration
 
--- 20261227140504028_barcode-corrections.sql
+-- 20261231084007000_barcode-corrections.sql
 -- Admins correct shared barcodes and share codes that several users agree on (#1023).
 --
 -- * barcode: a correction keeps the row, so the UNIQUE gtin stops ingestion and the backfill from
@@ -18,6 +18,12 @@
 -- The Down section deletes the retired rows: without retired_at they would answer scans again.
 -- Keep in sync with docs/schema.sql (barcode, barcode_candidate_dismissal, user_shade_barcode,
 -- admin_audit_event).
+--
+-- Re-stamped for the join with `dev` (#1190): this file was 20261227140504028_barcode-corrections.sql on the
+-- `dev-future` line. `dev` gained later migrations meanwhile, and a migration cannot run before one a
+-- database already ran. The statements are the same, but for the audit list: it keeps
+-- `dev`'s 'setting.override' and 'setting.reset' (20261228220000000), in Up and in Down, and so is the
+-- full list of 22. The migration that joined the two lists (20261228231500000_audit-actions-union) is gone.
 
 BEGIN;
 
@@ -48,6 +54,7 @@ ALTER TABLE admin_audit_event ADD CONSTRAINT admin_audit_event_action_check
     'shade.catalog_merge', 'shade.catalog_delete', 'shade.catalog_correct',
     'data_source.permission', 'data_source.enable', 'data_source.disable', 'data_source.images',
     'brand.create', 'brand.profile_update',
+    'setting.override', 'setting.reset',
     'feature_flag.update',
     'barcode.move', 'barcode.retire', 'barcode.promote', 'barcode.dismiss'
   ));
@@ -68,6 +75,7 @@ ALTER TABLE admin_audit_event ADD CONSTRAINT admin_audit_event_action_check
     'shade.catalog_merge', 'shade.catalog_delete', 'shade.catalog_correct',
     'data_source.permission', 'data_source.enable', 'data_source.disable', 'data_source.images',
     'brand.create', 'brand.profile_update',
+    'setting.override', 'setting.reset',
     'feature_flag.update'
   ));
 

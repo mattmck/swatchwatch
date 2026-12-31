@@ -71,6 +71,8 @@ filter that can match another suite's rows. Create what you need with a run id i
 its id. Named dev-seed shades may be read, not changed. The account-deletion suite's catalog fingerprint reads the whole
 catalog on purpose; it skips `__TEST__…` brands and the images of `__TEST__…` data sources, so a row committed under any other name can break it.
 
+**Features are off after the migrations (#1190):** `20261231084014000_features-off` turns every `feature_flag` row off, so a new database shows no new feature. For a test database, `PGDATABASE=<name> npm run e2e:features --workspace=swatchwatch-functions` switches on the ones the tests were written with (every feature but inventory mode, multi-color and storage places); CI runs it after `npm run migrate`. It reads the environment only, never `local.settings.json`. In the database you develop on, use `/admin?tab=features`.
+
 **E2E suites and the shared database (#1014):** `test:e2e` (functions and web) refuses to run until `PGDATABASE` or
 `DATABASE_URL` names the database of the host under test. See `packages/functions/README.md`, Testing.
 

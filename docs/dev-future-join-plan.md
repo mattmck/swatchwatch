@@ -1,6 +1,6 @@
 # Joining `dev-future` into `dev`: the plan (draft, 2026-12-28)
 
-Status: **a draft for the owner to okay.** Nothing here has been done. Owner decisions it is built
+Status: **a draft for the owner to okay.** Steps 2 to 4 have been done on `dev-future` since (2026-12-31): see "Steps 2 to 4 done" near the end, which replaces what the table says about them. Nothing else here has been done. Owner decisions it is built
 on (2026-12-28): prod stays the invited beta with every new feature off; `dev` may show every new
 feature; the join happens after a good release to prod; the owner then looks at the features one
 by one. Tracking issue: #963. The record of what is on the line: `docs/dev-future-plan.md`.
@@ -130,6 +130,35 @@ answers 501); the four designs in `docs/designs/`; any brand source or permissio
   job, on this line only. A run on `dev` before the join undoes nothing: `dev` has no second colors.
 - **The color model** is set per GitHub environment (`OPENAI_COLOR_MODEL_NAME` and `_VERSION`): the dev
   environment has it, with the snap step off; in prod it is empty and nothing changes at the join.
+
+## Steps 2 to 4 done on `dev-future` (2026-12-31, #1188 and #1190)
+
+The owner's "Start the prep" was relayed by the hand-over session; the re-stamp itself was okayed here on 2026-12-28.
+
+- **Step 2:** `dev-future` holds `dev` up to `4d634077` (sixth merge, #1189). If `dev` moves on before the join, one more merge.
+- **Step 4, the re-stamp:** 14 files have new names that sort after `dev`'s newest (`20261230040000000_beta-invitations`), one second apart, in the old order. The old files are gone from `dev-future`; nothing waits for the join PR. The fifteenth, `20261228231500000_audit-actions-union`, is removed without a new name: the re-stamped `feature-flags` and `barcode-corrections` keep `setting.override` and `setting.reset`, so the last of them already sets all 22 actions.
+
+| Was | Is |
+|---|---|
+| `20261226232106956_feature-flags` | `20261231084000000_feature-flags` |
+| `20261227052801523_manicure-client-request-id` | `20261231084001000_manicure-client-request-id` |
+| `20261227063434526_trending-looks-feature` | `20261231084002000_trending-looks-feature` |
+| `20261227082244000_catalog-offer-declined` | `20261231084003000_catalog-offer-declined` |
+| `20261227093626000_catalog-offer-declined-shade` | `20261231084004000_catalog-offer-declined-shade` |
+| `20261227104919633_inventory-mode` | `20261231084005000_inventory-mode` |
+| `20261227111026000_manicure-look` | `20261231084006000_manicure-look` |
+| `20261227140504028_barcode-corrections` | `20261231084007000_barcode-corrections` |
+| `20261228030000000_shade-vendor-hex-user-source` | `20261231084008000_shade-vendor-hex-user-source` |
+| `20261228230000000_multi-color-feature` | `20261231084009000_multi-color-feature` |
+| `20261228230100000_shade-extra-color` | `20261231084010000_shade-extra-color` |
+| `20261228230200000_shade-extra-color-checked-first` | `20261231084011000_shade-extra-color-checked-first` |
+| `20261229012000000_storage-places` | `20261231084012000_storage-places` |
+| `20261229012100000_storage-places-feature` | `20261231084013000_storage-places-feature` |
+
+- **Step 3:** `20261231084014000_features-off` turns every `feature_flag` row off (all ten, `multiColor` and `storagePlaces` included; a row's audience is kept). It is the last file. Tests switch on what they need with `npm run e2e:features`; CI does so after `npm run migrate`.
+- **Tried:** a fresh database (129 files); a database at `dev`'s head with a `setting.override` audit row (the normal command runs the 15 new files; the schema is the fresh one's); Down of the 15 gives exactly `dev`'s schema, and Up again the same; a database that ran the old names (`scripts/forget-renamed-migrations.cjs` lets it run them again; same schema).
+- **This holds only until `dev` gets its next migration.** Every push to `dev` deploys and runs `npm run migrate`, so a `dev` migration created after 2026-12-31 08:40 UTC is applied to the dev database before the join, and these 15 files would then sort before a migration that database has run: the same refusal again. If that has happened by the day of the join, re-stamp the 15 once more, after `dev`'s newest: rename the files, change the name inside each, add the current names to `RENAMED_MIGRATIONS` in `scripts/forget-renamed-migrations.cjs`, replace the names in `docs/schema.sql`, `packages/functions/README.md` and the two unit tests that name them, then run the database checks under "Tried" again. Also look at any new `dev` migration that touches `feature_flag.enabled` or the audit-action list. The shorter the time between this step and the join, the less likely a second round.
+- **What changes for step 7:** after the join the dev site has every feature off, as planned. Switch them on at `/admin?tab=features`.
 
 ## Open for the owner
 

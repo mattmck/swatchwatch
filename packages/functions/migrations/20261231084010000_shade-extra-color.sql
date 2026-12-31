@@ -1,6 +1,6 @@
 -- Up Migration
 
--- 20261228230100000_shade-extra-color.sql
+-- 20261231084010000_shade-extra-color.sql
 -- The other color of a shade that has two, today a thermal polish (#1070).
 --
 -- * shade_extra_color holds only the extra color; the first one stays the display color of the shade
@@ -13,10 +13,15 @@
 -- * shade_extra_color_missing: thermals an admin found no picture of with both states. They are not
 --   offered for labeling until the mark is taken away.
 -- Keep in sync with docs/schema.sql.
+--
+-- Re-stamped for the join with `dev` (#1190): this file was 20261228230100000_shade-extra-color.sql on the
+-- `dev-future` line. `dev` gained later migrations meanwhile, and a migration cannot run before one a
+-- database already ran. The statements are the same, with IF NOT EXISTS,
+-- so a database that ran the old file can run this one (scripts/forget-renamed-migrations.cjs).
 
 BEGIN;
 
-CREATE TABLE shade_extra_color (
+CREATE TABLE IF NOT EXISTS shade_extra_color (
   shade_id BIGINT NOT NULL REFERENCES shade(shade_id) ON DELETE CASCADE,
   position SMALLINT NOT NULL CONSTRAINT shade_extra_color_position_check CHECK (position BETWEEN 1 AND 3),
   hex TEXT NOT NULL CONSTRAINT shade_extra_color_hex_check CHECK (hex ~ '^#[0-9A-F]{6}$'),
@@ -32,7 +37,7 @@ CREATE TABLE shade_extra_color (
   PRIMARY KEY (shade_id, position)
 );
 
-CREATE TABLE shade_extra_color_missing (
+CREATE TABLE IF NOT EXISTS shade_extra_color_missing (
   shade_id BIGINT PRIMARY KEY REFERENCES shade(shade_id) ON DELETE CASCADE,
   set_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
   set_at TIMESTAMPTZ NOT NULL DEFAULT now()

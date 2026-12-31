@@ -43,6 +43,7 @@
     "watch": "tsc -w",
     "migrate": "node -e \"try{const s=require('./local.settings.json');Object.entries(s.Values).forEach(([k,v])=>process.env[k]=v)}catch{} const {execSync}=require('child_process');execSync('node scripts/forget-renamed-migrations.cjs',{stdio:'inherit'});execSync('node-pg-migrate up --migrations-dir migrations --decamelize',{stdio:'inherit'})\"",
     "migrate:down": "node -e \"try{const s=require('./local.settings.json');Object.entries(s.Values).forEach(([k,v])=>process.env[k]=v)}catch{} require('child_process').execSync('node-pg-migrate down --migrations-dir migrations --decamelize',{stdio:'inherit'})\"",
+    "e2e:features": "node scripts/e2e-features.cjs",
     "migrate:create": "node-pg-migrate create --migrations-dir migrations --migration-filename-format utc --migration-file-language sql"
   },
   "dependencies": {

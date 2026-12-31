@@ -15,8 +15,9 @@ const MIGRATION = fs.readFileSync(
 const UP = MIGRATION.split("-- Down Migration")[0];
 const MIGRATIONS = path.join(__dirname, "../migrations");
 const upOf = (file) => fs.readFileSync(path.join(MIGRATIONS, file), "utf8").split("-- Down Migration")[0];
-// `dev` and `dev-future` each rewrote the audit CHECK; this one puts their lists together (#1100).
-const AUDIT_UNION = "20261228231500000_audit-actions-union.sql";
+// The last migration that sets the audit CHECK. Re-stamped after `dev`'s for the join (#1190), it
+// carries the actions of both lines, so no migration is needed to put their lists together (#1100).
+const AUDIT_LAST = "20261231084007000_barcode-corrections.sql";
 const SCHEMA = fs.readFileSync(path.join(__dirname, "../../../docs/schema.sql"), "utf8");
 
 /** Quoted strings inside `CHECK (<column> IN (...))` of the named constraint or column. */
@@ -41,19 +42,27 @@ describe("sources admin migration", () => {
     assert.deepEqual(quotedList(SCHEMA, anchor).sort(), expected);
   });
 
-  it("each line's list was the 15 actions of this migration and its own, and none is lost in the union", () => {
+  it("each migration that sets the list keeps the actions of those before it, in Up and in Down", () => {
     const anchor = /admin_audit_event_action_check\s+CHECK/;
     const first = quotedList(UP, anchor);
     assert.equal(first.length, 15);
-    const added = {
-      "20261227140504028_barcode-corrections.sql": ["feature_flag.update", "barcode.move", "barcode.retire", "barcode.promote", "barcode.dismiss"],
-      "20261228220000000_runtime-setting-overrides.sql": ["setting.override", "setting.reset"],
-    };
-    for (const [file, own] of Object.entries(added)) assert.deepEqual(quotedList(upOf(file), anchor), [...first, ...own]);
-    assert.deepEqual(quotedList(upOf(AUDIT_UNION), anchor), [...first, ...Object.values(added).flat()]);
-    // Its Down is the list as it was just before.
-    const down = fs.readFileSync(path.join(MIGRATIONS, AUDIT_UNION), "utf8").split("-- Down Migration")[1];
-    assert.deepEqual(quotedList(down, anchor), [...first, "setting.override", "setting.reset"]);
+    const downOf = (file) => fs.readFileSync(path.join(MIGRATIONS, file), "utf8").split("-- Down Migration")[1];
+    // In the order they run. Each Down is the list before it; each Up is that list and its own actions.
+    const barcode = ["barcode.move", "barcode.retire", "barcode.promote", "barcode.dismiss"];
+    const steps = [
+      ["20261228220000000_runtime-setting-overrides.sql", ["setting.override", "setting.reset"], []],
+      // Its Up allows the barcode actions too: a database that ran the old names runs it again with such rows.
+      ["20261231084000000_feature-flags.sql", ["feature_flag.update"], barcode],
+      [AUDIT_LAST, barcode, []],
+    ];
+    let before = first;
+    for (const [file, own, ahead] of steps) {
+      assert.deepEqual(quotedList(upOf(file), anchor), [...before, ...own, ...ahead], file);
+      assert.deepEqual(quotedList(downOf(file), anchor), before, `${file}, Down`);
+      before = [...before, ...own];
+    }
+    const setters = fs.readdirSync(MIGRATIONS).sort().filter((file) => anchor.test(upOf(file)));
+    assert.deepEqual(setters.slice(-3), steps.map(([file]) => file), "nothing sets the list between or after them");
   });
 
   it("platform CHECK matches the seven platforms", () => {

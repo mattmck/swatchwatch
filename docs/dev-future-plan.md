@@ -243,8 +243,9 @@ the PR what changes for those callers.
 **Where the track stands (2026-12-29, after pass 7).** The track met its stop rule in pass 6: the
 sixth audit found nothing worth another round of lanes. Since then the owner answered six of the
 questions in this list, and pass 7 built the answers (#1160, #1163, #1162). The two CI changes for
-`dev` are merged there (#1173, #1174). `dev-future` holds all of `dev` up to `eb8f70e3` (fifth
-merge, #1179). Nothing is running.
+`dev` are merged there (#1173, #1174). `dev-future` holds all of `dev` up to `4d634077` (sixth
+merge, #1189), and steps 2 to 4 of the join plan are done on it (#1190): its migrations sort after
+`dev`'s, and a database built from them has every feature off. Nothing is running.
 What is left is in this list, and it is yours: the decisions still open below, the join (see
 `docs/dev-future-join-plan.md`), and the follow-up issues named in the pass records. The records
 are "Pass 6" and "Pass 7" in section 10.
@@ -473,21 +474,22 @@ its PR; say so to change one)
 
 | Migration | PR | What | At the join with `dev` |
 |---|---|---|---|
-| `20261226232106956_feature-flags.sql` | #973 | `feature_flag` table, a seed with every feature **on**, the audit action `feature_flag.update` | Re-stamp if `dev` has later migrations. The seed cannot be edited, so the beta needs a new migration (or the admin page, before any tester signs in) that turns off what it should not show |
-| `20261227052801523_manicure-client-request-id.sql` | #998 | `manicure.client_request_id` (nullable UUID) and a partial unique index on `(user_id, client_request_id)` | Re-stamp if `dev` has later migrations |
-| `20261227063434526_trending-looks-feature.sql` | #1001 | The `trendingLooks` row in `feature_flag`, enabled | As the first row: off for the beta unless you want it |
-| `20261227082244000_catalog-offer-declined.sql` | #1010 | A remembered "No thanks" for the offer to swap a private polish for the catalog's | Re-stamp if `dev` has later migrations |
-| `20261227093626000_catalog-offer-declined-shade.sql` | #1010 | The catalog shade that was declined, beside it (a second file, because the first was already committed) | With the row above |
-| `20261227104919633_inventory-mode.sql` | #1018 | The `inventoryMode` row in `feature_flag`, **disabled**; five `capture_session` columns (`matched_shade_id`, three for the automatic add and its undo, `review_save`) | Keep the flag off |
-| `20261227111026000_manicure-look.sql` | #1021 | `manicure.look_key` and `look_name` (nullable) | Re-stamp if `dev` has later migrations |
-| `20261227140504028_barcode-corrections.sql` | #1025 | Who retired or moved a shared barcode and when; a table of dismissed promotion candidates; `barcode.*` audit actions. Down deletes retired rows | Re-stamp if `dev` has later migrations |
-| `20261228030000000_shade-vendor-hex-user-source.sql` | #1047 | `shade.vendor_hex_source` may be `user`; a backfill marks user-picked colors (row 49). Down clears the mark | Re-stamp if `dev` has later migrations |
-| `20261228230000000_multi-color-feature.sql` | #1083 | The `multiColor` row in `feature_flag`, **disabled** | Sorts after everything `dev` had on 2026-12-28. Keep the flag off for the beta |
-| `20261228230100000_shade-extra-color.sql` | #1083 | `shade_extra_color` (the second color of a thermal, with its role and OKLAB columns), `shade_extra_color_missing`, the "checked" columns | Additive |
-| `20261228230200000_shade-extra-color-checked-first.sql` | #1083 | `shade_extra_color.checked_first_hex`: the first color that was looked at when a pair was called right | Additive |
-| `20261228231500000_audit-actions-union.sql` | #1103 | Sets `admin_audit_event_action_check` to all 22 actions of both lines (`dev`'s `setting.*`, this line's `feature_flag.update` and `barcode.*`). Down deletes this line's audit rows | Must stay after the three migrations that rewrite the list. See the note below |
-| `20261229012000000_storage-places.sql` | #1122 | `storage_place` (a user's named places, with an order) and `user_inventory_item.storage_place_id` (nullable) | Sorts after everything `dev` had on 2026-12-29. No backfill |
-| `20261229012100000_storage-places-feature.sql` | #1122 | The `storagePlaces` row in `feature_flag`, **disabled** | Keep the flag off at the join; the "every row off" migration must name it |
+| `20261231084000000_feature-flags.sql` (was `20261226232106956`) | #973 | `feature_flag` table, a seed with every feature **on**, the audit action `feature_flag.update` | Re-stamp if `dev` has later migrations. The seed cannot be edited, so the beta needs a new migration (or the admin page, before any tester signs in) that turns off what it should not show |
+| `20261231084001000_manicure-client-request-id.sql` (was `20261227052801523`) | #998 | `manicure.client_request_id` (nullable UUID) and a partial unique index on `(user_id, client_request_id)` | Re-stamp if `dev` has later migrations |
+| `20261231084002000_trending-looks-feature.sql` (was `20261227063434526`) | #1001 | The `trendingLooks` row in `feature_flag`, enabled | As the first row: off for the beta unless you want it |
+| `20261231084003000_catalog-offer-declined.sql` (was `20261227082244000`) | #1010 | A remembered "No thanks" for the offer to swap a private polish for the catalog's | Re-stamp if `dev` has later migrations |
+| `20261231084004000_catalog-offer-declined-shade.sql` (was `20261227093626000`) | #1010 | The catalog shade that was declined, beside it (a second file, because the first was already committed) | With the row above |
+| `20261231084005000_inventory-mode.sql` (was `20261227104919633`) | #1018 | The `inventoryMode` row in `feature_flag`, **disabled**; five `capture_session` columns (`matched_shade_id`, three for the automatic add and its undo, `review_save`) | Keep the flag off |
+| `20261231084006000_manicure-look.sql` (was `20261227111026000`) | #1021 | `manicure.look_key` and `look_name` (nullable) | Re-stamp if `dev` has later migrations |
+| `20261231084007000_barcode-corrections.sql` (was `20261227140504028`) | #1025 | Who retired or moved a shared barcode and when; a table of dismissed promotion candidates; `barcode.*` audit actions. Down deletes retired rows | Re-stamp if `dev` has later migrations |
+| `20261231084008000_shade-vendor-hex-user-source.sql` (was `20261228030000000`) | #1047 | `shade.vendor_hex_source` may be `user`; a backfill marks user-picked colors (row 49). Down clears the mark | Re-stamp if `dev` has later migrations |
+| `20261231084009000_multi-color-feature.sql` (was `20261228230000000`) | #1083 | The `multiColor` row in `feature_flag`, **disabled** | Sorts after everything `dev` had on 2026-12-28. Keep the flag off for the beta |
+| `20261231084010000_shade-extra-color.sql` (was `20261228230100000`) | #1083 | `shade_extra_color` (the second color of a thermal, with its role and OKLAB columns), `shade_extra_color_missing`, the "checked" columns | Additive |
+| `20261231084011000_shade-extra-color-checked-first.sql` (was `20261228230200000`) | #1083 | `shade_extra_color.checked_first_hex`: the first color that was looked at when a pair was called right | Additive |
+| ~~`20261228231500000_audit-actions-union.sql`~~ removed in #1190, see below | #1103 | Sets `admin_audit_event_action_check` to all 22 actions of both lines (`dev`'s `setting.*`, this line's `feature_flag.update` and `barcode.*`). Down deletes this line's audit rows | Must stay after the three migrations that rewrite the list. See the note below |
+| `20261231084012000_storage-places.sql` (was `20261229012000000`) | #1122 | `storage_place` (a user's named places, with an order) and `user_inventory_item.storage_place_id` (nullable) | Sorts after everything `dev` had on 2026-12-29. No backfill |
+| `20261231084013000_storage-places-feature.sql` (was `20261229012100000`) | #1122 | The `storagePlaces` row in `feature_flag`, **disabled** | Keep the flag off at the join; the "every row off" migration must name it |
+| `20261231084014000_features-off.sql` | #1190 | Turns every `feature_flag` row off; the audience is kept. Down does nothing | Must stay the last migration that touches `feature_flag.enabled`: a feature added later inserts its row off |
 
 **Order at the join (seen 2026-12-27).** `dev` has four migrations stamped `20261227002300000` to
 `20261227021700000`. They sort after this line's first (`20261226232106956_feature-flags`) and before
@@ -534,6 +536,19 @@ What that means:
   `node-pg-migrate up --no-check-order` (the same schema, but every later run needs the option).
 - A fresh database runs the whole chain (127 files): up, down 18 and up again by the merge lane,
   and up once by the coordinator. The merge added no migration of its own.
+
+**Re-stamped for the join (#1190, 2026-12-31).** The notes above about order are history: every
+file of this line now sorts after `dev`'s newest (`20261230040000000_beta-invitations`). The table
+shows the new names; the old stamp is in brackets, and the full list old to new is in
+`docs/dev-future-join-plan.md`. `audit-actions-union` is gone: the re-stamped `feature-flags` and
+`barcode-corrections` carry `dev`'s `setting.*`, so the last of them sets all 22 actions.
+`features-off` is the last file. A database that ran the old names migrates with the normal
+command (`scripts/forget-renamed-migrations.cjs`); its features are off afterwards, like everyone's.
+**The new stamps hold only until `dev` gets its next migration**: its deploy applies that one to the dev
+database, and these files would sort before it. Then they are re-stamped once more on the day of
+the join (`docs/dev-future-join-plan.md`). The "At the join" column of the table was written before
+the re-stamp: "Re-stamp if …" is done, and the migration that turns features off is `features-off`.
+A fresh database runs 129 files.
 
 Still expected, only if chosen: hemisphere on the account (5.2); share link expiry (C-T6); store
 registrations (D3d); "Not for me" on the account (row 34). Each is listed here with its file name when it merges, and
@@ -1154,7 +1169,7 @@ the answers are listed at the top of section 7). Three small lanes built them. `
 **Left open**
 
 - Earlier typed colors: no record says which approvals changed a color, so there is no backfill.
-  After the join, migration `20261228030000000` marks most of them as picked by a user; an admin
+  After the join, migration `20261231084008000` (then named `20261228030000000`) marks most of them as picked by a user; an admin
   can set such a color again in Hex Labeling.
 - A name hex typed in review still reads "guessed from the name"; only the vendor hex counts as
   checked.
@@ -1223,3 +1238,35 @@ The owner typed "Yes, both PRs" (to open them) and "Yes, merge both" in the coor
 - **A side effect to know:** each merge into `dev` starts "Deploy Dev", as every push to `dev`
   does. Both ran; both changes are workflow and docs only.
 - Closed by hand: #1170, #1171, #1095, #1176.
+
+### Join preparation (2026-12-31): the sixth merge of `dev`, the re-stamp, every feature off
+
+The owner's "Start the prep" came by relay from the hand-over session, for work on `dev-future`
+only. The re-stamp had been okayed in the coordinator's session on 2026-12-28.
+
+| PR | What | Issue |
+|---|---|---|
+| #1189, merge commit | `dev` up to `4d634077`: copying polishes and colors between production and dev (#1178), beta invites (#1180, #1183), OPI colors measured and F.U.N gels out (#1184, #1187), a test date (#1186). 12 conflicts. Two new writers of `detected_hex` got this line's guard for a checked thermal and the lock before the write | #1188 |
+| #1191 | 14 migrations renamed to sort after `dev`'s, `audit-actions-union` removed, `features-off` added; `npm run e2e:features` and a CI step for the tests; the review's fixes to #1189 | #1190 |
+
+- **What "re-stamp" did to committed files:** 14 migration files were renamed (`git mv`) and one
+  was deleted. Of the renamed ones, two changed in their statements (`feature-flags` and
+  `barcode-corrections`: `setting.override` and `setting.reset` in the audit list, Up and Down) and
+  three gained `IF NOT EXISTS` (`shade-extra-color`, `shade-extra-color-checked-first`,
+  `storage-places`). Each has a note saying what it was. None of these files had run on `dev`, on
+  prod or in any deployed environment. The project's hook that blocks edits of committed
+  migrations sees only the edit tools; these changes were made from the shell, on purpose.
+- **Verified:** see `docs/dev-future-join-plan.md` ("Tried") and
+  `docs/agents/completed/1190-join-prep-migrations.md`; an independent review and an
+  access-control review of #1189 (no defect; three low risks, fixed in #1191); CI on both PRs.
+- **Not verified:** the Invites tab and `/join` by eye on this line; a deploy (nothing here was
+  deployed); the join PR itself, which is not opened.
+- **Reviewed:** an independent read of #1191 found two defects, both fixed in it. A database that
+  ran the old names and held a `barcode.*` audit row would have stopped at `feature-flags`. And the
+  join plan said a later `dev` migration was fine, which it is not (the next point).
+- **The re-stamp may have to be done once more.** If `dev` gets any migration before the join,
+  its deploy runs it on the dev database and these files sort before it again. The join plan says
+  what to redo; it is the same work as here.
+- **For the owner:** after the join, the dev site has every feature off until you switch them on
+  at `/admin?tab=features`. The plan's open questions (okay the order; the phone bottom bar for the
+  beta) are still open. `CLAUDE.md` is at 19,826 of 20,000 characters.

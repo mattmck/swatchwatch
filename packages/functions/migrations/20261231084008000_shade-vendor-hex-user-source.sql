@@ -1,6 +1,6 @@
 -- Up Migration
 
--- 20261228030000000_shade-vendor-hex-user-source.sql
+-- 20261231084008000_shade-vendor-hex-user-source.sql
 -- shade.vendor_hex_source gains 'user': the color was picked by the user who made the polish, not published
 -- by the brand (#1039). It stays with the shade when an admin approves it for the catalog, so nobody is told
 -- that it is the brand's, and a brand's or shop's own color replaces it (planIngestedVendorHex): unlike
@@ -10,6 +10,10 @@
 -- called it. Of a user's polish that is in the catalog, only a color no vendor run has written since
 -- (vendor_hex_source IS NULL) is marked.
 -- See docs/schema.sql (shade) and docs/agents/hexes-and-images.md.
+--
+-- Re-stamped for the join with `dev` (#1190): this file was 20261228030000000_shade-vendor-hex-user-source.sql on the
+-- `dev-future` line. `dev` gained later migrations meanwhile, and a migration cannot run before one a
+-- database already ran. The statements are the same.
 
 BEGIN;
 

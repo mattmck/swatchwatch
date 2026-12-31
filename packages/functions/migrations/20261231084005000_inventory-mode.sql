@@ -1,6 +1,6 @@
 -- Up Migration
 
--- 20261227104919633_inventory-mode.sql
+-- 20261231084005000_inventory-mode.sql
 -- Rapid Add's inventory mode (#533): going through a bin without a tap per bottle.
 --
 -- * feature_flag gains 'inventoryMode', the first feature that starts OFF: it adds polishes without a
@@ -20,6 +20,10 @@
 --   the wrong ones by auto_add_undone_at, and the ones that stand by the first without the second.
 --   Never count wrong adds by outcome.
 -- Keep in sync with docs/schema.sql (feature_flag, capture_session).
+--
+-- Re-stamped for the join with `dev` (#1190): this file was 20261227104919633_inventory-mode.sql on the
+-- `dev-future` line. `dev` gained later migrations meanwhile, and a migration cannot run before one a
+-- database already ran. The statements are the same.
 
 BEGIN;
 

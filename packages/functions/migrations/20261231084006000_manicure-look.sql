@@ -1,6 +1,6 @@
 -- Up Migration
 
--- 20261227111026000_manicure-look.sql
+-- 20261231084006000_manicure-look.sql
 -- Wearing a look used to forget the look (#1015): the mani kept its polishes and nothing said that they
 -- were "French Modern". A mani logged with "Wear this" now keeps the look's name, as it was then, and its
 -- key (`user_look.look_key`: template or trend set id, then the shade ids), so the mani log can name it and
@@ -8,6 +8,10 @@
 -- removing a saved look leaves the log alone.
 -- NULL for every other mani, and for those logged before this.
 -- See docs/schema.sql → manicure.
+--
+-- Re-stamped for the join with `dev` (#1190): this file was 20261227111026000_manicure-look.sql on the
+-- `dev-future` line. `dev` gained later migrations meanwhile, and a migration cannot run before one a
+-- database already ran. The statements are the same.
 
 BEGIN;
 
