@@ -348,7 +348,7 @@ CREATE TABLE shade (
   -- set by an admin: promoted from a color_training_sample manual label, or typed in shade review (#1158, no
   -- vendor_hex_label_id); ingestion never overwrites it (it records the vendor's
   -- latest value in vendor_hex_previous instead). 'user' = picked by the user who made the polish, not the brand's:
-  -- any vendor color replaces it (migration 20261228030000000_shade-vendor-hex-user-source, #1039). NULL = unknown / no hex.
+  -- any vendor color replaces it (migration 20261231084008000_shade-vendor-hex-user-source, #1039). NULL = unknown / no hex.
   vendor_hex_source TEXT CONSTRAINT shade_vendor_hex_source_check
     CHECK (vendor_hex_source IS NULL OR vendor_hex_source IN ('vendor', 'manual_label', 'user')),
   vendor_hex_label_id BIGINT,                    -- promoted label (FK added after color_training_sample, ON DELETE SET NULL keeps the hex)
@@ -452,7 +452,7 @@ CREATE TABLE sku (
 -- gtin is the canonical key from lib/barcodes.ts normalizeGtin (UPC-A/UPC-E/GTIN-14 → 13-digit
 -- EAN form, EAN-8 as is). One GTIN → one SKU → one shade: the first shade to claim a GTIN keeps
 -- it; a later claim from another shade is logged as a conflict and skipped. An admin correction
--- keeps the row (migration 20261227140504028_barcode-corrections), so a feed run cannot undo it.
+-- keeps the row (migration 20261231084007000_barcode-corrections), so a feed run cannot undo it.
 -- Every reader that answers a scan filters on retired_at IS NULL.
 CREATE TABLE barcode (
   barcode_id BIGSERIAL PRIMARY KEY,
@@ -644,9 +644,9 @@ CREATE TABLE admin_audit_event (
       -- and brand create / profile edits; target_user_id NULL, ids in changes
       'data_source.permission', 'data_source.enable', 'data_source.disable', 'data_source.images',
       'brand.create', 'brand.profile_update',
-      -- #969 (migration 20261226232106956): target_user_id NULL, the feature's name in changes
+      -- #969 (migration 20261231084000000): target_user_id NULL, the feature's name in changes
       'feature_flag.update',
-      -- #1023 (migration 20261227140504028): target_user_id NULL, the code and shades in changes
+      -- #1023 (migration 20261231084007000): target_user_id NULL, the code and shades in changes
       'barcode.move', 'barcode.retire', 'barcode.promote', 'barcode.dismiss',
       -- admin Settings tab (migration 20261228220000000, lib/runtime-settings.ts): a runtime
       -- setting override saved or removed; target_user_id NULL, the setting name and the value
@@ -724,10 +724,12 @@ CREATE TABLE app_settings (
   updated_by INTEGER REFERENCES app_user(user_id) ON DELETE SET NULL
 );
 
--- User-facing features switched in the admin page (#969, migration 20261226232106956); names are
--- USER_FEATURE_NAMES in packages/shared. A name with no row is off. The migrations seed every
--- feature on (trendingLooks: 20261227063434526) but inventoryMode (20261227104919633), multiColor
--- (20261228230000000) and storagePlaces (20261229012100000), which start off. user_ids counts only for the 'users' audience, and has no foreign key.
+-- User-facing features switched in the admin page (#969, migration 20261231084000000); names are
+-- USER_FEATURE_NAMES in packages/shared. A name with no row is off. The seeds create most rows on
+-- (trendingLooks: 20261231084002000) and inventoryMode (20261231084005000), multiColor
+-- (20261231084009000) and storagePlaces (20261231084013000) off; 20261231084014000_features-off then
+-- turns every row off, so a database built from the migrations shows no feature until an admin
+-- switches it on. user_ids counts only for the 'users' audience, and has no foreign key.
 CREATE TABLE feature_flag (
   name TEXT PRIMARY KEY,
   enabled BOOLEAN NOT NULL DEFAULT false,
@@ -763,7 +765,7 @@ CREATE TABLE harmony_type (
   updated_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL
 );
 
--- A user's own places for their polishes: bins, boxes, drawers (migration 20261229012000000_storage-places,
+-- A user's own places for their polishes: bins, boxes, drawers (migration 20261231084012000_storage-places,
 -- #1117), in their own order (position, ties by name). The name is their own words: it is sent to nobody
 -- else and never logged.
 CREATE TABLE storage_place (
@@ -805,9 +807,9 @@ CREATE TABLE user_inventory_item (
   wear_count INT NOT NULL DEFAULT 0
     CONSTRAINT chk_user_inventory_item_wear_count CHECK (wear_count >= 0),
   -- When the owner declined "This polish is in the catalog now. Use it?" on their private shade
-  -- (migration 20261227082244000_catalog-offer-declined, #1008); NULL = never asked or not declined.
+  -- (migration 20261231084003000_catalog-offer-declined, #1008); NULL = never asked or not declined.
   catalog_offer_declined_at TIMESTAMPTZ,
-  -- The catalog shade that was declined (migration 20261227093626000_catalog-offer-declined-shade); another match is offered again.
+  -- The catalog shade that was declined (migration 20261231084004000_catalog-offer-declined-shade); another match is offered again.
   catalog_offer_declined_shade_id BIGINT REFERENCES shade(shade_id) ON DELETE SET NULL,
   -- Where it lives (#1117). Read only for status 'owned' and 'destash'; an archived row keeps it for its Undo.
   -- The key does not check whose place it is: every write looks it up with the caller's user_id.
@@ -840,10 +842,10 @@ CREATE TABLE manicure (
     CONSTRAINT chk_manicure_notes_length CHECK (notes IS NULL OR char_length(notes) <= 2000),
   photo_image_id BIGINT REFERENCES image_asset(image_id) ON DELETE SET NULL, -- owner_type 'user', owner_id = user_id (API-checked)
   -- One id per mani the client wants to log, sent with every attempt, so a repeated create request
-  -- answers with the first mani (migration 20261227052801523_manicure-client-request-id, #990).
+  -- answers with the first mani (migration 20261231084001000_manicure-client-request-id, #990).
   client_request_id UUID,
   -- The look it was logged from with "Wear this": its key (as user_look.look_key; no foreign key, a look
-  -- can be worn unsaved) and its name then (migration 20261227111026000_manicure-look, #1015).
+  -- can be worn unsaved) and its name then (migration 20261231084006000_manicure-look, #1015).
   look_key TEXT,
   look_name TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -1456,7 +1458,7 @@ ALTER TABLE shade ADD CONSTRAINT shade_vendor_hex_label_id_fkey
   FOREIGN KEY (vendor_hex_label_id) REFERENCES color_training_sample(training_sample_id) ON DELETE SET NULL;
 CREATE INDEX idx_shade_vendor_hex_label ON shade (vendor_hex_label_id) WHERE vendor_hex_label_id IS NOT NULL;
 
--- The other color of a shade that has two: today a thermal polish (#1070, migration 20261228230100000_shade-extra-color).
+-- The other color of a shade that has two: today a thermal polish (#1070, migration 20261231084010000_shade-extra-color).
 -- Only the extra color; the first stays the shade's display color. role = the state the extra color is, so the
 -- display color is the other state. Position 1 only so far. Written by an admin's Promote and carried by a shade
 -- merge, never by ingestion or a user. checked_* = an admin called both colors right; it stops counting when either color changes.
@@ -1470,7 +1472,7 @@ CREATE TABLE shade_extra_color (
   set_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   checked_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
   checked_at TIMESTAMPTZ,
-  checked_first_hex TEXT,  -- the first color that was looked at (migration 20261228230200000): the check holds only while the shade shows it
+  checked_first_hex TEXT,  -- the first color that was looked at (migration 20261231084011000): the check holds only while the shade shows it
   oklab_l DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[1]) STORED,
   oklab_a DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[2]) STORED,
   oklab_b DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[3]) STORED,

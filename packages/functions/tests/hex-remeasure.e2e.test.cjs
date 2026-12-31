@@ -4,8 +4,9 @@
  * from another environment (`lib/hex-copy.ts`, #1178), beside the colors somebody decided: a vendor hex from a label or a
  * review (`manual_label`), a user's pick, and the two colors of a thermal (#1070).
  * Needs a migrated Postgres only; no photo is read and no AI is asked. Each case runs in a transaction that
- * is rolled back, but for the last two of each job: they need two connections, so they save their rows and
- * remove them.
+ * is rolled back, but for the last two of the re-measure and of the re-read job: they need two connections,
+ * so they save their rows and remove them. The removal and the copy have no such case: theirs save the check
+ * between the read and the write on one connection (the order of lock and write is in the unit tests).
  * Other suites write to the same database meanwhile, so each case looks at its own rows only.
  */
 const { test, before, after } = require("node:test");
@@ -346,17 +347,27 @@ async function standIns(label) {
   return ids;
 }
 
-const rereadStandIns = (ids, query = (sql, params) => db.query(sql, params)) =>
-  runHexRereadBatch(
+/** Other suites' polishes may lie between these ids: the run takes them too, and each case looks at its own. */
+async function rereadStandIns(ids, query = (sql, params) => db.query(sql, params)) {
+  const sent = [];
+  const result = await runHexRereadBatch(
     {
       query,
       transaction: (work) => work(db),
       deployment: MODEL,
-      read: async () => assert.fail("a stand-in picture is never sent to the model"),
+      read: async ({ shadeId, storageUrl }) => {
+        sent.push(String(shadeId));
+        return { hex: REREAD, confidence: 0.9, finishes: [], provider: "azure-openai", method: "vision-direct", model: MODEL, promptVersion: "test", storageUrl };
+      },
       concurrency: 1,
     },
-    { afterShadeId: Number(ids[0]) - 1, limit: ids.length, includeConfirmed: true, dryRun: false }
+    { afterShadeId: Number(ids[0]) - 1, limit: 100, includeConfirmed: true, dryRun: false }
   );
+  assert.deepEqual(sent.filter((id) => ids.includes(id)), [], "a stand-in picture is never sent to the model");
+  const own = result.changes.filter(({ shadeId }) => ids.includes(String(shadeId)));
+  assert.deepEqual(result.failures.filter(({ shadeId }) => ids.includes(String(shadeId))), []);
+  return { cleared: own.filter(({ to }) => to === null).map(({ shadeId }) => String(shadeId)), changed: own.length };
+}
 
 dbTest("stand-in picture: the color read from it is removed, but not from a thermal whose two colors were checked", async () => {
   const ids = await standIns("Checked");
@@ -365,8 +376,7 @@ dbTest("stand-in picture: the color read from it is removed, but not from a ther
   await secondColor(unchecked, null);
   const was = [await stored(checked), await extraRow(checked)];
   const result = await rereadStandIns(ids);
-  assert.deepEqual(result.failures, []);
-  assert.equal(result.cleared, ids.length - 1);
+  assert.deepEqual([result.cleared, result.changed], [[unchecked, ...plain], ids.length - 1]);
   assert.deepEqual([await stored(checked), await extraRow(checked)], was);
   assert.ok(await checkedAt(checked));
   for (const id of [unchecked, ...plain]) assert.equal((await stored(id)).detected_hex, null);
@@ -376,7 +386,7 @@ dbTest("stand-in picture: the color read from it is removed, but not from a ther
 dbTest("stand-in picture: a check saved after the polishes were listed holds too", async () => {
   const ids = await standIns("Checked meanwhile");
   const result = await rereadStandIns(ids, withCheckAfterSelect(ids[0]));
-  assert.equal(result.cleared, ids.length - 1);
+  assert.deepEqual([result.cleared, result.changed], [ids.slice(1), ids.length - 1]);
   assert.equal((await stored(ids[0])).detected_hex, GUESSED);
   assert.ok(await checkedAt(ids[0]));
 });

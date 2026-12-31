@@ -8,7 +8,7 @@ Covers barcode resolution (#21, #325), correcting and sharing codes (#1023) and 
 
 ## Correcting and sharing codes
 
-**Admin Barcodes tab (#1023, `/admin?tab=barcodes`, `lib/barcodes-admin.ts`, `/api/barcodes-admin/*`; migration 20261227140504028_barcode-corrections).** A *shared* code is a `barcode` row with `retired_at IS NULL` and answers everyone; a *learned* one is a `user_shade_barcode` row and answers only its user.
+**Admin Barcodes tab (#1023, `/admin?tab=barcodes`, `lib/barcodes-admin.ts`, `/api/barcodes-admin/*`; migration 20261231084007000_barcode-corrections).** A *shared* code is a `barcode` row with `retired_at IS NULL` and answers everyone; a *learned* one is a `user_shade_barcode` row and answers only its user.
 
 - **The order of answers is unchanged:** shared, then the user's own learned code, then the raw GTIN of a connector product. So a corrected code answers the corrected polish also for a user who learned another, and a user's own answers again once the shared one is retired.
 - **A correction keeps the row.** Pointing a code elsewhere moves it to the target's first SKU (made when it has none), sets `source = 'admin'` and clears `external_product_id`, so the job that splits collection-named shades leaves it alone too. Retiring sets `retired_at` and clears it too. Both store who and when. `barcode.gtin` is UNIQUE and every writer inserts with `ON CONFLICT DO NOTHING`, so no feed run or backfill undoes either.

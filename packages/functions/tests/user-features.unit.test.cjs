@@ -307,7 +307,7 @@ describe("the admin routes", () => {
 });
 
 describe("shared registry, migration and schema.sql", () => {
-  const migration = fs.readFileSync(path.join(__dirname, "../migrations/20261226232106956_feature-flags.sql"), "utf8");
+  const migration = fs.readFileSync(path.join(__dirname, "../migrations/20261231084000000_feature-flags.sql"), "utf8");
   const up = migration.split("-- Down Migration")[0];
   const schema = fs.readFileSync(path.join(__dirname, "../../../docs/schema.sql"), "utf8");
   const quoted = (sql, anchor) => {
@@ -340,6 +340,24 @@ describe("shared registry, migration and schema.sql", () => {
     const seeded = inserts.flatMap((sql) => [...sql.matchAll(/\('(\w+)', (true|false)\)/g)].map((match) => [match[1], match[2]]));
     assert.deepEqual(seeded.sort(), USER_FEATURE_NAMES.map((name) => [name, String(!["inventoryMode", "multiColor", "storagePlaces"].includes(name))]).sort());
     assert.deepEqual(Object.keys(USER_FEATURES), [...USER_FEATURE_NAMES]);
+  });
+
+  it("the migrations end with every feature off, and the test script puts the seeds' state back (#1190)", () => {
+    const dir = path.join(__dirname, "../migrations");
+    const touches = fs.readdirSync(dir).sort().filter((file) =>
+      /feature_flag/.test(fs.readFileSync(path.join(dir, file), "utf8").split("-- Down Migration")[0].replace(/--.*$/gm, ""))
+    );
+    assert.equal(touches.at(-1), "20261231084014000_features-off.sql", "a later migration must add its row off, after this one's rule");
+    const off = fs.readFileSync(path.join(dir, touches.at(-1)), "utf8").split("-- Down Migration")[0].replace(/--.*$/gm, "");
+    assert.match(off.replace(/\s+/g, " "), /UPDATE feature_flag SET enabled = false, updated_at = now\(\) WHERE enabled;/);
+    // Its own guard: only a seed row may be created on, and each of those sorts before it.
+    for (const file of touches.slice(touches.indexOf("20261231084014000_features-off.sql") + 1)) {
+      assert.doesNotMatch(fs.readFileSync(path.join(dir, file), "utf8"), /',\s*true\)/, file);
+    }
+    const script = fs.readFileSync(path.join(__dirname, "../scripts/e2e-features.cjs"), "utf8");
+    const stayOff = JSON.parse(/const STAY_OFF = (\[[^\]]*\]);/.exec(script)[1]);
+    assert.deepEqual(stayOff, ["inventoryMode", "multiColor", "storagePlaces"]);
+    for (const name of stayOff) assert.ok(USER_FEATURE_NAMES.includes(name), name);
   });
 
   it("clients read an answer strictly: known names, on only for true", () => {

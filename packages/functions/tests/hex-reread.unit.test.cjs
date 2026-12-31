@@ -125,6 +125,9 @@ describe("runHexRereadBatch", () => {
     assert.match(clear.sql, /detected_hex = NULL/);
     assert.match(clear.params[2], /^c0ffee\|/, "the next import does not ask about this picture again");
     assert.equal(selects[0].params[4], 5);
+    const { statements } = await run({ dryRun: false }, { rows: [standIn] });
+    assert.match(statements[0], /^SELECT 1 FROM shade WHERE shade_id = \$1 FOR UPDATE$/, "the lock first, as for a new color");
+    assert.match(statements[1], /^WITH cleared AS \([\s\S]*AND NOT EXISTS \([\s\S]*shade_extra_color/);
     const dry = await run({}, { rows: [standIn] });
     assert.deepEqual([dry.result.cleared, dry.updates.length], [1, 0]);
   });

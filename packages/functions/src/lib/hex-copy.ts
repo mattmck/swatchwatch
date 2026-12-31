@@ -114,8 +114,8 @@ export async function applyHexCopy(
   query: QueryFn,
   items: readonly HexCopyItem[],
   dryRun: boolean,
-  /** The handler passes the pool's; without one the write runs on `query` (unit tests). */
-  transaction: TransactionFn = (work) => work({ query })
+  /** The lock and the write need one connection: `transaction` of lib/db.ts. */
+  transaction: TransactionFn
 ): Promise<HexCopyResult> {
   const { rows } = await query(
     `SELECT DISTINCT ds.name || '|' || ep.external_id AS listing,

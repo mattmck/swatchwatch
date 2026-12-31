@@ -16,7 +16,26 @@ const RENAMED_MIGRATIONS = {
   // Merged to dev after later-dated migrations had run there, so it could never run in order
   // (Deploy Dev failed from 2026-10-20). Idempotent; forgets it on any local DB that ran the old name.
   "20261019011858000_shade-product-category": "20261022190729000_shade-product-category",
+  // The `dev-future` line's migrations, re-stamped after `dev`'s newest for the join (#1190). Only a
+  // database that was on that line ran the old names. Every statement can run twice.
+  "20261226232106956_feature-flags": "20261231084000000_feature-flags",
+  "20261227052801523_manicure-client-request-id": "20261231084001000_manicure-client-request-id",
+  "20261227063434526_trending-looks-feature": "20261231084002000_trending-looks-feature",
+  "20261227082244000_catalog-offer-declined": "20261231084003000_catalog-offer-declined",
+  "20261227093626000_catalog-offer-declined-shade": "20261231084004000_catalog-offer-declined-shade",
+  "20261227104919633_inventory-mode": "20261231084005000_inventory-mode",
+  "20261227111026000_manicure-look": "20261231084006000_manicure-look",
+  "20261227140504028_barcode-corrections": "20261231084007000_barcode-corrections",
+  "20261228030000000_shade-vendor-hex-user-source": "20261231084008000_shade-vendor-hex-user-source",
+  "20261228230000000_multi-color-feature": "20261231084009000_multi-color-feature",
+  "20261228230100000_shade-extra-color": "20261231084010000_shade-extra-color",
+  "20261228230200000_shade-extra-color-checked-first": "20261231084011000_shade-extra-color-checked-first",
+  "20261229012000000_storage-places": "20261231084012000_storage-places",
+  "20261229012100000_storage-places-feature": "20261231084013000_storage-places-feature",
 };
+
+// Gone without a new name: the re-stamped barcode-corrections sets the list it set.
+const REMOVED_MIGRATIONS = ["20261228231500000_audit-actions-union"];
 
 async function main() {
   // Same connection resolution as node-pg-migrate: DATABASE_URL, else PG* env vars.
@@ -32,6 +51,10 @@ async function main() {
       if (res.rowCount > 0) {
         console.log(`Forgot applied migration ${oldName}; it re-runs as ${newName}.`);
       }
+    }
+    for (const name of REMOVED_MIGRATIONS) {
+      const res = await client.query("DELETE FROM public.pgmigrations WHERE name = $1", [name]);
+      if (res.rowCount > 0) console.log(`Forgot applied migration ${name}; its file is gone.`);
     }
   } finally {
     await client.end();

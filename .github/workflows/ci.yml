@@ -270,6 +270,10 @@ jobs:
       - name: Migrate the database (schema + dev seed)
         run: npm run migrate --workspace=packages/functions
 
+      # The migrations end with every feature off (#1190). The tests were written with the seeds' state.
+      - name: Switch on the features the tests need
+        run: npm run e2e:features --workspace=packages/functions
+
       # The Function App runs Node 22, so the host does here too (setup-deps installs Node 24
       # for the build; the compiled output is the same).
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0

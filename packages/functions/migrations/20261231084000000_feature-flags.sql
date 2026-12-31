@@ -1,6 +1,6 @@
 -- Up Migration
 
--- 20261226232106956_feature-flags.sql
+-- 20261231084000000_feature-flags.sql
 -- One row per user-facing feature (#969), switched in /admin?tab=features and read by
 -- GET /api/config/flags, so a feature goes on or off without a build. The names are
 -- USER_FEATURE_NAMES in packages/shared/src/types/feature-flags.ts; a name with no row is off.
@@ -12,6 +12,11 @@
 --
 -- The seed turns every feature on. A row that already exists is kept as it is.
 -- Keep in sync with docs/schema.sql (feature_flag, admin_audit_event).
+--
+-- Re-stamped for the join with `dev` (#1190): this file was 20261226232106956_feature-flags.sql on the
+-- `dev-future` line. `dev` gained later migrations meanwhile, and a migration cannot run before one a
+-- database already ran. The statements are the same, but for the audit list: it keeps
+-- `dev`'s 'setting.override' and 'setting.reset' (20261228220000000), in Up and in Down.
 
 BEGIN;
 
@@ -43,6 +48,7 @@ ALTER TABLE admin_audit_event ADD CONSTRAINT admin_audit_event_action_check
     'shade.catalog_merge', 'shade.catalog_delete', 'shade.catalog_correct',
     'data_source.permission', 'data_source.enable', 'data_source.disable', 'data_source.images',
     'brand.create', 'brand.profile_update',
+    'setting.override', 'setting.reset',
     'feature_flag.update'
   ));
 
@@ -62,7 +68,8 @@ ALTER TABLE admin_audit_event ADD CONSTRAINT admin_audit_event_action_check
     'shade.vendor_hex_promote', 'shade.vendor_hex_demote',
     'shade.catalog_merge', 'shade.catalog_delete', 'shade.catalog_correct',
     'data_source.permission', 'data_source.enable', 'data_source.disable', 'data_source.images',
-    'brand.create', 'brand.profile_update'
+    'brand.create', 'brand.profile_update',
+    'setting.override', 'setting.reset'
   ));
 
 DROP TABLE IF EXISTS feature_flag;

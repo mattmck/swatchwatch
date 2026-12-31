@@ -1,9 +1,13 @@
 -- Up Migration
 
--- 20261227063434526_trending-looks-feature.sql
+-- 20261231084002000_trending-looks-feature.sql
 -- The switch of "Trending now" in Looks (#999): one more row in feature_flag (#969), on like the
 -- others. The name is in USER_FEATURE_NAMES (packages/shared/src/types/feature-flags.ts). A row that
 -- already exists is kept as it is.
+--
+-- Re-stamped for the join with `dev` (#1190): this file was 20261227063434526_trending-looks-feature.sql on the
+-- `dev-future` line. `dev` gained later migrations meanwhile, and a migration cannot run before one a
+-- database already ran. The statements are the same.
 
 BEGIN;
 

@@ -26,7 +26,7 @@ Both are the third and fourth time a new writer of `detected_hex` on `dev` neede
 
 - **Beta invites.** `openSignUp` (`OPEN_SIGN_UP_ENABLED`) is an environment flag, not a `feature_flag` row and not on the Settings tab, as on `dev`. The migration `beta-invitations` adds no audit action, so `audit-actions-union` is still the last word on the 22.
 - **OPI colors measured from the photo** go through `snapDetectionToImage`, as before; ingestion's own rules for a `vendor_hex` and for checked colors are unchanged.
-- **Copying listings** (`lib/listing-transfer.ts`) queues a normal import; it writes nothing itself.
+- **Copying listings** (`lib/listing-transfer.ts`): the handler writes nothing and queues an import. That job reads the saved list in place of the store, with the bulk defaults (no overwrite), and marks listings the list lacks as no longer listed, as an import does.
 - **CI** is this line's. **Terraform and the deploy workflow** gained `dev`'s `OPEN_SIGN_UP_ENABLED` and nothing else.
 
 ## Migrations
@@ -44,4 +44,5 @@ Both are the third and fourth time a new writer of `detected_hex` on `dev` neede
 
 - The Invites tab and the `/join` page by eye on this line; their specs are `dev`'s and run in CI.
 - A real run of the copy or of the re-read (both need a second environment or a paid model).
+- (After the review, in #1190: `applyHexCopy` needs its transaction, unit tests assert that each new writer locks before it writes, and the stand-in cases no longer assume that no other suite's polish lies between theirs.)
 - Two connections for the two new writers: the tests save the check between the read and the write on one connection, which shows the write looks again, not that it waits for the lock.
