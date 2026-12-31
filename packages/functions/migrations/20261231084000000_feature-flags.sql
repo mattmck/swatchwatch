@@ -16,7 +16,9 @@
 -- Re-stamped for the join with `dev` (#1190): this file was 20261226232106956_feature-flags.sql on the
 -- `dev-future` line. `dev` gained later migrations meanwhile, and a migration cannot run before one a
 -- database already ran. The statements are the same, but for the audit list: it keeps
--- `dev`'s 'setting.override' and 'setting.reset' (20261228220000000), in Up and in Down.
+-- `dev`'s 'setting.override' and 'setting.reset' (20261228220000000), in Up and in Down, and its Up
+-- allows the 'barcode.*' actions of 20261231084007000 already: a database that ran the old names is
+-- taken through this file again and may hold such rows.
 
 BEGIN;
 
@@ -49,7 +51,8 @@ ALTER TABLE admin_audit_event ADD CONSTRAINT admin_audit_event_action_check
     'data_source.permission', 'data_source.enable', 'data_source.disable', 'data_source.images',
     'brand.create', 'brand.profile_update',
     'setting.override', 'setting.reset',
-    'feature_flag.update'
+    'feature_flag.update',
+    'barcode.move', 'barcode.retire', 'barcode.promote', 'barcode.dismiss'
   ));
 
 COMMIT;

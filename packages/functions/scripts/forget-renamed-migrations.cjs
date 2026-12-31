@@ -17,7 +17,8 @@ const RENAMED_MIGRATIONS = {
   // (Deploy Dev failed from 2026-10-20). Idempotent; forgets it on any local DB that ran the old name.
   "20261019011858000_shade-product-category": "20261022190729000_shade-product-category",
   // The `dev-future` line's migrations, re-stamped after `dev`'s newest for the join (#1190). Only a
-  // database that was on that line ran the old names. Every statement can run twice.
+  // database that was on that line ran the old names. Every statement can run twice; feature-flags
+  // allows the barcode audit actions already, for a database that holds such rows.
   "20261226232106956_feature-flags": "20261231084000000_feature-flags",
   "20261227052801523_manicure-client-request-id": "20261231084001000_manicure-client-request-id",
   "20261227063434526_trending-looks-feature": "20261231084002000_trending-looks-feature",

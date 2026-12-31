@@ -544,6 +544,10 @@ shows the new names; the old stamp is in brackets, and the full list old to new 
 `barcode-corrections` carry `dev`'s `setting.*`, so the last of them sets all 22 actions.
 `features-off` is the last file. A database that ran the old names migrates with the normal
 command (`scripts/forget-renamed-migrations.cjs`); its features are off afterwards, like everyone's.
+**The new stamps hold only until `dev` gets its next migration**: its deploy applies that one to the dev
+database, and these files would sort before it. Then they are re-stamped once more on the day of
+the join (`docs/dev-future-join-plan.md`). The "At the join" column of the table was written before
+the re-stamp: "Re-stamp if …" is done, and the migration that turns features off is `features-off`.
 A fresh database runs 129 files.
 
 Still expected, only if chosen: hemisphere on the account (5.2); share link expiry (C-T6); store
@@ -1165,7 +1169,7 @@ the answers are listed at the top of section 7). Three small lanes built them. `
 **Left open**
 
 - Earlier typed colors: no record says which approvals changed a color, so there is no backfill.
-  After the join, migration `20261228030000000` marks most of them as picked by a user; an admin
+  After the join, migration `20261231084008000` (then named `20261228030000000`) marks most of them as picked by a user; an admin
   can set such a color again in Hex Labeling.
 - A name hex typed in review still reads "guessed from the name"; only the vendor hex counts as
   checked.
@@ -1257,6 +1261,12 @@ only. The re-stamp had been okayed in the coordinator's session on 2026-12-28.
   access-control review of #1189 (no defect; three low risks, fixed in #1191); CI on both PRs.
 - **Not verified:** the Invites tab and `/join` by eye on this line; a deploy (nothing here was
   deployed); the join PR itself, which is not opened.
+- **Reviewed:** an independent read of #1191 found two defects, both fixed in it. A database that
+  ran the old names and held a `barcode.*` audit row would have stopped at `feature-flags`. And the
+  join plan said a later `dev` migration was fine, which it is not (the next point).
+- **The re-stamp may have to be done once more.** If `dev` gets any migration before the join,
+  its deploy runs it on the dev database and these files sort before it again. The join plan says
+  what to redo; it is the same work as here.
 - **For the owner:** after the join, the dev site has every feature off until you switch them on
   at `/admin?tab=features`. The plan's open questions (okay the order; the phone bottom bar for the
   beta) are still open. `CLAUDE.md` is at 19,826 of 20,000 characters.

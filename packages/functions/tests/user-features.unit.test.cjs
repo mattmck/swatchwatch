@@ -347,13 +347,17 @@ describe("shared registry, migration and schema.sql", () => {
     const touches = fs.readdirSync(dir).sort().filter((file) =>
       /feature_flag/.test(fs.readFileSync(path.join(dir, file), "utf8").split("-- Down Migration")[0].replace(/--.*$/gm, ""))
     );
-    assert.equal(touches.at(-1), "20261231084014000_features-off.sql", "a later migration must add its row off, after this one's rule");
-    const off = fs.readFileSync(path.join(dir, touches.at(-1)), "utf8").split("-- Down Migration")[0].replace(/--.*$/gm, "");
-    assert.match(off.replace(/\s+/g, " "), /UPDATE feature_flag SET enabled = false, updated_at = now\(\) WHERE enabled;/);
-    // Its own guard: only a seed row may be created on, and each of those sorts before it.
-    for (const file of touches.slice(touches.indexOf("20261231084014000_features-off.sql") + 1)) {
-      assert.doesNotMatch(fs.readFileSync(path.join(dir, file), "utf8"), /',\s*true\)/, file);
+    const OFF = "20261231084014000_features-off.sql";
+    const upOf = (file) => fs.readFileSync(path.join(dir, file), "utf8").split("-- Down Migration")[0].replace(/--.*$/gm, "");
+    assert.match(upOf(OFF).replace(/\s+/g, " "), /UPDATE feature_flag SET enabled = false, updated_at = now\(\) WHERE enabled;/);
+    // Every seed that creates a row on runs before it.
+    const on = touches.filter((file) => /',\s*true\)/.test(upOf(file)));
+    assert.ok(on.length >= 2 && on.every((file) => file < OFF), on.join(", "));
+    // A feature added later brings its own row, off, and nothing switches a row on in a migration.
+    for (const file of touches.filter((name) => name > OFF)) {
+      assert.doesNotMatch(upOf(file), /',\s*true\)|enabled\s*=\s*true/i, file);
     }
+    assert.doesNotMatch(on.map(upOf).join("") + upOf(OFF), /enabled\s*=\s*true/i);
     const script = fs.readFileSync(path.join(__dirname, "../scripts/e2e-features.cjs"), "utf8");
     const stayOff = JSON.parse(/const STAY_OFF = (\[[^\]]*\]);/.exec(script)[1]);
     assert.deepEqual(stayOff, ["inventoryMode", "multiColor", "storagePlaces"]);

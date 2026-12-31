@@ -1,7 +1,7 @@
 -- Up Migration
 
 -- 20261231084004000_catalog-offer-declined-shade.sql
--- Which catalog shade the "No thanks" of catalog_offer_declined_at (20261227082244000) was about
+-- Which catalog shade the "No thanks" of catalog_offer_declined_at (20261231084003000) was about
 -- (#1008): when the catalog's match becomes another shade, the page may ask again. NULL = not declined.
 -- See docs/schema.sql → user_inventory_item.
 --

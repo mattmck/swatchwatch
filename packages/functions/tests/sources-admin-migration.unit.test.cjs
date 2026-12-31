@@ -47,15 +47,17 @@ describe("sources admin migration", () => {
     const first = quotedList(UP, anchor);
     assert.equal(first.length, 15);
     const downOf = (file) => fs.readFileSync(path.join(MIGRATIONS, file), "utf8").split("-- Down Migration")[1];
-    // In the order they run. Each Up is the list before it and its own actions; each Down is the list before it.
+    // In the order they run. Each Down is the list before it; each Up is that list and its own actions.
+    const barcode = ["barcode.move", "barcode.retire", "barcode.promote", "barcode.dismiss"];
     const steps = [
-      ["20261228220000000_runtime-setting-overrides.sql", ["setting.override", "setting.reset"]],
-      ["20261231084000000_feature-flags.sql", ["feature_flag.update"]],
-      [AUDIT_LAST, ["barcode.move", "barcode.retire", "barcode.promote", "barcode.dismiss"]],
+      ["20261228220000000_runtime-setting-overrides.sql", ["setting.override", "setting.reset"], []],
+      // Its Up allows the barcode actions too: a database that ran the old names runs it again with such rows.
+      ["20261231084000000_feature-flags.sql", ["feature_flag.update"], barcode],
+      [AUDIT_LAST, barcode, []],
     ];
     let before = first;
-    for (const [file, own] of steps) {
-      assert.deepEqual(quotedList(upOf(file), anchor), [...before, ...own], file);
+    for (const [file, own, ahead] of steps) {
+      assert.deepEqual(quotedList(upOf(file), anchor), [...before, ...own, ...ahead], file);
       assert.deepEqual(quotedList(downOf(file), anchor), before, `${file}, Down`);
       before = [...before, ...own];
     }
