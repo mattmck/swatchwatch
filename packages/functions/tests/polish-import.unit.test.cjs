@@ -428,7 +428,7 @@ describe("buildImportRows", () => {
   });
 
   it("runs inventory validation (#261) on prices and dates", () => {
-    const parsed = lib.buildImportRows("brand,name,price,purchase date,tried\nA,B,123456789,2027-01-01,2027-01-01", { now: NOW });
+    const parsed = lib.buildImportRows("brand,name,price,purchase date,tried\nA,B,123456789,2099-01-01,2099-01-01", { now: NOW });
     const row = parsed.rows[0];
     assert.equal(row.values.purchasePrice, undefined);
     assert.equal(row.values.purchaseDate, undefined);
