@@ -66,16 +66,17 @@ const CLAIM_SQL = `
   RETURNING email_message_id AS id, kind, first_unclear_at AS "firstUnclearAt", created_at AS "createdAt"`;
 
 const ACCOUNT_SQL = `
-  SELECT u.email, u.display_name AS "displayName", u.suspended_at IS NOT NULL AS suspended,
+  SELECT COALESCE(u.email, i.email) AS email, u.display_name AS "displayName", u.suspended_at IS NOT NULL AS suspended,
          p.welcome_opt_in AS "welcomeOptIn", p.newsletter_opt_in AS "newsletterOptIn",
          p.unsubscribe_token AS "unsubscribeToken"
   FROM email_message m
-  JOIN app_user u ON u.user_id = m.user_id
+  LEFT JOIN app_user u ON u.user_id = m.user_id
+  LEFT JOIN beta_invitation i ON i.beta_invitation_id = m.beta_invitation_id
   LEFT JOIN user_email_preference p ON p.user_id = m.user_id
   WHERE m.email_message_id = $1 AND m.status = 'pending'`;
 
 // Before the call, so that a send whose outcome is never recorded still stops being retried in time.
-// The choice is checked once more here (`$3`, the kind's group; null for `important`), so someone who
+// The choice is checked once more here (`$3`, the kind's group; null when there is none to check), so someone who
 // unsubscribes after the account was read is not written to; the next run cancels the row.
 const START_SQL = `
   UPDATE email_message SET first_unclear_at = COALESCE(first_unclear_at, $2)
@@ -92,8 +93,13 @@ const RECORD_SQL = `
       provider_id = $5, error_code = $6, finished_at = $7
   WHERE email_message_id = $1 AND status = 'pending'`;
 
+/** Nobody can turn these off, so they carry no unsubscribe link either. */
+function hasNoChoice(group: EmailGroup): boolean {
+  return group === "important" || group === "invitation";
+}
+
 function wants(group: EmailGroup, account: AccountRow): boolean {
-  if (group === "important") return true;
+  if (hasNoChoice(group)) return true;
   if (!account.unsubscribeToken) return false;
   return (group === "welcome" ? account.welcomeOptIn : account.newsletterOptIn) === true;
 }
@@ -173,7 +179,7 @@ export async function runEmailSender(deps: {
       return;
     }
 
-    const token = kind.group === "important" ? null : encodeURIComponent(account.unsubscribeToken ?? "");
+    const token = hasNoChoice(kind.group) ? null : encodeURIComponent(account.unsubscribeToken ?? "");
     const webUrl = withoutTrailingSlash(config.webUrl);
     const content = kind.build({
       displayName: account.displayName,
@@ -188,7 +194,7 @@ export async function runEmailSender(deps: {
         }
       : {};
 
-    const started = await deps.query(START_SQL, [row.id, startedAt, kind.group === "important" ? null : kind.group]);
+    const started = await deps.query(START_SQL, [row.id, startedAt, hasNoChoice(kind.group) ? null : kind.group]);
     if (!started.rowCount) {
       report.waiting -= 1;
       return;

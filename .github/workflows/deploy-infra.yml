@@ -99,6 +99,7 @@ jobs:
       TF_VAR_bottle_capture_enabled: ${{ vars.BOTTLE_CAPTURE_ENABLED || 'false' }}
       TF_VAR_catalog_refresh_enabled: ${{ vars.CATALOG_REFRESH_ENABLED || 'false' }}
       TF_VAR_ingestion_stranded_sweep_enabled: ${{ vars.INGESTION_STRANDED_SWEEP_ENABLED || 'false' }}
+      TF_VAR_open_sign_up_enabled: ${{ vars.OPEN_SIGN_UP_ENABLED || 'false' }}
       TF_VAR_email_enabled: ${{ vars.EMAIL_ENABLED || 'false' }}
       TF_VAR_email_from: ${{ vars.EMAIL_FROM || 'SwatchWatch <hello@swatchwatch.app>' }}
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}

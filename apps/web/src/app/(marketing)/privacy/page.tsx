@@ -82,6 +82,10 @@ export default function PrivacyPage() {
           </li>
         </ul>
         <p>
+          When you are invited to the beta, we store the email address you were invited with and send
+          an invitation to it.
+        </p>
+        <p>
           We store your choice about tips and news, when and where you made it, and a record of the
           emails queued for you and whether they were sent.
         </p>
@@ -233,6 +237,11 @@ export default function PrivacyPage() {
             which is held by Microsoft Entra External ID. Nothing is created again unless you choose
             to start a new account.{" "}
             <ContactSentence purpose="have the sign-in itself removed" />
+          </li>
+          <li>
+            <strong>Your invitation.</strong> The email address you were invited with stays on our
+            invite list, so that you can start a new account.{" "}
+            <ContactSentence purpose="be taken off the list" />
           </li>
           <li>
             <strong>Shared catalog entries.</strong> A brand name you typed becomes part of the

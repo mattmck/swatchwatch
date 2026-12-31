@@ -15,11 +15,11 @@ export const account = (more: Partial<AccountProfile> = {}): AccountProfile => (
 
 /**
  * `/api/account` with one stored account (null: none yet), over the rest of the mocked API.
- * `answerWith` goes over the stored account in every answer.
+ * `answerWith` goes over the stored account in every answer. `invited: false` is a sign-in that is not on the invite list.
  */
 export async function mockAccount(page: Page, stored: AccountProfile | null, emailChoiceFor?: string) {
   await mockRapidAddApi(page);
-  const state = { stored, down: false, silent: false, unanswered: 0, hold: null as Promise<void> | null, answerWith: {} as Partial<AccountProfile> };
+  const state = { stored, down: false, silent: false, invited: true, unanswered: 0, hold: null as Promise<void> | null, answerWith: {} as Partial<AccountProfile> };
   const writes: { method: string; body: Record<string, unknown> }[] = [];
   await page.route("**/api/account", async (route) => {
     const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*" };
@@ -45,7 +45,7 @@ export async function mockAccount(page: Page, stored: AccountProfile | null, ema
     }
     return state.stored
       ? route.fulfill({ headers, json: { ...state.stored, ...state.answerWith } })
-      : route.fulfill({ status: 401, headers, json: { error: "No account", code: "no_account", emailChoiceFor } });
+      : route.fulfill({ status: 401, headers, json: { error: "No account", code: "no_account", emailChoiceFor, ...(state.invited ? {} : { invited: false }) } });
   });
   return Object.assign(state, { writes });
 }

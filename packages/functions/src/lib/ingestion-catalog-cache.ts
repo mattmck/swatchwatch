@@ -56,7 +56,11 @@ function resolveCatalogContainer(): string | null {
 export function readCatalogSnapshotFromMetrics(
   metrics: Record<string, unknown> | undefined | null
 ): CatalogSnapshotInfo | null {
-  const value = metrics?.[CATALOG_SNAPSHOT_METRICS_KEY];
+  return parseCatalogSnapshot(metrics?.[CATALOG_SNAPSHOT_METRICS_KEY]);
+}
+
+/** Validates an untrusted snapshot pointer; null when malformed. */
+export function parseCatalogSnapshot(value: unknown): CatalogSnapshotInfo | null {
   if (!value || typeof value !== "object") {
     return null;
   }
@@ -73,6 +77,8 @@ export function createIngestionCatalogCache(params: {
   source: string;
   /** Snapshot saved by an earlier invocation of this job, if any. */
   snapshot: CatalogSnapshotInfo | null;
+  /** The snapshot is all there is (`savedListings`): an unreadable one fails the job instead of reading the store. */
+  snapshotOnly?: boolean;
   /** Called after a new snapshot is uploaded so the worker can record it on the job row. */
   onSnapshotSaved?: (snapshot: CatalogSnapshotInfo) => void;
   log?: (level: "info" | "warn", message: string, data?: Record<string, unknown>) => void;
@@ -171,6 +177,7 @@ export function createIngestionCatalogCache(params: {
 
       const containerName = resolveCatalogContainer();
       if (!containerName) {
+        if (params.snapshotOnly) throw new Error("CONNECTOR_RAW_CONTAINER is not configured");
         return null;
       }
 
@@ -188,6 +195,7 @@ export function createIngestionCatalogCache(params: {
         });
         return memo;
       } catch (error) {
+        if (params.snapshotOnly) throw error;
         log("warn", `${LOG_PREFIX} Catalog snapshot unreadable; downloading a fresh catalog`, {
           url: snapshot.url,
           error: error instanceof Error ? error.message : String(error),

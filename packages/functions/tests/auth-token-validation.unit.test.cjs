@@ -38,6 +38,8 @@ const mocks = {
   "./db": { query: clientQuery, transaction: async (cb) => cb({ query: clientQuery }) },
   "./telemetry": { trackEvent: () => {}, trackException: () => {} },
 };
+// Anyone may start an account here; the invite list has its own suite (invitations.e2e).
+process.env.OPEN_SIGN_UP_ENABLED = "true";
 const originalResolve = Module._resolveFilename;
 Module._resolveFilename = function (request, parent, ...rest) {
   if (Object.prototype.hasOwnProperty.call(mocks, request) && parent && parent.filename === AUTH_PATH) {

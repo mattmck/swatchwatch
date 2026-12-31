@@ -76,6 +76,12 @@ export function buildSilentRedirectUri(): string {
     : SILENT_REDIRECT_PATH;
 }
 
+/** `prompt=create` opens Entra External ID on "Create account". Legacy Azure AD B2C refuses the value. */
+export function signUpPrompt(): "create" | undefined {
+  const policy = process.env.NEXT_PUBLIC_B2C_SIGNUP_SIGNIN_POLICY || "B2C_1_signupsignin";
+  return isLegacyB2CPolicyName(policy) ? undefined : "create";
+}
+
 function isLegacyB2CPolicyName(policy: string): boolean {
   return /^B2C_1/i.test(policy);
 }

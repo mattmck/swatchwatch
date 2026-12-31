@@ -1,4 +1,5 @@
 import type { IngestionJobRequest } from "./ingestion-continuation";
+import { parseCatalogSnapshot } from "./ingestion-catalog-cache";
 import type { SupportedConnectorSource } from "./connectors/types";
 
 /**
@@ -114,7 +115,11 @@ export function parseNormalizedRequest(value: unknown): IngestionJobRequest | nu
     recentDays = parsedRecentDays;
   }
 
+  // A malformed pointer must not turn into a run that reads the store.
+  const savedListings = value.savedListings === undefined ? undefined : parseCatalogSnapshot(value.savedListings);
+
   if (
+    savedListings === null ||
     source === null ||
     searchTerm === null ||
     page === null ||
@@ -143,6 +148,7 @@ export function parseNormalizedRequest(value: unknown): IngestionJobRequest | nu
     collectTrainingData,
     exhaustive,
     recentDays,
+    ...(savedListings ? { savedListings } : {}),
   };
 }
 
