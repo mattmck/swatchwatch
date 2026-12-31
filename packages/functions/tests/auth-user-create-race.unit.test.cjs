@@ -73,6 +73,8 @@ async function clientQuery(sql, params = []) {
   throw new Error(`unexpected SQL in user-create race test: ${text}`);
 }
 
+// Anyone may start an account here; the invite list has its own suite (invitations.e2e).
+process.env.OPEN_SIGN_UP_ENABLED = "true";
 const originalResolve = Module._resolveFilename;
 const mocks = {
   jose: { createRemoteJWKSet: () => ({}), jwtVerify: async () => ({ payload: {} }) },

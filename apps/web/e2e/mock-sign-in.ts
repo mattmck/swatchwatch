@@ -25,8 +25,8 @@ export const SIGN_IN_ENV = {
 
 const base64url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 
-/** Opens `path` as a signed-in person whose sign-in carries `name`. */
-export async function signIn(page: Page, path: string, name = "unknown") {
+/** The sign-in host, which signs anyone in at once as a person whose sign-in carries `name`. */
+export async function mockSignInHost(page: Page, name = "unknown") {
   const issuer = `https://${TENANT_ID}.ciamlogin.com/${TENANT_ID}/v2.0`;
   let nonce = "";
   await page.route(/^https:\/\/[^/]+\.ciamlogin\.com\//, async (route) => {
@@ -82,6 +82,11 @@ export async function signIn(page: Page, path: string, name = "unknown") {
     }
     return route.fulfill({ status: 404, headers, json: {} });
   });
+}
+
+/** Opens `path` as a signed-in person whose sign-in carries `name`. */
+export async function signIn(page: Page, path: string, name = "unknown") {
+  await mockSignInHost(page, name);
   await page.goto(path);
   await page.getByRole("button", { name: "Sign In" }).click();
   await expect(page).toHaveURL(new RegExp(`${path}$`));

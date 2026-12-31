@@ -57,6 +57,13 @@ describe("runHexRemeasureBatch", () => {
     assert.deepEqual(read, []);
   });
 
+  it("leaves a color measured from the polish behind the bottle alone", async () => {
+    const rows = ["photo-smear/v1", "photo-smear/2026-12-30"].map((promptVersion) => ({ ...ROWS[0], promptVersion }));
+    const { result, read, updates } = await run({ dryRun: false }, { rows });
+    assert.deepEqual({ read, updates, changes: result.changes }, { read: [], updates: [], changes: [] });
+    assert.equal((await run({}, { rows: [{ ...ROWS[0], promptVersion: "v9" }] })).result.updated, 1);
+  });
+
   it("lists a photo it cannot read and goes on", async () => {
     const { result } = await run();
     assert.equal(result.unreadableImages, 1);

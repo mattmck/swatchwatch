@@ -1,6 +1,7 @@
 import { isGreyHex, snapDetectionToCandidates, HEX_DETECTION_METHOD_VISION_SNAP } from "./hex-snap";
 import { HEX_DETECTION_METHOD_VISION_DIRECT } from "./ai-color-detection";
 import type { SnapCandidate } from "./hex-snap";
+import { isMeasuredFromBackdrop } from "./polish-backdrop";
 
 /**
  * Re-measures stored `shade.detected_hex` values with today's snap rules (`lib/hex-snap.ts`), from
@@ -9,7 +10,9 @@ import type { SnapCandidate } from "./hex-snap";
  *  - `vision-direct` rows are the ones no color in the photo confirmed, and hold the model's own
  *    answer, so the snap step can simply run again;
  *  - `vision-snap` rows are only read when they are grey, the one stored result the newer rules
- *    correct (a colored bottle read as its shadow).
+ *    correct (a colored bottle read as its shadow);
+ *  - colors measured from the polish behind the bottle (`lib/polish-backdrop.ts`) are left alone:
+ *    the bottle or a reflection in the same photo could replace them.
  */
 
 type Row = Record<string, unknown>;
@@ -71,6 +74,7 @@ export async function runHexRemeasureBatch(
             COALESCE(s.shade_name_canonical, '') AS name,
             s.detected_hex AS hex,
             s.detected_hex_method AS method,
+            s.detected_hex_prompt_version AS "promptVersion",
             img.storage_url AS "storageUrl"
      FROM shade s
      JOIN brand b ON b.brand_id = s.brand_id
@@ -104,7 +108,9 @@ export async function runHexRemeasureBatch(
   };
 
   const queue = rows.filter(
-    (row) => row.method === HEX_DETECTION_METHOD_VISION_DIRECT || isGreyHex(String(row.hex))
+    (row) =>
+      !isMeasuredFromBackdrop(row.promptVersion) &&
+      (row.method === HEX_DETECTION_METHOD_VISION_DIRECT || isGreyHex(String(row.hex)))
   );
   const remeasure = async (row: Row) => {
     const shadeId = Number(row.shadeId);

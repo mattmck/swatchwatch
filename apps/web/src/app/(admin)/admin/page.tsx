@@ -17,6 +17,7 @@ import { BottleEvalTab } from "./reference-data/components/bottle-eval-tab";
 import { BackfillsTab } from "./reference-data/components/backfills-tab";
 import { ConfigTab } from "./reference-data/components/config-tab";
 import { HexLabelingTab } from "./reference-data/components/hex-labeling-tab";
+import { InvitesTab } from "./reference-data/components/invites-tab";
 import { JobsTab } from "./reference-data/components/jobs-tab";
 import { ProductCategoryPanel } from "./reference-data/components/product-category-panel";
 import { ReviewQueueTab } from "./reference-data/components/review-queue-tab";
@@ -148,6 +149,10 @@ function AdminTabs() {
 
       <TabsPrimitive.Content value="sources" className="outline-none">
         <SourcesTab />
+      </TabsPrimitive.Content>
+
+      <TabsPrimitive.Content value="invites" className="outline-none">
+        <InvitesTab />
       </TabsPrimitive.Content>
 
       <TabsPrimitive.Content value="users" className="outline-none">
