@@ -76,11 +76,14 @@ export function findPlaceByName<T extends StoragePlaceRef>(places: readonly T[],
 
 /** The next free "Bin 4" after "Bin 3": what "New place" starts with. Empty when the last place has no number. */
 export function suggestPlaceName(places: readonly StoragePlaceRef[]): string {
-  const last = places[places.length - 1];
-  const numbered = last && /^(.*?)(\d+)$/.exec(last.name);
-  if (!numbered) return "";
-  for (let next = Number(numbered[2]) + 1; next < 10_000; next += 1) {
-    const name = `${numbered[1]}${next}`;
+  const last = places[places.length - 1]?.name ?? "";
+  // The digits at the end, read without a regular expression: one pass, however long the name.
+  let digitsFrom = last.length;
+  while (digitsFrom > 0 && last[digitsFrom - 1] >= "0" && last[digitsFrom - 1] <= "9") digitsFrom -= 1;
+  if (digitsFrom === last.length) return "";
+  const before = last.slice(0, digitsFrom);
+  for (let next = Number(last.slice(digitsFrom)) + 1; next < 10_000; next += 1) {
+    const name = `${before}${next}`;
     if (!findPlaceByName(places, name)) return [...name].length <= STORAGE_PLACE_NAME_MAX_LENGTH ? name : "";
   }
   return "";

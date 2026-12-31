@@ -73,6 +73,9 @@ describe("names", () => {
     assert.equal(suggestPlaceName([{ id: "9", name: "Bin 4" }, ...places]), "Bin 5");
     assert.equal(suggestPlaceName([{ id: "1", name: "In my bag" }]), "");
     assert.equal(suggestPlaceName([]), "");
+    assert.equal(suggestPlaceName([{ id: "1", name: "7" }]), "8");
+    assert.equal(suggestPlaceName([{ id: "1", name: "Box 007" }]), "Box 8");
+    assert.equal(suggestPlaceName([{ id: "1", name: `${"0".repeat(50_000)}x` }]), "");
   });
 });
 
