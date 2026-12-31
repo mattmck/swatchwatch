@@ -3,18 +3,17 @@
 // 20261231084014000_features-off turned every row off (#1190). For a test database only (CI runs it
 // after `npm run migrate`); a real environment is switched at /admin?tab=features.
 //
-// The database is named in the environment, as for the e2e tests: DATABASE_URL, else PGDATABASE with the
-// other PG* variables. local.settings.json is not read, so this never lands in the database you develop on.
+// The database is named in the environment, as for the e2e tests (`pgConfig`): DATABASE_URL, else
+// PGDATABASE. Only the server, user and password may come from local.settings.json, never the name,
+// so this never lands in the database you develop on.
 const { Client } = require("pg");
+const { pgConfig } = require("../tests/helpers/catalog-barcode.cjs");
 
 /** Off in the seeds too: each has tests that switch it on for themselves. */
 const STAY_OFF = ["inventoryMode", "multiColor", "storagePlaces"];
 
 async function main() {
-  if (!process.env.DATABASE_URL && !process.env.PGDATABASE) {
-    throw new Error("No database is named. Set PGDATABASE (or DATABASE_URL) to the test database.");
-  }
-  const client = new Client(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {});
+  const client = new Client(pgConfig()); // throws when no database is named
   await client.connect();
   try {
     const { rows } = await client.query(
