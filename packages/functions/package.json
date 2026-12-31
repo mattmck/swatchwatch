@@ -45,7 +45,7 @@
     "@azure/functions": "^4.17.1",
     "@azure/storage-queue": "^12.32.0",
     "applicationinsights": "^3.17.1",
-    "fast-xml-parser": "5.12.1",
+    "fast-xml-parser": "5.12.2",
     "jose": "^6.3.1",
     "p-limit": "^3.1.0",
     "pg": "^8.23.1",
