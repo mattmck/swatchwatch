@@ -171,7 +171,7 @@ export function InvitesTab() {
             Refresh
           </Button>
         </div>
-        <div className="rounded-md border">
+        <div className="overflow-hidden rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
@@ -179,7 +179,9 @@ export function InvitesTab() {
                 <TableHead>Joined</TableHead>
                 <TableHead>Invite email</TableHead>
                 <TableHead>Added</TableHead>
-                <TableHead className="sr-only">Actions</TableHead>
+                <TableHead className="sticky right-0 bg-background">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -192,33 +194,36 @@ export function InvitesTab() {
               )}
               {invitations.map((invitation) => (
                 <TableRow key={invitation.invitationId}>
-                  <TableCell className="font-medium">{invitation.email}</TableCell>
+                  <TableCell className="min-w-40 font-medium whitespace-normal wrap-anywhere">{invitation.email}</TableCell>
                   <TableCell>
                     <Badge variant={invitation.joined ? "secondary" : "outline"}>{invitation.joined ? "Joined" : "Not yet"}</Badge>
                   </TableCell>
-                  <TableCell>{describeInviteEmail(invitation, formatDateTime)}</TableCell>
+                  <TableCell className="min-w-28 whitespace-normal">{describeInviteEmail(invitation, formatDateTime)}</TableCell>
                   <TableCell>{formatDateTime(invitation.invitedAt)}</TableCell>
-                  <TableCell className="space-x-1 text-right">
-                    {!invitation.joined && emailOn && (
+                  {/* Stays in view when the table is wider than the screen. */}
+                  <TableCell className="sticky right-0 bg-background text-right">
+                    <div className="flex flex-col items-end gap-1 lg:flex-row lg:justify-end">
+                      {!invitation.joined && emailOn && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Email ${invitation.email}`}
+                          disabled={busy}
+                          onClick={() => void sendAgain(invitation)}
+                        >
+                          {invitation.emailStatus === "none" ? "Send" : "Send again"}
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="sm"
-                        aria-label={`Email ${invitation.email}`}
+                        aria-label={`Remove ${invitation.email}`}
                         disabled={busy}
-                        onClick={() => void sendAgain(invitation)}
+                        onClick={() => void remove(invitation)}
                       >
-                        {invitation.emailStatus === "none" ? "Send" : "Send again"}
+                        Remove
                       </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`Remove ${invitation.email}`}
-                      disabled={busy}
-                      onClick={() => void remove(invitation)}
-                    >
-                      Remove
-                    </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
