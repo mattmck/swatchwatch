@@ -426,7 +426,7 @@ async function bufferSuccessfulBody(response: Response): Promise<Response> {
   });
 }
 
-function normalizeContainerName(
+export function normalizeContainerName(
   value: string | undefined,
   fallback: string = DEFAULT_SOURCE_IMAGE_CONTAINER
 ): string {

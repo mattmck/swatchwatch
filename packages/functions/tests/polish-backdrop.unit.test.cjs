@@ -46,14 +46,18 @@ describe("lib/polish-backdrop", () => {
 
   it("knows the store by name and by photo path", () => {
     const url = "https://x.blob.core.windows.net/source-images/opisitemap/-products-lush-hour.jpg";
-    assert.equal(sourceOfPhoto(url), "opisitemap");
-    assert.equal(sourceOfPhoto(null), null);
-    assert.equal(sourceOfPhoto("https://x.blob.core.windows.net/user-media/opisitemap/a.jpg"), null);
-    process.env.SOURCE_IMAGE_CONTAINER = "photos";
+    const before = process.env.SOURCE_IMAGE_CONTAINER;
     try {
+      delete process.env.SOURCE_IMAGE_CONTAINER;
+      assert.equal(sourceOfPhoto(url), "opisitemap");
+      assert.equal(sourceOfPhoto(null), null);
+      assert.equal(sourceOfPhoto("https://x.blob.core.windows.net/user-media/opisitemap/a.jpg"), null);
+      // The upload lower-cases the setting, so the URL never has its capitals.
+      process.env.SOURCE_IMAGE_CONTAINER = " Photos ";
       assert.equal(sourceOfPhoto(url.replace("source-images", "photos")), "opisitemap");
     } finally {
-      delete process.env.SOURCE_IMAGE_CONTAINER;
+      if (before === undefined) delete process.env.SOURCE_IMAGE_CONTAINER;
+      else process.env.SOURCE_IMAGE_CONTAINER = before;
     }
     assert.equal(isBackdropSource("OpiSitemap"), true);
     assert.equal(isBackdropSource("EssieSitemap"), false);

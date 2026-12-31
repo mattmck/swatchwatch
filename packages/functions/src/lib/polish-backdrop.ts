@@ -1,5 +1,6 @@
 import { hexToOklab, oklabDistance } from "swatchwatch-shared";
 import sharp from "sharp";
+import { normalizeContainerName } from "./blob-storage";
 
 /**
  * Stores whose product photo stands the bottle on a smear of the polish itself. The smear is the
@@ -8,8 +9,14 @@ import sharp from "sharp";
  */
 const BACKDROP_SOURCES: ReadonlySet<string> = new Set(["opisitemap"]);
 
+const MEASURED_VERSION_PREFIX = "photo-smear/";
 /** `shade.detected_hex_prompt_version` of a measured color; the model's own answer is not used. */
-export const POLISH_BACKDROP_VERSION = "photo-smear/v1";
+export const POLISH_BACKDROP_VERSION = `${MEASURED_VERSION_PREFIX}v1`;
+
+/** A stored color measured here (any version): it keeps the model's `vision-direct` as its method. */
+export function isMeasuredFromBackdrop(promptVersion: unknown): boolean {
+  return typeof promptVersion === "string" && promptVersion.startsWith(MEASURED_VERSION_PREFIX);
+}
 
 const PHOTO_MAX_PX = 700;
 /** The left and right bands of the photo, clear of the bottle and its shadow. */
@@ -29,7 +36,7 @@ export function isBackdropSource(source: string | null | undefined): boolean {
 
 /** The store a catalog photo came from: `…/<SOURCE_IMAGE_CONTAINER>/<source>/<file>` (lower case), or null. */
 export function sourceOfPhoto(storageUrl: string | null | undefined): string | null {
-  const container = process.env.SOURCE_IMAGE_CONTAINER?.trim() || "source-images";
+  const container = normalizeContainerName(process.env.SOURCE_IMAGE_CONTAINER);
   const parts = (storageUrl ?? "").split("/");
   const at = parts.indexOf(container);
   return at >= 0 && at + 2 < parts.length ? parts[at + 1] : null;
