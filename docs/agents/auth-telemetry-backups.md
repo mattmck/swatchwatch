@@ -69,7 +69,7 @@ Covers authentication (Entra External ID, web token renewal, admin user manageme
 | Enterprise app "Assignment required" | No (Terraform, `azuread_service_principal.ciam_web`) | No (Terraform) |
 | Custom authentication extensions | none | none |
 
-While the tenant was the only gate, the leftover Quickstart flows mattered: an account created through any flow is an account in the tenant. Since #1177 the invite list decides who can start a SwatchWatch account, so only `signupsignin` needs sign-up on and the others stay off.
+While the tenant was the only gate, the leftover Quickstart flows mattered: an account created through any flow is an account in the tenant. Since #1177 the invite list decides who can start a SwatchWatch account (unless `OPEN_SIGN_UP_ENABLED` is `true`, which lets everybody in), so only `signupsignin` needs sign-up on and the others stay off.
 
 ### Options
 
