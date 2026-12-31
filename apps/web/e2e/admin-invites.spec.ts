@@ -63,3 +63,16 @@ test("says when nothing is emailed and when sign-up is open to everyone", async 
   await expect(page.getByText("Site email is off, so people are added to the list but not emailed.")).toBeVisible();
   await expect(page.getByText("Sign-up is open to everyone here")).toBeVisible();
 });
+
+test("a long address does not push the buttons out of view", async ({ page }) => {
+  const long = "someone.with.a.very.long.name+swatchwatch-beta-tester@mail.subdomain.example.com";
+  await openInvites(page, { invitations: [invitation(1, "ann@example.com", { joined: true }), invitation(2, long)] });
+  const buttons = ["Email", "Remove"].map((action) => page.getByRole("button", { name: `${action} ${long}` }));
+  for (const width of [375, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 812 });
+    await buttons[1].scrollIntoViewIfNeeded();
+    // scrollIntoViewIfNeeded may also scroll the table sideways; people should not have to.
+    await page.locator("[data-slot=table-container]").evaluate((table) => { table.scrollLeft = 0; });
+    for (const button of buttons) await expect(button).toBeInViewport({ ratio: 1 });
+  }
+});
