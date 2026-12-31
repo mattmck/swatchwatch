@@ -44,7 +44,7 @@ Covers authentication (Entra External ID, web token renewal, admin user manageme
 - *Inviting:* admin → Invites. Each new address gets an email (kind `invitation`) while site email is on, with a link to `/join/`. The link carries no code: forwarding it lets nobody in.
 - *It relies on Entra checking the address.* Self-service sign-up with a password asks for an emailed code (owner test, 2026-12-24). An account made by hand in the admin center skips that check, so do not make accounts there for invited people. Such an account also has no `mail`, so its token has no `email` claim and `POST /api/account` refuses it even when the address is invited.
 - *A deleted account's address stays on the list*, so the person can start again, as the app tells them; the privacy page says so. Migration `20261230040000000` put the addresses of existing accounts on it.
-- **Order in each environment:** (1) deploy this, (2) check that a sign-in that is not invited is refused, (3) only then turn sign-up on in the tenant (`isSignUpAllowed: true` on `signupsignin`; the runbook's step 3 with `true`), (4) turn site email on. On 2026-12-29 the sign-in pages of dev and prod showed no "Create one" link, so sign-up is off in both. The owner then turned it on for dev's `signupsignin` and, on 2026-12-31, tested dev end to end: an invited address got the email, joined and could sign in again; an address that was not invited was refused. Prod is not done. The leftover Quickstart flows no longer matter for who gets in.
+- **Order in each environment:** (1) deploy this, (2) check that a sign-in that is not invited is refused, (3) only then turn sign-up on in the tenant (`isSignUpAllowed: true` on `signupsignin`; the runbook's step 3 with `true`), (4) turn site email on. On 2026-12-29 the sign-in pages of dev and prod showed no "Create one" link, so sign-up was off in both. The owner then turned it on for `signupsignin`, in dev first and in prod on 2026-12-31 (site email too), and tested both that day: an invited address got the email and joined; an address that was not invited was refused. Both environments are done. The leftover Quickstart flows no longer matter for who gets in.
 
 **Earlier decision (2026-12-23), with its runbook:** the beta is invited only, and the gate is the Entra External ID tenant, not an API allowlist. Only the owner changes a tenant; agents may read it. The rest of this section describes that set-up.
 
@@ -56,7 +56,7 @@ Covers authentication (Entra External ID, web token renewal, admin user manageme
 
 **Failed sign-ins in the web app:** a sign-in redirect that comes back with an error is classified by `classifyAuthError` (`apps/web/src/lib/auth-errors.ts`): a cancel shows nothing, a refused account shows the invited-beta notice ("SwatchWatch is in an invited beta", a contact line that uses the build-time `NEXT_PUBLIC_CONTACT_EMAIL` when it is set and reads properly without it, "Back to sign-in"), a turned-off account (`DISABLED_AADSTS`, 50057) shows "This account is turned off", anything else shows "We couldn't sign you in" with "Try again". Only the AADSTS numbers listed in `NOT_INVITED_AADSTS` count as a refused account; an `access_denied` with any other number (conditional access, a security challenge) gets the generic notice, so an invited person is never told they were not invited. `AuthProvider` renders the notice (`components/auth-error-notice.tsx`) in place of the page, unless an account that was already signed in still gets a token (then the app carries on), does not bounce the person straight back to sign-in until the notice is dismissed or a token is obtained, and sends one App Insights event `auth.sign_in_failed` (`kind`, `error_code`, `sub_error`, `aadsts`, `error_name`; never the error description, which can hold the email address). No error code is shown on screen. The mobile app is not changed.
 
-### What is set up today (read-only check, 2026-12-24)
+### What is set up today (read-only check, 2026-12-24; sign-up rows as of 2026-12-31)
 
 | | dev | prod |
 |---|---|---|
@@ -65,11 +65,11 @@ Covers authentication (Entra External ID, web token renewal, admin user manageme
 | User flow linked to it | `signupsignin` | `signupsignin` |
 | Sign-up in that flow | on (`isSignUpAllowed: true`) | on (`isSignUpAllowed: true`) |
 | Sign-in methods in that flow (since 2026-12-25) | Email with password | Email with password |
-| Other user flows, all with sign-up on | `devswatchwatch` (no app linked), one "… Quickstart User Flow" on a "QuickStart Application" | two "… Quickstart User Flow" entries on "QuickStart Application" registrations, one of them with Google and Facebook |
+| Other user flows, all with sign-up off | `devswatchwatch` (no app linked), one "… Quickstart User Flow" on a "QuickStart Application" | two "… Quickstart User Flow" entries on "QuickStart Application" registrations, one of them with Google and Facebook |
 | Enterprise app "Assignment required" | No (Terraform, `azuread_service_principal.ciam_web`) | No (Terraform) |
 | Custom authentication extensions | none | none |
 
-The leftover Quickstart flows matter: an account created through any flow is an account in the tenant, and every account in the tenant can sign in to SwatchWatch. Turn sign-up off on every flow, not only `signupsignin`.
+While the tenant was the only gate, the leftover Quickstart flows mattered: an account created through any flow is an account in the tenant. Since #1177 the invite list decides who can start a SwatchWatch account, so only `signupsignin` needs sign-up on and the others stay off.
 
 ### Options
 
