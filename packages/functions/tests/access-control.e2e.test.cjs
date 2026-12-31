@@ -626,6 +626,7 @@ test("access control e2e: users cannot access or modify each other's data", asyn
     for (const [method, path] of [
       ["GET", "/ingestion/jobs"],
       ["GET", "/users-admin"],
+      ["GET", "/invitations-admin"],
       ["GET", "/reference-admin/jobs"],
       ["POST", `/polishes/${shadeId}/recalc-hex`],
       ["GET", "/shades-admin/review"],

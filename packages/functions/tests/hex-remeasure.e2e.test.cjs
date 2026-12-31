@@ -1,6 +1,7 @@
 /**
  * Measuring stored colors again (`lib/hex-remeasure.ts`, #1129) and reading them again with another AI
- * model (`lib/hex-reread.ts`, #1164) beside the colors somebody decided: a vendor hex from a label or a
+ * model (`lib/hex-reread.ts`, #1164), with the removal of a stand-in picture's color and the copy of colors
+ * from another environment (`lib/hex-copy.ts`, #1178), beside the colors somebody decided: a vendor hex from a label or a
  * review (`manual_label`), a user's pick, and the two colors of a thermal (#1070).
  * Needs a migrated Postgres only; no photo is read and no AI is asked. Each case runs in a transaction that
  * is rolled back, but for the last two of each job: they need two connections, so they save their rows and
@@ -11,7 +12,8 @@ const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { pgConfig } = require("./helpers/catalog-barcode.cjs");
 const { runHexRemeasureBatch } = require("../dist/lib/hex-remeasure");
-const { runHexRereadBatch } = require("../dist/lib/hex-reread");
+const { runHexRereadBatch, SHARED_PHOTO_MIN_SHADES } = require("../dist/lib/hex-reread");
+const { applyHexCopy } = require("../dist/lib/hex-copy");
 const { readExtraColor } = require("../dist/lib/extra-color");
 
 const REQUIRE_HOST = process.env.E2E_REQUIRE_HOST === "true";
@@ -317,3 +319,111 @@ for (const job of [REMEASURE, REREAD_JOB]) {
     });
   }
 }
+
+/**
+ * Two more writers of the detected color came with `dev` (#1184, #1178). Each leaves a checked thermal
+ * alone, also when the check is saved between its SELECT and its write.
+ */
+const withCheckAfterSelect = (id) => {
+  let selects = 0;
+  return async (sql, params) => {
+    const answer = await db.query(sql, params);
+    if (!/^\s*(WITH cleared|UPDATE|SELECT 1 FROM shade)/.test(sql) && (selects += 1) === 1) await secondColor(id, GUESSED);
+    return answer;
+  };
+};
+
+/** Enough polishes with one store picture for it to count as a stand-in; the first two are thermals. */
+async function standIns(label) {
+  const ids = [];
+  for (let i = 0; i < SHARED_PHOTO_MIN_SHADES; i += 1) {
+    ids.push(await shade(`${label} ${i}`, i < 2 ? { finishes: ["thermal"] } : {}));
+  }
+  await db.query(`UPDATE image_asset SET checksum_sha256 = $1 WHERE storage_url = ANY($2::text[])`, [
+    `stand-in-${label}-${RUN}`,
+    ids.map(photoOf),
+  ]);
+  return ids;
+}
+
+const rereadStandIns = (ids, query = (sql, params) => db.query(sql, params)) =>
+  runHexRereadBatch(
+    {
+      query,
+      transaction: (work) => work(db),
+      deployment: MODEL,
+      read: async () => assert.fail("a stand-in picture is never sent to the model"),
+      concurrency: 1,
+    },
+    { afterShadeId: Number(ids[0]) - 1, limit: ids.length, includeConfirmed: true, dryRun: false }
+  );
+
+dbTest("stand-in picture: the color read from it is removed, but not from a thermal whose two colors were checked", async () => {
+  const ids = await standIns("Checked");
+  const [checked, unchecked, ...plain] = ids;
+  await secondColor(checked, GUESSED);
+  await secondColor(unchecked, null);
+  const was = [await stored(checked), await extraRow(checked)];
+  const result = await rereadStandIns(ids);
+  assert.deepEqual(result.failures, []);
+  assert.equal(result.cleared, ids.length - 1);
+  assert.deepEqual([await stored(checked), await extraRow(checked)], was);
+  assert.ok(await checkedAt(checked));
+  for (const id of [unchecked, ...plain]) assert.equal((await stored(id)).detected_hex, null);
+  assert.equal((await extraRow(unchecked))[0].hex, PINK, "the second color is not touched");
+});
+
+dbTest("stand-in picture: a check saved after the polishes were listed holds too", async () => {
+  const ids = await standIns("Checked meanwhile");
+  const result = await rereadStandIns(ids, withCheckAfterSelect(ids[0]));
+  assert.equal(result.cleared, ids.length - 1);
+  assert.equal((await stored(ids[0])).detected_hex, GUESSED);
+  assert.ok(await checkedAt(ids[0]));
+});
+
+/** A store listing of the polish, as the copy matches by it; answers its `<source name>|<external id>`. */
+async function listingOf(id) {
+  const name = `__TEST__ copy ${id} ${RUN}`;
+  const source = await insert(
+    `INSERT INTO data_source (name, source_type) VALUES ($1, 'api') RETURNING data_source_id::text AS id`,
+    [name]
+  );
+  const product = await insert(
+    `INSERT INTO external_product (data_source_id, external_id, raw_json) VALUES ($1, $2, '{}') RETURNING external_product_id::text AS id`,
+    [source, `p-${id}`]
+  );
+  await db.query(`INSERT INTO shade_source_product (shade_id, external_product_id) VALUES ($1, $2)`, [id, product]);
+  return `${name}|p-${id}`;
+}
+const copied = (listing) => ({
+  listings: [listing],
+  hex: REREAD,
+  confidence: 0.9,
+  model: MODEL,
+  promptVersion: "test",
+  readAt: new Date().toISOString(),
+});
+const copyTo = (items, query = (sql, params) => db.query(sql, params)) =>
+  applyHexCopy(query, items, false, (work) => work(db));
+
+dbTest("color copy: a thermal whose two colors were checked keeps both and its check", async () => {
+  const checked = await shade("Copy checked", { finishes: ["thermal"] });
+  await secondColor(checked, GUESSED);
+  const unchecked = await shade("Copy unchecked", { finishes: ["thermal"] });
+  await secondColor(unchecked, null);
+  const was = [await stored(checked), await extraRow(checked)];
+  const result = await copyTo([copied(await listingOf(checked)), copied(await listingOf(unchecked))]);
+  assert.deepEqual([result.updated, result.unchanged], [1, 1]);
+  assert.deepEqual(changesOf(result, checked, unchecked), [null, REREAD]);
+  assert.deepEqual([await stored(checked), await extraRow(checked)], was);
+  assert.ok(await checkedAt(checked));
+  assert.equal((await extraRow(unchecked))[0].hex, PINK, "the second color is not touched");
+});
+
+dbTest("color copy: a check saved after the polishes were matched holds too", async () => {
+  const id = await shade("Copy checked meanwhile", { finishes: ["thermal"] });
+  const result = await copyTo([copied(await listingOf(id))], withCheckAfterSelect(id));
+  assert.deepEqual([result.updated, result.unchanged], [0, 1]);
+  assert.equal((await stored(id)).detected_hex, GUESSED);
+  assert.ok(await checkedAt(id));
+});

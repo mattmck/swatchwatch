@@ -47,6 +47,8 @@ import type {
   AdminUserListResponse,
   AdminUserMergeRequest,
   AdminUserMergeResponse,
+  AdminInvitationListResponse,
+  AdminInviteResponse,
   AdminSourceListResponse,
   RuntimeSettingsResponse,
   AdminSourceDetailResponse,
@@ -1405,6 +1407,42 @@ export async function mergeAdminUsers(
     body: JSON.stringify(data),
   });
   return handleResponse<AdminUserMergeResponse>(response);
+}
+
+/** The invite list of the beta (`GET /api/invitations-admin`, #1177). */
+export async function listInvitations(): Promise<AdminInvitationListResponse> {
+  const response = await fetch(`${API_BASE_URL}/invitations-admin`, {
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<AdminInvitationListResponse>(response);
+}
+
+/** Puts people on the invite list; each new one is emailed while site email is on. */
+export async function invitePeople(emails: string[]): Promise<AdminInviteResponse> {
+  const response = await fetch(`${API_BASE_URL}/invitations-admin`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders({ admin: true }) },
+    body: JSON.stringify({ emails }),
+  });
+  return handleResponse<AdminInviteResponse>(response);
+}
+
+/** Emails one invited person again. `waiting`: an email to them was already on its way. */
+export async function resendInvitation(invitationId: number): Promise<{ result: "queued" | "waiting" }> {
+  const response = await fetch(`${API_BASE_URL}/invitations-admin/${invitationId}/send`, {
+    method: "POST",
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<{ result: "queued" | "waiting" }>(response);
+}
+
+/** Takes an address off the invite list. An account it started stays. */
+export async function removeInvitation(invitationId: number): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/invitations-admin/${invitationId}`, {
+    method: "DELETE",
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  await handleResponse<{ removed: true }>(response);
 }
 
 /** Admin Sources tab: every data source with its permission and last job (`GET /api/sources-admin`). */

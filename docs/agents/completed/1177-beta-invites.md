@@ -1,0 +1,1 @@
+- ✅ Invite people by email (#1177, 2026-12-29) — admin → Invites keeps the list of who may start an account and emails each address a link to `/join/`; `POST /api/account` refuses everybody else. Needs self-service sign-up on in the tenant, turned on only after this is deployed. Rules and order: `docs/agents/auth-telemetry-backups.md` → Invited-only sign-up.

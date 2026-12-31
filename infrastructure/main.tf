@@ -1260,7 +1260,8 @@ locals {
     BOTTLE_CAPTURE_ENABLED               = var.bottle_capture_enabled ? "true" : "false"     # guided bottle recognition flow; off until the owner turns it on
     CATALOG_REFRESH_ENABLED              = var.catalog_refresh_enabled ? "true" : "false"    # nightly catalog-refresh timer (#532); off until measured on dev
     INGESTION_STRANDED_SWEEP_ENABLED     = var.ingestion_stranded_sweep_enabled ? "true" : "false"
-    EMAIL_ENABLED                        = var.email_enabled ? "true" : "false" # site email (#1081); off until the owner turns it on
+    OPEN_SIGN_UP_ENABLED                 = var.open_sign_up_enabled ? "true" : "false" # #1177; off = only invited addresses may start an account
+    EMAIL_ENABLED                        = var.email_enabled ? "true" : "false"        # site email (#1081); off until the owner turns it on
     # try: the workflow's refresh step runs before the plan, so with a first key the secret does not exist there yet.
     RESEND_API_KEY          = try("@Microsoft.KeyVault(SecretUri=${azurerm_key_vault_secret.resend_api_key[0].versionless_id})", "")
     EMAIL_FROM              = var.email_from

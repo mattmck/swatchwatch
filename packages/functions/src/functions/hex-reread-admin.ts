@@ -6,6 +6,9 @@ import { resolveAzureOpenAiConfig } from "../lib/azure-openai-config";
 import { isCatalogStorageUrl, readBlobFromStorageUrl } from "../lib/blob-storage";
 import { query, transaction } from "../lib/db";
 import { internalServerError } from "../lib/errors";
+import { decodeDataUri } from "../lib/detection-image";
+import { snapDetectionToImage } from "../lib/hex-snap";
+import { sourceOfPhoto } from "../lib/polish-backdrop";
 import { runHexRereadBatch, type HexRereadOptions } from "../lib/hex-reread";
 import { withCors } from "../lib/http";
 import { invalidateCatalogWideCaches } from "../lib/polish-cache";
@@ -73,15 +76,23 @@ export async function rereadHexes(request: HttpRequest, context: InvocationConte
         query,
         transaction,
         deployment,
-        read: async (shade) =>
-          detectHexWithAzureOpenAI(await photoDataUri(shade.storageUrl), {
-            deployment,
-            vendorContext: { shadeName: shade.name },
-          }),
+        // Terraform gives the batch deployment imports use the same model.
+        sameModel: [process.env.AZURE_OPENAI_DEPLOYMENT_HEX_BATCH?.trim()].filter((name): name is string => Boolean(name)),
+        read: async (shade) => {
+          const photo = await photoDataUri(shade.storageUrl);
+          const read = await detectHexWithAzureOpenAI(photo, { deployment, vendorContext: { shadeName: shade.name } });
+          const { detection } = await snapDetectionToImage(read, async () => decodeDataUri(photo), {
+            enabled: false,
+            source: sourceOfPhoto(shade.storageUrl),
+            label: `shade ${shade.shadeId}`,
+            onLog: (level, text, data) => (level === "warn" ? context.warn(text, data ?? "") : context.log(text, data ?? "")),
+          });
+          return detection;
+        },
       },
       options
     );
-    if (result.updated > 0) {
+    if (result.updated + (options.dryRun ? 0 : result.cleared) > 0) {
       await invalidateCatalogWideCaches(result.changes.map((change) => change.shadeId));
     }
     trackEvent("hex_reread.batch", {
@@ -90,6 +101,7 @@ export async function rereadHexes(request: HttpRequest, context: InvocationConte
       scanned: String(result.scanned),
       read: String(result.read),
       updated: String(result.updated),
+      cleared: String(result.cleared),
       failed: String(result.failures.length),
     });
     return { status: 200, jsonBody: result };

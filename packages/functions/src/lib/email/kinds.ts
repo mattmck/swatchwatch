@@ -5,7 +5,8 @@
  * with the first one, so the output depends only on the input.
  */
 
-export type EmailGroup = "important" | "welcome" | "newsletter";
+/** `invitation` (#1177): asked for by an admin, to somebody without an account, so there is no choice to check. */
+export type EmailGroup = "important" | "welcome" | "newsletter" | "invitation";
 
 export interface EmailContext {
   displayName: string | null;
@@ -139,6 +140,36 @@ function buildWelcome(context: EmailContext): EmailContent {
   };
 }
 
-export const EMAIL_KINDS: Record<"welcome", EmailKind> = {
+function buildInvitation(context: EmailContext): EmailContent {
+  const webUrl = withoutTrailingSlash(context.webUrl);
+  const paragraphs: Paragraph[] = [
+    { body: "Hi," },
+    {
+      body: "You're invited to try SwatchWatch, a free web app that keeps track of the nail polish you own and tells you when a bottle you are about to buy is one you already have, or close to it.",
+    },
+    {
+      lead: "Set up your account:",
+      body: "use the email address this was sent to, and choose a password.",
+      link: { label: "Accept your invitation", url: `${webUrl}/join/` },
+    },
+    {
+      body: "It is an early beta, so some things will be wrong or confusing. If you get stuck, reply to this email. It comes to me.",
+    },
+    { body: "Matt" },
+    {
+      body: "You get this because Matt added your address to the SwatchWatch beta. If you don't want to join, ignore this email.",
+      footer: true,
+    },
+  ];
+
+  return {
+    subject: `${context.subjectPrefix}You're invited to SwatchWatch`,
+    html: renderHtml(paragraphs),
+    text: `${paragraphs.map(paragraphText).join("\n\n")}\n`,
+  };
+}
+
+export const EMAIL_KINDS: Record<"welcome" | "invitation", EmailKind> = {
   welcome: { group: "welcome", build: buildWelcome },
+  invitation: { group: "invitation", build: buildInvitation },
 };

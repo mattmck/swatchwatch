@@ -287,7 +287,7 @@ async function ownTables(t, body) {
     }
     try {
       await pool.query(`CREATE SCHEMA ${schema}`);
-      for (const table of ["app_user", "user_email_preference", "email_message"]) {
+      for (const table of ["app_user", "user_email_preference", "beta_invitation", "email_message"]) {
         await pool.query(`CREATE TABLE ${schema}.${table} (LIKE public.${table} INCLUDING ALL)`);
       }
       await body(pool);
@@ -367,7 +367,7 @@ test("sender: an unsubscribe after the account was read still stops the email, e
     let unsubscribe = true;
     const query = async (text, params) => {
       const result = await pool.query(text, params);
-      if (unsubscribe && /^\s*SELECT u\.email/.test(text)) {
+      if (unsubscribe && /^\s*SELECT COALESCE\(u\.email/.test(text)) {
         unsubscribe = false;
         await pool.query("UPDATE user_email_preference SET welcome_opt_in = false, newsletter_opt_in = false");
       }
@@ -386,6 +386,39 @@ test("sender: an unsubscribe after the account was read still stops the email, e
     const kinds = { notice: { ...EMAIL_KINDS.welcome, group: "important" } };
     const send = async () => ({ outcome: "sent", providerId: "re_1" });
     assert.equal((await runEmailSender({ ...senderDeps(query, send), kinds })).sent, 1);
+  }));
+
+test("sender: an invite goes to an address without an account, with no unsubscribe link; removing it cancels", (t) =>
+  ownTables(t, async (pool) => {
+    const { runEmailSender } = require("../dist/lib/email/sender");
+    const { addInvitations, resendInvitation, removeInvitation } = require("../dist/lib/invitations");
+    process.env.EMAIL_ENABLED = "true";
+    try {
+      const messages = [];
+      const run = () =>
+        runEmailSender(
+          senderDeps((text, params) => pool.query(text, params), async (message) => {
+            messages.push(message);
+            return { outcome: "sent", providerId: "re_1" };
+          })
+        );
+      await addInvitations(pool, ["ann@example.test", "bo@example.test"], null);
+      const { rows } = await pool.query(`SELECT beta_invitation_id AS id FROM beta_invitation ORDER BY email`);
+      const [ann, bo] = rows.map((row) => Number(row.id));
+      assert.equal(await removeInvitation(pool, bo), true);
+      // The copied tables carry no foreign keys, so the cascade is done by hand here.
+      await pool.query(`DELETE FROM email_message WHERE beta_invitation_id = $1`, [bo]);
+      assert.equal(await resendInvitation(pool, ann), "waiting");
+      assert.equal((await run()).sent, 1);
+      assert.deepEqual(messages.map(({ to, headers }) => ({ to, headers })), [{ to: "ann@example.test", headers: {} }]);
+      assert.match(messages[0].text, /https:\/\/web\.test\/join\//);
+      assert.equal(await resendInvitation(pool, ann), "queued");
+      assert.equal((await run()).sent, 1);
+      assert.equal(messages.length, 2);
+      assert.notEqual(messages[0].idempotencyKey, messages[1].idempotencyKey);
+    } finally {
+      delete process.env.EMAIL_ENABLED;
+    }
   }));
 
 test("sender: when recording a send fails, the next run uses the same key and still knows when it began", (t) =>

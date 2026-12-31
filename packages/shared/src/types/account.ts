@@ -34,6 +34,11 @@ export interface NoAccountErrorBody {
    * `POST /api/auth/validate`: then do not ask.
    */
   emailChoiceFor?: string;
+  /**
+   * Only ever `false` (#1177): the sign-in proves no address on the invite list, so starting an
+   * account would be refused with 403 `not_invited`. Left out by `POST /api/auth/validate`.
+   */
+  invited?: false;
 }
 
 /** Body of `DELETE /api/account`. A missing or different `confirm` is a 400 and deletes nothing. */

@@ -1,5 +1,6 @@
 import { QueueServiceClient } from "@azure/storage-queue";
 import type { SupportedConnectorSource } from "./connectors/types";
+import type { CatalogSnapshotInfo } from "./ingestion-catalog-cache";
 
 /**
  * Shared contract for splitting one ingestion job across multiple queue invocations.
@@ -149,6 +150,11 @@ export interface IngestionJobRequest {
   collectTrainingData: boolean;
   /** When true, loop through all pages until source returns empty (ignores maxRecords cap) */
   exhaustive: boolean;
+  /**
+   * Products handed in by an admin (`POST /api/ingestion/listings`) instead of read from the store:
+   * the job uses this saved list, never the store, and its listings are stored as no longer listed.
+   */
+  savedListings?: CatalogSnapshotInfo;
 }
 
 /** Where the next invocation should pick up. Pages are 1-based; offsets are 0-based. */

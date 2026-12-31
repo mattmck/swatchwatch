@@ -683,9 +683,19 @@ CREATE TABLE user_email_preference (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- The invite list (#1177): only an address on it may start an account during the beta.
+CREATE TABLE beta_invitation (
+  beta_invitation_id BIGSERIAL PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE CHECK (email = lower(btrim(email)) AND email <> ''),
+  invited_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Goes to an account, or to an invited address that has none yet.
 CREATE TABLE email_message (
   email_message_id BIGSERIAL PRIMARY KEY,
-  user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
+  user_id BIGINT REFERENCES app_user(user_id) ON DELETE CASCADE,
+  beta_invitation_id BIGINT REFERENCES beta_invitation(beta_invitation_id) ON DELETE CASCADE,
   kind TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'cancelled', 'failed')),
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -694,9 +704,12 @@ CREATE TABLE email_message (
   provider_id TEXT,
   error_code TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  finished_at TIMESTAMPTZ
+  finished_at TIMESTAMPTZ,
+  CONSTRAINT email_message_one_recipient CHECK (num_nonnulls(user_id, beta_invitation_id) = 1)
 );
 
+CREATE UNIQUE INDEX email_message_one_pending_invitation ON email_message (beta_invitation_id) WHERE status = 'pending';
+CREATE INDEX email_message_invitation ON email_message (beta_invitation_id);
 CREATE UNIQUE INDEX email_message_one_welcome ON email_message (user_id) WHERE kind = 'welcome';
 CREATE INDEX email_message_due ON email_message (next_attempt_at) WHERE status = 'pending';
 

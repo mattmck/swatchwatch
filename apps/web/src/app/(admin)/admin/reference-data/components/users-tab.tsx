@@ -358,7 +358,7 @@ export function UsersTab() {
           </Button>
         </div>
         <p className="text-sm text-muted-foreground">
-          People appear here after their first sign-in. Someone you invited who is not listed has not signed in yet.
+          People appear here after their first sign-in. The Invites tab shows who is invited and has not joined yet.
         </p>
 
         <div className="flex flex-wrap items-center gap-2 [&>input]:min-w-[14rem] [&>input]:flex-1">

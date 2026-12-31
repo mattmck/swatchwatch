@@ -1,0 +1,1 @@
+- ✅ A store picture that five or more polishes share is a stand-in, so the color read from it is removed instead of shown (`lib/hex-reread.ts`, Admin → Backfills → Read unconfirmed colors again with AI, "Colors removed"; 72 polishes on production, Bee's Knees and Lurid). Those polishes show the color guessed from their name until the store has a picture of their own.

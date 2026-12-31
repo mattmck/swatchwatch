@@ -175,6 +175,9 @@ registerMock("lib/listing-freshness", {
     events.push({ type: "freshness" });
     return { marked: 0, cleared: 0, skipped: false };
   },
+  markListingsUnlisted: async (_client, dataSourceId, externalIds) => {
+    events.push({ type: "unlisted", dataSourceId, externalIds });
+  },
 });
 registerMock("lib/db", {
   transaction: async (fn) => fn({ query: async () => ({ rows: [], rowCount: 0 }) }),
@@ -394,6 +397,18 @@ describe("processIngestionJobQueueMessage — continuations", () => {
     assert.equal(job.status, "running");
     assert.equal(job.metrics.pipeline.stage, "continuation_queued");
     assert.equal(job.metrics.recordsProcessed, 20);
+  });
+
+  it("reads a saved list instead of the store, and stores its listings as no longer listed", async () => {
+    pages = { 1: { records: makeRecords(1, 2), metadata: {} } };
+    const savedListings = { url: "https://acct.blob.core.windows.net/raw/x.json.gz", productCount: 2, savedAt: "2026-12-30T00:00:00.000Z" };
+    await processIngestionJobQueueMessage(makePayload({ request: { savedListings } }), context);
+    assert.equal(job.status, "succeeded");
+    const order = events.map((event) => event.type).filter((type) => type === "materialize" || type === "unlisted");
+    assert.deepEqual(order, ["materialize", "unlisted"]);
+    assert.deepEqual(events.find((event) => event.type === "unlisted").externalIds, ["p1-0", "p1-1"]);
+    // The list is all there is: the cache throws rather than answer "nothing cached, read the store".
+    await assert.rejects(events.find((event) => event.type === "pull").catalogCache.load());
   });
 
   it("lets the connector reuse stored name colors, except on an overwrite run (#532)", async () => {

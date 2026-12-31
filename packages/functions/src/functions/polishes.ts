@@ -36,6 +36,7 @@ import { internalServerError } from "../lib/errors";
 import { ImageProxyScopeError, toImageProxyUrl } from "../lib/image-proxy";
 import { detectHexWithAzureOpenAI } from "../lib/ai-color-detection";
 import { snapDetectionToImage } from "../lib/hex-snap";
+import { sourceOfPhoto } from "../lib/polish-backdrop";
 import {
   DETECTED_HEX_METHOD_CLIENT_SUPPLIED,
   provenanceFromDetection,
@@ -2203,6 +2204,7 @@ async function recalcHex(request: HttpRequest, context: InvocationContext, _user
     });
     // HEX_DETECTION_SNAP_ENABLED: same post-processing as ingestion, on the bytes the model saw.
     const snapped = await snapDetectionToImage(rawResult, async () => blob.bytes, {
+      source: sourceOfPhoto(shade.storage_url),
       label: `shade ${shade.shade_id}`,
       onLog: (level, msg, data) => {
         if (level === "warn") context.warn(msg, data ?? "");

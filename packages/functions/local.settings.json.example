@@ -113,6 +113,7 @@
     "REDIS_URL": "redis://localhost:6379",
     "REDIS_KEY": "",
 
+    "OPEN_SIGN_UP_ENABLED": "false",
     "EMAIL_ENABLED": "false",
     "RESEND_API_KEY": "",
     "EMAIL_FROM": "SwatchWatch <hello@swatchwatch.app>",

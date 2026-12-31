@@ -281,6 +281,7 @@ The preflight should return 204 with the app's fixed `Access-Control-Allow-Metho
 | `catalog_refresh_stagger_seconds` | `120` | Function App setting `CATALOG_REFRESH_STAGGER_SECONDS` — queue visibility delay per position between refresh jobs (a start delay, not a no-overlap guarantee), 0-3600 |
 | `catalog_refresh_max_sources_per_run` | `0` | Function App setting `CATALOG_REFRESH_MAX_SOURCES_PER_RUN` — most sources one refresh run queues, least recently attempted first; 0 = no cap, at most 1000 |
 | `email_enabled` | `false` | Feature-flag Function App setting `EMAIL_ENABLED` — site email (#1081) |
+| `open_sign_up_enabled` | `false` | Function App setting `OPEN_SIGN_UP_ENABLED` — lets every sign-in start an account, invited or not (#1177) |
 | `resend_api_key` | `""` | Resend sending-only key (sensitive), stored in Key Vault and referenced by `RESEND_API_KEY`; empty creates no secret and leaves the setting empty |
 | `email_from` | `SwatchWatch <hello@swatchwatch.app>` | Function App setting `EMAIL_FROM`. `PUBLIC_WEB_URL` and `EMAIL_ENVIRONMENT` follow the environment and have no variable |
 | `ingestion_stranded_sweep_enabled` | `false` | Feature-flag Function App setting `INGESTION_STRANDED_SWEEP_ENABLED` — the `ingestion-stranded-sweep` timer (#630) recovers ingestion jobs left `running` with nothing to finish them, only when `true`; turn it on wherever `catalog_refresh_enabled` is on |

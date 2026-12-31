@@ -16,6 +16,7 @@ async function run(options = {}, { rows = ROWS, updated = [{ shade_id: 1 }], rea
   const asked = [];
   const deps = {
     deployment: DEPLOYMENT,
+    sameModel: ["color-batch"],
     query: async (sql, params) => {
       selects.push({ sql, params });
       return { rows };
@@ -25,7 +26,7 @@ async function run(options = {}, { rows = ROWS, updated = [{ shade_id: 1 }], rea
       work({
         query: async (sql, params) => {
           statements.push(sql);
-          if (!/^\s*UPDATE/.test(sql)) return { rows: [] };
+          if (!/^\s*(WITH cleared AS \(\s*)?UPDATE/.test(sql)) return { rows: [] };
           updates.push({ sql, params });
           return { rows: updated };
         },
@@ -108,10 +109,24 @@ describe("runHexRereadBatch", () => {
 
   it("skips shades this model already read, and confirmed colors unless asked", async () => {
     const plain = (await run()).selects[0];
-    assert.match(plain.sql, /detected_hex_model IS DISTINCT FROM/);
-    assert.ok(plain.params.includes(DEPLOYMENT));
-    assert.deepEqual(plain.params.at(-1), ["vision-direct"]);
-    assert.deepEqual((await run({ includeConfirmed: true })).selects[0].params.at(-1), ["vision-direct", "vision-snap"]);
+    assert.match(plain.sql, /detected_hex_model <> ALL\(\$3::text\[\]\)/);
+    assert.deepEqual(plain.params[2], [DEPLOYMENT, "color-batch"], "nor one the same model read in an import");
+    assert.deepEqual(plain.params[3], ["vision-direct"]);
+    assert.deepEqual((await run({ includeConfirmed: true })).selects[0].params[3], ["vision-direct", "vision-snap"]);
+  });
+
+  it("removes a color taken from a stand-in picture, without asking the model", async () => {
+    const standIn = { ...shade(5, "Year of the Dragon", "#111111"), checksum: "c0ffee", standIn: true };
+    const { result, updates, asked, selects } = await run({ dryRun: false }, { rows: [standIn, ROWS[0]] });
+    assert.deepEqual(asked.map((row) => row.shadeId), [1]);
+    assert.deepEqual([result.scanned, result.cleared], [1, 1]);
+    assert.deepEqual(result.changes.find((change) => change.shadeId === 5).to, null);
+    const clear = updates.find((update) => update.params[0] === 5);
+    assert.match(clear.sql, /detected_hex = NULL/);
+    assert.match(clear.params[2], /^c0ffee\|/, "the next import does not ask about this picture again");
+    assert.equal(selects[0].params[4], 5);
+    const dry = await run({}, { rows: [standIn] });
+    assert.deepEqual([dry.result.cleared, dry.updates.length], [1, 0]);
   });
 
   it("pages by shade id", async () => {
