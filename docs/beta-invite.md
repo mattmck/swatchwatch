@@ -42,7 +42,7 @@ Have your phone and about five bottles near you, including one or two from small
 
 1. Open the link in your invitation in Safari on an iPhone, or in Chrome on Android.
 2. Tap **Create my account**. Use the email address you were invited with, enter the code you are emailed, and choose a password.
-3. If you are asked "What should we call you?", type your name and tap **Continue**.
+3. On "Set up your account", type your name and tap **Start my account**.
 
 You should land on the Dashboard.
 

@@ -99,9 +99,11 @@ export function InvitesTab() {
   const remove = async ({ invitationId, email, joined }: AdminInvitation) => {
     const agreed = await confirm({
       title: `Remove ${email}?`,
-      description: joined
-        ? "They keep the account they have. To lock them out, suspend it in User Management. If they delete it, they cannot start a new one."
-        : "They will not be able to start an account, also with an invitation they already have.",
+      description: data?.openSignUp
+        ? "Sign-up is open to everyone, so they can still start an account."
+        : joined
+          ? "They keep the account they have. To lock them out, suspend it in User Management. If they delete it, they cannot start a new one."
+          : "They will not be able to start an account, also with an invitation they already have.",
       confirmLabel: "Remove",
       destructive: true,
     });
@@ -129,6 +131,7 @@ export function InvitesTab() {
             value={text}
             onChange={(event) => setText(event.target.value)}
             rows={5}
+            readOnly={busy}
             spellCheck={false}
             className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-base outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:text-sm"
           />

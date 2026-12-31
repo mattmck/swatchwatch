@@ -8,7 +8,7 @@ import { postSignInStartPage, useAuth } from "@/hooks/use-auth";
 import { useSignInKnown } from "@/hooks/use-sign-in-known";
 import { useSignInStart } from "@/hooks/use-sign-in-start";
 import { isSignInStartFailure } from "@/lib/auth-screen";
-import { buildMsalConfig } from "@/lib/msal-config";
+import { buildMsalConfig, signUpPrompt } from "@/lib/msal-config";
 
 const HAS_SIGN_IN = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS !== "true" && buildMsalConfig() !== null;
 
@@ -49,7 +49,7 @@ function Join() {
       console.warn("[Auth] sign-in could not start", error);
       setFailed(true);
     });
-  const create = useSignInStart(leaveFor("create"));
+  const create = useSignInStart(leaveFor(signUpPrompt()));
   const signIn = useSignInStart(leaveFor());
 
   if (known && isAuthenticated) {

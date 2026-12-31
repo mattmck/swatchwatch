@@ -64,7 +64,9 @@ export function normalizeInviteEmail(value: unknown): string | null {
 export function parseInviteList(text: string): { emails: string[]; invalid: string[] } {
   const emails = new Set<string>();
   const invalid = new Set<string>();
-  for (const entry of text.split(/[\n\r,;]+/)) {
+  // `"Lee, Dee" <dee@example.com>` is one person.
+  const unquoted = text.replace(/"[^"\n]*"/g, (name) => name.replace(/[,;]/g, " "));
+  for (const entry of unquoted.split(/[\n\r,;]+/)) {
     const piece = entry.trim();
     if (!piece) continue;
     const words = piece.split(/[\s<>()"]+/).map((word) => (word.endsWith(".") ? word.slice(0, -1) : word));
