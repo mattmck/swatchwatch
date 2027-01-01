@@ -1,4 +1,4 @@
-# Joining `dev-future` into `dev`: the plan (draft, 2026-12-28)
+# Joining `dev-future` into `dev`: the plan (done 2027-01-01)
 
 Status: **a draft for the owner to okay.** Steps 2 to 4 have been done on `dev-future` since (2026-12-31): see "Steps 2 to 4 done" near the end, which replaces what the table says about them. Nothing else here has been done. Owner decisions it is built
 on (2026-12-28): prod stays the invited beta with every new feature off; `dev` may show every new
@@ -160,11 +160,35 @@ The owner's "Start the prep" was relayed by the hand-over session; the re-stamp 
 - **This holds only until `dev` gets its next migration.** Every push to `dev` deploys and runs `npm run migrate`, so a `dev` migration created after 2026-12-31 08:40 UTC is applied to the dev database before the join, and these 15 files would then sort before a migration that database has run: the same refusal again. If that has happened by the day of the join, re-stamp the 15 once more, after `dev`'s newest: rename the files, change the name inside each, add the current names to `RENAMED_MIGRATIONS` in `scripts/forget-renamed-migrations.cjs`, replace the names in `docs/schema.sql`, `packages/functions/README.md` and the two unit tests that name them, then run the database checks under "Tried" again. Also look at any new `dev` migration that touches `feature_flag.enabled` or the audit-action list. The shorter the time between this step and the join, the less likely a second round.
 - **What changes for step 7:** after the join the dev site has every feature off, as planned. Switch them on at `/admin?tab=features`.
 
+## The join is done (2027-01-01, #1192)
+
+Steps 5 and 6 are done. The owner typed "order is okay, i understand the phone bottom bar, open the
+pr" on 2026-12-31 and "merge #1192 with a merge commit" on 2027-01-01, both in the coordinator's
+session.
+
+- **The merge:** #1192, merge commit `49cdd4a8`, parents `9f5d9262` (`dev`) and `8d7a57b2`
+  (`dev-future`). 26 checks passed on that head; CodeRabbit skipped the review (969 files).
+- **Before it, on `dev-future`:** #1194 (a regular expression in `suggestPlaceName` that CodeQL
+  flagged on the join PR, replaced by a plain loop), the seventh merge of `dev` (#1199, up to
+  `d8a7ed06`, #1196) and the eighth (#1201, up to `9f5d9262`, #1197). `dev` got no migration in
+  that time, so the 15 names held and no second re-stamp was needed.
+- **The deploy:** Deploy Dev on `49cdd4a8` passed. Its log shows the 15 migrations run, from
+  `20261231084000000_feature-flags` to `20261231084014000_features-off`, and "Migrations complete!".
+  So every feature is off in dev until step 7.
+- **The branch:** GitHub deleted the remote `dev-future` branch on merge (the repository deletes
+  head branches). The owner chose to leave it deleted. Every commit of it is in `dev`; new feature
+  work branches from `dev`.
+- **Not checked:** the dev site by eye after the deploy; any feature on a real phone.
+- **Next:** step 7, the owner's: switch features on in dev at `/admin?tab=features`.
+
 ## Open for the owner
 
-1. Okay this order, or change it.
+1. ~~Okay this order, or change it.~~ Answered 2026-12-31: the order is okay.
 2. ~~Whether the data-loss fixes go to `dev` before the join.~~ Answered: yes; done as #1086.
-3. Whether the bottom bar goes to the beta with the join, or the header row stays for now.
+3. ~~Whether the bottom bar goes to the beta with the join, or the header row stays for now.~~
+   Answered 2026-12-31 ("i understand the phone bottom bar"): taken as "it comes with the join as
+   built". To keep the header links instead, set `PHONE_NAV_PLACE = "header"` in
+   `apps/web/src/components/phone-nav.tsx`.
 4. One of the three questions at the top of `docs/dev-future-plan.md`, section 7: the install retry
    on `dev`. The other two are closed. The force flags were removed in #1157; whether the
    Settings tab's "Features" card gets another name is still open.
