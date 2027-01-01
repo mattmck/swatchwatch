@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { Polish } from "../types/polish";
-import { dupesForNewShade, findOwnedSameShade } from "./new-shade-dupes";
+import { dupesForNewShade } from "./new-shade-dupes";
 
 function owned(overrides: Partial<Polish>): Polish {
   return {
@@ -65,16 +65,6 @@ describe("dupesForNewShade", () => {
     assert.equal(compatible?.dupes[0].grade, "high");
   });
 
-  it("returns null when the user already owns the same brand + name", () => {
-    assert.equal(
-      dupesForNewShade({ brand: "brand ", name: "SHADE", hex: "#B0303A", finishes: [] }, [owned({ vendorHex: "#B0303A" })]),
-      null
-    );
-    // Typed as the server reads it: not a dupe of itself (#1041).
-    const lilac = owned({ name: "Do You Lilac It?", vendorHex: "#C8A2C8" });
-    assert.equal(dupesForNewShade({ brand: "Brand", name: "do you lilac it", hex: "#C8A2C8", finishes: [] }, [lilac]), null);
-  });
-
   it("returns null for an unusable hex and an empty result when nothing is close", () => {
     assert.equal(dupesForNewShade({ brand: "a", name: "b", hex: "nope", finishes: [] }, []), null);
     const result = dupesForNewShade({ brand: "a", name: "b", hex: "#FFFFFF", finishes: [] }, [owned({ vendorHex: "#000000" })]);
@@ -99,8 +89,20 @@ describe("dupesForNewShade", () => {
     assert.equal(dupesForNewShade({ brand: "New", name: "Red", hex: "", finishes: [] }, essies), null);
   });
 
-  it("returns null when the same brand + name is already owned", () => {
-    assert.equal(dupesForNewShade({ brand: " essie ", name: "red  hot", hex: "#C0392B", finishes: [] }, essies), null);
+  it("asks about nothing when the polish the add would take is owned, which only the API can say (#1127)", () => {
+    const shade = { brand: "Essie Nails", name: "Red Hot", hex: "#C0392B", finishes: [] };
+    assert.equal(dupesForNewShade(shade, essies, { held: owned({ id: "10" }) }), null);
+    // Not owned, or none (another finish, or two of the name): the new polish is compared like any other.
+    for (const held of [owned({ id: "12", status: "wishlist" }), null]) {
+      assert.notEqual(dupesForNewShade({ ...shade, brand: "Essie" }, essies, { held }), null);
+    }
+  });
+
+  it("passes on an owned thermal's other color, to be drawn (#1127)", () => {
+    const extraColors = [{ hex: "#101060", role: "warm" as const }];
+    const thermal = [owned({ id: "10", vendorHex: "#C1392C", extraColors })];
+    const result = dupesForNewShade({ brand: "New", name: "Red", hex: "#C0392B", finishes: ["creme"] }, thermal);
+    assert.deepEqual(result?.dupes[0]?.extraColors, extraColors);
   });
 
   it("reports no dupes when nothing is close", () => {
@@ -113,26 +115,5 @@ describe("dupesForNewShade", () => {
     for (const hex of ["#c0392b", "C0392B", " #C0392B "]) {
       assert.equal(dupesForNewShade({ brand: "New", name: "Red", hex, finishes: ["creme"] }, own)?.dupeCount, 1, hex);
     }
-  });
-});
-
-describe("findOwnedSameShade", () => {
-  const collection = [
-    owned({ id: "10", brand: "Essie", name: "Red Hot" }),
-    owned({ id: "12", brand: "Essie", name: "Wished", status: "wishlist" }),
-  ];
-
-  it("finds an owned polish by brand + name, ignoring case and spacing", () => {
-    assert.equal(findOwnedSameShade({ brand: " essie ", name: "red  hot" }, collection)?.id, "10");
-  });
-
-  it("reads the names as the server does (#1041)", () => {
-    assert.equal(findOwnedSameShade({ brand: "ESSIE", name: "Red Hot!" }, collection)?.id, "10");
-  });
-
-  it("ignores wishlist rows, other names and empty fields", () => {
-    assert.equal(findOwnedSameShade({ brand: "Essie", name: "Wished" }, collection), null);
-    assert.equal(findOwnedSameShade({ brand: "Essie", name: "Mint" }, collection), null);
-    assert.equal(findOwnedSameShade({ brand: "", name: "Red Hot" }, collection), null);
   });
 });

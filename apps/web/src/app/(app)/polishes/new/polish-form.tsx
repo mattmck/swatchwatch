@@ -22,7 +22,7 @@ import { changedPolishFields, startsWithOneBottle, withStatus } from "@/lib/poli
 import { ChevronDown, Package, Star } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ToggleChip } from "@/components/toggle-chip";
-import { ApiError, createPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
+import { ApiError, createPolish, getHeldPolish, getPolish, getPolishDupes, listAllPolishes, updatePolish } from "@/lib/api";
 import {
   dupesForNewShade,
   newShadeGuardKey,
@@ -419,14 +419,19 @@ function PolishForm({ another, onAddAnother }: { another: boolean; onAddAnother:
         surface: isEditing ? "polish-form-edit" : "polish-form-create",
         loadDupes: existingId
           ? () => getPolishDupes(existingId)
-          : async () =>
+          : async () => {
               // A brand-new shade has no id yet: compare the entered hex against the owned
-              // shades with the shared dupe rule (no new endpoint needed).
-              dupesForNewShade(
-                { brand: form.brand, name: form.name, hex: hex ?? "", finishes },
-                await listAllPolishes({ status: ["owned"] }),
-                { finishTypes }
-              ),
+              // shades with the shared dupe rule. Only the API knows whether the add would take
+              // one of them after all, and then it asks about nothing (#1127).
+              const [owned, held] = await Promise.all([
+                listAllPolishes({ status: ["owned"] }),
+                getHeldPolish({ brand: form.brand, name: form.name, finishes }).then(
+                  (answer) => answer.polish,
+                  () => null
+                ),
+              ]);
+              return dupesForNewShade({ brand: form.brand, name: form.name, hex: hex ?? "", finishes }, owned, { finishTypes, held });
+            },
         proceed: (finalIntent) =>
           savePolish(finalIntent === "wishlist" ? { ...payload, status: "wishlist" } : payload),
       });

@@ -65,6 +65,8 @@ import {
   type SavedLookRenameRequest,
   type LookShareListResponse,
   type SavedLookListResponse,
+  heldPolishQuery,
+  type HeldPolishResponse,
 } from "swatchwatch-shared";
 import { API_BASE_URL } from "@/config/env";
 import { getAuthorizationHeader, notifySessionExpired } from "@/auth/auth-token";
@@ -331,6 +333,10 @@ export function assignStoragePlace(data: StoragePlaceAssignRequest): Promise<Sto
 }
 
 /** Owned near-dupes of a shade (#265). */
+export function getHeldPolish(add: Parameters<typeof heldPolishQuery>[0]): Promise<HeldPolishResponse> {
+  return apiRequest<HeldPolishResponse>(`/polishes-held?${heldPolishQuery(add)}`);
+}
+
 export function getPolishDupes(id: string | number, options?: { limit?: number }): Promise<PolishDupesResponse> {
   return apiRequest<PolishDupesResponse>(
     `/polishes/${encodeURIComponent(String(id))}/dupes${query({ limit: options?.limit })}`,

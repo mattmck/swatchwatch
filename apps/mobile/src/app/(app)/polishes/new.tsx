@@ -2,8 +2,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
-import { POLISH_MAX_QUANTITY, type FinishType, type Polish, type PolishCreateResponse, type PolishStatus } from "swatchwatch-shared";
-import { createPolish, errorMessage, listAllPolishes, listReferenceFinishTypes } from "@/api/client";
+import { isOwnedPolish, POLISH_MAX_QUANTITY, type FinishType, type PolishCreateResponse, type PolishStatus } from "swatchwatch-shared";
+import { createPolish, errorMessage, getHeldPolish, listAllPolishes, listReferenceFinishTypes } from "@/api/client";
 import { FeatureGate } from "@/components/feature-gate";
 import { ColorField, Field, FinishField, FormInput, QuantityStepper, StarRating } from "@/components/polish-form-fields";
 import { AppText, Button, Card, Chip, ErrorBanner, Notice } from "@/components/ui";
@@ -17,7 +17,6 @@ import {
   buildFinishOptions,
   clampQuantity,
   dupesForNewShade,
-  findOwnedSameShade,
   hasErrors,
   initialManualAddForm,
   manualAddPrefillFromParams,
@@ -33,10 +32,10 @@ import { useTheme } from "@/theme/theme";
 
 const GUARD_TIMEOUT_MS = 2000;
 
-/** Owned polishes for the add guard; a slow or failed load never blocks the add (null). */
-function loadOwnedForGuard(): Promise<Polish[] | null> {
+/** What the add guard reads; a slow or failed load never blocks the add (null). */
+function forGuard<T>(load: Promise<T>): Promise<T | null> {
   const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), GUARD_TIMEOUT_MS));
-  return Promise.race([listAllPolishes({ status: ["owned"] }).catch(() => null), timeout]);
+  return Promise.race([load.catch(() => null), timeout]);
 }
 
 /**
@@ -113,10 +112,14 @@ function NewPolishScreen() {
     setSubmitting(true);
     try {
       let request = buildCreateRequest(form, prefill);
-      const owned = await loadOwnedForGuard();
+      // `held` is the polish the API says this add would take: only it knows a brand's other names (#1127).
+      const [owned, held] = await Promise.all([
+        forGuard(listAllPolishes({ status: ["owned"] })),
+        forGuard(getHeldPolish(request).then((answer) => answer.polish)),
+      ]);
       const repeated = unanswered.current.has(namedPolish(form));
       // A repeat can find what the first try saved: not a polish to ask about, but the answer to wait for.
-      const existing = owned && !repeated ? findOwnedSameShade(form, owned) : null;
+      const existing = !repeated && held && isOwnedPolish(held) ? held : null;
       if (existing) {
         const choice = await confirmAlreadyOwned(`${existing.brand} ${existing.name}`, form.status === "owned" ? form.quantity : null);
         if (choice === "view") router.replace({ pathname: "/polishes/[id]", params: { id: existing.id } });
@@ -129,6 +132,7 @@ function NewPolishScreen() {
         const dupes = owned
           ? dupesForNewShade({ brand: form.brand, name: form.name, hex: request.vendorHex, finishes: form.finishes }, owned, {
               finishTypes,
+              held,
             })
           : null;
         const choice = await confirmDupes(dupes, form.status);

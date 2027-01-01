@@ -515,8 +515,11 @@ function LooksScreen() {
                           <AppText variant="small" style={{ flex: 1 }}>
                             New name not in your account yet
                           </AppText>
-                          <Button title="Try again" variant="outline" compact accessibilityLabel={`Try again to save the name ${look.name}`} onPress={() => void account.sendName(look.id)} />
+                          <Button title="Try again" variant="outline" compact accessibilityLabel={`Try again to save the name ${look.name}`} onPress={() => void account.sendWaiting(look.id)} />
                         </View>
+                      )}
+                      {account.refusedNames[look.id] && (
+                        <ErrorBanner message={account.refusedNames[look.id]} onDismiss={() => account.forgetRefusal(look.id)} testID="look-name-refused" />
                       )}
                       {feedbackFor(look.id)}
                     </>

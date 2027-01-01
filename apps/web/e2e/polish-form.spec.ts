@@ -180,6 +180,8 @@ interface Mocks {
   search?: (text: string) => Record<string, unknown>[] | "fail";
   /** Rows of `GET /catalog/search`. */
   similar?: Record<string, unknown>[];
+  /** What `GET /polishes-held` says the add would take. */
+  held?: unknown;
   save?: (body: Record<string, unknown>) => { status: number; json: unknown };
 }
 
@@ -198,6 +200,7 @@ async function mockAddForm(page: Page, mocks: Mocks) {
   await page.route("**/api/catalog/search?*", (route) =>
     route.fulfill({ json: { results: mocks.similar ?? [], query: "", total: mocks.similar?.length ?? 0 } })
   );
+  await page.route("**/api/polishes-held?*", (route) => route.fulfill({ json: { polish: mocks.held ?? null } }));
   await page.route("**/api/polishes/12", (route) => route.fulfill({ json: catalogRow() }));
   await page.route("**/api/polishes/*/dupes*", (route) => route.fulfill({ status: 404, json: { error: "none" } }));
   await page.route("**/api/polishes", async (route) => {
@@ -450,8 +453,9 @@ for (const [device, viewport] of [["375 px", phone], ["desktop", desktop]] as co
       catalogRow({ id: "2", brand: "Cirque Colors", name: "Lullaby", vendorHex: "#B4A7D6", status: "owned" }),
       catalogRow({ id: "3", brand: "Zoya", name: "Willa", vendorHex: "#C9A0DC", status: "owned" }),
     ];
-    async function add(page: Page, hex: string, finish: string) {
+    async function add(page: Page, hex: string, finish: string, { held, name }: { held?: unknown; name?: string } = {}) {
       const { saves } = await mockAddForm(page, {
+        held,
         save: (body) => ({
           status: 201,
           json: { ...catalogRow({ ...body, id: "90", ownSubmitted: true, status: body.status }), saved: { as: "private", alreadyHeld: false } },
@@ -459,6 +463,7 @@ for (const [device, viewport] of [["375 px", phone], ["desktop", desktop]] as co
       });
       await page.route("**/api/polishes?*status=owned*", (route) => route.fulfill({ json: { polishes: lilacs, total: 3, page: 1, pageSize: 250 } }));
       await fillRequired(page);
+      if (name) await page.getByLabel(/^Name/).fill(name);
       await page.getByLabel("Color code").fill(hex);
       await page.getByRole("button", { name: finish, exact: true }).click();
       await page.getByRole("button", { name: "Save Polish" }).click();
@@ -471,6 +476,14 @@ for (const [device, viewport] of [["375 px", phone], ["desktop", desktop]] as co
       await expect(page.getByTestId("add-guard-dialog")).toHaveCount(0);
       await expect(page.getByTestId("similar-owned")).toHaveCount(0);
       expect(saves).toHaveLength(1);
+    });
+
+    test("another bottle of what they own, under the brand's other name, is no dupe of itself (#1127)", async ({ page }) => {
+      const asked = page.waitForRequest("**/api/polishes-held?*");
+      const saves = await add(page, "#C8A2C8", "Creme", { held: lilacs[0], name: "Do You Lilac It" });
+      await expect.poll(() => saves.length).toBe(1);
+      expect(Object.fromEntries(new URL((await asked).url()).searchParams)).toMatchObject({ brand: "E2E Form", name: "Do You Lilac It", finishes: "creme" });
+      await expect(page.getByTestId("add-guard-dialog")).toHaveCount(0);
     });
 
     test("a true dupe still asks, with the names in full", async ({ page }) => {

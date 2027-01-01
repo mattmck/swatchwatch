@@ -2,7 +2,6 @@
  * The dupe check of a polish that does not exist yet, made on the device from what the add form holds (#266,
  * #1088). The API checks the ones that do.
  */
-import { shadeNameKey } from "../matching/shade-name-key";
 import { isOwnedPolish } from "../inventory/status";
 import type { PolishDupesResponse } from "../types/dupes";
 import type { Polish } from "../types/polish";
@@ -22,20 +21,14 @@ export function typedName(value: string | null | undefined): string {
 }
 
 /**
- * The owned polish with this brand and shade name, or null. The name is compared by its key, as the server does
- * (`shade.name_key`), which takes "Do You Lilac It" for the "Do You Lilac It?" they own (#1041). The rest of the
- * server's rule (`packages/functions/src/lib/manual-add.ts`) is not here: a brand's other names, whether the picked
- * finishes fit, and that two matches count as none. So the form can offer another bottle of a polish that saving
- * does not add to.
+ * The query of `GET /api/polishes-held` for what the add form holds. Only the API can say which polish an add by name
+ * takes (`findHeldShadeByName`): it reads the brand's other spellings and the rows that are not owned (#1127).
  */
-export function findOwnedSameShade<P extends Pick<Polish, "status" | "brand" | "name">>(
-  shade: { brand: string; name: string },
-  owned: readonly P[]
-): P | null {
-  const brand = typedName(shade.brand);
-  const name = shadeNameKey(shade.name);
-  if (!brand || !name) return null;
-  return owned.find((polish) => isOwnedPolish(polish) && typedName(polish.brand) === brand && shadeNameKey(polish.name) === name) ?? null;
+export function heldPolishQuery(add: { brand?: string; name?: string; finish?: string; finishes?: readonly string[] }): string {
+  const fields = { brand: add.brand?.trim(), name: add.name?.trim(), finishes: add.finishes?.join(","), finish: add.finish };
+  return Object.entries(fields)
+    .flatMap(([key, value]) => (value ? [`${key}=${encodeURIComponent(value)}`] : []))
+    .join("&");
 }
 
 /**
@@ -43,18 +36,18 @@ export function findOwnedSameShade<P extends Pick<Polish, "status" | "brand" | "
  * finishes against the caller's owned shades (`GET /api/polishes?status=owned`) with the same
  * shared rule as the API (`prepareDupeShade` / `findDupes`). `options.finishTypes` are the reference
  * finish types: their `family` grades admin-created finishes the way the API
- * does (#320); without them the built-in families apply. Returns null when the user already
- * owns a shade with the same brand and name (saving it is a quantity increase, not a dupe) or
+ * does (#320); without them the built-in families apply. `options.held` is the polish the API says this add would
+ * take (`GET /api/polishes-held`). Returns null when that one is owned (saving is another bottle, not a dupe) or
  * when the entered hex is unusable.
  */
 export function dupesForNewShade(
   shade: { brand: string; name: string; hex: string; finishes: readonly string[] },
   owned: readonly Polish[],
-  options: { limit?: number; finishTypes?: readonly FinishFamilySource[] | null } = {}
+  options: { limit?: number; finishTypes?: readonly FinishFamilySource[] | null; held?: Pick<Polish, "status"> | null } = {}
 ): PolishDupesResponse | null {
   const limit = options.limit ?? DUPE_LIMITS.defaultLimit;
+  if (options.held && isOwnedPolish(options.held)) return null;
   const ownedPool = owned.filter(isOwnedPolish);
-  if (findOwnedSameShade(shade, ownedPool)) return null;
 
   const target = prepareDupeShade({
     shadeId: "new",
@@ -79,6 +72,7 @@ export function dupesForNewShade(
         finishes: polish.finishes,
         // A new shade is a color polish: owned toppers and coats are never its dupes (#349).
         productCategory: polish.productCategory,
+        extraColors: polish.extraColors,
       })
     )
   );
