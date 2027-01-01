@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const { shadeNameKey } = require("swatchwatch-shared");
-const { pairSplitBrandShades, parseSplitBrandBody } = require("../dist/lib/split-brands");
+const { pairApprovedShades, pairSplitBrandShades, parseSplitBrandBody } = require("../dist/lib/split-brands");
 const { planNameDuplicateMerges } = require("../dist/lib/name-duplicates");
 
 const OLD = 104;
@@ -123,7 +123,75 @@ describe("split brand pairs", () => {
   });
 });
 
+describe("approved pairs of two brands", () => {
+  const LACQUER = 20;
+  const LIMITED = 21;
+  const copy = (id, name, extra) => row(id, LACQUER, name, { authority: "retailer", ...extra });
+  const listed = (id, name, extra) => row(id, LIMITED, name, { hasBrandListing: true, ...extra });
+  const run = (shades, pairs) => {
+    const { rows, unmatched } = pairApprovedShades(shades, pairs);
+    const planned = planNameDuplicateMerges(rows, pairs);
+    return {
+      merges: planned.merges.map((merge) => [merge.sourceShadeId, merge.targetShadeId]),
+      kept: planned.kept.map((shade) => [shade.shadeId, shade.reason]),
+      unmatched: unmatched.map(({ shadeIds, reason }) => [...shadeIds, reason]),
+    };
+  };
+
+  it("merge into the shade a brand store lists, in any order, whatever the color or emoji", () => {
+    const shades = [
+      copy(1, "Rosie Cheeks", { detectedHex: "#E46A9C" }),
+      listed(2, "rosie cheeks", { detectedHex: "#A11B4F" }),
+      copy(3, "Witch Cat"),
+      listed(4, "🐈‍⬛ Witch Cat? 🐈‍⬛"),
+    ];
+    assert.deepEqual(run(shades, [[1, 2], [4, 3]]), { merges: [[1, 2], [3, 4]], kept: [], unmatched: [] });
+  });
+
+  it("touch no other shade", () => {
+    assert.deepEqual(run([copy(1, "A"), listed(2, "A"), copy(3, "B"), listed(4, "B")], [[1, 2]]).merges, [[1, 2]]);
+  });
+
+  it("are left alone when they are not a shop's copy of the other", () => {
+    const shades = [
+      listed(1, "Ice Queen", { brandId: LACQUER }), listed(2, "Ice Queen"),
+      copy(3, "Spam"), copy(4, "Spam", { brandId: LIMITED }),
+      copy(5, "Lyra"), listed(6, "Medusa"),
+      copy(7, "🍆"), listed(8, "🔥"),
+      listed(9, "Spam", { brandId: LACQUER }),
+      copy(10, "Lyra"), listed(11, "Lyra"), listed(12, "LYRA"),
+    ];
+    assert.deepEqual(run(shades, [[1, 2], [3, 4], [5, 6], [7, 8], [3, 9], [3, 99], [10, 11], [10, 12]]), {
+      merges: [[10, 11]],
+      kept: [],
+      unmatched: [
+        [1, 2, "brand_store_listing"], [3, 4, "brand_store_listing"], [5, 6, "name_differs"], [7, 8, "name_differs"],
+        [3, 9, "same_brand"], [3, 99, "not_active"], [10, 12, "copy_named_twice"],
+      ],
+    });
+  });
+
+  it("keep the other checks: category, admin edits, user shades", () => {
+    const shades = [
+      copy(1, "A", { productCategory: "topper" }), listed(2, "A"),
+      copy(3, "B", { adminEdit: true }), listed(4, "B"),
+      copy(5, "C", { userShade: true }), listed(6, "C"),
+    ];
+    assert.deepEqual(run(shades, [[1, 2], [3, 4], [5, 6]]), {
+      merges: [],
+      kept: [[1, "category_mismatch"], [3, "admin_edit"], [5, "user_or_approved_shade"]],
+      unmatched: [],
+    });
+  });
+});
+
 describe("parseSplitBrandBody", () => {
+  it("takes approved pairs, and never reads a wrong list as a run over everything", () => {
+    assert.deepEqual(parseSplitBrandBody({ approvedPairs: [[1, 2]] }).approvedPairs, [[1, 2]]);
+    for (const approvedPairs of [[], null, "1-2", [[1]], [[1, 1]], [["1", 2]]]) {
+      assert.equal(typeof parseSplitBrandBody({ approvedPairs }), "string", JSON.stringify(approvedPairs));
+    }
+  });
   it("is a dry run by default", () => {
     assert.deepEqual(parseSplitBrandBody({}), { afterBrandId: 0, limit: 10, dryRun: true });
   });
