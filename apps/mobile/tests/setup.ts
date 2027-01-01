@@ -52,6 +52,9 @@ function useFocusEffect(effect: () => void | (() => void)) {
   useEffect(() => (inFront ? effect() : undefined), [effect, inFront]);
 }
 
+/** The sheet the document picker gives. */
+export const importFile = { picked: null as { name: string; text: string } | null };
+
 /** What was copied, in order. */
 export const clipboard: string[] = [];
 
@@ -59,9 +62,12 @@ const nothing = () => null;
 const Screen = ({ options }: { options?: { headerRight?: () => ReactNode } }) => options?.headerRight?.() ?? null;
 const Stack = Object.assign(({ children }: { children?: ReactNode }) => children, { Screen });
 
+const router = { push: go, navigate: go, replace: go, dismissTo: go, back: nothing, setParams: route.setParams };
+
 const STAND_INS: Record<string, unknown> = {
   "expo-router": {
-    router: { push: go, navigate: go, replace: go, dismissTo: go, back: nothing, setParams: route.setParams },
+    router,
+    useRouter: () => router,
     useLocalSearchParams: () => useSyncExternalStore(watchRoute, () => route.params),
     useFocusEffect,
     usePreventRemove: nothing,
@@ -80,6 +86,7 @@ const STAND_INS: Record<string, unknown> = {
   "expo-crypto": { randomUUID: () => crypto.randomUUID() },
   "expo-file-system": { Directory: class {}, File: class {}, Paths: { cache: { uri: "" } } },
   "expo-sharing": {},
+  "@/lib/read-import-file": { pickImportFile: async () => importFile.picked },
   "expo-image-picker": {
     launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: "blob:photo", width: 10, height: 10 }] }),
     requestCameraPermissionsAsync: async () => ({ granted: false }),

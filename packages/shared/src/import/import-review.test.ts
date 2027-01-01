@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import type { PolishImportCandidate, PolishImportRow } from "../types/polish-import";
 import {
   looksLikeText,
+  loweredCounts,
+  loweredCountsText,
   lowersCount,
+  polishesToImport,
   acceptTopCandidates,
   actionCounts,
   buildImportPreview,
@@ -261,6 +264,20 @@ describe("what an import does to a row (#1041)", () => {
     });
   const planOf = (only: PolishImportRow) => importRowPlans([only]).get(only.rowNumber);
   const change = (from: number | null, to: number) => ({ kind: "count", from, to }) as const;
+
+  it("lists the rows that take bottles away, and counts polishes, not rows (#1126)", () => {
+    const rows = [
+      matched(2, 1, held("1", "owned", 3)),
+      matched(3, 5, held("1", "owned", 3)),
+      matched(4, 4, held("2", "owned", 2)),
+      matched(5, 0, held("3", "destash", 2), { values: { brand: "OPI", name: "Gone", finishes: [], quantity: 0, status: "destash" } }),
+      matched(6, 1, held("4", "owned", 2), { action: "skip", shadeId: null }),
+    ];
+    const plans = importRowPlans(rows);
+    assert.deepEqual(loweredCounts(rows, plans).map(({ row: { rowNumber }, from, to }) => [rowNumber, from, to]), [[2, 3, 1], [5, 2, 0]]);
+    assert.equal(polishesToImport(rows, plans), 3, "row 3 is the polish of row 2, and row 6 is skipped");
+    assert.deepEqual([loweredCountsText(1), loweredCountsText(2)], ["1 polish will have fewer bottles than now.", "2 polishes will have fewer bottles than now."]);
+  });
 
   it("says what an import does to the bottles there are", () => {
     assert.deepEqual(planOf(matched(2, 1, held("1", "owned", 2))), change(2, 1));

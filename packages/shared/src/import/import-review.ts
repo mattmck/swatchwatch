@@ -370,6 +370,30 @@ export function lowersCount(plan: ImportRowPlan | undefined): plan is ImportCoun
   return plan?.kind === "count" && plan.from !== null && plan.to < plan.from;
 }
 
+/** The rows that take bottles away, in the sheet's order. */
+export function loweredCounts(
+  rows: readonly PolishImportRow[],
+  plans: ReadonlyMap<number, ImportRowPlan>
+): { row: PolishImportRow; from: number; to: number }[] {
+  return rows.flatMap((row) => {
+    const plan = plans.get(row.rowNumber);
+    return lowersCount(plan) ? [{ row, from: plan.from, to: plan.to }] : [];
+  });
+}
+
+/** How many `loweredCounts` the note above the rows names; each of them says it on its own row too. */
+export const LOWERED_SHOWN = 5;
+
+/** The heading of that note. */
+export function loweredCountsText(count: number): string {
+  return count === 1 ? "1 polish will have fewer bottles than now." : `${count} polishes will have fewer bottles than now.`;
+}
+
+/** How many polishes the import saves: a second row of one polish is skipped, so it is no polish more. */
+export function polishesToImport(rows: readonly PolishImportRow[], plans: ReadonlyMap<number, ImportRowPlan>): number {
+  return importableCount(rows) - [...plans.values()].filter((plan) => plan.kind === "duplicate").length;
+}
+
 /** What the user has of a polish found by search, once it was read. */
 export function setCandidateHeld(
   rows: readonly PolishImportRow[],

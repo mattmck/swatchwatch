@@ -29,9 +29,11 @@ import {
   importDataRowCount,
   importMappingError,
   importRowPlans,
-  importableCount,
   looksLikeText,
-  lowersCount,
+  LOWERED_SHOWN,
+  loweredCounts,
+  loweredCountsText,
+  polishesToImport,
   pickSearchResult,
   setCandidateHeld,
   rowsForTab,
@@ -219,19 +221,8 @@ function PolishImportWizard() {
   const statusRows = useMemo(() => rowsNeedingStatus(rows).length, [rows]);
   const statusUndecided = useMemo(() => undecidedStatusCount(rows), [rows]);
   const plans = useMemo(() => importRowPlans(rows), [rows]);
-  // A second row of one polish is skipped, so it is no polish more.
-  const importable = useMemo(
-    () => importableCount(rows) - [...plans.values()].filter((plan) => plan.kind === "duplicate").length,
-    [rows, plans]
-  );
-  const lowering = useMemo(
-    () =>
-      rows.flatMap((row) => {
-        const plan = plans.get(row.rowNumber);
-        return lowersCount(plan) ? [{ row, from: plan.from, to: plan.to }] : [];
-      }),
-    [rows, plans]
-  );
+  const importable = useMemo(() => polishesToImport(rows, plans), [rows, plans]);
+  const lowering = useMemo(() => loweredCounts(rows, plans), [rows, plans]);
 
   const onDecision = useCallback((rowNumber: number, action: PolishImportRow["action"], shadeId?: string) => {
     setRows((current) => setRowDecision(current, rowNumber, action, shadeId));
@@ -528,9 +519,6 @@ function StepIndicator({ step }: { step: Step }) {
   );
 }
 
-/** Named in the note above the table; every one of them says it on its own row too. */
-const LOWERED_SHOWN = 5;
-
 /** Said before anything is written: the import replaces a count, also with a smaller one (#1041). */
 function LoweredCounts({ rows }: { rows: { row: PolishImportRow; from: number; to: number }[] }) {
   const more = rows.length - LOWERED_SHOWN;
@@ -541,7 +529,7 @@ function LoweredCounts({ rows }: { rows: { row: PolishImportRow; from: number; t
       data-testid="lowered-counts"
     >
       <p className="font-medium">
-        {rows.length === 1 ? "1 polish will have fewer bottles than now." : `${rows.length} polishes will have fewer bottles than now.`}
+        {loweredCountsText(rows.length)}
       </p>
       <ul className="list-disc pl-5">
         {rows.slice(0, LOWERED_SHOWN).map(({ row, from, to }) => (
