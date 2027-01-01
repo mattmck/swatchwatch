@@ -1270,3 +1270,33 @@ only. The re-stamp had been okayed in the coordinator's session on 2026-12-28.
 - **For the owner:** after the join, the dev site has every feature off until you switch them on
   at `/admin?tab=features`. The plan's open questions (okay the order; the phone bottom bar for the
   beta) are still open. `CLAUDE.md` is at 19,826 of 20,000 characters.
+
+### The join (2026-12-31 to 2027-01-01): #1192 merged into `dev`
+
+The owner typed the word for each step in the coordinator's session: to open the PR on 2026-12-31,
+to merge it on 2027-01-01. A relayed request to open it had been declined before that.
+
+| PR | What | Issue |
+|---|---|---|
+| #1192, merge commit `49cdd4a8` | `dev-future` into `dev`, every feature off | |
+| #1194 | `suggestPlaceName` reads the digits at the end of a name with a loop, not a regular expression (CodeQL alert 33, raised on #1192) | #1193 |
+| #1199, merge commit | `dev` up to `d8a7ed06`: the Invites tab's Remove button (#1196). No conflict | #1198 |
+| #1201, merge commit | `dev` up to `9f5d9262`: export of listings whose polish link is missing (#1197). No conflict. With it, a fix for mobile tests | #1200 |
+
+- **The mobile tests:** #1201's first CI run failed 16 tests in `apps/mobile/tests/manis.test.tsx`
+  and `screens.test.tsx`. CI's clock had passed midnight UTC into 2027, and `formatWornOn` adds the
+  year to a date of another year; the tests had "Fri, Oct 2" written out. The app was right. The
+  tests now take the label from `formatWornOn`.
+- **Verified:** shared unit tests 793 of 793 for #1194; functions typecheck and the catalog
+  transfer tests (11 of 11) for #1201; mobile tests 627 of 627 with the clock in 2027 (UTC) and in
+  2026 (New York); CI on each PR; 26 checks on #1192 at `8d7a57b2`; Deploy Dev on `49cdd4a8`
+  passed and its log shows the 15 migrations run.
+- **Not verified:** the dev site by eye after the deploy; the features on a real phone; the
+  Invites tab and `/join` by eye.
+- **No new writer of a measured color** came with #1196 or #1197, so the thermal guard needed no
+  change.
+- **The branch is gone:** GitHub deleted `dev-future` on merge and the owner left it so. This
+  track's rule "never open PRs against `dev`" ends with the line it protected; feature work now
+  branches from `dev` like any other.
+- **For the owner:** every feature is off in dev; switch them on at `/admin?tab=features` (step 7
+  of `docs/dev-future-join-plan.md`). The list in section 7 is unchanged.
