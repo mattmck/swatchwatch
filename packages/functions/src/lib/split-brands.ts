@@ -24,6 +24,12 @@
  *   detected color differ, or that hold two nail photos of one user. Merges, audit events and the
  *   finishes and color a survivor may take go through the same code (`applyShadeMerges`).
  * - No shade or brand is deleted; the old brand row stays for its retired shades.
+ * - `approvedPairs` is for two brands that are NOT one: a retailer files a polish under the maker's
+ *   other line (Beyond Polish calls LOUD Limited polishes "Loud Lacquer", #1205), so no alias may
+ *   join them. An admin who compared the pictures names the shades, and the run touches only those.
+ *   The survivor is the one a brand store lists; a pair where both or neither are listed, of one
+ *   brand, or whose names differ by more than case, punctuation and emoji is reported and stays.
+ *   The color check is skipped; every other rule holds.
  * A dry run (the default) runs the same statements and rolls them back. Keyset-paginated over the
  * old spelling's `brand_id`; idempotent.
  */
@@ -32,7 +38,9 @@ import {
   eligibleSql,
   emptyMergeTotals,
   loadShadeRows,
+  parseApprovedPairs,
   planNameDuplicateMerges,
+  type ApprovedShadePair,
   type KeptNameDuplicate,
   type NameDuplicateDb,
   type NameDuplicateDeps,
@@ -47,8 +55,9 @@ import { isBrandSourceSql } from "./source-settings";
 
 const DEFAULT_BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 50;
-const REQUEST_FIELDS: ReadonlySet<string> = new Set(["afterBrandId", "limit", "dryRun"]);
+const REQUEST_FIELDS: ReadonlySet<string> = new Set(["afterBrandId", "limit", "dryRun", "approvedPairs"]);
 const MERGE_NOTE = "Split brand cleanup";
+const PAIR_NOTE = "Approved pair of two brands";
 /**
  * Aliases right for an import of their own store but no spelling of its brand: a shop's default
  * name, which any store can carry, and gel lines, whose shades are other products than the lacquer
@@ -61,6 +70,16 @@ export interface SplitBrandOptions {
   limit: number;
   dryRun: boolean;
   adminUserId: number;
+  /** Only these shades of two brands, in any order; the run ignores the aliases and the cursor and is one batch. */
+  approvedPairs?: readonly ApprovedShadePair[];
+}
+
+/** Why an approved pair was left alone. */
+export type UnmatchedPairReason = "not_active" | "same_brand" | "brand_store_listing" | "name_differs" | "copy_named_twice";
+
+export interface UnmatchedSplitPair {
+  shadeIds: number[];
+  reason: UnmatchedPairReason;
 }
 
 /** A shade under the old spelling that stays because no single twin was found. */
@@ -94,6 +113,8 @@ export interface SplitBrandReport extends ShadeMergeTotals {
   unpairedShades: UnpairedSplitShade[];
   /** Spellings whose alias names a brand that does not exist (`targets` empty), or that two stores give to different brands. */
   skippedBrands: { brandId: number; brand: string; targets: string[] }[];
+  /** Approved pairs that were left alone, and why. */
+  unmatchedPairs: UnmatchedSplitPair[];
   nextAfterBrandId: number | null;
 }
 
@@ -113,7 +134,10 @@ export function parseSplitBrandBody(raw: unknown): Omit<SplitBrandOptions, "admi
   if (typeof dryRun !== "boolean") {
     return "dryRun must be a boolean";
   }
-  return { afterBrandId, limit, dryRun };
+  // Before the default: a mistyped or empty list must not become a run over every spelling.
+  if (body.approvedPairs === undefined) return { afterBrandId, limit, dryRun };
+  const approvedPairs = parseApprovedPairs(body.approvedPairs);
+  return typeof approvedPairs === "string" ? approvedPairs : { afterBrandId, limit, dryRun, approvedPairs };
 }
 
 /** What brand stores say about the shades of a brand and its old spellings. */
@@ -161,6 +185,51 @@ export function pairSplitBrandShades(
   return { rows: [...twins.values(), ...copies], unpaired, listed };
 }
 
+/** Letters and digits only, so "🐈‍⬛ Witch Cat? 🐈‍⬛" is "Witch Cat". Empty for a name without any. */
+function bareName(name: string): string {
+  return name.toLowerCase().replace(/&/g, "and").replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+/**
+ * Turns approved pairs into rows `planNameDuplicateMerges` can plan: each copy takes the brand, name
+ * and key of its survivor. Pure.
+ */
+export function pairApprovedShades(
+  shades: readonly NameDuplicateShadeRow[],
+  pairs: readonly ApprovedShadePair[]
+): { rows: NameDuplicateShadeRow[]; unmatched: UnmatchedSplitPair[] } {
+  const byId = new Map(shades.map((row) => [row.shadeId, row]));
+  const survivors = new Map<number, NameDuplicateShadeRow>();
+  const copies = new Map<number, NameDuplicateShadeRow>();
+  const unmatched: UnmatchedSplitPair[] = [];
+  for (const [a, b] of pairs) {
+    const leave = (reason: UnmatchedPairReason) => unmatched.push({ shadeIds: [a, b], reason });
+    const first = byId.get(a);
+    const second = byId.get(b);
+    if (!first || !second) leave("not_active");
+    else if (first.brandId === second.brandId) leave("same_brand");
+    else if (first.hasBrandListing === second.hasBrandListing) leave("brand_store_listing");
+    else if (!bareName(first.name) || bareName(first.name) !== bareName(second.name)) leave("name_differs");
+    else {
+      const [survivor, copy] = first.hasBrandListing ? [first, second] : [second, first];
+      if (copies.has(copy.shadeId)) {
+        leave("copy_named_twice");
+        continue;
+      }
+      survivors.set(survivor.shadeId, { ...survivor, authority: "brand_store" });
+      copies.set(copy.shadeId, {
+        ...copy,
+        brandId: survivor.brandId,
+        brand: survivor.brand,
+        name: survivor.name,
+        nameKey: survivor.nameKey,
+        authority: "retailer",
+      });
+    }
+  }
+  return { rows: [...survivors.values(), ...copies.values()], unmatched };
+}
+
 class DryRunRollback extends Error {
   constructor() {
     super("Split brand cleanup dry run (rolled back)");
@@ -170,6 +239,73 @@ class DryRunRollback extends Error {
 /** Case and spacing folded the way an import matches a vendor to an alias. */
 function vendorKeySql(sql: string): string {
   return `lower(btrim(regexp_replace(${sql}, '\\s+', ' ', 'g')))`;
+}
+
+interface SplitBrandOutcome {
+  changedShadeIds: number[];
+  affectedUserIds: number[];
+}
+
+/** Runs `apply`; a dry run does the same and rolls it back, so nothing changed. */
+async function inTransaction(
+  db: NameDuplicateDb,
+  dryRun: boolean,
+  apply: (client: QueryClient) => Promise<SplitBrandOutcome>
+): Promise<SplitBrandOutcome> {
+  if (!dryRun) return db.transaction(apply);
+  try {
+    await db.transaction(async (client) => {
+      await apply(client);
+      throw new DryRunRollback();
+    });
+  } catch (error) {
+    if (!(error instanceof DryRunRollback)) throw error;
+  }
+  return { changedShadeIds: [], affectedUserIds: [] };
+}
+
+/** Merges the approved pairs and nothing else; fills `report`. */
+async function mergeApprovedPairs(
+  client: QueryClient,
+  pairs: readonly ApprovedShadePair[],
+  options: SplitBrandOptions,
+  report: SplitBrandReport,
+  deps: NameDuplicateDeps
+): Promise<SplitBrandOutcome> {
+  const ids = [...new Set(pairs.flat())];
+  const brands = await client.query<{ brandId: string }>(
+    `SELECT DISTINCT brand_id::text AS "brandId" FROM shade WHERE shade_id = ANY($1::bigint[])`,
+    [ids]
+  );
+  const named = new Set(ids);
+  const shades = (await loadShadeRows(client, { wholeBrandIds: brands.rows.map((row) => Number(row.brandId)) })).filter((row) =>
+    named.has(row.shadeId)
+  );
+  const byId = new Map(shades.map((row) => [row.shadeId, row]));
+  const own = (shadeId: number) => ({ name: byId.get(shadeId)?.name ?? "", fromBrand: byId.get(shadeId)?.brand ?? "" });
+
+  const { rows, unmatched } = pairApprovedShades(shades, pairs);
+  report.unmatchedPairs = unmatched;
+  const plan = planNameDuplicateMerges(rows, pairs);
+  for (const merge of plan.merges) {
+    merge.sourceName = own(merge.sourceShadeId).name;
+    if (merge.sourceName.toLowerCase() !== merge.targetName.toLowerCase()) merge.review.push("names_differ");
+  }
+  const copyIds = new Set([...plan.merges.map((merge) => merge.sourceShadeId), ...plan.kept.map((shade) => shade.shadeId)]);
+  report.shadesScanned = copyIds.size;
+  report.scannedBrands = new Set([...copyIds].map((id) => byId.get(id)?.brandId)).size;
+  const outcome = await applyShadeMerges(client, plan.merges, rows, {
+    adminUserId: options.adminUserId,
+    note: PAIR_NOTE,
+    mergeNote: (merge) => `${PAIR_NOTE}: ${own(merge.sourceShadeId).fromBrand}`,
+    merge: deps.merge,
+    totals: report,
+  });
+  report.merges = outcome.merges.map((merge) => ({ ...merge, fromBrand: own(merge.sourceShadeId).fromBrand }));
+  report.keptShades = [...plan.kept, ...outcome.kept]
+    .map((shade) => ({ ...shade, ...own(shade.shadeId) }))
+    .sort((a, b) => a.shadeId - b.shadeId);
+  return { changedShadeIds: outcome.changedShadeIds, affectedUserIds: outcome.affectedUserIds };
 }
 
 export async function runSplitBrandBatch(
@@ -187,9 +323,15 @@ export async function runSplitBrandBatch(
     keptShades: [],
     unpairedShades: [],
     skippedBrands: [],
+    unmatchedPairs: [],
     nextAfterBrandId: null,
   };
   const nothing = { changedShadeIds: [] as number[], affectedUserIds: [] as number[] };
+  if (options.approvedPairs) {
+    const pairs = options.approvedPairs;
+    const outcome = await inTransaction(db, options.dryRun, (client) => mergeApprovedPairs(client, pairs, options, report, deps));
+    return { ...report, ...outcome };
+  }
 
   const found = await db.query<{
     brandId: string;
@@ -311,18 +453,7 @@ export async function runSplitBrandBatch(
     };
   };
 
-  if (!options.dryRun) {
-    const outcome = await db.transaction(apply);
-    return { ...report, ...outcome };
-  }
-  try {
-    await db.transaction(async (client) => {
-      await apply(client);
-      throw new DryRunRollback();
-    });
-  } catch (error) {
-    if (!(error instanceof DryRunRollback)) throw error;
-  }
-  return { ...report, ...nothing };
+  const outcome = await inTransaction(db, options.dryRun, apply);
+  return { ...report, ...outcome };
 }
 

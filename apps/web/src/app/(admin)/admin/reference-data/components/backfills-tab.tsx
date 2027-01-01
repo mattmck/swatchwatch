@@ -988,8 +988,9 @@ const BACKFILLS: BackfillDefinition[] = [
     title: "Brands under two spellings",
     summary: "Merges polishes left under an old spelling of a brand (CG) into the same polish under the brand itself (China Glaze).",
     description:
-      "Which spelling belongs to which brand comes from the vendor aliases of the brand stores' own data sources. A shade merges only into the one active shade of the same name under the brand; its listings, barcodes, pictures and everything in people's collections move with it, and its name becomes an alias. The shade under the brand always survives. Shades with no twin or several, a clearly different color, category, product line or code, two shades that brand stores both list, and shades a user created or an admin edited stay and are listed. Run it last: import the brand's store first (an import corrects every shade it still lists), then same-name duplicate shades.",
+      "Which spelling belongs to which brand comes from the vendor aliases of the brand stores' own data sources. A shade merges only into the one active shade of the same name under the brand; its listings, barcodes, pictures and everything in people's collections move with it, and its name becomes an alias. The shade under the brand always survives. Shades with no twin or several, a clearly different color, category, product line or code, two shades that brand stores both list, and shades a user created or an admin edited stay and are listed. Run it last: import the brand's store first (an import corrects every shade it still lists), then same-name duplicate shades. For two brands that are not one, where a shop filed a polish under the wrong one (Beyond Polish calls LOUD Limited polishes Loud Lacquer), compare the pictures and enter the pairs below: the run then touches nothing else, the shade a brand store lists stays, and only the color check is skipped.",
     command: "npm run dedupe:split-brands --workspace=swatchwatch-functions -- --write",
+    pairs: true,
     path: "shades-admin/split-brands/backfill",
     cursorKey: "afterBrandId",
     nextKey: "nextAfterBrandId",
@@ -1027,8 +1028,13 @@ const BACKFILLS: BackfillDefinition[] = [
             ? `${b.brand}: stores give it to ${b.targets.join(" and ")}`
             : `${b.brand}: the brand its alias names does not exist`,
       },
+      {
+        key: "unmatchedPairs",
+        label: "Approved pairs left alone",
+        format: (p) => `${Array.isArray(p.shadeIds) ? p.shadeIds.join("-") : ""}: ${p.reason}`,
+      },
     ],
-    uncappedLists: ["merges", "keptShades", "unpairedShades"],
+    uncappedLists: ["merges", "keptShades", "unpairedShades", "unmatchedPairs"],
     applyConfirm:
       "Merge the shades left under old brand spellings? Users' inventory moves to the surviving shade and each merge is recorded in the admin audit log.",
     destructive: true,

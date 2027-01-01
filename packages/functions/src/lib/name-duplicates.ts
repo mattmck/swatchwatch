@@ -633,8 +633,13 @@ export function parseNameDuplicateBody(raw: unknown): Omit<NameDuplicateOptions,
     return "dryRun must be a boolean";
   }
   if (body.approvedPairs === undefined) return { afterBrandId, limit, dryRun };
+  const approvedPairs = parseApprovedPairs(body.approvedPairs);
+  return typeof approvedPairs === "string" ? approvedPairs : { afterBrandId, limit, dryRun, approvedPairs };
+}
+
+/** The `approvedPairs` of a request body, or what is wrong with them. */
+export function parseApprovedPairs(pairs: unknown): [number, number][] | string {
   const isShadeId = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-  const pairs = body.approvedPairs;
   if (
     !Array.isArray(pairs) ||
     pairs.length < 1 ||
@@ -643,7 +648,7 @@ export function parseNameDuplicateBody(raw: unknown): Omit<NameDuplicateOptions,
   ) {
     return `approvedPairs must be 1 to ${MAX_APPROVED_PAIRS} pairs of two different shade ids`;
   }
-  return { afterBrandId, limit, dryRun, approvedPairs: pairs as [number, number][] };
+  return pairs as [number, number][];
 }
 
 /** The polish a shade is a mini of: every brand-store product on it is another size. Else null. */
