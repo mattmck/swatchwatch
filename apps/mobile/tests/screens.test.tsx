@@ -3,7 +3,7 @@ import { BASE, inApp, mani, OWNED, page, polish } from "./fixtures";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { act, type ComponentType } from "react";
-import type { CollectionStatsResponse, Manicure, Polish } from "swatchwatch-shared";
+import { formatWornOn, type CollectionStatsResponse, type Manicure, type Polish } from "swatchwatch-shared";
 import GapsRoute from "@/app/(app)/gaps";
 import InsightsRoute from "@/app/(app)/insights";
 import LooksRoute from "@/app/(app)/looks";
@@ -664,6 +664,8 @@ describe("the log sheet", () => {
   afterEach(() => mock.restoreAll());
 
   const saved = { ...mani("5", "2026-10-02", "Shade 1"), wearStats: [] };
+  /** With the year once 2026 is over, as the screen says it. */
+  const LOGGED = `Logged the mani from ${formatWornOn("2026-10-02")}.`;
   const api: Api = { ...BASE, "GET /manicures": { manicures: [], total: 0 }, "GET /polishes/1": OWNED[0], "POST /manicures": saved };
   const open = (more: Api = {}) => render(inApp(ManisRoute), { api: { ...api, ...more }, params: { log: "1" } });
   const posts = (requests: string[]) => requests.filter((r) => r.startsWith("POST /manicures")).length;
@@ -680,7 +682,7 @@ describe("the log sheet", () => {
     answerWith({ "PUT /manicures/5/photo": { manicureId: "5", photoImageId: "9", photoUrl: null } });
     await screen.press("Try the photo again");
     assert.doesNotMatch(screen.text(), /its photo isn't saved/);
-    assert.match(screen.text(), /Logged the mani from Fri, Oct 2\./);
+    assert.ok(screen.text().includes(LOGGED), screen.text());
     assert.equal(posts(screen.requests), 1);
   });
 
@@ -701,7 +703,7 @@ describe("the log sheet", () => {
     assert.doesNotMatch(screen.text(), /This isn't available yet/);
     await screen.press("Log mani");
     assert.equal(posts(screen.requests), 1);
-    assert.match(screen.text(), /Logged the mani from Fri, Oct 2\./);
+    assert.ok(screen.text().includes(LOGGED), screen.text());
     assert.match(screen.text(), /Your mani is saved/);
     assert.doesNotMatch(screen.text(), /This isn't available yet/);
     await screen.press("Done");
@@ -761,7 +763,7 @@ describe("the log sheet", () => {
       assert.equal(isOpen(screen), true);
       assert.deepEqual(asked, []);
       await slow.arrive();
-      assert.match(screen.text(), /Logged the mani from Fri, Oct 2\./);
+      assert.ok(screen.text().includes(LOGGED), screen.text());
     });
   }
 

@@ -3,7 +3,7 @@ import { answerQuestions, behindAnotherScreen, offline, refusal, render, unmount
 import { BASE, inApp, mani as shadeMani, OWNED, page } from "./fixtures";
 import assert from "node:assert/strict";
 import { afterEach, describe, it, mock } from "node:test";
-import type { Manicure, ManicureCreateRequest, Polish } from "swatchwatch-shared";
+import { formatWornOn, type Manicure, type ManicureCreateRequest, type Polish } from "swatchwatch-shared";
 import CollectionScreen from "@/app/(app)/(tabs)/index";
 import ManisRoute from "@/app/(app)/(tabs)/manis";
 import PolishDetailScreen from "@/app/(app)/polishes/[id]";
@@ -73,8 +73,10 @@ function server(first: Manicure[], polishes: Polish[] = OWNED) {
   return { api, fail, now: () => manis, become: (next: Manicure[]) => void (manis = next) };
 }
 
-const DELETE = "Delete the mani from Fri, Oct 2";
-const UNDO = "Undo deleting the mani from Fri, Oct 2";
+/** "Fri, Oct 2" in 2026, "Fri, Oct 2, 2026" after it: the label carries the year once it is not this one. */
+const DAY = formatWornOn("2026-10-02");
+const DELETE = `Delete the mani from ${DAY}`;
+const UNDO = `Undo deleting the mani from ${DAY}`;
 const deletes = (screen: Rendered) => screen.requests.filter((r) => r.startsWith("DELETE ")).length;
 const offers = (screen: Rendered, name: string) => screen.button(name) !== undefined;
 const open = (api: Api) => render(inApp(ManisRoute), { api });
