@@ -1183,10 +1183,9 @@ that succeeded. Merge times are UTC.
 - **Do not turn `HEX_DETECTION_SNAP_ENABLED` on in production without the owner.** #1187 is live
   there, so the backfill no longer touches the measured OPI colors, but the switch itself is the
   owner's decision.
-- **`dev-future`** is another session's line of work and is not in any of these releases. Its
-  join into `dev` (#1192) re-stamped its 15 migrations to sort after
-  `20261230040000000_beta-invitations`: a new migration on `dev` before that join means the
-  re-stamp has to be repeated, so tell the owner and that session first.
+- **`dev-future`** was another session's line of work and is in none of these releases. It was
+  joined into `dev` (#1192) after #1195, with every feature of it switched off, so the next
+  release to production carries it: read that pull request before releasing.
 - **Still the owner's, unchanged:** the 13-step hand check on a phone, a scan of two or three
   bottles, the GitHub settings (the `prod` environment restricted to `main`, secret scanning and
   push protection), and the governing-law and liability wording of the terms. Still proposed,
