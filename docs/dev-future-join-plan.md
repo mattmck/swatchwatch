@@ -189,8 +189,8 @@ session.
    Answered 2026-12-31 ("i understand the phone bottom bar"): taken as "it comes with the join as
    built". To keep the header links instead, set `PHONE_NAV_PLACE = "header"` in
    `apps/web/src/components/phone-nav.tsx`.
-4. One of the three questions at the top of `docs/dev-future-plan.md`, section 7: the install retry
-   on `dev`. The other two are closed. The force flags were removed in #1157; whether the
-   Settings tab's "Features" card gets another name is still open.
+4. ~~The three questions at the top of `docs/dev-future-plan.md`, section 7.~~ All closed: the
+   install retry on `dev` was done (#1173). The force flags were removed in #1157; the Settings
+   tab's "Features" card was renamed "Server switches" (answered 2027-01-01).
    `BARCODE_PROMOTION_MIN_USERS` on the Settings tab: answered yes (2026-12-29) and built in #1159;
    it starts at 0, and whether to share learned barcodes at all is still open.

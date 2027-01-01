@@ -3,7 +3,7 @@ import { RUNTIME_SETTING_GROUPS, type RuntimeSetting, type RuntimeSettingGroup }
 /** Pure helpers for the admin Settings tab (`settings-tab.tsx`). */
 
 export const RUNTIME_SETTING_GROUP_INFO: Record<RuntimeSettingGroup, { title: string; description: string }> = {
-  features: { title: "Features", description: "Switches for whole features and timers." },
+  features: { title: "Server switches", description: "Switches for whole features and timers." },
   capture: { title: "Rapid Add", description: "Limits on what one person can send." },
   "hex-detection": { title: "Color detection", description: "How ingestion asks the model for a polish's color." },
   ingestion: { title: "Ingestion", description: "How much each job reads and stores, and how the nightly refresh is paced." },

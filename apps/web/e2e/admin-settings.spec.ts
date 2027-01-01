@@ -45,6 +45,7 @@ for (const { name, use } of SCREENS) {
         return route.fulfill(answer());
       });
       await page.goto("/admin/?tab=settings");
+      await expect(page.getByText("Server switches", { exact: true })).toBeVisible();
 
       const field = page.getByRole("spinbutton", { name: LABEL });
       await expect(field).toHaveValue("0");

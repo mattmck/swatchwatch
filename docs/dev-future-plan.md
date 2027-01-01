@@ -253,8 +253,8 @@ are "Pass 6" and "Pass 7" in section 10.
 **Answered on 2026-12-29 (relayed by the parent session from the owner's question cards)**
 
 - Force flags: "i don't think they should exist", then "yes" to removing them on `dev-future`.
-  Done, #1160. Not answered: a new name for the Settings tab's "Features" card, which sits next to
-  the Features tab.
+  Done, #1160. A new name for the Settings tab's "Features" card, next to the Features tab, was
+  answered 2027-01-01: "Server switches".
 - `BARCODE_PROMOTION_MIN_USERS` on the Settings tab: "Yes, add it". Done, #1163. It starts at 0.
   Sharing learned codes itself (row 36) is **not** approved by this.
 - The privacy sentence and "the places you keep them in": "Approve both". Done, #1162.
@@ -274,9 +274,9 @@ are "Pass 6" and "Pass 7" in section 10.
    counts only when `func --version` works; **`dev` still has the old lines.** The fix is a few
    workflow lines, but it is a PR against `dev`, which needs the owner's word in the coordinator's
    session.
-2. ~~Force flags and the Settings tab.~~ Answered: the force flags were removed (#1160). Still
-   open, and small: the Settings tab's card is called "Features", next to the Features tab; a new
-   name for one of them may help.
+2. ~~Force flags and the Settings tab.~~ Answered: the force flags were removed (#1160). The
+   Settings tab's card, called "Features" next to the Features tab, is now "Server switches"
+   (answered 2027-01-01).
 3. ~~`BARCODE_PROMOTION_MIN_USERS` on the Settings tab?~~ Answered yes; built in #1163.
 
 **A key to rotate (2026-12-29).** A lane printed `packages/functions/local.settings.json` while
