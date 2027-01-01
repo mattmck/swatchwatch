@@ -458,6 +458,11 @@ export interface PolishCreateResponse extends Polish {
   saved: PolishSaved;
 }
 
+/** `GET /api/polishes-held`: the polish on the caller's list that an add by this brand and name would take (#1127). */
+export interface HeldPolishResponse {
+  polish: Polish | null;
+}
+
 /**
  * `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private `user_submitted`
  * shade (`Polish.ownSubmitted`) to a brand + name another shade the caller can see already has.

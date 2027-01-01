@@ -31,8 +31,8 @@ const saved = (steps: SavedLookStep[], extra: Partial<SavedLook> = {}): SavedLoo
 const LOOK = saved([step("1"), step("2", "accent", "Tip")]);
 const logged = { ...mani("5", "2026-12-20", "Shade 1"), wearStats: [] };
 const api: Api = { ...BASE, "GET /looks": { looks: [LOOK] }, "GET /polishes?": page([]), "GET /polishes?status=owned": page(OWNED), "POST /manicures": logged };
-const openSaved = async (more: Api = {}): Promise<Rendered> => {
-  const screen = await render(inApp(LooksRoute), { api: { ...api, ...more } });
+const openSaved = async (more: Api = {}, kept?: Record<string, unknown>): Promise<Rendered> => {
+  const screen = await render(inApp(LooksRoute), { api: { ...api, ...more }, saved: kept });
   await screen.press(/^Saved, /);
   return screen;
 };
@@ -353,6 +353,13 @@ describe("a look's own name, later", () => {
       savedAt: Date.now() - 365 * 24 * 60 * 60 * 1000,
     });
     assert.deepEqual(screen.bodies("PATCH /looks"), [{ id: LOOK.id, name: "Office Friday" }]);
+  });
+
+  it("a waiting one that the account then refuses is not dropped without a word (#1127)", async () => {
+    await openSaved({ "PATCH /looks": refusal(400, { error: "That name is too long" }) }, { "look-names": { [LOOK.id]: "Office Friday" } });
+    assert.match(card(), /French Modern/);
+    assert.match(card(), /The new name “Office Friday” wasn't saved\. That name is too long/);
+    assert.doesNotMatch(card(), /not in your account/);
   });
 
   it("answered after the screen was left and opened again, it is on the new screen", async () => {

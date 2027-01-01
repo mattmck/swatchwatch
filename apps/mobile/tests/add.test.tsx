@@ -21,7 +21,8 @@ const TEDDY = { brand: "Mooncat", name: "Teddy Girl" };
 function server(held: Partial<Polish> | null = null) {
   let row: Polish | null = held && polish("40", "#D4A0A0", { ...TEDDY, ...held });
   const fail: ("lost" | "offline" | "refused")[] = [];
-  const state = { listDown: false };
+  /** `heldAs`: what the API says the add would take, when a test knows better than the names do. */
+  const state: { listDown: boolean; heldAs?: "none" | "this" } = { listDown: false };
   const create = (_url: URL, sent: unknown) => {
     const how = fail.shift();
     if (how === "offline") offline();
@@ -41,6 +42,11 @@ function server(held: Partial<Polish> | null = null) {
     ...BASE,
     "GET /reference/finishes": { finishTypes: [] },
     "GET /polishes?status=owned": () => (state.listDown ? offline() : page(row?.status === "owned" ? [row] : [])),
+    "GET /polishes-held": (url: URL) => {
+      if (state.listDown) offline();
+      const named = url.searchParams.get("brand")?.toLowerCase() === row?.brand.toLowerCase() && url.searchParams.get("name")?.toLowerCase() === row?.name.toLowerCase();
+      return { polish: state.heldAs === "this" || (named && state.heldAs !== "none") ? row : null };
+    },
     "POST /polishes": create,
   };
   return { api, fail, state, now: () => row };
@@ -80,6 +86,26 @@ describe("adding by hand", () => {
     assert.equal(now()?.quantity, 4);
     assert.match(screen.text(), /Another bottle added/);
     assert.match(screen.text(), /You now have 4 bottles\. What you had written on it was kept\./);
+  });
+
+  it("owned under the brand's other name: the API knows, and another bottle is offered (#1127)", async () => {
+    const asked = answerQuestions(false);
+    const { api, state } = server({ quantity: 1 });
+    state.heldAs = "this";
+    const screen = await render(inApp(NewPolishRoute), { api });
+    await fill(screen, { ...TEDDY, brand: "Mooncat Lacquer" });
+    await screen.press("Add to collection");
+    assert.match(asked[0], /Mooncat Teddy Girl is already in your collection/);
+  });
+
+  it("the same name that the add would not take (another finish, two of them): no bottle is offered (#1127)", async () => {
+    const asked = answerQuestions(false);
+    const { api, state } = server({ quantity: 1 });
+    state.heldAs = "none";
+    const screen = await open(api);
+    await screen.press("Add to collection");
+    assert.deepEqual(asked, []);
+    assert.equal(posts(screen).length, 1);
   });
 
   it("one that is owned: its own screen instead, or nothing", async () => {

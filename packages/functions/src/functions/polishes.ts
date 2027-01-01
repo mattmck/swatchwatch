@@ -2,6 +2,7 @@ import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/fu
 import {
   Polish,
   PolishCreateRequest,
+  HeldPolishResponse,
   PolishCreateResponse,
   PolishSaved,
   PolishUpdateRequest,
@@ -170,6 +171,11 @@ function primaryFinishForRequest(
   finishUpdate: ShadeFinishUpdate | undefined
 ): string | undefined {
   return body.finish || finishUpdate?.values[0] || undefined;
+}
+
+/** The finishes an add by name looks for the held polish with. */
+function finishesNamed(body: Pick<PolishCreateRequest, "finish">, finishUpdate: ShadeFinishUpdate | undefined): string[] {
+  return finishUpdate?.values ?? [normalizeFinish(body.finish)].filter((finish) => finish !== null);
 }
 
 /*
@@ -1639,7 +1645,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
           userId,
           body.brand!,
           body.name!,
-          finishUpdate?.values ?? [normalizeFinish(body.finish)].filter((finish) => finish !== null)
+          finishesNamed(body, finishUpdate)
         )) ??
         (await findOrCreateShade(
           client,
@@ -1769,6 +1775,33 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       return { status: error.status, jsonBody: { error: error.message } };
     }
     return internalServerError(context, error, "Failed to create polish", "polishes.create");
+  }
+}
+
+/**
+ * GET /api/polishes-held?brand=&name=[&finishes=a,b][&finish=] — the polish on the caller's list that an add with
+ * these words would take, or null (#1127). The add forms ask before they offer another bottle: they cannot tell
+ * themselves, as the rule reads the brand's other spellings and the rows that are not owned. Reads only.
+ */
+async function getHeldPolish(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
+  context.log("GET /api/polishes-held");
+
+  const params = new URL(request.url).searchParams;
+  const brand = params.get("brand")?.trim() ?? "";
+  const name = params.get("name")?.trim() ?? "";
+  if (!brand || !name) return { status: 400, jsonBody: { error: "brand and name are required" } };
+
+  try {
+    const named = { finish: params.get("finish") || undefined, finishes: params.get("finishes")?.split(",") };
+    const finishUpdate = requestCarriesFinishData(named)
+      ? resolveRequestedFinishes(named, await loadFinishCatalog())
+      : undefined;
+    const shadeId = await findHeldShadeByName({ query }, userId, brand, name, finishesNamed(named, finishUpdate));
+    const answer: HeldPolishResponse = { polish: shadeId === null ? null : await readPolish(request, userId, shadeId) };
+    return { status: 200, jsonBody: answer };
+  } catch (error) {
+    context.error("Error looking up a held polish:", error);
+    return { status: 500, jsonBody: { error: "Failed to look up the polish" } };
   }
 }
 
@@ -2587,6 +2620,13 @@ app.http("polishes-list", {
   authLevel: "anonymous",
   route: "polishes/{id?}",
   handler: withCors(withGzipJson(withAuth(getPolishes))),
+});
+
+app.http("polishes-held", {
+  methods: ["GET", "OPTIONS"],
+  authLevel: "anonymous",
+  route: "polishes-held",
+  handler: withCors(withAuth(getHeldPolish)),
 });
 
 app.http("polishes-create", {

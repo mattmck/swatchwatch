@@ -26,6 +26,8 @@ export function useSavedLooks(scope: string | null) {
   const sending = useSyncExternalStore(lookNameStore.subscribe, lookNamesOnTheWay, lookNamesOnTheWay);
   const [sameSession] = useState(() => currentSession());
   const isMounted = useIsMounted();
+  /** A waiting name the account refused, by look: nobody was there to hear it, so its card says so (#1127). */
+  const [refusedNames, setRefusedNames] = useState<Readonly<Record<string, string>>>({});
   /** Only the latest load may show its answer, and only when nothing was changed here since it was sent. */
   const loads = useRef(0);
   const changes = useRef(0);
@@ -61,6 +63,20 @@ export function useSavedLooks(scope: string | null) {
       }),
     [sameSession],
   );
+  const forgetRefusal = useCallback(
+    (id: string) => setRefusedNames((refused) => Object.fromEntries(Object.entries(refused).filter(([other]) => other !== id))),
+    [],
+  );
+  /** Send a name that waited, and remember a refusal: no rename is waiting for the answer. */
+  const sendWaiting = useCallback(
+    async (id: string): Promise<void> => {
+      const name = lookNameStore.get()[id];
+      const outcome = await sendName(id);
+      if (outcome.kind !== "refused" || !sameSession() || !isMounted()) return;
+      setRefusedNames((refused) => ({ ...refused, [id]: `The new name “${name}” wasn't saved. ${outcome.message}` }));
+    },
+    [sendName, sameSession, isMounted],
+  );
   // Not only for a name sent from this screen: one sent before it was opened can be answered now.
   useEffect(() => onNameTaken((renamed) => changed((looks) => looks.map((look) => (look.id === renamed.id ? renamed : look)))), [changed]);
 
@@ -89,9 +105,9 @@ export function useSavedLooks(scope: string | null) {
         lookNameStore.update((waiting) => namesToSend(waiting, answer.looks));
         setAccount(answer.looks);
         setError(null);
-        for (const id of Object.keys(lookNameStore.get())) void sendName(id);
+        for (const id of Object.keys(lookNameStore.get())) void sendWaiting(id);
       }),
-    [ask, sendName],
+    [ask, sendWaiting],
   );
 
   useEffect(() => {
@@ -123,10 +139,11 @@ export function useSavedLooks(scope: string | null) {
     (id: string, name: string): Promise<RenameOutcome> => {
       // It waits here while it is sent, in place of an older one that would otherwise go after it.
       lookNameStore.update((waiting) => withName(waiting, id, name));
+      forgetRefusal(id);
       return sendName(id);
     },
-    [sendName],
+    [sendName, forgetRefusal],
   );
 
-  return { looks: account && withNames(account, names), waitingNames: names, sending, error, load, save, remove, rename, sendName };
+  return { looks: account && withNames(account, names), waitingNames: names, sending, error, load, save, remove, rename, refusedNames, forgetRefusal, sendWaiting };
 }

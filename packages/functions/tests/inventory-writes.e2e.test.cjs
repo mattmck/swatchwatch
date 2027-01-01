@@ -715,3 +715,45 @@ dbTest("the refusal of a plain delete is true, and says what to do", async () =>
   await put(bare, { rating: 4 });
   assert.equal((await remove(bare)).body.error, OWN_DETAILS);
 });
+
+// What the add forms ask before they offer another bottle (#1127): the same lookup as the add itself.
+dbTest("the polish held under a brand and a name is the one an add by name would add to", async () => {
+  const brand = `${BRAND} ${RUN_ID} Held`;
+  const { rows } = await db.query(`INSERT INTO brand (name_canonical) VALUES ($1) RETURNING brand_id AS id`, [brand]);
+  await db.query(`INSERT INTO brand_alias (brand_id, alias) VALUES ($1, $2)`, [rows[0].id, `${brand} Nails`]);
+  const shade = async (name, finishes) => {
+    const created = await db.query(
+      `INSERT INTO shade (brand_id, shade_name_canonical, finishes, status) VALUES ($1, $2, $3::text[], 'active') RETURNING shade_id AS id`,
+      [rows[0].id, name, finishes]
+    );
+    shades.push(Number(created.rows[0].id));
+    return Number(created.rows[0].id);
+  };
+  const held = async (query, user = "owner") => {
+    const url = `http://localhost:7071/api/polishes-held?${new URLSearchParams(query)}`;
+    const response = await routes["polishes-held"].handler(
+      { method: "GET", url, headers: new Headers({ authorization: `Bearer dev:${users[user]}` }), params: {} },
+      { log: () => {}, warn: () => {}, error: () => {} }
+    );
+    return { status: response.status, id: response.jsonBody?.polish?.shadeId ?? null, polish: response.jsonBody?.polish };
+  };
+
+  const red = await shade("Big Red?", ["creme"]);
+  await put(red, { status: "owned", quantity: 2 });
+  assert.equal((await held({ brand: `${brand} nails`, name: "big red" })).id, String(red), "another spelling of the brand");
+  assert.equal((await held({ brand, name: "Big Red", finishes: "creme,shimmer" })).polish.status, "owned");
+  assert.equal((await held({ brand, name: "Big Red", finishes: "matte" })).id, null, "another finish");
+  assert.equal((await held({ brand, name: "Big Red", finish: "matte" })).id, null, "another finish, named the old way");
+  assert.equal((await held({ brand, name: "Big Red" }, "other")).id, null, "another user's list");
+
+  // Two on the list with the name: only a finish can say which, also when one of them is not owned.
+  const twin = await shade("Twin", ["creme"]);
+  const other = await shade("Twin!", ["glitter"]);
+  await put(twin, { status: "owned" });
+  await put(other, { status: "wishlist" });
+  assert.equal((await held({ brand, name: "twin" })).id, null, "two matches are none");
+  assert.equal((await held({ brand, name: "twin", finishes: "glitter" })).polish.status, "wishlist");
+
+  assert.equal((await held({ brand, name: " " })).status, 400);
+  assert.equal((await held({ name: "Big Red" })).status, 400);
+});

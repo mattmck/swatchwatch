@@ -144,7 +144,9 @@ import type {
   WishlistShareStatus,
   CollectionExportFormat,
   CollectionStatsResponse,
+  HeldPolishResponse,
 } from "swatchwatch-shared";
+import { heldPolishQuery } from "swatchwatch-shared";
 import { noticeNoAccount } from "./account-gate";
 import {
   WISHLIST_SHARE_FEATURE_DISABLED_CODE,
@@ -787,6 +789,13 @@ export async function matchPolishesToImage(
  * HIGH/MEDIUM with the match-image thresholds and the finish rule (see `color/dupes.ts` in
  * swatchwatch-shared). `limit` caps `dupes` (1–20, default 5); `dupeCount` is never capped.
  */
+export async function getHeldPolish(add: Parameters<typeof heldPolishQuery>[0]): Promise<HeldPolishResponse> {
+  const response = await fetch(`${API_BASE_URL}/polishes-held?${heldPolishQuery(add)}`, {
+    headers: await getAuthHeaders(),
+  });
+  return handleResponse<HeldPolishResponse>(response);
+}
+
 export async function getPolishDupes(
   id: string | number,
   options?: { limit?: number }

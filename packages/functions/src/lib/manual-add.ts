@@ -4,7 +4,7 @@
  * Without this the add became the user's private copy, with no picture, buy link or duplicate check.
  */
 import type { PolishCreateRequest, PolishStatus } from "swatchwatch-shared";
-import type { PoolClient } from "pg";
+import type { PoolClient, QueryResultRow } from "pg";
 import { visibleBrandSql } from "./brand-resolve";
 import type { InventoryFieldsUpdate } from "./inventory";
 import { POLISH_MAX_QUANTITY } from "./polish-request";
@@ -42,6 +42,11 @@ export async function catalogBrandName(client: Db, userId: number, typed: string
   return result.rows[0]?.name ?? brand;
 }
 
+/** A transaction's client, or the pool (`{ query }`) for a read on its own. */
+interface HeldReader {
+  query<T extends QueryResultRow>(text: string, params?: unknown[]): Promise<{ rows: T[] }>;
+}
+
 /** The picked finishes ($n) do not contradict shade `s`: they share one, or either side names none. */
 const finishFitsSql = (param: string) => `(
          cardinality(${param}::text[]) = 0
@@ -54,7 +59,7 @@ const finishFitsSql = (param: string) => `(
  * included. Asked before the catalog, so adding a polish again never puts it on the list twice.
  */
 export async function findHeldShadeByName(
-  client: Db,
+  client: HeldReader,
   userId: number,
   brand: string,
   shadeName: string,

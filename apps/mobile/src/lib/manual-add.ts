@@ -20,7 +20,7 @@ import {
 import { normalizeHexParam } from "./color-search";
 
 /** What the form shares with the web's: its finishes, and the owned polishes like the one typed. */
-export { buildFinishOptions, dupesForNewShade, findOwnedSameShade, type FinishOption } from "swatchwatch-shared";
+export { buildFinishOptions, dupesForNewShade, type FinishOption } from "swatchwatch-shared";
 
 /** Route of the form. */
 export const MANUAL_ADD_PATHNAME = "/polishes/new" as const;
