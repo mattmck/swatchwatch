@@ -343,14 +343,16 @@ CREATE TABLE shade (
   catalog_authority TEXT NOT NULL DEFAULT 'brand_store' CHECK (catalog_authority IN ('brand_store', 'retailer')),
   created_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL, -- creator of a user-API shade; NULL for catalog/ingestion rows (migration 024)
   color_name TEXT,
-  vendor_hex TEXT,                               -- hex published by the vendor (e.g. Shopify variant option), or an admin-promoted manual label
+  vendor_hex TEXT,                               -- hex published by the vendor (e.g. Shopify variant option), an admin's (promoted label or typed in shade review), or a user's own pick
   -- vendor_hex provenance (migration 20261020024540860_shade-vendor-hex-provenance, #321/D12). 'manual_label' =
-  -- promoted from a color_training_sample manual label; ingestion never overwrites it (it records the vendor's
-  -- latest value in vendor_hex_previous instead). NULL = unknown / no hex.
+  -- set by an admin: promoted from a color_training_sample manual label, or typed in shade review (#1158, no
+  -- vendor_hex_label_id); ingestion never overwrites it (it records the vendor's
+  -- latest value in vendor_hex_previous instead). 'user' = picked by the user who made the polish, not the brand's:
+  -- any vendor color replaces it (migration 20261231084008000_shade-vendor-hex-user-source, #1039). NULL = unknown / no hex.
   vendor_hex_source TEXT CONSTRAINT shade_vendor_hex_source_check
-    CHECK (vendor_hex_source IS NULL OR vendor_hex_source IN ('vendor', 'manual_label')),
+    CHECK (vendor_hex_source IS NULL OR vendor_hex_source IN ('vendor', 'manual_label', 'user')),
   vendor_hex_label_id BIGINT,                    -- promoted label (FK added after color_training_sample, ON DELETE SET NULL keeps the hex)
-  vendor_hex_set_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL, -- admin who promoted it
+  vendor_hex_set_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL, -- admin who promoted or typed it
   vendor_hex_set_at TIMESTAMPTZ,                 -- last promotion / ingestion write of vendor_hex
   vendor_hex_previous TEXT,                      -- vendor hex a promotion replaced; Undo restores it
   detected_hex TEXT,                             -- hex detected from the product image (AI vision)
@@ -449,7 +451,9 @@ CREATE TABLE sku (
 -- Catalog GTINs (#21, #325; migration 20261019030000000_barcode-provenance-and-user-barcodes).
 -- gtin is the canonical key from lib/barcodes.ts normalizeGtin (UPC-A/UPC-E/GTIN-14 → 13-digit
 -- EAN form, EAN-8 as is). One GTIN → one SKU → one shade: the first shade to claim a GTIN keeps
--- it; a later claim from another shade is logged as a conflict and skipped.
+-- it; a later claim from another shade is logged as a conflict and skipped. An admin correction
+-- keeps the row (migration 20261231084007000_barcode-corrections), so a feed run cannot undo it.
+-- Every reader that answers a scan filters on retired_at IS NULL.
 CREATE TABLE barcode (
   barcode_id BIGSERIAL PRIMARY KEY,
   sku_id BIGINT NOT NULL REFERENCES sku(sku_id) ON DELETE CASCADE,
@@ -457,9 +461,12 @@ CREATE TABLE barcode (
   barcode_type TEXT,                           -- EAN_13|UPC_A|UPC_E|EAN_8|GTIN_14
   is_primary BOOLEAN NOT NULL DEFAULT TRUE,
   source TEXT NOT NULL DEFAULT 'unknown'        -- who wrote the row
-    CONSTRAINT barcode_source_check CHECK (source IN ('ingestion', 'backfill', 'admin', 'unknown')),
+    CONSTRAINT barcode_source_check CHECK (source IN ('ingestion', 'backfill', 'admin', 'learned', 'unknown')),
   external_product_id BIGINT,                  -- connector product it came from (FK added after external_product below)
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at TIMESTAMPTZ,                      -- last admin decision: moved, retired or promoted (#1023)
+  decided_by_user_id BIGINT,                   -- no FK: the record outlives the account
+  retired_at TIMESTAMPTZ                       -- out of service: answers no scan, still blocks a feed
 );
 
 CREATE INDEX idx_barcode_sku ON barcode(sku_id);
@@ -637,6 +644,10 @@ CREATE TABLE admin_audit_event (
       -- and brand create / profile edits; target_user_id NULL, ids in changes
       'data_source.permission', 'data_source.enable', 'data_source.disable', 'data_source.images',
       'brand.create', 'brand.profile_update',
+      -- #969 (migration 20261231084000000): target_user_id NULL, the feature's name in changes
+      'feature_flag.update',
+      -- #1023 (migration 20261231084007000): target_user_id NULL, the code and shades in changes
+      'barcode.move', 'barcode.retire', 'barcode.promote', 'barcode.dismiss',
       -- admin Settings tab (migration 20261228220000000, lib/runtime-settings.ts): a runtime
       -- setting override saved or removed; target_user_id NULL, the setting name and the value
       -- before and after in changes
@@ -713,6 +724,22 @@ CREATE TABLE app_settings (
   updated_by INTEGER REFERENCES app_user(user_id) ON DELETE SET NULL
 );
 
+-- User-facing features switched in the admin page (#969, migration 20261231084000000); names are
+-- USER_FEATURE_NAMES in packages/shared. A name with no row is off. The seeds create most rows on
+-- (trendingLooks: 20261231084002000) and inventoryMode (20261231084005000), multiColor
+-- (20261231084009000) and storagePlaces (20261231084013000) off; 20261231084014000_features-off then
+-- turns every row off, so a database built from the migrations shows no feature until an admin
+-- switches it on. user_ids counts only for the 'users' audience, and has no foreign key.
+CREATE TABLE feature_flag (
+  name TEXT PRIMARY KEY,
+  enabled BOOLEAN NOT NULL DEFAULT false,
+  audience TEXT NOT NULL DEFAULT 'everyone',
+  user_ids BIGINT[] NOT NULL DEFAULT '{}',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_by BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+  CONSTRAINT feature_flag_audience_check CHECK (audience IN ('everyone', 'admins', 'users'))
+);
+
 CREATE TABLE finish_type (
   finish_type_id SMALLSERIAL PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
@@ -737,6 +764,22 @@ CREATE TABLE harmony_type (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL
 );
+
+-- A user's own places for their polishes: bins, boxes, drawers (migration 20261231084012000_storage-places,
+-- #1117), in their own order (position, ties by name). The name is their own words: it is sent to nobody
+-- else and never logged.
+CREATE TABLE storage_place (
+  storage_place_id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
+  name TEXT NOT NULL
+    CONSTRAINT chk_storage_place_name CHECK (char_length(btrim(name)) BETWEEN 1 AND 40),
+  position INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX uq_storage_place_name
+  ON storage_place (user_id, lower(btrim(name)));
 
 CREATE TABLE user_inventory_item (
   inventory_item_id BIGSERIAL PRIMARY KEY,
@@ -763,6 +806,15 @@ CREATE TABLE user_inventory_item (
   last_worn_at TIMESTAMPTZ,
   wear_count INT NOT NULL DEFAULT 0
     CONSTRAINT chk_user_inventory_item_wear_count CHECK (wear_count >= 0),
+  -- When the owner declined "This polish is in the catalog now. Use it?" on their private shade
+  -- (migration 20261231084003000_catalog-offer-declined, #1008); NULL = never asked or not declined.
+  catalog_offer_declined_at TIMESTAMPTZ,
+  -- The catalog shade that was declined (migration 20261231084004000_catalog-offer-declined-shade); another match is offered again.
+  catalog_offer_declined_shade_id BIGINT REFERENCES shade(shade_id) ON DELETE SET NULL,
+  -- Where it lives (#1117). Read only for status 'owned' and 'destash'; an archived row keeps it for its Undo.
+  -- The key does not check whose place it is: every write looks it up with the caller's user_id.
+  storage_place_id BIGINT
+    CONSTRAINT fk_user_inventory_storage_place REFERENCES storage_place(storage_place_id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT uq_user_inventory_shade UNIQUE (user_id, shade_id)
@@ -775,6 +827,10 @@ CREATE UNIQUE INDEX idx_user_inventory_unique_shade
 CREATE INDEX idx_user_inventory_status
   ON user_inventory_item(user_id, status);
 
+CREATE INDEX idx_user_inventory_place
+  ON user_inventory_item (user_id, storage_place_id)
+  WHERE storage_place_id IS NOT NULL;
+
 -- Mani log (migration 20261017063740704_manicure-log, issue #269). user_inventory_item
 -- wear_count / last_worn_at are derived from these rows by the API (recomputed for the affected
 -- shades on every create/edit/delete); tried_at is filled from the earliest wear when NULL.
@@ -785,12 +841,28 @@ CREATE TABLE manicure (
   notes TEXT
     CONSTRAINT chk_manicure_notes_length CHECK (notes IS NULL OR char_length(notes) <= 2000),
   photo_image_id BIGINT REFERENCES image_asset(image_id) ON DELETE SET NULL, -- owner_type 'user', owner_id = user_id (API-checked)
+  -- One id per mani the client wants to log, sent with every attempt, so a repeated create request
+  -- answers with the first mani (migration 20261231084001000_manicure-client-request-id, #990).
+  client_request_id UUID,
+  -- The look it was logged from with "Wear this": its key (as user_look.look_key; no foreign key, a look
+  -- can be worn unsaved) and its name then (migration 20261231084006000_manicure-look, #1015).
+  look_key TEXT,
+  look_name TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT chk_manicure_look CHECK (
+    (look_key IS NULL) = (look_name IS NULL)
+    AND char_length(look_key) BETWEEN 3 AND 160
+    AND char_length(look_name) BETWEEN 1 AND 80
+  )
 );
 
 CREATE INDEX idx_manicure_user_worn_on
   ON manicure(user_id, worn_on DESC, manicure_id DESC);
+
+CREATE UNIQUE INDEX uq_manicure_user_client_request
+  ON manicure(user_id, client_request_id)
+  WHERE client_request_id IS NOT NULL;
 
 -- Keyed by shade_id: user_inventory_item is unique per (user_id, shade_id).
 CREATE TABLE manicure_polish (
@@ -899,7 +971,9 @@ CREATE TABLE inventory_event (
   user_id BIGINT NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
   shade_id BIGINT REFERENCES shade(shade_id) ON DELETE CASCADE,
   -- added|updated|sold|decluttered|used|used_up|... `used` = mani log; `used_up` / `decluttered` =
-  -- why an owned polish was archived (decision D5c, written by upsertInventoryItem).
+  -- why an owned polish was archived (decision D5c, written by upsertInventoryItem). `wishlisted` = it went on
+  -- the wishlist from another status. The payload of the last three holds previousStatus and previousQuantity,
+  -- what Undo and "off the wishlist" put back (#1039).
   event_type TEXT NOT NULL,
   event_payload JSONB,
   -- Manicure behind a mani-log `used` event (migration 20261017063740704_manicure-log).
@@ -993,6 +1067,12 @@ CREATE TABLE capture_session (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   outcome TEXT,                               -- how it ended: abandoned|dismissed|wishlisted|added; NULL = open (#606)
   ended_at TIMESTAMPTZ,                       -- set with outcome
+  -- Inventory mode (#533). outcome stays 'added' after an undo: count wrong automatic adds by auto_add_undone_at.
+  matched_shade_id BIGINT,                    -- the last check's confident match: the only shade an automatic add takes
+  auto_added_at TIMESTAMPTZ,                  -- added without a tap
+  auto_add_inventory_item_id BIGINT,          -- the user_inventory_item row that add inserted; no FK, it may be gone
+  auto_add_undone_at TIMESTAMPTZ,             -- that add was taken back; never without auto_added_at
+  review_save JSONB,                          -- the review pass's last save and the polish before it (lib/capture-review-save.ts)
   CONSTRAINT chk_capture_session_outcome CHECK (
     (outcome IS NULL AND ended_at IS NULL)
     OR (outcome IS NOT NULL AND outcome IN ('abandoned', 'dismissed', 'wishlisted', 'added') AND ended_at IS NOT NULL)
@@ -1041,6 +1121,17 @@ CREATE TABLE user_shade_barcode (
 );
 
 CREATE INDEX idx_user_shade_barcode_shade ON user_shade_barcode(shade_id);
+CREATE INDEX idx_user_shade_barcode_gtin ON user_shade_barcode(gtin);
+
+-- Learned codes an admin chose not to share (#1023). Offered again when the shade or the number of
+-- users who learned the code changes.
+CREATE TABLE barcode_candidate_dismissal (
+  gtin TEXT PRIMARY KEY,
+  shade_id BIGINT NOT NULL REFERENCES shade(shade_id) ON DELETE CASCADE,
+  user_count INTEGER NOT NULL,
+  dismissed_by_user_id BIGINT NOT NULL,
+  dismissed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- Ledger for the per-user cap on capture frames (#568, CAPTURE_FRAMES_PER_HOUR): one row per
 -- accepted frame attempt of a non-admin user, reserved before the paid vision call. Counted
@@ -1337,6 +1428,7 @@ CREATE TABLE color_training_sample (
   image_id BIGINT REFERENCES image_asset(image_id) ON DELETE SET NULL,      -- image the hex was sampled from
   labeled_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL, -- admin who saved the label
   label_meta JSONB,                           -- {"method": canvas|eyedropper|manual, "samplePoint": {x, y, size, imageWidth, imageHeight}}
+                                              -- and for a thermal "extraColor": {hex, role, imageId, method, samplePoint}
 
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -1365,6 +1457,34 @@ CREATE UNIQUE INDEX idx_color_training_manual_shade
 ALTER TABLE shade ADD CONSTRAINT shade_vendor_hex_label_id_fkey
   FOREIGN KEY (vendor_hex_label_id) REFERENCES color_training_sample(training_sample_id) ON DELETE SET NULL;
 CREATE INDEX idx_shade_vendor_hex_label ON shade (vendor_hex_label_id) WHERE vendor_hex_label_id IS NOT NULL;
+
+-- The other color of a shade that has two: today a thermal polish (#1070, migration 20261231084010000_shade-extra-color).
+-- Only the extra color; the first stays the shade's display color. role = the state the extra color is, so the
+-- display color is the other state. Position 1 only so far. Written by an admin's Promote and carried by a shade
+-- merge, never by ingestion or a user. checked_* = an admin called both colors right; it stops counting when either color changes.
+CREATE TABLE shade_extra_color (
+  shade_id BIGINT NOT NULL REFERENCES shade(shade_id) ON DELETE CASCADE,
+  position SMALLINT NOT NULL CONSTRAINT shade_extra_color_position_check CHECK (position BETWEEN 1 AND 3),
+  hex TEXT NOT NULL CONSTRAINT shade_extra_color_hex_check CHECK (hex ~ '^#[0-9A-F]{6}$'),
+  role TEXT NOT NULL CONSTRAINT shade_extra_color_role_check CHECK (role IN ('cold', 'warm')),
+  label_id BIGINT REFERENCES color_training_sample(training_sample_id) ON DELETE SET NULL,
+  set_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+  set_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  checked_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+  checked_at TIMESTAMPTZ,
+  checked_first_hex TEXT,  -- the first color that was looked at (migration 20261231084011000): the check holds only while the shade shows it
+  oklab_l DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[1]) STORED,
+  oklab_a DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[2]) STORED,
+  oklab_b DOUBLE PRECISION GENERATED ALWAYS AS ((hex_to_oklab(hex))[3]) STORED,
+  PRIMARY KEY (shade_id, position)
+);
+
+-- Thermals an admin found no picture of with both states: not offered for labeling (#1070).
+CREATE TABLE shade_extra_color_missing (
+  shade_id BIGINT PRIMARY KEY REFERENCES shade(shade_id) ON DELETE CASCADE,
+  set_by_user_id BIGINT REFERENCES app_user(user_id) ON DELETE SET NULL,
+  set_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- Admin bottle-eval samples (spec docs/superpowers/specs/2026-10-23-bottle-recognition-design.md §8): private frames in USER_MEDIA_CONTAINER under `{userId}/bottle-eval/`; never read by the live resolver.
 -- (migration 20261023160917683_bottle-eval-samples). The FK on bottle_eval_frame.image_id keeps the orphan-media sweep

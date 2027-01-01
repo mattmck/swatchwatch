@@ -4,16 +4,20 @@
  * wires these reducers to the camera, the barcode scanner and the capture API.
  */
 import {
+  captureStartMetadata,
   FRAME_QUALITY_THRESHOLDS,
-  hintsToStartMetadata,
+  frameQuality,
+  hasScanEvidence,
+  isFrameCapError,
+  MAX_CAPTURE_FRAMES,
+  scanIsFull,
   parseBottleSurface,
   shouldCheckBarcodeFrame,
   type BottleSurface,
-  type CaptureFrameType,
+  type CaptureFrameEntry,
   type CaptureGuideRegion,
   type CaptureQuestion,
   type CaptureStatus,
-  type StickyHints,
 } from "swatchwatch-shared";
 import type { AutoShutterArrival } from "./auto-shutter";
 import type { ScannedBarcode } from "./barcode-scan";
@@ -21,114 +25,29 @@ import type { FrameQualityMetrics } from "./camera";
 import type { CaptureOutcome, CaptureVerdict } from "./capture-verdict";
 import { candidateOptionLabel } from "./capture-verdict";
 
-/** The barcode-check and still-frame decisions are shared with the Expo app (`swatchwatch-shared`). */
-export { shouldCheckBarcodeFrame, stillFrameTarget } from "swatchwatch-shared";
+/** Shared with the Expo app: the barcode-check and still-frame decisions, and the upload queue (`packages/shared/src/capture/`). */
+export {
+  CAPTURE_RATE_LIMITED_CODE,
+  framesReducer,
+  MAX_CAPTURE_FRAMES,
+  scanIsFull,
+  shouldCheckBarcodeFrame,
+  stillFrameTarget,
+  summarizeFrames,
+  type CaptureFrameEntry,
+  type FramesAction,
+  type FrameSummary,
+  type FrameUploadStatus,
+} from "swatchwatch-shared";
 
 /** Longest brand, shade name or collection a scan can start with (the API's `CAPTURE_MAX_TEXT_FIELD_CHARS`). */
 export const HINT_MAX_CHARS = 200;
-
-/** Matches the capture API's `guidanceConfig.maxFrames`. */
-export const MAX_CAPTURE_FRAMES = 6;
 
 // ---------------------------------------------------------------------------
 // Frame upload queue
 // ---------------------------------------------------------------------------
 
-export type FrameUploadStatus = "uploading" | "uploaded" | "failed";
-
 export type FrameSource = "web-camera" | "web-file-input";
-
-export interface CaptureFrameEntry {
-  localId: string;
-  frameType: CaptureFrameType;
-  /** JPEG data URL; also used as the thumbnail. */
-  dataUrl: string;
-  quality: Record<string, unknown>;
-  status: FrameUploadStatus;
-  attempts: number;
-  frameId?: string;
-  error?: string;
-  /** Sending it again cannot work: the photo was refused (`photoNeedsRetake`) or the scan is full (`scanIsFull`). */
-  retake?: boolean;
-}
-
-export type FramesAction =
-  | {
-      type: "added";
-      frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality">;
-    }
-  /** Photos of a scan that was brought back: on the server already, with no picture here. */
-  | { type: "restored"; frames: CaptureFrameEntry[] }
-  | { type: "upload_started"; localId: string }
-  | { type: "upload_succeeded"; localId: string; frameId: string }
-  | { type: "upload_failed"; localId: string; error: string; retake?: boolean }
-  | { type: "removed"; localId: string }
-  | { type: "dropped"; localId: string }
-  | { type: "reset" };
-
-/**
- * New frames start "uploading" (sent at once; in the bottle sequence one after another, in the
- * order taken, and one still waiting may be `dropped`). A failed frame stays in the
- * list with its error so the user can retry it; only failed frames can be removed, since
- * an uploaded frame is already part of the server-side session.
- */
-export function framesReducer(
-  state: readonly CaptureFrameEntry[],
-  action: FramesAction,
-): CaptureFrameEntry[] {
-  switch (action.type) {
-    case "added":
-      if (state.length >= MAX_CAPTURE_FRAMES || state.some((f) => f.localId === action.frame.localId)) {
-        return [...state];
-      }
-      return [...state, { ...action.frame, status: "uploading", attempts: 1 }];
-    case "restored":
-      return action.frames.slice(0, MAX_CAPTURE_FRAMES);
-    case "upload_started":
-      return state.map((frame) =>
-        frame.localId === action.localId && frame.status === "failed"
-          ? { ...frame, status: "uploading", attempts: frame.attempts + 1, error: undefined, retake: undefined }
-          : frame,
-      );
-    case "upload_succeeded":
-      return state.map((frame) =>
-        frame.localId === action.localId
-          ? { ...frame, status: "uploaded", frameId: action.frameId, error: undefined }
-          : frame,
-      );
-    case "upload_failed":
-      return state.map((frame) =>
-        frame.localId === action.localId
-          ? { ...frame, status: "failed", error: action.error, retake: action.retake || undefined }
-          : frame,
-      );
-    case "removed":
-      return state.filter((frame) => !(frame.localId === action.localId && frame.status === "failed"));
-    case "dropped":
-      // A photo taken ahead that was never sent, because the server asked for nothing more.
-      return state.filter((frame) => !(frame.localId === action.localId && frame.status === "uploading"));
-    case "reset":
-      return [];
-  }
-}
-
-export interface FrameSummary {
-  total: number;
-  uploading: number;
-  uploaded: number;
-  failed: number;
-}
-
-export function summarizeFrames(frames: readonly CaptureFrameEntry[]): FrameSummary {
-  return frames.reduce<FrameSummary>(
-    (acc, frame) => {
-      acc.total += 1;
-      acc[frame.status] += 1;
-      return acc;
-    },
-    { total: 0, uploading: 0, uploaded: 0, failed: 0 },
-  );
-}
 
 /**
  * The failed photos a new photo of `surface` replaces: those of the same side, and any the server
@@ -179,32 +98,17 @@ export interface FrameQualityInput {
   guideRegion?: CaptureGuideRegion | null;
 }
 
-/**
- * The `quality` object sent with a frame. A detected barcode is included as `gtin`, which
- * the capture API reads as request-supplied evidence when its own OCR finds none.
- */
+/** The `quality` object sent with a frame: the shared part, and what the browser measured or knows of the file. */
 export function buildFrameQuality(input: FrameQualityInput): Record<string, unknown> {
-  const quality: Record<string, unknown> = {
-    source: input.source,
-    width: input.width,
-    height: input.height,
-    sourceWidth: input.sourceWidth,
-    sourceHeight: input.sourceHeight,
-    brightness: input.metrics.brightness,
-    contrast: input.metrics.contrast,
-    sharpness: input.metrics.sharpness,
+  const { brightness, contrast, sharpness } = input.metrics;
+  const file = { fileName: input.fileName, mimeType: input.mimeType, fileSize: input.fileSize };
+  return {
+    ...frameQuality(input),
+    brightness,
+    contrast,
+    sharpness,
+    ...Object.fromEntries(Object.entries(file).filter(([, value]) => value !== undefined)),
   };
-  if (input.barcode) {
-    quality.gtin = input.barcode.gtin;
-    quality.barcodeFormat = input.barcode.format;
-    quality.barcodeDecoder = input.barcode.engine;
-  }
-  if (input.fileName !== undefined) quality.fileName = input.fileName;
-  if (input.mimeType !== undefined) quality.mimeType = input.mimeType;
-  if (input.fileSize !== undefined) quality.fileSize = input.fileSize;
-  if (input.surface) quality.surface = input.surface;
-  if (input.guideRegion) quality.guideRegion = { ...input.guideRegion };
-  return quality;
 }
 
 // ---------------------------------------------------------------------------
@@ -257,6 +161,8 @@ export type SessionAction =
   | { type: "status_received"; status: CaptureStatus; question?: CaptureQuestion | null }
   | { type: "outcome_received"; outcome: CaptureOutcome }
   | { type: "verdict_resolved"; verdict: CaptureVerdict | null }
+  /** The polish of `from`, the card on screen, was changed from somewhere else on the page. */
+  | { type: "verdict_refreshed"; from: CaptureVerdict; verdict: CaptureVerdict }
   | { type: "quantity_restored" }
   | { type: "label_requested" }
   | { type: "failed"; error: string }
@@ -289,6 +195,9 @@ export function sessionReducer(state: RapidAddSessionState, action: SessionActio
       return { ...state, outcome: action.outcome, status: action.outcome.status };
     case "verdict_resolved":
       return { ...state, verdict: action.verdict, busy: null };
+    case "verdict_refreshed":
+      // Not `busy`: a save of the card may be on its way.
+      return state.verdict === action.from ? { ...state, verdict: action.verdict } : state;
     case "quantity_restored":
       return { ...state, quantityRestored: true, busy: null };
     case "label_requested":
@@ -438,7 +347,8 @@ export function pendingSurfaces(frames: readonly Pick<CaptureFrameEntry, "status
 
 /**
  * What the auto-shutter waits for before the next bottle photo (`AutoShutterArrival`):
- * - the first photo waits for the bottle to be brought into the outline (`empty`);
+ * - the first photo waits for the bottle to be brought into the outline (`empty`), or, when nobody
+ *   tapped to go on, for the last bottle to have left it (`next`);
  * - the same side again (the server asked for a retry), or a side asked for right after a live
  *   barcode read that was not also used as that side's photo: the bottle is already there (`none`);
  * - any other later photo waits until the outline looks different from the last photo, i.e. the
@@ -448,9 +358,11 @@ export function pendingSurfaces(frames: readonly Pick<CaptureFrameEntry, "status
 export function autoShutterArrival(input: {
   frames: readonly Pick<CaptureFrameEntry, "frameType" | "quality">[];
   surface: BottleSurface | null;
+  /** Inventory mode went on by itself, so the last bottle may still be in the hand (#533). */
+  nextBottle?: boolean;
 }): AutoShutterArrival {
   const last = input.frames[input.frames.length - 1];
-  if (!last) return "empty";
+  if (!last) return input.nextBottle ? "next" : "empty";
   const lastSurface = parseBottleSurface(last.quality.surface);
   if (!lastSurface) return last.frameType === "barcode" ? "none" : "changed";
   return input.surface !== null && lastSurface === input.surface ? "none" : "changed";
@@ -558,9 +470,7 @@ export function canFinalize(input: {
 }): boolean {
   if (input.session.busy) return false;
   if (rapidAddPhase(input.session) !== "collecting") return false;
-  const summary = summarizeFrames(input.frames);
-  if (summary.uploading > 0) return false;
-  return summary.uploaded > 0 || Boolean(input.session.barcode) || input.hasHints;
+  return hasScanEvidence({ frames: input.frames, hasBarcode: input.session.barcode !== null, hasHints: input.hasHints });
 }
 
 /**
@@ -652,31 +562,19 @@ export function requestFailureMessage(
   return error instanceof Error && error.message ? error.message : copy.fallback;
 }
 
-/** `code` of the capture API's 429 body when the per-user frame cap refuses a photo (#568). */
-export const CAPTURE_RATE_LIMITED_CODE = "capture_rate_limited";
-
-/** `code` of the capture API's 409 body when the scan holds all the photos it can (#870). */
-const CAPTURE_SESSION_FULL_CODE = "capture_session_full";
-
-/** The scan can take no more photos: neither sending this one again nor taking another can work. */
-export function scanIsFull(error: unknown): boolean {
-  const failure = error as { status?: unknown; body?: { code?: unknown } | null } | null;
-  return failure?.status === 409 && failure.body?.code === CAPTURE_SESSION_FULL_CODE;
-}
-
-/** Milliseconds until the hourly photo limit lets the next photo through; null for any other failure. */
-export function photoLimitWaitMs(error: unknown): number | null {
-  const failure = error as { status?: unknown; body?: { code?: unknown; retryAfterSeconds?: unknown } | null } | null;
-  if (failure?.status !== 429 || failure.body?.code !== CAPTURE_RATE_LIMITED_CODE) return null;
-  const seconds = Number(failure.body.retryAfterSeconds);
-  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : null;
-}
-
 /** The API's own sentence says "Start a new scan", which no button here is called. */
 const SCAN_FULL_MESSAGE = "This scan can't take any more photos. Tap Start over to keep going.";
 
 /** Shown for a 429 that is not the frame cap's own (a proxy's, say) or carries no sentence. */
 export const FRAME_LIMIT_FALLBACK_MESSAGE = "That's a lot of photos at once. Wait a few minutes and try again.";
+
+/** Seconds until the frame cap takes a photo again, when that is why this one was refused; else null. */
+export function frameLimitSeconds(error: unknown): number | null {
+  if (!isFrameCapError(error)) return null;
+  const seconds = (error as { body: { retryAfterSeconds?: unknown } }).body.retryAfterSeconds;
+  // The window is an hour: without a number, that is the longest it can be.
+  return typeof seconds === "number" && seconds > 0 ? seconds : 3600;
+}
 
 /** The server refused the photo itself (unreadable, or too large): sending it again cannot work. */
 export function photoNeedsRetake(error: unknown): boolean {
@@ -695,10 +593,8 @@ export function frameUploadFailureMessage(error: unknown): string {
   if (photoNeedsRetake(error)) return "That photo couldn't be used. Take it again, or upload a different one.";
   const reason = error instanceof Error ? error.message.trim() : "";
   if (scanIsFull(error)) return SCAN_FULL_MESSAGE;
-  const failure = error as { status?: unknown; body?: unknown } | null;
-  if (failure?.status === 429) {
-    const code = (failure.body as { code?: unknown } | null | undefined)?.code;
-    return code === CAPTURE_RATE_LIMITED_CODE && reason
+  if ((error as { status?: unknown } | null)?.status === 429) {
+    return isFrameCapError(error) && reason
       ? `${reason} Your photo is kept and goes by itself then.`
       : FRAME_LIMIT_FALLBACK_MESSAGE;
   }
@@ -738,28 +634,8 @@ export function resolveCaptureMode(input: {
  * Metadata for `POST /api/capture/start`: a scanned GTIN is the strongest evidence. Sticky
  * (batch) hints fill the brand, finish and collection a bottle's own hint leaves empty.
  */
-export function buildStartMetadata(input: {
-  barcode: ScannedBarcode | null;
-  hints: { brand?: string; shadeName?: string; finish?: string; collection?: string };
-  sticky?: StickyHints | null;
-}): Record<string, unknown> {
-  const metadata: Record<string, unknown> = { source: "web-rapid-add" };
-  const trimmed = (value?: string) => (value && value.trim() ? value.trim() : undefined);
-  const sticky = input.sticky ? hintsToStartMetadata(input.sticky) : {};
-  const brand = trimmed(input.hints.brand) ?? sticky.brand;
-  const shadeName = trimmed(input.hints.shadeName);
-  const finish = trimmed(input.hints.finish) ?? sticky.finish;
-  const collection = trimmed(input.hints.collection) ?? sticky.collection;
-  if (brand) metadata.brand = brand;
-  if (shadeName) metadata.shadeName = shadeName;
-  if (finish) metadata.finish = finish;
-  if (collection) metadata.collection = collection;
-  if (input.barcode) {
-    metadata.gtin = input.barcode.gtin;
-    metadata.barcodeFormat = input.barcode.format;
-    metadata.barcodeDecoder = input.barcode.engine;
-  }
-  return metadata;
+export function buildStartMetadata(input: Omit<Parameters<typeof captureStartMetadata>[0], "source">): Record<string, unknown> {
+  return captureStartMetadata({ ...input, source: "web-rapid-add" });
 }
 
 // ---------------------------------------------------------------------------

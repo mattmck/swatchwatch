@@ -4,7 +4,7 @@ import { detectHexWithAzureOpenAI } from "../lib/ai-color-detection";
 import { withAdmin } from "../lib/auth";
 import { resolveAzureOpenAiConfig } from "../lib/azure-openai-config";
 import { isCatalogStorageUrl, readBlobFromStorageUrl } from "../lib/blob-storage";
-import { query } from "../lib/db";
+import { query, transaction } from "../lib/db";
 import { internalServerError } from "../lib/errors";
 import { decodeDataUri } from "../lib/detection-image";
 import { snapDetectionToImage } from "../lib/hex-snap";
@@ -74,6 +74,7 @@ export async function rereadHexes(request: HttpRequest, context: InvocationConte
     const result = await runHexRereadBatch(
       {
         query,
+        transaction,
         deployment,
         // Terraform gives the batch deployment imports use the same model.
         sameModel: [process.env.AZURE_OPENAI_DEPLOYMENT_HEX_BATCH?.trim()].filter((name): name is string => Boolean(name)),

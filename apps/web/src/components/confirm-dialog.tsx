@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { backSteps } from "@/lib/back-step";
 
 export interface ConfirmOptions {
   /** The question, naming the thing it is about. */
@@ -38,21 +39,20 @@ export function useConfirm(): { confirm: (options: ConfirmOptions) => Promise<bo
   const [open, setOpen] = useState(false);
   // Kept while the dialog closes, so its text does not vanish before it does.
   const [options, setOptions] = useState<ConfirmOptions | null>(null);
-  // What had the focus when the question came up. No Radix trigger opens this dialog, so it cannot know.
-  const opener = useRef<HTMLElement | null>(null);
   const settle = useRef<((answer: boolean) => void) | null>(null);
 
   const answer = useCallback((value: boolean) => {
-    settle.current?.(value);
+    const settled = settle.current;
     settle.current = null;
     setOpen(false);
+    // Whoever asked may go to another page next, which the closing dialog's step back would call off.
+    if (settled) backSteps.whenClosed(() => settled(value));
   }, []);
 
   useEffect(() => () => settle.current?.(false), []);
 
   const confirm = useCallback((next: ConfirmOptions) => {
     settle.current?.(false);
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setOptions(next);
     setOpen(true);
     return new Promise<boolean>((resolve) => {
@@ -63,16 +63,10 @@ export function useConfirm(): { confirm: (options: ConfirmOptions) => Promise<bo
   const dialog = (
     <Dialog open={open} onOpenChange={(next) => !next && answer(false)}>
       {options && (
-        <DialogContent
-          className="sm:max-w-md"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            opener.current?.focus();
-          }}
-        >
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{options.title}</DialogTitle>
-            <DialogDescription>{options.description}</DialogDescription>
+            <DialogDescription className="whitespace-pre-line">{options.description}</DialogDescription>
           </DialogHeader>
           {options.details}
           <DialogFooter>
@@ -89,4 +83,53 @@ export function useConfirm(): { confirm: (options: ConfirmOptions) => Promise<bo
   );
 
   return { confirm, dialog };
+}
+
+export interface ConfirmQuestion {
+  title: string;
+  /** What is lost, in plain words. */
+  text: string;
+  confirm: string;
+  /** The safe answer; Escape, Back and a tap outside mean the same. */
+  cancel: string;
+}
+
+interface ConfirmDialogProps {
+  /** Null keeps it closed. */
+  question: ConfirmQuestion | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+/**
+ * The question a form asks before what was typed in it is lost, also when Back is what would lose it
+ * (`Dialog`'s `onBack`), which a promise of `useConfirm` cannot wait for.
+ */
+export function ConfirmDialog({ question, onConfirm, onCancel }: ConfirmDialogProps) {
+  return (
+    <Dialog open={question !== null} onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent
+        className="sm:max-w-sm"
+        showCloseButton={false}
+        onOpenAutoFocus={(event) => {
+          // Enter must not lose anything: by default the first button would have the focus.
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-safe-answer]")?.focus();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{question?.title}</DialogTitle>
+          <DialogDescription>{question?.text}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="destructive" onClick={onConfirm}>
+            {question?.confirm}
+          </Button>
+          <Button type="button" variant="outline" data-safe-answer onClick={onCancel}>
+            {question?.cancel}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }

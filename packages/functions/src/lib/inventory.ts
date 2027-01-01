@@ -3,16 +3,35 @@
  *
  * Request validation for the inventory fields added with the status model (`status`,
  * `triedAt`, `purchasePrice`, `purchaseCurrency`) and parsing of the list filters
- * (`status`, `untried`). Pure functions: no DB access, so they are unit-tested directly.
+ * (`status`, `untried`), and the SQL of the "untried" rule. No DB access, so it is all
+ * unit-tested directly.
  */
 import {
   ARCHIVE_REASONS,
+  MAX_PURCHASE_PRICE,
   POLISH_STATUSES,
+  WEAR_CATEGORIES,
   isArchiveReason,
   isPolishStatus,
   type ArchiveReason,
   type PolishStatus,
 } from "swatchwatch-shared";
+
+/** Rows the wear numbers are about (`WEAR_CATEGORIES`); needs `shade` joined as `s`. */
+export const WEAR_CATEGORY_SQL = `COALESCE(s.product_category, 'color') IN (${WEAR_CATEGORIES.map((c) => `'${c}'`).join(", ")})`;
+
+/**
+ * Inventory rows the untried and worn-vs-waiting numbers count. A SKU-only row (no `shade_id`) is not on
+ * the polish list and cannot be logged as worn, so it is left out, whatever shade its SKU has.
+ */
+export const WEAR_ROW_SQL = `ui.shade_id IS NOT NULL AND ${WEAR_CATEGORY_SQL}`;
+
+/**
+ * "Untried", the SQL mirror of `isUntriedInventory`: the polish list's filter and `isUntried`, the
+ * export and the collection stats all use it, so they always agree (#1003). Needs
+ * `user_inventory_item` joined as `ui` and `shade` as `s`.
+ */
+export const UNTRIED_SQL = `(ui.status = 'owned' AND ui.tried_at IS NULL AND ${WEAR_ROW_SQL})`;
 
 /** Thrown for invalid client input; handlers answer 400 with `message`. */
 export class InventoryValidationError extends Error {
@@ -21,9 +40,6 @@ export class InventoryValidationError extends Error {
     this.name = "InventoryValidationError";
   }
 }
-
-/** Largest value `user_inventory_item.purchase_price NUMERIC(10,2)` can hold. */
-export const MAX_PURCHASE_PRICE = 99_999_999.99;
 
 /**
  * Validated inventory fields from a create/update body. For the nullable fields, `undefined`
@@ -38,6 +54,8 @@ export interface InventoryFieldsUpdate {
   rating: number | null | undefined;
   /** Purchase date as sent (`YYYY-MM-DD`); `null` clears it. */
   purchaseDate: string | null | undefined;
+  /** Where it lives (#1117): the id of one of the caller's places, not checked yet; `null`: nowhere. */
+  storagePlaceId: number | null | undefined;
   /** Why the row is archived (only with `status: "archived"`); see `planArchiveEvent`. */
   archiveReason: ArchiveReason | undefined;
   /** The request undoes the current archive (toast Undo). */
@@ -120,6 +138,15 @@ function parsePurchaseDate(value: unknown): string | null | undefined {
   return value;
 }
 
+function parseStoragePlaceId(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return value;
+  // At most 15 digits: always a safe integer.
+  if (!/^[1-9]\d{0,14}$/.test(typeof value === "number" ? String(value) : typeof value === "string" ? value : "")) {
+    throw new InventoryValidationError("storagePlaceId must be the id of a place, or null for none");
+  }
+  return Number(value);
+}
+
 function parseArchiveReason(value: unknown, status: PolishStatus | undefined): ArchiveReason | undefined {
   if (value === undefined) return undefined;
   if (!isArchiveReason(value)) {
@@ -155,6 +182,7 @@ export function parseInventoryFields(body: unknown): InventoryFieldsUpdate {
     purchaseCurrency: parsePurchaseCurrency(source.purchaseCurrency),
     rating: parseRating(source.rating),
     purchaseDate: parsePurchaseDate(source.purchaseDate),
+    storagePlaceId: parseStoragePlaceId(source.storagePlaceId),
     archiveReason,
     undoArchive: parseUndoArchive(source.undoArchive, status, archiveReason),
   };

@@ -2,6 +2,8 @@ import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/fu
 import {
   Polish,
   PolishCreateRequest,
+  PolishCreateResponse,
+  PolishSaved,
   PolishUpdateRequest,
   PolishListResponse,
   PolishImageMatchResponse,
@@ -20,8 +22,13 @@ import {
   type ShadeIdentityTakenResponse,
   type CollectionExportFormat,
   resolveProductCategory,
+  NO_PLACE,
+  POLISH_IDS_MAX,
+  parsePlaceFilter,
+  type PolishIdsResponse,
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
+import { retryDeadlocks } from "../lib/deadlocks";
 import { withAuth, withAdmin } from "../lib/auth";
 import { withCors } from "../lib/http";
 import { withGzipJson } from "../lib/compress-json";
@@ -43,6 +50,7 @@ import {
 } from "../lib/blob-storage";
 import { releaseCaptureFrames } from "../lib/capture-frame-store";
 import { reportScanEnded, type EndedCaptureSession } from "../lib/capture-failure";
+import { prepareReviewSave, recordReviewSave, ReviewSaveRefusedError } from "../lib/capture-review-save";
 import {
   CaptureSessionNotFoundError,
   CaptureSessionStateError,
@@ -73,8 +81,11 @@ import {
   recordWishlisted,
 } from "../lib/inventory-guard";
 import { readLearnedBarcode, readSavedRow, recordSaveUndo } from "../lib/capture-undo";
+import { assertOwnPlace, OWN_PLACE_SQL, PLACED_SQL, STORAGE_PLACE_JSON_SQL } from "../lib/storage-places";
+import { storagePlaceAnswer } from "../lib/storage-places-http";
 import { invalidateAllCollectionStats, invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { recomputeWearStats } from "../lib/manicure";
+import { VENDOR_HEX_SOURCE_USER } from "../lib/vendor-hex";
 import { normalizeGtin, rememberUserShadeBarcode, type NormalizedGtin } from "../lib/barcodes";
 import {
   extractImagePalette,
@@ -94,17 +105,36 @@ import {
 } from "../lib/finishes";
 import { DETECTED_FINISHES_SQL, FINISH_SORT_SQL, finishFilterSql } from "../lib/detected-finishes";
 import { withBuyUrls } from "../lib/buy-link";
+import { existingShadeSql } from "../lib/shade-identity";
 import { parseColorFamilyFilter } from "../lib/color-family-filter";
 import { parseProductCategoryFilter } from "../lib/product-category-filter";
-import { asAnotherBottle, catalogBrandName, findCatalogShadeByName, findHeldShadeByName, lockPolishCreates } from "../lib/manual-add";
+import {
+  asAnotherBottle,
+  catalogBrandName,
+  findCatalogShadeByName,
+  findHeldShadeByName,
+  lockPolishCreates,
+  readHeldStatus,
+  settleRetry,
+  type NamedAdd,
+} from "../lib/manual-add";
 import { TONE_SQL, parseToneFilter } from "../lib/tone-filter";
-import { NEAR_HEX_TIER_SQL, buildNearHexDistanceSql, parseNearHexFilter } from "../lib/near-hex";
+import { GAP_SQUARE_SQL, parseGapSquareFilter } from "../lib/gap-square";
+import {
+  EXTRA_COLOR_JOIN_SQL,
+  NEAR_HEX_TIER_SQL,
+  buildNearHexDistanceSql,
+  parseNearHexFilter,
+  parseWithinFilter,
+} from "../lib/near-hex";
+import { EXTRA_COLORS_JSON_SQL } from "../lib/extra-color";
 import { buildPolishSearchSql } from "../lib/polish-search";
 import { buildMatchCandidateWhere } from "../lib/match-image-query";
 import {
   ARCHIVE_EVENT_EDIT_WINDOW_HOURS,
   ARCHIVE_EVENT_TYPES,
   InventoryValidationError,
+  UNTRIED_SQL,
   defaultStatusForNewItem,
   parseBooleanFlag,
   parseInventoryFields,
@@ -121,14 +151,14 @@ import {
 } from "../lib/collection-export";
 import { PoolClient } from "pg";
 import { sourceKindRankSql } from "../lib/source-settings";
-import { parseIdText, parsePagingNumber, parsePolishBody, searchText } from "../lib/polish-request";
+import { parseIdText, parsePagingNumber, parsePolishBody, POLISH_MAX_QUANTITY, searchText } from "../lib/polish-request";
 import { RequestBodyError, readBytesCapped, readJsonObject } from "../lib/request-body";
 
 const FINISH_NORMALIZATION_MAP: Record<string, string> = {
   cream: "creme",
 };
 
-function normalizeFinish(value?: string | null): string | null {
+export function normalizeFinish(value?: string | null): string | null {
   if (!value) return null;
   const normalized = value.trim().toLowerCase();
   return FINISH_NORMALIZATION_MAP[normalized] || normalized || null;
@@ -200,7 +230,13 @@ async function applyShadeFinishUpdate(
  * Accessories (`product_category = 'accessory'`, #347) and `excluded` shades are shown only to
  * users who hold them (an inventory row), the same way: they never appear in discovery.
  */
-const POLISH_VISIBLE_SQL = `(s.merged_into_shade_id IS NULL AND (s.status <> 'user_submitted' OR s.created_by_user_id = $1 OR ui.inventory_item_id IS NOT NULL) AND ((s.product_category <> 'accessory' AND s.status <> 'excluded') OR ui.inventory_item_id IS NOT NULL))`;
+export const POLISH_VISIBLE_SQL = `(s.merged_into_shade_id IS NULL AND (s.status <> 'user_submitted' OR s.created_by_user_id = $1 OR ui.inventory_item_id IS NOT NULL) AND ((s.product_category <> 'accessory' AND s.status <> 'excluded') OR ui.inventory_item_id IS NOT NULL))`;
+
+/**
+ * Everything the caller could add: any shade that is not `owned`, catalog-only shades included. Not one
+ * on the destash list: that bottle is still there, and on its way out (#1042).
+ */
+export const NOT_OWNED_SQL = `(ui.status IS NULL OR ui.status NOT IN ('owned', 'destash'))`;
 
 /** The polish was deleted elsewhere since the caller loaded it. */
 class NotInCollectionError extends Error {}
@@ -334,6 +370,8 @@ async function applyShadeColorUpdate(
     `UPDATE shade SET
        color_name   = COALESCE($2, color_name),
        vendor_hex   = COALESCE($3, vendor_hex),
+       -- The user's own pick: a vendor's color replaces it once the shade is in the catalog.
+       vendor_hex_source = CASE WHEN $3 IS NOT NULL THEN '${VENDOR_HEX_SOURCE_USER}' ELSE vendor_hex_source END,
        detected_hex = COALESCE($4, detected_hex),
        name_hex     = COALESCE($5, name_hex),
        -- When this request changes detected_hex, record it as client-supplied and clear the
@@ -395,6 +433,8 @@ const POLISH_COLUMNS = `
     COALESCE(s.shade_name_canonical, '')         AS name,
     COALESCE(s.color_name, '')                   AS color,
     s.vendor_hex                                 AS "vendorHex",
+    COALESCE(s.vendor_hex IS NOT NULL AND s.vendor_hex_source = 'user', false) AS "vendorHexPicked",
+    COALESCE(s.vendor_hex IS NOT NULL AND s.vendor_hex_source = 'manual_label', false) AS "vendorHexChecked",
     s.detected_hex                               AS "detectedHex",
     s.name_hex                                   AS "nameHex",
     -- detected_hex provenance (migration 20261017024958000_shade-detected-hex-provenance). NUMERIC columns are cast so node-postgres
@@ -406,6 +446,7 @@ const POLISH_COLUMNS = `
     s.detected_hex_at                            AS "detectedHexAt",
     s.hex_agreement::float8                      AS "hexAgreement",
     s.color_family                               AS "colorFamily",
+    ${EXTRA_COLORS_JSON_SQL} AS "extraColors",
     -- Product category (migration 20261022190729000_shade-product-category, #349).
     s.product_category                           AS "productCategory",
     -- Legacy single finish; falls back to the primary multi-finish value when unset.
@@ -417,7 +458,7 @@ const POLISH_COLUMNS = `
     -- Inventory status model (migration 20261017061336791_inventory-status). NULL status means
     -- the caller has no inventory row (plain catalog entry); "untried" is derived, not stored.
     ui.status,
-    COALESCE(ui.status = 'owned' AND ui.tried_at IS NULL, false) AS "isUntried",
+    COALESCE(${UNTRIED_SQL}, false) AS "isUntried",
     ui.tried_at                                  AS "triedAt",
     ui.last_worn_at                              AS "lastWornAt",
     ui.wear_count                                AS "wearCount",
@@ -428,6 +469,7 @@ const POLISH_COLUMNS = `
     ui.notes,
     swatch_img.storage_url                       AS "swatchImageUrl",
     ui.tags,
+    ${STORAGE_PLACE_JSON_SQL} AS "storagePlace",
     ui.purchase_date                             AS "purchaseDate",
     ui.expiration_date                           AS "expirationDate",
     COALESCE(ui.created_at, s.created_at)        AS "createdAt",
@@ -460,17 +502,25 @@ ${POLISH_COLUMNS}
  * total come from one scan) and sorts on the shade, brand and inventory columns alone; the swatch
  * photo is looked up only for the shades of the page, not for every shade that matches.
  * `limitSql` holds the LIMIT / OFFSET placeholders. The outer query sorts the page again: a join
- * does not keep the order of its input.
+ * does not keep the order of its input. `distance` (`nearHex`) needs `EXTRA_COLOR_JOIN_SQL` in `joins`.
  */
-function buildPolishPageSql(parts: { where: string; orderBy: string; limitSql: string; distanceSql?: string }): string {
-  const distance = parts.distanceSql ? `, ${parts.distanceSql} AS "colorDistance"` : "";
+function buildPolishPageSql(parts: {
+  where: string;
+  orderBy: string;
+  limitSql: string;
+  joins: string;
+  distance?: { sql: string; roleSql: string };
+}): string {
+  const distance = parts.distance
+    ? `, ${parts.distance.sql} AS "colorDistance", ${parts.distance.roleSql} AS "colorDistanceRole"`
+    : "";
   return `
   SELECT
 ${POLISH_COLUMNS},
-    page."totalCount"${parts.distanceSql ? ',\n    page."colorDistance"' : ""}
+    page."totalCount"${parts.distance ? ',\n    page."colorDistance",\n    page."colorDistanceRole"' : ""}
   FROM (
     SELECT s.shade_id, COUNT(*) OVER() AS "totalCount"${distance}
-    FROM shade s${POLISH_JOINS}
+    FROM shade s${POLISH_JOINS}${parts.joins}
     WHERE ${parts.where}
     ORDER BY ${parts.orderBy}
     ${parts.limitSql}
@@ -514,28 +564,9 @@ export async function findOrCreateShade(
   );
   const brandId = brandResult.rows[0].brand_id;
 
-  // Find an existing shade the caller can see (match on brand + name + finish, with NULL-safe
-  // finish comparison). Another user's private `user_submitted` shade is never matched: the
-  // caller must not be linked to (or learn about) it. idx_shade_unique includes product_line_id
-  // (NULL here, and NULLs are distinct in a unique index), so the caller can still get their own
-  // row with the same brand + name + finish. Catalog rows are preferred over private ones.
-  // A submission an admin merged into a catalog shade (review queue) resolves to its merge target.
+  // An existing shade the caller can see, the catalog's before a private one.
   const existingShade = await client.query<{ shade_id: number; own_submitted: boolean; merged_into_shade_id: number | null }>(
-    `SELECT s.shade_id,
-            (s.status = 'user_submitted' AND s.created_by_user_id = $4 AND s.merged_into_shade_id IS NULL) AS own_submitted,
-            s.merged_into_shade_id
-     FROM shade s
-     WHERE s.brand_id = $1
-       AND s.shade_name_canonical = $2
-       AND s.product_line_id IS NULL
-       AND COALESCE(s.finish, '') = COALESCE($3, '')
-       AND (
-         s.status <> 'user_submitted'
-         OR s.created_by_user_id = $4
-         OR EXISTS (SELECT 1 FROM user_inventory_item ui WHERE ui.shade_id = s.shade_id AND ui.user_id = $4)
-       )
-     ORDER BY (s.status = 'user_submitted') ASC, (s.merged_into_shade_id IS NOT NULL) ASC, s.shade_id ASC
-     LIMIT 1`,
+    existingShadeSql({ brandId: "$1", name: "$2", finish: "$3", userId: "$4" }),
     [brandId, shadeName, normalizeFinish(finish), userId]
   );
 
@@ -559,11 +590,12 @@ export async function findOrCreateShade(
   // promotes it to 'active'.
   const newShade = await client.query<{ shade_id: number }>(
     `INSERT INTO shade (brand_id, shade_name_canonical, finish, collection, status, created_by_user_id, color_name, vendor_hex, detected_hex, name_hex, finishes,
-                        detected_hex_method, detected_hex_at)
+                        detected_hex_method, detected_hex_at, vendor_hex_source)
      VALUES ($1, $2, $3, $4, 'user_submitted', $5, $6, $7, $8, $9, $10::text[],
              -- A request-supplied detected hex is recorded as client-supplied (constant, not user input).
              CASE WHEN $8::text IS NOT NULL THEN '${DETECTED_HEX_METHOD_CLIENT_SUPPLIED}' END,
-             CASE WHEN $8::text IS NOT NULL THEN now() END)
+             CASE WHEN $8::text IS NOT NULL THEN now() END,
+             CASE WHEN $7::text IS NOT NULL THEN '${VENDOR_HEX_SOURCE_USER}' END)
      RETURNING shade_id`,
     [
       brandId, shadeName, normalizeFinish(finish), collection || null, userId,
@@ -574,6 +606,9 @@ export async function findOrCreateShade(
   );
   return newShade.rows[0].shade_id;
 }
+
+/** The status an existing row gets from `upsertInventoryItem`: $10 the one asked for, $16 a scan's Wishlist. */
+const NEXT_STATUS_SQL = `CASE WHEN $10::text IS NULL OR ($16::boolean AND user_inventory_item.status = 'owned') THEN user_inventory_item.status ELSE EXCLUDED.status END`;
 
 /** $1 inventory_item_id, $2 event types, $3 hours. The event of the current archive, while it can be corrected. */
 const LATEST_ARCHIVE_EVENT_SQL = `
@@ -645,7 +680,8 @@ async function applyArchiveEventPlan(
  * Insert or update the caller's inventory row for a shade (keyed on `(user_id, shade_id)`, so
  * it can only ever touch the caller's own row).
  *
- * Omitted fields keep their stored value. On a NEW row an omitted `status` defaults to
+ * Omitted fields keep their stored value, except that a row moving into `owned` or `destash` from
+ * another status without a `quantity` has at least one bottle (exactly one out of the wishlist or the archive). On a NEW row an omitted `status` defaults to
  * `owned` (only an explicit `quantity: 0` gives `wishlist`; `defaultStatusForNewItem`,
  * decision D5a) and an omitted `quantity` from the status (one bottle when owned/destash,
  * else none), so clients that predate the status model behave as before. Nothing moves to the
@@ -659,19 +695,42 @@ async function applyArchiveEventPlan(
  * Rapid Add offers Wishlist only for a polish that is not owned, so by now an Add got there first.
  * Without a scan it is the user moving the polish on purpose.
  *
+ * With `keepHeldCount` a create on a row whose bottles the user has, owned or destash, keeps its count
+ * whatever `quantity` says: the client sent the count of a polish it took for new, and only `addBottle`
+ * adds to one there is (#1017). An owned polish named again is the exception: `asAnotherBottle` has added
+ * the bottles typed to the count already, so the create sends that sum and no option. Either way a create
+ * never lowers a count. An edit still replaces it. A wishlist or archived row holds no bottles, so there
+ * the number is that of the new ones, and `addBottle` (on a create, or on an update with a save's name)
+ * gives exactly one.
+ *
+ * Where it lives (`storagePlaceId`, #1117) is written with the row, in this statement, and only for a polish that
+ * is `owned` or `destash` after it. A scan and a create (`keepPlace`) never move one the user has: they say where
+ * new bottles go. A polish
+ * that comes out of the wishlist or the archive is a new bottle, so without a place in the request it has none;
+ * the Undo of an archive keeps the place it had.
+ *
  * Archiving also records the reason as an `inventory_event` (`used_up` / `decluttered`, see
  * `planArchiveEvent`) with the status and the count there were, and `undoArchive` puts exactly those
  * back, whatever `status` and `quantity` say; they count only when the archive is older than its event
  * can be corrected. A polish that is not archived any more is left alone (a repeat of the undo). A move to
  * the wishlist records where the polish was in the same way (`recordWishlisted`), unless it is the Undo of
- * an archive. For all of these the row is read under a lock first. Returns the inventory item id.
+ * an add (`undoAdd`) or of an archive. With `undoAdd` a polish that goes back to `archived` gets no second reason
+ * either: the first one is still there. For all of these the row is read under a lock first.
+ *
+ * A wishlist or archived row holds no bottles, whatever count it kept, so one that moves into `owned` or
+ * `destash` without a number ends at exactly one. `keptIsNoCount` (an update, but not the Undo of an archive):
+ * the number the row kept, sent back with that move, is no number either: a client that writes from its row
+ * sends it without anyone having typed it. The edit form shows the number it saves and says so
+ * (`quantityTyped`), so there any number counts.
+ * Returns the inventory item id.
  */
 export async function upsertInventoryItem(
   client: PoolClient,
   userId: number,
   shadeId: number,
   body: PolishUpdateRequest,
-  fields: InventoryFieldsUpdate
+  fields: InventoryFieldsUpdate,
+  options: { addBottle?: boolean; keepHeldCount?: boolean; keptIsNoCount?: boolean; keepPlace?: boolean } = {}
 ): Promise<{ inventoryItemId: string; status: PolishStatus; inserted: boolean } | undefined> {
   let quantity = body.quantity ?? null;
   const touchesArchive = fields.status === "archived" || fields.undoArchive;
@@ -695,18 +754,38 @@ export async function upsertInventoryItem(
       fields = { ...fields, status: before.status };
     }
   }
+  await assertOwnPlace(client, userId, fields.storagePlaceId);
   const insertStatus = fields.status ?? defaultStatusForNewItem(quantity === null ? null : Number(quantity));
   const result = await client.query<{ inventoryItemId: string; status: PolishStatus; inserted: boolean }>(
     `INSERT INTO user_inventory_item
        (user_id, shade_id, quantity, notes, purchase_date, expiration_date,
-        rating, tags, size_display, status, tried_at, purchase_price, purchase_currency)
+        rating, tags, size_display, status, tried_at, purchase_price, purchase_currency, storage_place_id)
      VALUES ($1, $2, COALESCE($3::int, CASE WHEN $15::text IN ('owned', 'destash') THEN 1 ELSE 0 END),
              $4, $5, $6, $7, $8, $9,
-             $15::text, $11::timestamptz, $12::numeric, $13::text)
+             $15::text, $11::timestamptz, $12::numeric, $13::text,
+             CASE WHEN $15::text IN ('owned', 'destash') THEN ${OWN_PLACE_SQL("$1", "$20")} END)
      -- The predicate makes the partial idx_user_inventory_unique_shade an arbiter too; without it two
      -- first adds at the same moment fail on that index.
      ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE SET
-       quantity          = CASE WHEN $3::int IS NULL OR ($16::boolean AND user_inventory_item.status = 'owned') THEN user_inventory_item.quantity ELSE EXCLUDED.quantity END,
+       -- Moving a wishlist or archived row (0 bottles) into the collection without a number is one bottle.
+       quantity          = CASE
+                             WHEN $16::boolean AND user_inventory_item.status = 'owned' THEN user_inventory_item.quantity
+                             -- One more than the user has now, whatever the client last saw. A wishlist or archived row
+                             -- holds no bottles, whatever count it kept: there it is the first.
+                             WHEN $17::boolean THEN CASE WHEN user_inventory_item.status IN ('owned', 'destash')
+                               THEN LEAST(user_inventory_item.quantity + 1, ${POLISH_MAX_QUANTITY}) ELSE 1 END
+                             -- A create that found bottles the user has: its count was not made for this row.
+                             WHEN $18::boolean AND user_inventory_item.status IN ('owned', 'destash')
+                               THEN CASE WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status <> $10::text
+                                 THEN GREATEST(user_inventory_item.quantity, 1) ELSE user_inventory_item.quantity END
+                             -- Out of the wishlist or the archive with no new number: the first bottle.
+                             WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status IN ('wishlist', 'archived')
+                               AND ($3::int IS NULL OR ($19::boolean AND $3::int = user_inventory_item.quantity)) THEN 1
+                             WHEN $3::int IS NOT NULL THEN EXCLUDED.quantity
+                             WHEN $10::text IN ('owned', 'destash') AND user_inventory_item.status <> $10::text
+                               THEN GREATEST(user_inventory_item.quantity, 1)
+                             ELSE user_inventory_item.quantity
+                           END,
        notes             = CASE WHEN 'notes' = ANY($14::text[]) OR $4 IS NOT NULL THEN EXCLUDED.notes ELSE user_inventory_item.notes END,
        -- notes / tags / size / rating / purchase_date: an explicit null in the request clears them (listed in $14).
        purchase_date     = CASE WHEN 'purchaseDate' = ANY($14::text[]) OR $5 IS NOT NULL THEN EXCLUDED.purchase_date ELSE user_inventory_item.purchase_date END,
@@ -715,7 +794,14 @@ export async function upsertInventoryItem(
        tags              = CASE WHEN 'tags' = ANY($14::text[]) OR $8 IS NOT NULL THEN EXCLUDED.tags ELSE user_inventory_item.tags END,
        size_display      = CASE WHEN 'size' = ANY($14::text[]) OR $9 IS NOT NULL THEN EXCLUDED.size_display ELSE user_inventory_item.size_display END,
        -- $16: a scan's Wishlist never takes a bottle out of the collection.
-       status            = CASE WHEN $10::text IS NULL OR ($16::boolean AND user_inventory_item.status = 'owned') THEN user_inventory_item.status ELSE EXCLUDED.status END,
+       status            = ${NEXT_STATUS_SQL},
+       storage_place_id  = CASE
+                             WHEN ${NEXT_STATUS_SQL} NOT IN ('owned', 'destash') THEN user_inventory_item.storage_place_id
+                             -- $22: a scan or a create. The polish is on its shelf already.
+                             WHEN $22::boolean AND ${PLACED_SQL("user_inventory_item")} THEN user_inventory_item.storage_place_id
+                             WHEN $21::boolean THEN ${OWN_PLACE_SQL("$1", "$20")}
+                             WHEN $23::boolean OR ${PLACED_SQL("user_inventory_item")} THEN user_inventory_item.storage_place_id
+                           END,
        tried_at          = CASE WHEN 'triedAt' = ANY($14::text[]) THEN EXCLUDED.tried_at ELSE user_inventory_item.tried_at END,
        purchase_price    = CASE WHEN 'purchasePrice' = ANY($14::text[]) THEN EXCLUDED.purchase_price ELSE user_inventory_item.purchase_price END,
        purchase_currency = CASE WHEN 'purchaseCurrency' = ANY($14::text[]) THEN EXCLUDED.purchase_currency ELSE user_inventory_item.purchase_currency END,
@@ -739,15 +825,24 @@ export async function upsertInventoryItem(
       [...providedInventoryFields(fields), ...(["notes", "size", "tags"] as const).filter((field) => body[field] === null)],
       insertStatus,
       Boolean(body.captureId) && fields.status === "wishlist",
+      options.addBottle === true,
+      options.keepHeldCount === true,
+      options.keptIsNoCount === true && !fields.undoArchive,
+      fields.storagePlaceId ?? null,
+      fields.storagePlaceId !== undefined,
+      Boolean(body.captureId) || options.keepPlace === true,
+      fields.undoArchive,
     ]
   );
   const row = result.rows[0];
   if (row && touchesArchive) {
     const newStatus = row.status ?? fields.status ?? previousStatus ?? insertStatus;
-    const plan = planArchiveEvent(previousStatus, newStatus, fields);
+    // Back in the archive by the Undo of a move out of it: why it was archived is recorded already.
+    const isBack = body.undoAdd === true && fields.status === "archived" && !fields.archiveReason;
+    const plan: ArchiveEventPlan = isBack ? { kind: "none" } : planArchiveEvent(previousStatus, newStatus, fields);
     await applyArchiveEventPlan(client, row.inventoryItemId, previousStatus, previous?.quantity ?? null, plan);
   }
-  if (row?.status === "wishlist" && previous && previous.status !== "wishlist" && !fields.undoArchive) {
+  if (row?.status === "wishlist" && previous && previous.status !== "wishlist" && !body.undoAdd && !fields.undoArchive) {
     await recordWishlisted(client, row.inventoryItemId, previous);
   }
   return row;
@@ -1021,6 +1116,11 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
   if (id === "export") {
     return exportCollection(request, context, userId);
   }
+  // For the same reason.
+  if (id === "ids") {
+    context.log("GET /api/polishes/ids");
+    return listPolishRows(request, context, userId, "ids");
+  }
 
   context.log("GET /api/polishes");
 
@@ -1099,7 +1199,38 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     }
   }
 
-  // Collection list
+  return listPolishRows(request, context, userId, "page");
+}
+
+/** The ids of everything a list finds, in its order: the page query without its columns and without pages. */
+async function readPolishIds(
+  parts: { where: string; orderBy: string; joins: string; distance?: { sql: string } },
+  params: Array<number | string | string[]>,
+  limit: number
+): Promise<PolishIdsResponse> {
+  const distance = parts.distance ? `, ${parts.distance.sql} AS "colorDistance"` : "";
+  const { rows } = await query<{ id: string; totalCount: string }>(
+    `SELECT s.shade_id::text AS id, COUNT(*) OVER() AS "totalCount"${distance}
+     FROM shade s${POLISH_JOINS}${parts.joins}
+     WHERE ${parts.where}
+     ORDER BY ${parts.orderBy}
+     LIMIT $${params.length + 1}`,
+    [...params, limit]
+  );
+  return { ids: rows.map((row) => row.id), total: rows.length > 0 ? parseInt(rows[0].totalCount, 10) : 0 };
+}
+
+/**
+ * The polish list. `page`: `GET /api/polishes`. `ids`: `GET /api/polishes/ids`, the ids of everything the same
+ * filters find (#1134). One function reads the filters for both, so the two never mean different polishes.
+ */
+async function listPolishRows(
+  request: HttpRequest,
+  context: InvocationContext,
+  userId: number,
+  answer: "page" | "ids"
+): Promise<HttpResponseInit> {
+  const requestOrigin = getRequestOrigin(request.url);
   try {
     const url = new URL(request.url);
 
@@ -1145,9 +1276,22 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     if (!toneFilter.ok) {
       return { status: 400, jsonBody: { error: toneFilter.error } };
     }
+    const gapFilter = parseGapSquareFilter(url.searchParams);
+    if (!gapFilter.ok) {
+      return { status: 400, jsonBody: { error: gapFilter.error } };
+    }
+    const placeParam = url.searchParams.get("place");
+    const placeFilter = parsePlaceFilter(placeParam);
+    if (placeParam && !placeFilter) {
+      return { status: 400, jsonBody: { error: "place must be the id of a place, or none" } };
+    }
     const nearHexFilter = parseNearHexFilter(url.searchParams);
     if (!nearHexFilter.ok) {
       return { status: 400, jsonBody: { error: nearHexFilter.error } };
+    }
+    const withinFilter = parseWithinFilter(url.searchParams, nearHexFilter.targets.length > 0);
+    if (!withinFilter.ok) {
+      return { status: 400, jsonBody: { error: withinFilter.error } };
     }
     const listCacheKey = buildPolishListCacheKey(userId, requestOrigin, {
       search: normalizedSearch,
@@ -1163,13 +1307,17 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       ...(familyFilter.families.length > 0 ? { family: familyFilter.families.join(",") } : {}),
       ...(categoryFilter.categories.length > 0 ? { category: categoryFilter.categories.join(",") } : {}),
       ...(toneFilter.tone ? { tone: toneFilter.tone } : {}),
+      ...(gapFilter.square ? { gap: gapFilter.square } : {}),
+      ...(placeFilter ? { place: placeFilter } : {}),
       ...(nearHexFilter.targets.length > 0 ? { nearHex: nearHexFilter.targets.join(",") } : {}),
+      ...(withinFilter.within !== null ? { within: withinFilter.within } : {}),
       sortBy,
       sortOrder,
       page,
       pageSize,
     });
-    const cachedList = await cacheGetJson<PolishListResponse>(listCacheKey);
+    // Ids are read every time: what is done with them is done to all of them.
+    const cachedList = answer === "page" ? await cacheGetJson<PolishListResponse>(listCacheKey) : null;
     if (cachedList) {
       return {
         status: 200,
@@ -1180,6 +1328,16 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     const conditions: string[] = [POLISH_VISIBLE_SQL];
     const params: Array<number | string | string[]> = [userId];
     let paramIndex = 2;
+
+    // A search by color finds a thermal by either of its colors, once (#1070).
+    const extraColorJoin = nearHexFilter.targets.length > 0 ? EXTRA_COLOR_JOIN_SQL : "";
+    if (withinFilter.within !== null) {
+      const distance = buildNearHexDistanceSql(nearHexFilter.targets, paramIndex, { extraColors: true });
+      paramIndex += distance.params.length;
+      conditions.push(`${distance.sql} <= $${paramIndex}::float8`);
+      params.push(...distance.params, withinFilter.within);
+      paramIndex++;
+    }
 
     const searchFilter = buildPolishSearchSql(normalizedSearch, paramIndex);
     if (searchFilter) {
@@ -1219,6 +1377,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     // inventory row) never matches a status condition.
     if (normalizedScope === "collection") {
       conditions.push(`ui.status = 'owned'`);
+    } else if (normalizedScope === "catalog") {
+      conditions.push(`s.status = 'active' AND s.product_category <> 'accessory'`);
     }
 
     // Legacy `availability` alias for the status filter.
@@ -1226,6 +1386,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       conditions.push(`ui.status = 'owned'`);
     } else if (normalizedAvailability === "wishlist") {
       conditions.push(`ui.status = 'wishlist'`);
+    } else if (normalizedAvailability === "not-owned") {
+      conditions.push(NOT_OWNED_SQL);
     }
 
     if (statusFilter.length > 0) {
@@ -1235,7 +1397,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
     }
 
     if (untriedOnly) {
-      conditions.push(`(ui.status = 'owned' AND ui.tried_at IS NULL)`);
+      conditions.push(UNTRIED_SQL);
     }
 
     if (parsedTags.length > 0) {
@@ -1264,23 +1426,48 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
       conditions.push(TONE_SQL[toneFilter.tone]);
     }
 
+    // One square of the Gap Map (hue family and lightness band of the display hex).
+    if (gapFilter.square) {
+      conditions.push(`${GAP_SQUARE_SQL} = $${paramIndex}`);
+      params.push(gapFilter.square);
+      paramIndex++;
+    }
+
+    // Where it lives (#1117). Of polishes the user has only: an archived one is in no bin. `ui` is the
+    // caller's own row, so another user's place id finds nothing.
+    if (placeFilter) {
+      conditions.push(PLACED_SQL("ui"));
+      if (placeFilter === NO_PLACE) {
+        conditions.push(`ui.storage_place_id IS NULL`);
+      } else {
+        conditions.push(`ui.storage_place_id = $${paramIndex}::bigint`);
+        params.push(placeFilter);
+        paramIndex++;
+      }
+    }
+
     const sortColumn = Object.hasOwn(SORT_COLUMNS, sortBy) ? SORT_COLUMNS[sortBy] : SORT_COLUMNS.createdAt;
     const whereClause = conditions.length > 0 ? conditions.join(" AND ") : "TRUE";
 
     // `nearHex` replaces sortBy/sortOrder: shades with a measured hex (vendor/detected) first,
     // then estimated name-only hexes, then shades without a usable hex (NEAR_HEX_TIER_SQL); within
-    // a tier nearest display hex first (OKLAB), shade id as the stable tiebreak, distance
-    // returned as colorDistance.
-    let distanceSql: string | undefined;
+    // a tier nearest color first (OKLAB, by the nearer of a thermal's two), shade id as the stable
+    // tiebreak, distance returned as colorDistance and an extra color that matched as colorDistanceRole.
+    let distance: ReturnType<typeof buildNearHexDistanceSql> | undefined;
     // The id settles ties, so a row is never on two pages or on none.
     let orderBy = `${sortColumn} ${sortOrder} NULLS LAST, s.shade_id ${sortOrder}`;
     const distanceParams: number[] = [];
     if (nearHexFilter.targets.length > 0) {
-      const distance = buildNearHexDistanceSql(nearHexFilter.targets, paramIndex);
-      distanceSql = distance.sql;
+      distance = buildNearHexDistanceSql(nearHexFilter.targets, paramIndex, { extraColors: true });
       orderBy = `${NEAR_HEX_TIER_SQL} ASC, "colorDistance" ASC NULLS LAST, s.shade_id ASC`;
       distanceParams.push(...distance.params);
       paramIndex += distance.params.length;
+    }
+
+    if (answer === "ids") {
+      const limit = parsePagingNumber(url.searchParams.get("limit"), POLISH_IDS_MAX, POLISH_IDS_MAX);
+      const parts = { where: whereClause, orderBy, joins: extraColorJoin, distance };
+      return { status: 200, jsonBody: await readPolishIds(parts, [...params, ...distanceParams], limit) };
     }
 
     const result = await query<Polish & { totalCount: string }>(
@@ -1288,7 +1475,8 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
         where: whereClause,
         orderBy,
         limitSql: `LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
-        distanceSql,
+        joins: extraColorJoin,
+        distance,
       }),
       [...params, ...distanceParams, pageSize, offset]
     );
@@ -1306,7 +1494,7 @@ async function getPolishes(request: HttpRequest, context: InvocationContext, use
          JOIN brand b ON s.brand_id = b.brand_id
          LEFT JOIN user_inventory_item ui
            ON ui.shade_id = s.shade_id
-          AND ui.user_id = $1
+          AND ui.user_id = $1${extraColorJoin}
          WHERE ${whereClause}`,
         params
       );
@@ -1358,6 +1546,11 @@ async function releaseCreatedCaptureFrames(
   } catch (error) {
     warn("capture frame release failed", error);
   }
+}
+
+async function isPrivateShade(shadeId: number): Promise<boolean> {
+  const result = await query<{ status: string }>(`SELECT status FROM shade WHERE shade_id = $1`, [shadeId]);
+  return result.rows[0]?.status === "user_submitted";
 }
 
 async function createPolish(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
@@ -1425,7 +1618,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     let capturedSessionId: number | null = null;
     let capturedGtin: NormalizedGtin | null = null;
     let endedScan: EndedCaptureSession | null = null;
-    const { shadeId, alreadySaved } = await transaction(async (client) => {
+    const { shadeId, alreadySaved, alreadyHeld, anotherBottle, movedFrom } = await transaction(async (client) => {
       let session: LockedCaptureSession | null = null;
       if (captureId) {
         // First, before any other row (`lockCaptureSession`): a create that finds the scan
@@ -1435,7 +1628,7 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
         if (session.status === "cancelled") throw new CaptureSessionStateError();
         capturedSessionId = session.id;
         const savedShadeId = await findSavedShade(client, session, userId);
-        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true };
+        if (savedShadeId !== null) return { shadeId: savedShadeId, alreadySaved: true, alreadyHeld: true, anotherBottle: false, movedFrom: null };
       }
 
       if (shadeIdFromBody === null) await lockPolishCreates(client, userId);
@@ -1473,10 +1666,19 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       }
 
       const before = session ? await readSavedRow(client, userId, resolvedShadeId) : null;
-      const add = adoptingExistingShade
-        ? { body, fields: inventoryFields }
-        : await asAnotherBottle(client, userId, resolvedShadeId, body, inventoryFields);
-      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, add.body, add.fields);
+      const heldStatus = await readHeldStatus(client, userId, resolvedShadeId);
+      // With a scan, nothing is saved for it: `findSavedShade` has just looked, under the scan's lock.
+      const settled = settleRetry(body, { knownUnsaved: session !== null });
+      const add: NamedAdd = adoptingExistingShade
+        ? { body: settled, fields: inventoryFields, owned: false, added: 0 }
+        : await asAnotherBottle(client, userId, resolvedShadeId, settled, inventoryFields);
+      const anotherBottle = add.added > 0;
+      const saved = await upsertInventoryItem(client, userId, resolvedShadeId, add.body, add.fields, {
+        // An owned polish named again: `add` carries its whole count already, made under the row's lock.
+        addBottle: settled.addBottle && !add.owned,
+        keepHeldCount: !add.owned,
+        keepPlace: true,
+      });
       // A re-added polish picks its wear stats back up from the mani log (#269).
       await recomputeWearStats(client, userId, [resolvedShadeId], { fillTriedAt: false });
       let sessionGtin: NormalizedGtin | null = null;
@@ -1505,7 +1707,8 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
       }
       capturedGtin = learnedGtin;
 
-      return { shadeId: resolvedShadeId, alreadySaved: false };
+      const movedFrom = heldStatus !== null && saved && saved.status !== heldStatus ? heldStatus : null;
+      return { shadeId: resolvedShadeId, alreadySaved: false, alreadyHeld: saved?.inserted === false, anotherBottle, movedFrom };
     });
 
     reportScanEnded(endedScan);
@@ -1525,6 +1728,13 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
     if (created.rows.length === 0) {
       return { status: 500, jsonBody: { error: "Created polish not found" } };
     }
+    // Asked of the shade itself: a private polish can also be held by someone who did not create it.
+    const saved: PolishSaved = {
+      as: (await isPrivateShade(shadeId)) ? "private" : "catalog",
+      alreadyHeld,
+      ...(anotherBottle ? { anotherBottle } : {}),
+      ...(movedFrom ? { movedFrom } : {}),
+    };
 
     await Promise.all([
       invalidatePolishCachesForUser(userId, [shadeId]),
@@ -1544,12 +1754,14 @@ async function createPolish(request: HttpRequest, context: InvocationContext, us
 
     return {
       status: 201,
-      jsonBody: withReadableSwatchUrl(created.rows[0], request.url),
+      jsonBody: { ...withReadableSwatchUrl(created.rows[0], request.url), saved } satisfies PolishCreateResponse,
     };
   } catch (error: any) {
     if (error instanceof CaptureSessionNotFoundError) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
+    const placeAnswer = storagePlaceAnswer(error);
+    if (placeAnswer) return placeAnswer;
     if (error instanceof CaptureSessionStateError) {
       return { status: 409, jsonBody: { error: "Capture session is cancelled" } };
     }
@@ -1594,6 +1806,11 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     if (captureId !== null && (typeof captureId !== "string" || !isValidUuid(captureId))) {
       return { status: 400, jsonBody: { error: "captureId must be a valid UUID" } };
     }
+    // The review pass of inventory mode names each save, so a lost one can be sent again or taken back (#533).
+    const saveId = (body.saveId || null) as unknown;
+    if (saveId !== null && (typeof saveId !== "string" || !isValidUuid(saveId) || captureId === null)) {
+      return { status: 400, jsonBody: { error: "saveId must be a valid UUID, sent with captureId" } };
+    }
 
     const finishUpdate = requestCarriesFinishData(body)
       ? resolveRequestedFinishes(body, await loadFinishCatalog())
@@ -1626,7 +1843,7 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
     let updatedShadeId: number;
     let endedScan: EndedCaptureSession | null = null;
     try {
-      updatedShadeId = await transaction(async (client) => {
+      updatedShadeId = await retryDeadlocks(() => transaction(async (client) => {
       // First, before any other row (`lockCaptureSession`), so saves of one scan run one after the
       // other. Not the caller's session: 404, as create does. A repeat needs no special answer: the
       // save sets the row and does not count up.
@@ -1662,6 +1879,10 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
         await applyShadeCollectionUpdate(client, targetShadeId, body.collection, targetShade!.ownSubmitted);
       }
 
+      const review =
+        captureId && saveId ? await prepareReviewSave(client, { userId, captureId, saveId, shadeId: targetShadeId }) : null;
+      if (review?.repeat) return targetShadeId;
+
       // The polish the client read, also when a new name makes this another one.
       if (expected) await assertAsExpected(client, userId, shadeId, expected);
 
@@ -1677,7 +1898,11 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
       }
 
       const before = session ? await readSavedRow(client, userId, targetShadeId) : null;
-      const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields);
+      const saved = await upsertInventoryItem(client, userId, targetShadeId, body, inventoryFields, {
+        // Only for a named save: sending any other update again would count again.
+        addBottle: review !== null && body.addBottle,
+        keptIsNoCount: body.quantityTyped !== true,
+      });
       if (!saved?.inventoryItemId) {
         throw new Error("Inventory upsert failed");
       }
@@ -1698,10 +1923,15 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
         if (endsScan && saved.status === "owned") {
           await client.query(RECORD_ADDED_SHADE_SQL, [captureId, userId, targetShadeId]);
         }
+        if (review && saveId) {
+          const { before } = review;
+          const { inventoryItemId, inserted } = saved;
+          await recordReviewSave(client, { userId, captureId, saveId, shadeId: targetShadeId, before, inventoryItemId, inserted });
+        }
       }
 
       return targetShadeId;
-      });
+      }));
     } catch (error) {
       if (error instanceof NotInCollectionError) {
         return { status: 404, jsonBody: { error: "This polish is no longer in your collection" } };
@@ -1739,6 +1969,11 @@ async function updatePolish(request: HttpRequest, context: InvocationContext, us
   } catch (error: any) {
     if (error instanceof CaptureSessionNotFoundError) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
+    }
+    const placeAnswer = storagePlaceAnswer(error);
+    if (placeAnswer) return placeAnswer;
+    if (error instanceof ReviewSaveRefusedError) {
+      return { status: 409, jsonBody: { error: error.message, code: "save_taken_back" } };
     }
     if (error instanceof RequestBodyError) {
       return { status: error.status, jsonBody: { error: error.message } };
@@ -1786,7 +2021,7 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
       return { status: 400, jsonBody: { error: "Invalid polish id" } };
     }
 
-    // Clients from before #1071 send no body.
+    // Clients from before #1039 send no body.
     const sent: PolishDeleteRequest = request.headers.get("content-type")?.includes("json")
       ? await readJsonObject(request)
       : {};
@@ -1798,7 +2033,7 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
 
     // #270: the item and its private nail photo (image_asset rows) are deleted in one transaction;
     // the photo blobs are deleted only after it commits, so a failure leaves both untouched.
-    const { deletedId, kept, nailPhotoBlobUrls } = await transaction(async (client) => {
+    const { deletedId, kept, nailPhotoBlobUrls } = await retryDeadlocks(() => transaction(async (client) => {
       // Lock the caller's row first: a concurrent nail-photo PUT locks it too, so it cannot attach
       // a new photo between the detach and the delete.
       await client.query(
@@ -1821,7 +2056,7 @@ async function deletePolish(request: HttpRequest, context: InvocationContext, us
         [shadeId, userId]
       );
       return { deletedId: result.rows[0]?.id ?? null, kept: false, nailPhotoBlobUrls: blobUrls };
-    });
+    }));
 
     await deleteNailPhotoBlobs(nailPhotoBlobUrls, context);
 

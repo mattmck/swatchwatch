@@ -1,4 +1,6 @@
-import type { PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
+import { startsWithOneBottle, type PolishStatus, type PolishUpdateRequest } from "swatchwatch-shared";
+
+export { startsWithOneBottle } from "swatchwatch-shared";
 
 /** The form fields each request field comes from; `status` and `quantity` are decided below. */
 const SOURCES: Partial<Record<keyof PolishUpdateRequest, readonly string[]>> = {
@@ -35,7 +37,20 @@ export function changedPolishFields<F extends { status: PolishStatus; quantity: 
     Object.entries(payload).filter(([key]) => {
       if (key === "status") return statusChanged;
       if (key === "quantity") return statusChanged || changed("quantity");
+      // Of a polish that comes back, the API has to know that the number was on screen. Alone it is a number anyway.
+      if (key === "quantityTyped") return statusChanged;
       return SOURCES[key as keyof PolishUpdateRequest]?.some(changed);
     })
   );
+}
+
+/**
+ * The form after another status was chosen: a polish that comes back starts at one bottle, and the box says
+ * so. The count it kept shows again when the status goes back. A number typed meanwhile stays.
+ */
+export function withStatus<F extends { status: PolishStatus; quantity: string }>(loaded: F | null, form: F, status: PolishStatus): F {
+  const next = { ...form, status };
+  if (!loaded || startsWithOneBottle(loaded.status, status) === startsWithOneBottle(loaded.status, form.status)) return next;
+  const [shown, shows] = startsWithOneBottle(loaded.status, status) ? [loaded.quantity, "1"] : ["1", loaded.quantity];
+  return form.quantity === shown ? { ...next, quantity: shows } : next;
 }

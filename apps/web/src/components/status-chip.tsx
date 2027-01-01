@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 
 const STATUS_CHIP_CLASSES: Record<PolishStatus, string> = {
   owned:
-    "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300",
+    "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300",
   wishlist:
     "border-brand-pink/40 bg-brand-pink-light/50 text-brand-purple-deep dark:border-brand-pink/40 dark:bg-brand-pink/20 dark:text-brand-pink-soft",
   destash:

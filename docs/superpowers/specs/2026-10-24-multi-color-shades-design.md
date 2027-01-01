@@ -1,3 +1,5 @@
+> **2026-12-27:** the open questions are answered and a first slice is proposed in [`docs/designs/multi-color-shades.md`](../../designs/multi-color-shades.md).
+
 # Multi-color shades (thermal, magnetic, multichrome): design plan
 
 Status: **plan only, nothing built** (2026-10-24). Companion to the Hex Labeling type/finish pills

@@ -22,6 +22,7 @@ import {
   type CaptureReadSummary,
   type CreateCardEdits,
   type CreateCardModel,
+  type Polish,
   type StickyHints,
   resolveDisplayHex,
 } from "swatchwatch-shared";
@@ -35,18 +36,17 @@ import {
   errorMessage,
   finalizeCapture,
   startCapture,
-  updatePolish,
 } from "@/api/client";
 import { useAuth } from "@/auth/auth-provider";
 import { BatchBrandBar, BottlePrompt } from "@/components/bottle-prompt";
 import { BottleReadPanel } from "@/components/bottle-read-panel";
 import { FrameStrip } from "@/components/frame-strip";
-import { AppText, Button, Card, Chip, ErrorBanner } from "@/components/ui";
+import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
 import { ShelfList } from "@/components/shelf-list";
 import { VerdictCard, type VerdictBusy } from "@/components/verdict-card";
 import { fetchOwnedDupes } from "@/lib/add-guard";
 import { readCache, writeCache } from "@/lib/api-cache";
-import { notifyCollectionChanged } from "@/lib/collection-events";
+import { outcomeUnknown } from "@/lib/collection-writes";
 import { useFeatureFlags } from "@/lib/feature-flags";
 import { guideOutlineRect, nativeGuideRegion } from "@/lib/guide-outline";
 import { prepareJpeg } from "@/lib/image-prep";
@@ -74,25 +74,34 @@ import {
   type RapidAddVerdict,
   type ScannedBarcode,
 } from "@/lib/rapid-add";
-import { manualAddRoute } from "@/lib/manual-add";
-import { readStickyHintsCache, writeStickyHintsCache } from "@/lib/sticky-hints";
+import { manualAddRoute, namedPolish } from "@/lib/manual-add";
+import { CountChangedError } from "@/lib/polish-write";
+import { isEarlierTry, savedEarlierText, savedOf } from "@/lib/saved-message";
+import { readStickyHintsCache, stickyHintsWriter, writeStickyHintsCache } from "@/lib/sticky-hints";
 import {
+  countedElsewhere,
   EMPTY_SHELF,
   parseShelfEntries,
   SHELF_CACHE_KEY,
   shelfEntryFromVerdict,
   shelfReducer,
   shelfToStored,
+  shelfWrite,
   type ShelfActed,
   type ShelfEntry,
   type ShelfQuickAction,
+  type ShelfWrite,
+  type UnansweredBottle,
 } from "@/lib/shelf";
+import { outdatedMessage } from "@/lib/status-change";
+import { changePolish } from "@/lib/use-polish-status";
+import { useEntryPoints } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 
 const FRAME_TYPES: { type: CaptureFrameType; label: string }[] = [
-  { type: "barcode", label: "Barcode" },
   { type: "label", label: "Label" },
   { type: "color", label: "Color" },
+  { type: "barcode", label: "Barcode" },
 ];
 
 type Busy = "checking" | "capturing" | null;
@@ -129,11 +138,12 @@ export default function RapidAddScreen() {
   const { user } = useAuth();
   const scope = user ? String(user.userId) : null;
   const bottle = useFeatureFlags().bottleCapture;
+  const show = useEntryPoints();
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
   const [focused, setFocused] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [frameType, setFrameType] = useState<CaptureFrameType>("barcode");
+  const [frameType, setFrameType] = useState<CaptureFrameType>("label");
   const [frames, dispatchFrames] = useReducer(framesReducer, []);
   const [barcode, setBarcode] = useState<ScannedBarcode | null>(null);
   const [verdict, setVerdict] = useState<RapidAddVerdict | null>(null);
@@ -161,6 +171,10 @@ export default function RapidAddScreen() {
   /** Frames queued for this scan, counted when a photo starts so quick taps can't pass the cap. */
   const frameCount = useRef(0);
   const hintsRef = useRef({ brand: "", shadeName: "" });
+  /** Each "I bought another" without an answer, by shade id: trying it again must not add a second bottle. */
+  const unansweredBottles = useRef(new Map<string, UnansweredBottle>());
+  /** The polishes this scan's create card named without getting an answer (`namedPolish`): one may be saved. */
+  const unansweredCreates = useRef(new Set<string>());
 
   // Bottle sequence (BOTTLE_CAPTURE_ENABLED): prompts from the server, a remembered brand for
   // "going through one brand", and the create card. All unused while the flag is off.
@@ -179,10 +193,10 @@ export default function RapidAddScreen() {
   const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | null>(null);
 
   const updateSticky = useCallback(
-    (next: StickyHints) => {
+    (next: StickyHints, save = writeStickyHintsCache) => {
       stickyRef.current = next;
       setSticky(next);
-      if (scope) void writeStickyHintsCache(scope, next).catch(() => undefined);
+      if (scope) void save(scope, next).catch(() => undefined);
     },
     [scope],
   );
@@ -246,6 +260,7 @@ export default function RapidAddScreen() {
       if (!sessionPromise.current) {
         // Only the current scan's promise may write the refs: "Scan next" can replace it while
         // an older start request is still in flight.
+        const saveHints = stickyHintsWriter();
         const promise: Promise<string> = startCapture({
           metadata: buildStartMetadata({
             barcode: scanned,
@@ -262,7 +277,7 @@ export default function RapidAddScreen() {
                 // Remember the catalog brand the server matched for the remembered text (not a one-off typed hint).
                 if (!hintsRef.current.brand.trim()) {
                   const echoed = withBrandEcho(stickyRef.current, started.brandHint);
-                  if (echoed !== stickyRef.current) updateSticky(echoed);
+                  if (echoed !== stickyRef.current) updateSticky(echoed, saveHints);
                 }
               }
             }
@@ -500,21 +515,29 @@ export default function RapidAddScreen() {
   async function createFromCard(card: CreateCardModel, edits: CreateCardEdits, status: "owned" | "wishlist") {
     const generation = scanGeneration.current;
     const current = () => generation === scanGeneration.current;
+    const asked = { brand: edits.brand, name: edits.shadeName };
     setVerdictBusy(status);
     setError(null);
     try {
       const created = await createPolish(createPolishRequestFromCard(card, edits, status));
-      // A repeat of a try that failed on the way back gets the polish that try saved.
       const saved = created.status === "wishlist" ? "wishlist" : "owned";
-      // The polish exists now, so the Collection refreshes even if the shopper tapped Scan next meanwhile.
-      notifyCollectionChanged();
       if (!current()) return;
+      // A repeat of a try that failed on the way back gets the polish that try saved, also under a corrected name.
+      const savedEarlier = isEarlierTry(created, asked, unansweredCreates.current) ? savedEarlierText(created) : undefined;
+      unansweredCreates.current.clear();
+      const { anotherBottle, movedFrom } = savedOf(created);
       const quantity = saved === "owned" ? (created.quantity ?? 1) : undefined;
-      setVerdict({ kind: "added", candidate: createdCandidate(created, saved, resolveDisplayHex(created) ?? edits.hex), status: saved, quantity });
+      const candidate = createdCandidate(created, saved, resolveDisplayHex(created) ?? edits.hex);
+      // The catalog had it by that name and the user owns it: ♡ does not take it out of the collection.
+      if (status === "wishlist" && saved === "owned" && !savedEarlier) setVerdict({ kind: "owned", candidate, quantity: quantity ?? 1, keptFromWishlist: true });
+      else setVerdict({ kind: "added", candidate, status: saved, quantity, anotherBottle, movedFrom, savedEarlier });
       markActed(saved === "owned" ? "added" : "wishlisted", quantity);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     } catch (err) {
-      if (current()) setError(errorMessage(err, "Couldn't add it. Try again."));
+      if (!current()) return;
+      const lost = outcomeUnknown(err);
+      if (lost) unansweredCreates.current.add(namedPolish(asked));
+      setError(`${errorMessage(err, "Couldn't add it. Try again.")}${lost ? " It may be saved already. If you try again, it won't be added twice." : ""}`);
     } finally {
       if (current()) setVerdictBusy(null);
     }
@@ -572,22 +595,52 @@ export default function RapidAddScreen() {
     if (shelfKeyRef.current) dispatchShelf({ type: "acted", key: shelfKeyRef.current, acted, quantity });
   }
 
-  /** A shelf entry's quick action: the same calls as the verdict card, nothing without a tap. */
+  /**
+   * Add, ♡ or another bottle, by what the polish is now (`shelfWrite`). `owned`: it was or became
+   * owned although ♡ was tapped, or nothing had to be added.
+   */
+  async function writeNow(shadeId: string, action: ShelfQuickAction, captureId?: string) {
+    const planned: { write?: ShelfWrite; from?: Polish } = {};
+    let updated: Polish | null = null;
+    try {
+      const { polish, wrote } = await changePolish(shadeId, (now) => {
+        const tried = action === "bought_another" ? unansweredBottles.current.get(shadeId) : undefined;
+        if (tried && countedElsewhere(now, tried)) throw new CountChangedError(now);
+        const write = shelfWrite(action, now, tried?.count);
+        planned.write = write;
+        planned.from = now;
+        return write.patch ? { kind: "write", patch: { ...write.patch, captureId } } : { kind: "nothing" };
+      });
+      if (wrote) updated = polish;
+    } catch (err) {
+      const count = planned.write?.patch?.quantity;
+      if (action === "bought_another") {
+        // The bottle may be among those there are now: the next tap shows them, and the one after it adds.
+        if (err instanceof CountChangedError) unansweredBottles.current.set(shadeId, { before: err.current, count: err.current.quantity ?? 0 });
+        else if (count && outcomeUnknown(err)) unansweredBottles.current.set(shadeId, { before: planned.from!, count });
+      }
+      throw err;
+    }
+    unansweredBottles.current.delete(shadeId);
+    const plan = planned.write!;
+    // The API answers a scan's ♡ with the owned polish when an Add got there in between.
+    if (action === "wishlist" && updated?.status === "owned") {
+      return { acted: "added" as const, quantity: updated.quantity ?? 1, message: outdatedMessage(updated), alreadyOwned: true };
+    }
+    return { ...plan, quantity: updated?.quantity ?? plan.quantity, alreadyOwned: !plan.patch && plan.acted === "added" };
+  }
+
+  /** A shelf entry's quick action, by what the polish is now (`shelfWrite`); nothing without a tap. */
   async function shelfAction(entry: ShelfEntry, action: ShelfQuickAction) {
     if (!entry.shadeId) return;
     setShelfBusyKey(entry.key);
     setError(null);
     try {
-      if (action === "bought_another") {
-        const target = (entry.quantity ?? 1) + 1;
-        const updated = await updatePolish(entry.shadeId, { status: "owned", quantity: target });
-        dispatchShelf({ type: "acted", key: entry.key, acted: "bought_another", quantity: updated.quantity ?? target });
-      } else if (action === "add") {
-        const updated = await updatePolish(entry.shadeId, { status: "owned", quantity: 1 });
-        dispatchShelf({ type: "acted", key: entry.key, acted: "added", quantity: updated.quantity ?? 1 });
-      } else {
-        await updatePolish(entry.shadeId, { status: "wishlist" });
-        dispatchShelf({ type: "acted", key: entry.key, acted: "wishlisted" });
+      const { acted, quantity, message } = await writeNow(entry.shadeId, action);
+      if (acted) dispatchShelf({ type: "acted", key: entry.key, acted, quantity: acted === "wishlisted" ? undefined : quantity });
+      if (message) {
+        setError(message);
+        return;
       }
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     } catch (err) {
@@ -606,14 +659,16 @@ export default function RapidAddScreen() {
     setError(null);
     try {
       if (candidate.shadeId) {
-        const updated = await updatePolish(candidate.shadeId, {
-          status,
-          ...(status === "owned" ? { quantity: 1 } : {}),
-          captureId: captureIdRef.current ?? undefined,
-        });
+        const done = await writeNow(candidate.shadeId, status === "owned" ? "add" : "wishlist", captureIdRef.current ?? undefined);
         if (!current()) return;
-        setVerdict({ kind: "added", candidate, status, quantity: updated.quantity });
-        markActed(status === "owned" ? "added" : "wishlisted", updated.quantity);
+        if (!done.acted) {
+          setError(done.message ?? null);
+          return;
+        }
+        // "You own this … Nothing was added" is what happened when the bottle was there already.
+        if (done.alreadyOwned) setVerdict({ kind: "owned", candidate, quantity: done.quantity ?? 1, keptFromWishlist: status === "wishlist" });
+        else setVerdict({ kind: "added", candidate, status, quantity: done.quantity });
+        markActed(done.acted, done.acted === "wishlisted" ? undefined : done.quantity);
       } else if (status === "owned" && captureIdRef.current) {
         // A barcode (SKU) match without a catalog shade (only reached for the resolver's own
         // match, never a picked candidate): finalize adds what the resolver matched. Report
@@ -637,20 +692,17 @@ export default function RapidAddScreen() {
     }
   }
 
-  async function addBottle(candidate: CaptureCheckCandidate, quantity: number) {
+  async function addBottle(candidate: CaptureCheckCandidate) {
     if (!candidate.shadeId) return;
     const generation = scanGeneration.current;
     const current = () => generation === scanGeneration.current;
     setVerdictBusy("bottle");
+    setError(null);
     try {
-      const updated = await updatePolish(candidate.shadeId, {
-        status: "owned",
-        quantity,
-        captureId: captureIdRef.current ?? undefined,
-      });
+      const { quantity } = await writeNow(candidate.shadeId, "bought_another", captureIdRef.current ?? undefined);
       if (current()) {
-        setVerdict({ kind: "added", candidate, status: "owned", quantity: updated.quantity ?? quantity });
-        markActed("bought_another", updated.quantity ?? quantity);
+        setVerdict({ kind: "added", candidate, status: "owned", quantity, anotherBottle: true });
+        markActed("bought_another", quantity);
       }
     } catch (err) {
       if (current()) setError(errorMessage(err, "Couldn't update the bottle count."));
@@ -678,6 +730,7 @@ export default function RapidAddScreen() {
     // The server keeps an add or wishlist over this. Best effort: an open session is closed after a day.
     void sessionPromise.current?.then(dismissCapture).catch(() => undefined);
     scanGeneration.current += 1;
+    unansweredCreates.current.clear();
     shelfKeyRef.current = null;
     dispatchShelf({ type: "scan_ended" });
     frameCount.current = 0;
@@ -697,7 +750,7 @@ export default function RapidAddScreen() {
     setVerdict(null);
     setBarcode(null);
     setError(null);
-    setFrameType("barcode");
+    setFrameType("label");
     dispatchFrames({ type: "reset" });
   }
 
@@ -725,7 +778,7 @@ export default function RapidAddScreen() {
           verdict={verdict}
           busy={verdictBusy}
           onAdd={(c, s) => void addCandidate(c, s)}
-          onAddBottle={(c, q) => void addBottle(c, q)}
+          onAddBottle={(c) => void addBottle(c)}
           onPick={(c) => void pickCandidate(c)}
           onNoneOfThese={noneOfThese}
           onScanLabel={scanLabel}
@@ -749,7 +802,7 @@ export default function RapidAddScreen() {
         />
       ) : (
         <>
-          <AppText muted>Scan a bottle to see if you already own it, then add it in one tap.</AppText>
+          <AppText muted>Photograph a bottle to see if you already own it, then add it in one tap.</AppText>
 
           {bottle && (
             <>
@@ -855,7 +908,7 @@ export default function RapidAddScreen() {
             )}
             {showCamera && !barcode && (
               <View pointerEvents="none" style={{ position: "absolute", top: theme.spacing(3) }}>
-                <Chip label={bottle ? "Or scan the barcode" : "Point at the barcode"} />
+                <Chip label={bottle ? "Or scan the barcode" : "Photograph the label, or scan the barcode"} />
               </View>
             )}
           </View>
@@ -893,11 +946,19 @@ export default function RapidAddScreen() {
 
           <View style={{ flexDirection: "row", gap: theme.spacing(2) }}>
             <Button title="Choose a photo" variant="outline" compact onPress={() => void pickFromLibrary()} style={{ flex: 1 }} />
-            <Button title="Match a look" variant="outline" compact onPress={() => router.push("/match")} style={{ flex: 1 }} />
+            {show.addPhotoMatch && (
+              <Button title="Match a look" variant="outline" compact onPress={() => router.push("/match")} style={{ flex: 1 }} testID="add-match" />
+            )}
           </View>
 
           <Card>
-            <Pressable accessibilityRole="button" onPress={() => setShowHints((v) => !v)}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Know the name? Add hints"
+              accessibilityState={{ expanded: showHints }}
+              onPress={() => setShowHints((v) => !v)}
+              style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}
+            >
               <AppText style={{ fontWeight: "600" }}>{showHints ? "▾" : "▸"} Know the name? Add hints</AppText>
             </Pressable>
             {showHints && (
@@ -905,9 +966,10 @@ export default function RapidAddScreen() {
                 <AppText variant="tiny" muted>
                   {sessionStarted
                     ? "Hints are sent when a scan starts; they apply to your next scan."
-                    : "Brand and shade help when there's no barcode. With hints alone, Check works without a photo."}
+                    : "Brand and shade help when the label is hard to read. With hints alone, Check works without a photo."}
                 </AppText>
                 <HintInput
+                  label="Brand hint"
                   value={brandHint}
                   placeholder="Brand (e.g. OPI)"
                   editable={!sessionStarted}
@@ -917,6 +979,7 @@ export default function RapidAddScreen() {
                   }}
                 />
                 <HintInput
+                  label="Shade hint"
                   value={shadeHint}
                   placeholder="Shade (e.g. Big Apple Red)"
                   editable={!sessionStarted}
@@ -951,12 +1014,12 @@ export default function RapidAddScreen() {
   );
 }
 
-function HintInput(props: { value: string; placeholder: string; editable: boolean; onChangeText: (v: string) => void }) {
+function HintInput({ label, ...props }: { label: string; value: string; placeholder: string; editable: boolean; onChangeText: (v: string) => void }) {
   const theme = useTheme();
   return (
     <TextInput
       {...props}
-      accessibilityLabel={props.placeholder}
+      accessibilityLabel={label}
       placeholderTextColor={theme.colors.mutedForeground}
       autoCorrect={false}
       style={{
@@ -965,6 +1028,7 @@ function HintInput(props: { value: string; placeholder: string; editable: boolea
         borderRadius: theme.radius.lg,
         paddingHorizontal: theme.spacing(3),
         paddingVertical: theme.spacing(2),
+        minHeight: MIN_TOUCH_TARGET,
         color: theme.colors.foreground,
         opacity: props.editable ? 1 : 0.5,
       }}
@@ -998,7 +1062,7 @@ function CameraPlaceholder({
   return (
     <View style={{ alignItems: "center", gap: theme.spacing(3), padding: theme.spacing(6) }}>
       <AppText style={{ color: "#fff", textAlign: "center" }}>
-        Rapid Add needs the camera to scan barcodes and labels.{" "}
+        Rapid Add needs the camera to photograph your bottles.{" "}
         {statesRetention
           ? "Photos are only sent to match this bottle and are kept for up to 24 hours."
           : "Photos are only sent to match this bottle."}

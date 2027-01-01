@@ -1,7 +1,10 @@
 import type { CANONICAL_FINISHES } from "../constants/finishes";
+import { isShopList } from "../constants/shop-handles";
 import type { ColorFamily } from "../color/color-family";
+import type { ExtraColor, ThermalState } from "../color/extra-colors";
 import type { ProductCategory } from "../constants/product-categories";
 import type { ArchiveReason, PolishExpectation, PolishStatus } from "./inventory";
+import type { StoragePlaceRef } from "./storage-place";
 
 export interface Polish {
   /** Canonical shade identifier (global across all users) */
@@ -16,6 +19,10 @@ export interface Polish {
   color: string;
   /** Hex from vendor/retailer product data (e.g. Shopify variant options) */
   vendorHex?: string;
+  /** `vendorHex` was picked by the user who made the polish: it is not the brand's color, also once it is in the catalog. */
+  vendorHexPicked?: boolean;
+  /** `vendorHex` was set by an admin from a label: not the brand's word either (#1132). One typed in the review queue counts as the brand's. Who and when stay admin-only. */
+  vendorHexChecked?: boolean;
   /** Hex detected by AI from the product image */
   detectedHex?: string;
   /** Hex inferred from the product color name via AI or builtin lookup */
@@ -44,11 +51,22 @@ export interface Polish {
   colorFamily?: ColorFamily | null;
   /**
    * OKLAB distance from the display hex to the nearest `nearHex` target (`GET /api/polishes?nearHex=`),
-   * equal to `colorDistance(resolveDisplayHex(polish), target)`; grade it with the shared dupe
-   * thresholds. Null when the shade has no usable display hex; absent when the request had no
-   * `nearHex`.
+   * or from an extra color when that is nearer: equal to the shared `nearestDistance(polish, target)`;
+   * grade it with the shared dupe thresholds. Null when the shade has no usable display hex; absent when
+   * the request had no `nearHex`.
    */
   colorDistance?: number | null;
+  /**
+   * The state of a thermal whose color gave `colorDistance`, when that is the extra color ("Matches when
+   * warm"). Null when the display color matched; absent when the request had no `nearHex`.
+   */
+  colorDistanceRole?: ThermalState | null;
+  /**
+   * The other color of a polish that has two, today a labeled thermal (`shade_extra_color`, #1070). The
+   * first color is the display hex, and its state the opposite of `role`; read both with `twoColors`. Null
+   * or absent for every other polish. Read-only: only an admin sets it.
+   */
+  extraColors?: ExtraColor[] | null;
   /**
    * What kind of product the shade is (`shade.product_category`, #349): `color`, `topper`,
    * `top_coat`, `base_coat`, `treatment` or `accessory`. Missing from older responses; treat
@@ -127,6 +145,11 @@ export interface Polish {
   buyPriceSeenAt?: string;
   /** The user's own tags; null when there are none. */
   tags?: string[] | null;
+  /**
+   * Where the user keeps it (#1117), for a polish they have (`owned`, `destash`); null for any other, and when
+   * it lives nowhere. Their own words: never on a shared page. Read it with `placeOfPolish`.
+   */
+  storagePlace?: StoragePlaceRef | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -153,8 +176,9 @@ export type PolishFinish = (typeof CANONICAL_FINISHES)[number];
 export type FinishName = PolishFinish | (string & {});
 
 /**
- * Returns the finishes to display for a polish: the multi-finish `finishes` list when
+ * Returns the finishes stored for a polish: the multi-finish `finishes` list when
  * present, otherwise the legacy single `finish` (so older payloads keep rendering).
+ * For forms and requests; what is shown goes through `resolveShownFinishes` or `resolveShownOwnFinishes`.
  */
 export function resolvePolishFinishes(
   polish: { finish?: string | null; finishes?: readonly string[] | null }
@@ -174,12 +198,17 @@ export function resolvePolishFinishes(
 
 type FinishesOfPolish = { finish?: string | null; finishes?: readonly string[] | null; detectedFinishes?: readonly string[] | null };
 
+/** The polish's own finishes as they are shown: without a shop's list that was stored as one ("all-products", #1132). */
+export function resolveShownOwnFinishes(polish: FinishesOfPolish): string[] {
+  return resolvePolishFinishes(polish).filter((finish) => !isShopList(finish));
+}
+
 /**
  * The finishes to show for a polish: its own, or, when it has none, what the AI read from the photo
  * (`guessed`). Forms use `resolvePolishFinishes`, so a guess is never saved as the polish's own.
  */
 export function resolveShownFinishes(polish: FinishesOfPolish): { finishes: string[]; guessed: boolean } {
-  const own = resolvePolishFinishes(polish);
+  const own = resolveShownOwnFinishes(polish);
   if (own.length > 0) return { finishes: own, guessed: false };
   const guess = resolvePolishFinishes({ finishes: polish.detectedFinishes });
   return { finishes: guess, guessed: guess.length > 0 };
@@ -228,8 +257,9 @@ export interface Shade {
 
 export interface PolishCreateRequest {
   /**
-   * The same add sent again after no answer came (a lost connection, a server error): it may already be
-   * saved, so a polish found on the user's list is not counted as another bottle.
+   * The same add sent again after no answer came (a lost connection, a server error). Without a
+   * `captureId` it may already be saved, so a polish found on the user's list is not counted as another
+   * bottle. With one the server knows: a scan with nothing saved for it counts in full, as the first time.
    */
   retry?: boolean;
   /**
@@ -239,6 +269,11 @@ export interface PolishCreateRequest {
    * adds the polish records none. A create also marks the session matched with the shade.
    */
   captureId?: string;
+  /**
+   * Update only, with `captureId`: names this one save (a UUID), so that sending it again changes
+   * nothing more and `POST /api/capture/{captureId}/take-back` can put the polish back as it was.
+   */
+  saveId?: string;
   /**
    * Optional shade id when attaching an existing catalog entry to a user's collection.
    * When omitted, a new shade (brand/name) will be created or matched by name.
@@ -274,7 +309,19 @@ export interface PolishCreateRequest {
   barcode?: string;
   /** Decoder format of `barcode` (`ean_13`, `upc_a`, `upc_e`, `ean_8`), used to read 8-digit codes. */
   barcodeFormat?: string;
+  /**
+   * Bottles. A create never lowers the count of a polish the caller has already: by brand and name it is
+   * added to the count of an `owned` one, by `shadeId` (or for a `destash` one) it is ignored, and only
+   * `addBottle` or an update changes the count.
+   */
   quantity?: number;
+  /**
+   * One bottle more than the user has at that moment (the first on a new, wishlist or archived row), for
+   * a client whose own count may be old. Not together with `quantity` (400). PUT takes it only
+   * with `saveId`, whose repeat adds nothing, and ignores it otherwise. With `retry` and no
+   * `captureId`, a polish the user has keeps its count.
+   */
+  addBottle?: boolean;
   /**
    * Inventory status. When omitted, a NEW inventory row is `owned` unless `quantity` is
    * exactly 0 (then `wishlist`, so clients that predate the status model keep working); an
@@ -311,14 +358,34 @@ export interface PolishCreateRequest {
   notes?: string | null;
   /** An empty list keeps the stored tags; `null` clears them. */
   tags?: string[] | null;
+  /**
+   * Where the user keeps it: the id of one of their places (404 `place_not_found` for any other), or `null` for
+   * none. Left out: as it is, and none for a polish that comes out of the wishlist or the archive. Written only
+   * for a polish that is `owned` or `destash` after the save; a create, or an update with a `captureId`, does not
+   * move one that was so before.
+   */
+  storagePlaceId?: string | null;
 }
 
 export type PolishUpdateRequest = Partial<PolishCreateRequest> & {
   /**
    * Write only while the polish is still as the client read it; else nothing is written and the answer is
-   * 409 with the polish as it is (`PolishChangedResponse`). Left out: no condition.
+   * 409 with the polish as it is (`PolishChangedResponse`). Left out: no condition. A repeat of a save the
+   * API knows by its `saveId` is answered as the first one was, whatever this says.
    */
   expected?: PolishExpectation;
+  /**
+   * The change is the Undo of a move out of the wishlist or the archive, so the polish goes back to a list it was
+   * on before. With `wishlist`, the API then does not remember it as a polish that came from the collection; with
+   * `archived` (and no `archiveReason`), it keeps the reason of the archive there was and records no new one.
+   */
+  undoAdd?: boolean;
+  /**
+   * The user saw this `quantity` in a field for it and saved it. Without it, a move out of the wishlist or the
+   * archive with the very number the row kept counts as no number, because a client that writes from its row
+   * sends that without anyone having looked at it: the polish then has one bottle.
+   */
+  quantityTyped?: boolean;
 };
 
 /** 409 of `PUT` and `DELETE /api/polishes/{id}`: the polish is not as `expected` said, and nothing was written. */
@@ -370,6 +437,27 @@ export interface PolishDeleteResponse {
   polish?: Polish;
 }
 
+/** What `POST /api/polishes` did, so a client never has to guess it from the polish. */
+export interface PolishSaved {
+  /** `catalog`: the shared catalog's polish. `private`: a polish only its holder can see. */
+  as: "catalog" | "private";
+  /** The polish was on the caller's list already: that row was changed, none was added. */
+  alreadyHeld: boolean;
+  /**
+   * An owned polish was named again (a create by brand and name, not by id) and its count went up; what
+   * was written on it (notes, rating, size, tags, price) was kept. Left out when no bottle was added: a
+   * `retry`, or a create that asked for `wishlist` or `destash`, which leaves the polish owned.
+   */
+  anotherBottle?: true;
+  /** The list the polish was on until this save, when the save moved it ("Moved from your wishlist"). */
+  movedFrom?: PolishStatus;
+}
+
+/** `201` body of `POST /api/polishes`: the polish, and what was saved. */
+export interface PolishCreateResponse extends Polish {
+  saved: PolishSaved;
+}
+
 /**
  * `409` body of `PUT /api/polishes/{id}` when renaming the caller's own private `user_submitted`
  * shade (`Polish.ownSubmitted`) to a brand + name another shade the caller can see already has.
@@ -388,6 +476,17 @@ export interface PolishListResponse {
   pageSize: number;
 }
 
+/** Most ids one `GET /api/polishes/ids` sends. */
+export const POLISH_IDS_MAX = 5_000;
+
+/** `GET /api/polishes/ids`: everything the filters of the list find, by id and in the list's order. */
+export interface PolishIdsResponse {
+  /** At most `limit` of them (default and most `POLISH_IDS_MAX`). */
+  ids: string[];
+  /** How many there are. */
+  total: number;
+}
+
 export interface PolishFilters {
   brand?: string;
   /** Matches shades that have this finish among their finishes (or as the legacy `finish`). */
@@ -397,10 +496,13 @@ export interface PolishFilters {
   color?: string;
   tags?: string[];
   search?: string;
-  /** `collection` = only rows with `status === "owned"`. */
-  scope?: "all" | "collection";
-  /** Legacy alias: `owned` ≡ `status=owned`, `wishlist` ≡ `status=wishlist`. Prefer `status`. */
-  availability?: "all" | "owned" | "wishlist";
+  /** `collection` = only rows with `status === "owned"`; `catalog` = only the shared catalog, no private shades and no accessories. */
+  scope?: "all" | "collection" | "catalog";
+  /**
+   * Legacy alias: `owned` ≡ `status=owned`, `wishlist` ≡ `status=wishlist` (prefer `status`), and
+   * `not-owned`: everything the caller could add, catalog-only shades included, which `status` cannot say.
+   */
+  availability?: "all" | "owned" | "wishlist" | "not-owned";
   /** Only inventory rows with one of these statuses (sent as `status=owned,destash`). */
   status?: PolishStatus[];
   /** Only owned rows that were never tried (`untried=true`). */
@@ -408,6 +510,8 @@ export interface PolishFilters {
   tone?: "warm" | "cool" | "neutral";
   /** Matches shades in ANY of these color families (`?family=red,pink`). */
   families?: ColorFamily[];
+  /** Only shades whose display hex lies in this gap map cell (`gapCellKey`, `?gap=reds:dark`). */
+  gap?: string;
   /** Matches shades in ANY of these product categories (`?category=color,topper`). */
   categories?: ProductCategory[];
   /**
@@ -416,6 +520,10 @@ export interface PolishFilters {
    * `Polish.colorDistance`. Combines with every other filter and paging.
    */
   nearHex?: string[];
+  /** With `nearHex`: only polishes at most this far (OKLAB, 0 to 1) from a target. */
+  within?: number;
+  /** Only polishes the user has that live in this place (its id), or nowhere (`none`). */
+  place?: string;
   sortBy?:
     | "name"
     | "brand"

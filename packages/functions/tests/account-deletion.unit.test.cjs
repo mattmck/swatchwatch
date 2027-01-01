@@ -53,6 +53,7 @@ function resetDb() {
       [FRAME_OWNER, { role: "user" }],
     ]),
     evalSampleOwners: [EVAL_OWNER],
+    featureListUserIds: [USER, OTHER],
     // image ids that a bottle_eval_frame row points at (the sample belongs to someone else).
     evalFrameImages: new Set([601]),
     // table -> [{ userId }]: two rows each for the deleted user, one for the other user.
@@ -132,6 +133,10 @@ async function fakeQuery(sql, params = []) {
     const before = db.rows[table].length;
     db.rows[table] = db.rows[table].filter((row) => row.userId !== Number(params[0]));
     return { rows: [], rowCount: before - db.rows[table].length };
+  }
+  if (text === lib.REMOVE_FROM_FEATURE_FLAGS_SQL) {
+    db.featureListUserIds = db.featureListUserIds.filter((id) => id !== Number(params[0]));
+    return { rows: [] };
   }
   if (text === lib.DELETE_PRIVATE_SHADE_ALIASES_SQL) {
     const ids = new Set(params[0].map(Number));
@@ -682,6 +687,7 @@ describe("lib/account-deletion", () => {
       "look_share",
       "manicure",
       "polish_import_session",
+      "storage_place",
       "user_email_preference",
       "user_external_identities",
       "user_inventory_item",
@@ -705,6 +711,7 @@ describe("lib/account-deletion", () => {
     assert.equal(outcome.status, "deleted");
     assert.deepEqual(outcome.media.map((asset) => asset.imageId), ["101", "102"]);
     assert.equal(outcome.mediaLeftInPlace, 2);
+    assert.deepEqual(db.featureListUserIds, [OTHER], "taken off the features limited to named people (#969)");
   });
 
   it("deleteUserMedia deletes only what its rows name, and never outside the folder of the row's owner", async () => {

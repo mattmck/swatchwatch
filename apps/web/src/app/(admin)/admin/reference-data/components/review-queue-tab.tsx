@@ -2,13 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
+  PrivateMatchDifference,
   ShadeReviewApproveRequest,
   ShadeReviewItem,
   ShadeReviewListResponse,
   ShadeReviewMergeCandidate,
   ShadeReviewQueueState,
+  ShadeReviewUnseenDifferencesResponse,
 } from "swatchwatch-shared";
+import { UNSEEN_DIFFERENCES_CODE } from "swatchwatch-shared";
 import {
+  ApiError,
   approveShadeReview,
   getShadeReviewCandidates,
   listShadeReviewQueue,
@@ -18,6 +22,8 @@ import {
 import { useConfirm } from "@/components/confirm-dialog";
 import { FinishBadges } from "@/components/finish-badges";
 import { ProductCategorySelect } from "./product-category-panel";
+import { PolishTip } from "@/components/polish-tip";
+import { ViewSwitch } from "@/components/view-switch";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
 import { ToggleChip } from "@/components/toggle-chip";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +39,7 @@ import {
 } from "@/components/ui/table";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { bringIntoView } from "@/lib/bring-into-view";
+import { describeDifferences } from "@/lib/catalog-match";
 import { buildFinishOptions } from "@/lib/finish-options";
 import { cn } from "@/lib/utils";
 
@@ -116,13 +123,55 @@ export function buildApprovePayload(item: ShadeReviewItem, form: ApproveFormStat
 }
 
 /** Confirmation text shown before a merge (it moves other users' inventory and cannot be undone). */
-export function mergeConfirmationMessage(item: ShadeReviewItem, candidate: ShadeReviewMergeCandidate): string {
+export function mergeConfirmationMessage(
+  item: ShadeReviewItem,
+  candidate: Pick<ShadeReviewMergeCandidate, "shadeId" | "brand" | "name">
+): string {
   const users = item.submitterCount === 1 ? "1 user's" : `${item.submitterCount} users'`;
   return (
     `"${item.brand} — ${item.name}" (#${item.shadeId}) goes into "${candidate.brand} — ${candidate.name}" (#${candidate.shadeId}). ` +
     `${users} inventory will move to the catalog shade (duplicates are combined) and the submission is retired. ` +
     "This cannot be undone."
   );
+}
+
+type MergeTarget = Pick<ShadeReviewMergeCandidate, "shadeId" | "brand" | "name">;
+
+/** What to ask before merging `item` into `target`: what speaks against it, as far as the queue knows. */
+export function planMerge(
+  item: ShadeReviewItem,
+  target: MergeTarget,
+  differences: readonly PrivateMatchDifference[] = item.exactMatch?.shadeId === target.shadeId ? item.exactMatch.differences : []
+): { question: string; differences: readonly PrivateMatchDifference[] } {
+  const doubt = describeDifferences(differences);
+  const question = mergeConfirmationMessage(item, target);
+  return { question: doubt ? `${doubt}\n\n${question}` : question, differences };
+}
+
+/**
+ * Merges, naming what the admin has read speaks against it. The API looks again; when it finds
+ * something the queue on screen did not show, that is asked about before the merge is sent once more.
+ */
+export async function mergeAskingAgain(
+  item: ShadeReviewItem,
+  target: MergeTarget,
+  seen: readonly PrivateMatchDifference[],
+  merge: typeof mergeShadeReview,
+  confirm: (question: string) => boolean | Promise<boolean>
+): Promise<{ message: string }> {
+  for (;;) {
+    try {
+      return await merge(item.shadeId, {
+        targetShadeId: target.shadeId,
+        ...(seen.length > 0 ? { acknowledgedDifferences: [...seen] } : {}),
+      });
+    } catch (error) {
+      const body = error instanceof ApiError ? (error.body as Partial<ShadeReviewUnseenDifferencesResponse> | null) : null;
+      if (body?.code !== UNSEEN_DIFFERENCES_CODE || !body.differences?.length) throw error;
+      if (!(await confirm(planMerge(item, target, body.differences).question))) throw error;
+      seen = body.differences;
+    }
+  }
 }
 
 /** "86%" for a 0–1 similarity score. */
@@ -254,21 +303,12 @@ export async function runReviewAction(params: {
 // UI
 // ---------------------------------------------------------------------------
 
-function Swatch({ hex, size = "md", className }: { hex: string | null; size?: "sm" | "md" | "lg"; className?: string }) {
-  const sizes = { sm: "h-6 w-6", md: "h-10 w-10", lg: "h-20 w-20" };
+/** A shade under review, drawn as everywhere: the user's own and the catalog's look alike, so they compare. */
+function Swatch({ hex, size = "md" }: { hex: string | null; size?: "sm" | "md" | "xl" }) {
   return (
-    <span
-      className={cn(
-        "inline-block shrink-0 rounded-md border",
-        hex ? "border-border" : "border-dashed border-muted-foreground/50 bg-muted",
-        sizes[size],
-        className
-      )}
-      style={hex ? { backgroundColor: hex } : undefined}
-      title={hex ?? "No hex"}
-      aria-label={hex ? `Color ${hex}` : "No color"}
-      role="img"
-    />
+    <span className="inline-block" title={hex ?? "No color"}>
+      <PolishTip hex={hex} size={size} label={hex ? `Color ${hex}` : "No color"} />
+    </span>
   );
 }
 
@@ -425,17 +465,37 @@ export function ReviewQueueTab() {
     });
   }
 
+  const askMerge = (question: string) =>
+    confirm({
+      title: "Merge into the catalog shade?",
+      description: question,
+      confirmLabel: "Merge",
+      destructive: true,
+    });
+
   async function handleMerge() {
     if (!selected || !selectedCandidate) return;
+    const plan = planMerge(selected, selectedCandidate);
     await runReviewAction({
-      confirm: () =>
-        confirm({
-          title: "Merge into the catalog shade?",
-          description: mergeConfirmationMessage(selected, selectedCandidate),
-          confirmLabel: "Merge",
-          destructive: true,
-        }),
-      action: () => mergeShadeReview(selected.shadeId, { targetShadeId: selectedCandidate.shadeId }),
+      confirm: () => askMerge(plan.question),
+      action: () => mergeAskingAgain(selected, selectedCandidate, plan.differences, mergeShadeReview, askMerge),
+      setPending: setActionPending,
+      setError: setActionError,
+      setNotice,
+      refresh: afterAction,
+    });
+  }
+
+  /** One tap when nothing speaks against the exact match; a doubt is asked about first. */
+  async function handleMergeExact(item: ShadeReviewItem) {
+    const match = item.exactMatch;
+    if (!match) return;
+    // The detail shows this submission, so a refusal is read next to what it is about.
+    if (item.shadeId !== selected?.shadeId) selectItem(item);
+    const plan = planMerge(item, match);
+    await runReviewAction({
+      confirm: plan.differences.length > 0 ? () => askMerge(plan.question) : undefined,
+      action: () => mergeAskingAgain(item, match, plan.differences, mergeShadeReview, askMerge),
       setPending: setActionPending,
       setError: setActionError,
       setNotice,
@@ -474,16 +534,19 @@ export function ReviewQueueTab() {
       <p className="text-sm text-muted-foreground">
         Shades users added that are not in the catalog yet. They stay private to the people who own them until you
         approve them, merge them into an existing catalog shade (their inventory moves), or reject them (they stay
-        private).
+        private). Those the catalog has by now, under the same brand and name, come first.
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
-        <ToggleChip pressed={queueState === "pending"} onPressedChange={() => changeQueueState("pending")}>
-          Pending
-        </ToggleChip>
-        <ToggleChip pressed={queueState === "rejected"} onPressedChange={() => changeQueueState("rejected")}>
-          Rejected
-        </ToggleChip>
+        <ViewSwitch
+          label="Show"
+          options={[
+            { value: "pending", label: "Pending" },
+            { value: "rejected", label: "Rejected" },
+          ]}
+          value={queueState}
+          onChange={changeQueueState}
+        />
         <form
           className="flex min-w-[220px] flex-1 items-center gap-2"
           onSubmit={(event) => {
@@ -561,6 +624,28 @@ export function ReviewQueueTab() {
                           <> · best match {formatSimilarity(item.candidates[0].similarity)}</>
                         )}
                       </div>
+                      {item.exactMatch && (
+                        <div className="mt-1 flex max-w-44 flex-wrap items-center gap-2">
+                          <Badge>In the catalog now</Badge>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={actionPending}
+                            aria-label={`Merge ${item.brand} ${item.name} into the catalog’s polish`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleMergeExact(item);
+                            }}
+                          >
+                            Merge
+                          </Button>
+                          {item.exactMatch.differences.length > 0 && (
+                            <span className="whitespace-normal text-xs text-muted-foreground">
+                              {describeDifferences(item.exactMatch.differences)}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="text-right">{item.submitterCount}</TableCell>
                     <TableCell className="text-xs">{formatDate(item.createdAt)}</TableCell>
@@ -591,10 +676,10 @@ export function ReviewQueueTab() {
 
         {/* Detail */}
         {selected ? (
-          <div ref={detailRef} className="scroll-mt-4 space-y-4 rounded-md border p-4">
+          <div ref={detailRef} className="scroll-mt-20 space-y-4 rounded-2xl border bg-card p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h3 className="text-lg font-semibold">
+                <h3 className="heading-card">
                   {selected.brand} — {selected.name}
                 </h3>
                 <p className="text-xs text-muted-foreground">
@@ -616,7 +701,7 @@ export function ReviewQueueTab() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2 rounded-md border bg-muted/20 p-3">
                 <p className="text-xs font-semibold uppercase text-muted-foreground">Submission</p>
-                <Swatch hex={selected.displayHex} size="lg" className="block" />
+                <Swatch hex={selected.displayHex} size="xl" />
                 <FinishBadges polish={selected} finishTypes={finishTypes} empty={<span className="text-xs text-muted-foreground">No finish</span>} />
                 <ProductCategorySelect
                   key={selected.shadeId}
@@ -642,7 +727,7 @@ export function ReviewQueueTab() {
                 {selectedCandidate && (
                   <>
                     <div className="flex items-center gap-2">
-                      <Swatch hex={selectedCandidate.displayHex} size="lg" />
+                      <Swatch hex={selectedCandidate.displayHex} size="xl" />
                       {selectedCandidate.swatchImageUrl && (
                         // Public catalog swatch served through the signed image proxy.
                         <SwatchThumbnail

@@ -20,7 +20,7 @@ export function ErrorState({
   className,
 }: ErrorStateProps) {
   return (
-    <div role="alert" className={cn("flex min-h-[360px] items-center justify-center px-4", className)}>
+    <div role="alert" className={cn("flex min-h-[360px] items-center justify-center", className)}>
       <div className="relative w-full max-w-md overflow-hidden rounded-2xl border border-destructive/35 bg-card p-6 text-center">
         <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-destructive/12 text-destructive">
           <AlertTriangle className="size-5" aria-hidden="true" />

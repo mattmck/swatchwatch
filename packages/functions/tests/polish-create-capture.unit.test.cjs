@@ -278,11 +278,27 @@ describe("functions/polishes — create with a captureId", () => {
     for (const body of [NEW_SHADE, { ...NEW_SHADE, name: "X edited" }]) {
       const first = await post({ ...NEW_SHADE, captureId: CAPTURE_ID }, { session: { id: SESSION_ID, status: "processing", metadata: {} } });
       const { res, tx, queries } = await post({ ...body, captureId: CAPTURE_ID }, { session: CREATED_SESSION, savedShadeId: 9 });
-      assert.deepEqual([res.status, res.jsonBody], [first.res.status, first.res.jsonBody]);
+      // The same polish; by now it is on the caller's list already.
+      const saved = { ...first.res.jsonBody.saved, alreadyHeld: true };
+      assert.deepEqual([res.status, res.jsonBody], [first.res.status, { ...first.res.jsonBody, saved }]);
       assert.deepEqual(tx.find((c) => c.text === SELECT_SAVED_SHADE_SQL).params, ["9", 1, "shade"]);
       assert.deepEqual(tx.filter((c) => /^\s*(INSERT|UPDATE|DELETE)/.test(c.text)), []);
       assert.deepEqual(queries.find((c) => /WHERE s\.shade_id = \$2/.test(c.text)).params, [1, 9]);
     }
+  });
+
+  it("counts a retry in full when nothing is saved for its scan, and never without a scan", async () => {
+    // $3 the number sent, $17 one bottle more, $18 keep the count of a row that has bottles.
+    const counted = ({ tx }) => {
+      const { params } = inventoryWrites(tx)[0];
+      return [params[2], Boolean(params[16]), Boolean(params[17])];
+    };
+    const body = { ...NEW_SHADE, status: "owned", addBottle: true, retry: true };
+    const open = { session: { id: SESSION_ID, status: "processing", metadata: {} } };
+    assert.deepEqual(counted(await post({ ...body, captureId: CAPTURE_ID }, open)), [null, true, true]);
+    assert.deepEqual(counted(await post(body)), [1, false, true]);
+    const saved = await post({ ...body, captureId: CAPTURE_ID }, { session: CREATED_SESSION, savedShadeId: 9 });
+    assert.deepEqual(inventoryWrites(saved.tx), []);
   });
 
   it("creates again when the caller deleted the polish the first create saved", async () => {

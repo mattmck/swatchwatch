@@ -2,30 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Droplets, Palette, PlusCircle, ShieldCheck, Grid2x2, ImageUp, CalendarHeart, ScanBarcode, WandSparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { SwatchWatchWordmark } from "@/components/brand/swatchwatch-brand";
 import { ThemeToggle } from "@/components/marketing-theme-toggle";
 import { AccountMenu } from "@/components/account-menu";
+import { NavIcon } from "@/components/nav-icon";
+import { PhoneNav, phoneNavPlace } from "@/components/phone-nav";
 import { UserCard } from "@/components/user-card";
 import { useAuth, useDevAuth, useUnconfiguredAuth, type AuthUser } from "@/hooks/use-auth";
-import { RAPID_ADD_HREF, activeNavHref, appNavItems, splitPhoneNav, type AppNavId, type AppNavItem } from "@/lib/app-nav";
+import { RAPID_ADD_HREF, activeNavHref, appNavItems } from "@/lib/app-nav";
 import { buildMsalConfig } from "@/lib/msal-config";
-import type { LucideIcon } from "lucide-react";
+import { useUserFeaturesState } from "@/lib/use-user-features";
 
-const NAV_ICONS: Record<AppNavId, LucideIcon> = {
-  dashboard: LayoutDashboard,
-  polishes: Droplets,
-  "rapid-add": ScanBarcode,
-  looks: WandSparkles,
-  search: Palette,
-  match: ImageUp,
-  gaps: Grid2x2,
-  manis: CalendarHeart,
-  new: PlusCircle,
-  admin: ShieldCheck,
-};
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
 const HAS_B2C_CONFIG = buildMsalConfig() !== null;
 
@@ -75,9 +64,11 @@ function AppShellLayout({
   onSignOut?: () => void;
 }) {
   const pathname = usePathname();
-  const navItems = appNavItems(isAdmin);
-  const phoneNav = splitPhoneNav(navItems);
+  const { features, known, failed } = useUserFeaturesState();
+  const navItems = appNavItems(isAdmin, features);
   const activeHref = activeNavHref(navItems, pathname);
+  const phoneNav = <PhoneNav items={navItems} pending={!known && !failed} />;
+  const phoneNavInHeader = phoneNavPlace(pathname) === "header";
 
   function isActive(href: string) {
     return activeHref === href;
@@ -87,13 +78,16 @@ function AppShellLayout({
     <div className="flex min-h-screen">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-lg focus:ring-2 focus:ring-ring"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-[calc(1rem+var(--safe-top))] focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-lg focus:ring-2 focus:ring-ring"
       >
         Skip to main content
       </a>
       {/* Sidebar: stays in view while the page scrolls; on a very low window it scrolls by itself. */}
-      <aside className="hidden w-56 shrink-0 overflow-y-auto border-r border-border bg-sidebar md:sticky md:top-0 md:flex md:h-svh md:flex-col">
-        <div className="relative flex h-14 shrink-0 items-center justify-between border-b border-border/60 px-4">
+      <aside
+        aria-label="Sidebar"
+        className="hidden w-56 shrink-0 overflow-y-auto border-r border-border bg-sidebar md:sticky md:top-0 md:flex md:h-svh md:flex-col"
+      >
+        <div className="relative flex h-[calc(3.5rem+var(--safe-top))] shrink-0 items-center justify-between border-b border-border/60 px-4 pt-(--safe-top)">
           <Link href="/dashboard">
             <SwatchWatchWordmark iconSize={26} />
           </Link>
@@ -122,7 +116,7 @@ function AppShellLayout({
         </nav>
 
         {user && (
-          <div className="mt-auto border-t border-border/70 p-3">
+          <div className="mt-auto border-t border-border/70 p-3 pb-[calc(0.75rem+var(--safe-bottom))]">
             <UserCard name={user.name} email={user.email} onSignOut={onSignOut} />
           </div>
         )}
@@ -130,68 +124,33 @@ function AppShellLayout({
 
       {/* Mobile header + page content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* On phones the header stays in view, so a long list never strands anyone. Not on Rapid Add,
-            which places the camera and the result against the top of the screen itself. */}
+        {/* On phones the header stays in view, with the account button. Not on Rapid Add, which places
+            the camera and the result against the top of the screen itself. */}
         <header
           className={cn(
-            "flex h-14 items-center gap-1 border-b border-border bg-background px-2 md:gap-2 md:px-6",
+            "flex h-[calc(3.5rem+var(--safe-top))] items-center gap-1 border-b border-border bg-background px-2 pt-(--safe-top) md:gap-2 md:px-6",
             !pathname.startsWith(RAPID_ADD_HREF) && "max-md:sticky max-md:top-0 max-md:z-30"
           )}
         >
-          <div className="hidden shrink-0 items-center gap-2 pl-2 sm:flex md:hidden">
-            <Link href="/dashboard">
+          <div className={cn("shrink-0 items-center pl-2 md:hidden", phoneNavInHeader ? "hidden sm:flex" : "flex")}>
+            <Link href="/dashboard" className="flex min-h-11 items-center">
               <SwatchWatchWordmark iconSize={22} textClassName="text-sm" />
             </Link>
           </div>
-          <nav className="flex min-w-0 flex-1 items-center gap-1 md:hidden" aria-label="Main">
-            <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
-              {phoneNav.scrolling.map((item) => (
-                <PhoneNavLink key={item.href} item={item} active={isActive(item.href)} />
-              ))}
-            </div>
-            {/* Outside the scroller: always one tap away, whatever the row is scrolled to. */}
-            {phoneNav.pinned.map((item) => (
-              <PhoneNavLink key={item.href} item={item} active={isActive(item.href)} pinned />
-            ))}
-          </nav>
+          {phoneNavInHeader && phoneNav}
           {user && <AccountMenu name={user.name} onSignOut={onSignOut} className="ml-auto" />}
         </header>
 
-        <main id="main-content" tabIndex={-1} className="flex-1 p-4 md:p-6">
+        {/* Room under the content for what covers the bottom of the screen: the home bar and the phone's bar. */}
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 p-4 pb-[calc(1rem+var(--bottom-covered))] outline-none md:p-6 md:pb-[calc(1.5rem+var(--bottom-covered))]"
+        >
           {children}
         </main>
+        {!phoneNavInHeader && phoneNav}
       </div>
     </div>
-  );
-}
-
-function NavIcon({ id, className }: { id: AppNavId; className?: string }) {
-  const Icon = NAV_ICONS[id];
-  return <Icon className={className} aria-hidden="true" />;
-}
-
-/**
- * One link in the phone header: the icon with its name under it, a full 44 px tap target. The
- * pinned one is filled, so it reads as the main action; on its own page it gets a ring, since the
- * fill cannot show "you are here".
- */
-function PhoneNavLink({ item, active, pinned = false }: { item: AppNavItem; active: boolean; pinned?: boolean }) {
-  return (
-    <Link
-      href={item.href}
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "flex h-12 min-w-max flex-col items-center justify-center gap-1 rounded-lg px-1.5 text-[11px] font-medium leading-none tracking-tight whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        pinned
-          ? "shrink-0 bg-primary px-2 text-primary-foreground focus-visible:ring-primary-foreground"
-          : active
-            ? "flex-1 bg-accent text-accent-foreground"
-            : "flex-1 text-muted-foreground hover:text-foreground",
-        pinned && active && "ring-2 ring-ring ring-offset-2 ring-offset-background"
-      )}
-    >
-      <NavIcon id={item.id} className="size-5" />
-      {item.label}
-    </Link>
   );
 }

@@ -206,9 +206,12 @@ test.describe("before the app (#1081)", () => {
     await expect(page.getByText("Loading SwatchWatch…")).toBeVisible();
     await expect(theApp(page)).toBeVisible();
     const opened = Date.now();
+    const unanswered = api.unanswered;
     await page.reload();
     await expect(theApp(page)).toBeVisible();
     expect(Date.now() - opened).toBeLessThan(2_900);
+    // The app opens before this visit has asked: answered late, it would note the question a visit early.
+    await expect.poll(() => api.unanswered).toBeGreaterThan(unanswered);
 
     // Back again: noted in the background, asked on the visit after.
     api.silent = false;

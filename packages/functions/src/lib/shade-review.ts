@@ -1,8 +1,12 @@
 import type { PoolClient } from "pg";
 import { normalizeHexColor, type PolishStatus, type ShadeReviewApproveRequest } from "swatchwatch-shared";
+import { carryExtraColor } from "./extra-color";
 import { canonicalizeFinish, type FinishCatalog } from "./finishes";
 import { INGESTED_BRAND_ID_SQL } from "./ingestion-repo";
+import { moveEveryonesLooksToShade } from "./look-shades";
+import { mergedPlaceSql } from "./storage-places";
 import { recomputeWearStats } from "./manicure";
+import { setReviewedVendorHex } from "./vendor-hex";
 
 /**
  * Admin review of `user_submitted` shades (#45): approve, merge into an active shade, reject.
@@ -108,6 +112,9 @@ export function inventoryCombineExpression(
         INVENTORY_STATUS_MERGE_PRIORITY.map((status) => `WHEN '${status}' IN (${t}, ${s}) THEN '${status}' `).join("") +
         `ELSE COALESCE(${t}, ${s}) END`
       );
+    case "storage_place_id":
+      // Both rows are the same user's, so the place is theirs either way (#1117).
+      return mergedPlaceSql("t", "s");
     case "notes":
       return (
         `CASE WHEN NULLIF(btrim(${t}), '') IS NULL THEN ${s} ` +
@@ -373,13 +380,15 @@ export function assertMergeableCatalogShade(shade: LockedShade | undefined): Loc
  *    delete the source row.
  * 3. Every other inventory row is re-pointed to the target. Manicure polishes and inventory
  *    events of the source move to the target too, and wear stats are recomputed for the users
- *    involved.
+ *    involved. Looks that name the source, saved or only kept on a mani, name the target
+ *    (`lib/look-shades.ts`).
  * 4. Aliases are copied (plus the submitted name, unless `keepNameAsAlias` is false); SKUs,
  *    catalog-sourced swatches (`image_asset.owner_type = 'source'`), vendor listings
  *    (`shade_source_product`, so one shade keeps every vendor that sells it) and users' learned
  *    barcodes (`user_shade_barcode`) move. User-owned swatch images stay on the retired row so
  *    private media never surfaces on a shared shade.
- *    Target catalog data (name, finishes, hexes) is never modified here. The name-duplicates job
+ *    Target catalog data (name, finishes, hexes) is never modified here, but a second color the target
+ *    lacks comes along (`carryExtraColor`, #1070). The name-duplicates job
  *    alone fills finishes and a color the target lacks, after this step (`copyFinishes`, `copyColor`,
  *    lib/name-duplicates.ts).
  * 5. The source is retired: `review_status = 'merged'`, `merged_into_shade_id`, audit columns;
@@ -490,6 +499,7 @@ export async function mergeShadeInto(client: PoolClient, options: MergeShadeOpti
     const stats = await recomputeWearStats(client, userId, [targetShadeId]);
     if (stats.length > 0) affectedUsers.add(userId);
   }
+  await moveEveryonesLooksToShade(client, sourceShadeId, targetShadeId);
 
   // 4. Aliases, SKUs, catalog swatches.
   const aliases = await client.query(
@@ -556,6 +566,8 @@ export async function mergeShadeInto(client: PoolClient, options: MergeShadeOpti
 
   // Barcodes users taught the source (one row per user + GTIN) now resolve to the target.
   await client.query(`UPDATE user_shade_barcode SET shade_id = $2 WHERE shade_id = $1`, [sourceShadeId, targetShadeId]);
+
+  await carryExtraColor(client, sourceShadeId, targetShadeId);
 
   // 5. Retire the source: a user_submitted one stays private everywhere, a catalog one is excluded.
   const retired = await client.query<{ reviewedAt: string | Date }>(
@@ -806,13 +818,14 @@ export async function approveShade(
   if (edits.finishes !== undefined) set("finishes", edits.finishes, "::text[]");
   if (edits.collection !== undefined) set("collection", edits.collection);
   if (edits.colorName !== undefined) set("color_name", edits.colorName);
-  if (edits.vendorHex !== undefined) set("vendor_hex", edits.vendorHex);
   if (edits.nameHex !== undefined) set("name_hex", edits.nameHex);
 
   const updated = await client.query<{ reviewedAt: string | Date }>(
     `UPDATE shade SET ${sets.join(", ")} WHERE shade_id = $1 RETURNING reviewed_at AS "reviewedAt"`,
     params
   );
+  // Without a typed color the submitter's pick stays marked as theirs, and a vendor's color replaces it.
+  if (edits.vendorHex !== undefined) await setReviewedVendorHex(client, shadeId, edits.vendorHex, adminUserId);
   const holders = await client.query<{ userId: string }>(
     `SELECT DISTINCT user_id::text AS "userId" FROM user_inventory_item WHERE shade_id = $1`,
     [shadeId]

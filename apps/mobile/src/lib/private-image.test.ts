@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   bytesToBase64,
-  classifyPrivateImageStatus,
   imageDataUri,
   MemoryImageCache,
   resolvePrivateImageUrl,
@@ -34,16 +33,6 @@ describe("resolvePrivateImageUrl", () => {
   it("parses origins", () => {
     assert.equal(urlOrigin("https://Api.Example.com:8443/x?y"), "https://api.example.com:8443");
     assert.equal(urlOrigin("/relative"), null);
-  });
-});
-
-describe("classifyPrivateImageStatus", () => {
-  it("maps statuses", () => {
-    assert.equal(classifyPrivateImageStatus(200), "ready");
-    assert.equal(classifyPrivateImageStatus(401), "denied");
-    assert.equal(classifyPrivateImageStatus(403), "denied");
-    assert.equal(classifyPrivateImageStatus(404), "error");
-    assert.equal(classifyPrivateImageStatus(500), "error");
   });
 });
 

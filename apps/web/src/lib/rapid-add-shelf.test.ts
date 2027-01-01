@@ -4,7 +4,6 @@ import type { PolishDupeHint } from "swatchwatch-shared";
 import {
   clearAllShelves,
   EMPTY_SHELF,
-  formatShelfAge,
   isShelfExpired,
   leaveManualSave,
   manualSaveNotice,
@@ -16,9 +15,9 @@ import {
   shelfActionEvent,
   shelfCounts,
   shelfDupeFromHint,
+  similarCountFromHint,
   shelfEntryFromVerdict,
   shelfNeedsDupeCheck,
-  shelfQuantity,
   shelfQuickActions,
   shelfReducer,
   shelfStartsEntry,
@@ -253,6 +252,11 @@ describe("shelfReducer", () => {
     let state = shelfReducer(EMPTY_SHELF, { type: "scanned", entry: entry() });
     state = shelfReducer(state, { type: "dupe_resolved", key: "gtin:012345678905", dupe: { grade: "medium", name: "X Y" } });
     assert.equal(state.entries[0].verdict, "near_dupe");
+    // Only similar colors: counted, and no reason to call it a dupe.
+    const similar = shelfReducer(shelfReducer(EMPTY_SHELF, { type: "scanned", entry: entry() }), {
+      type: "dupe_resolved", key: "gtin:012345678905", dupe: null, similarCount: 3,
+    });
+    assert.deepEqual([similar.entries[0].verdict, similar.entries[0].dupe, similar.entries[0].similarCount], ["new", undefined, 3]);
     state = shelfReducer(state, { type: "acted", key: "gtin:012345678905", acted: "added", quantity: 1 });
     assert.equal(state.entries[0].acted, "added");
     assert.equal(state.entries[0].quantity, 1);
@@ -271,7 +275,7 @@ describe("shelf views", () => {
       { verdict: "not_found" },
       { verdict: "not_found" },
     ]);
-    assert.deepEqual(counts, { total: 6, owned: 1, wishlist: 1, new: 2, nearDupe: 1, notFound: 2 });
+    assert.deepEqual(counts, { total: 6, owned: 1, wishlist: 1, new: 2, nearDupe: 1, notFound: 2, pick: 0 });
   });
 
   it("offers the quick actions for the entry's current state", () => {
@@ -302,14 +306,10 @@ describe("shelf views", () => {
     } as unknown as PolishDupeHint;
     assert.deepEqual(shelfDupeFromHint(hint), { grade: "high", name: "Zoya Sooki" });
     assert.equal(shelfDupeFromHint({ ...hint, best: null }), null);
+    const similar = { ...hint, best: { ...hint.best!, grade: "medium" as const }, dupeCount: 3, highCount: 0 };
+    assert.equal(shelfDupeFromHint(similar), null, "a similar color is no dupe (#1041)");
+    assert.deepEqual([similarCountFromHint(similar), similarCountFromHint(hint), similarCountFromHint(null)], [3, undefined, undefined]);
     assert.equal(shelfDupeFromHint(undefined), null);
-  });
-
-  it("formats ages", () => {
-    assert.equal(formatShelfAge(0, 10_000), "just now");
-    assert.equal(formatShelfAge(0, 120_000), "2 min ago");
-    assert.equal(formatShelfAge(0, 2 * 3_600_000), "2 h ago");
-    assert.equal(formatShelfAge(10_000, 0), "just now");
   });
 
   it("builds the telemetry event", () => {
@@ -433,17 +433,37 @@ describe("shelf storage", () => {
   });
 });
 
-describe("shelfQuantity (#675)", () => {
-  it("counts from the polish as it is now, not from what the shelf remembers", () => {
-    assert.equal(shelfQuantity({ status: "owned", quantity: 3 }, "bought_another"), 4);
-    assert.equal(shelfQuantity({ status: "owned", quantity: 3 }, "add"), 3, "Add never lowers the count");
+describe("taking back a bottle from the shelf (#1039)", () => {
+  const CAPTURE = "11111111-1111-4111-8111-111111111111";
+  const counted = entry({ key: "a", captureId: CAPTURE, shadeId: "7", verdict: "owned", acted: "bought_another", quantity: 3 });
+  const state = (e: ShelfEntry) => ({ ...EMPTY_SHELF, entries: [e] });
+
+  it("offers Undo for the bottle counted last, while the server can take it back", () => {
+    assert.deepEqual(shelfQuickActions(counted), ["undo", "bought_another"]);
+    assert.deepEqual(shelfQuickActions({ ...counted, acted: undefined }), ["bought_another"]);
+    assert.deepEqual(shelfQuickActions({ ...counted, captureId: null }), ["bought_another"]);
+    const refused = shelfReducer(state(counted), { type: "undo_refused", key: "a" }).entries[0];
+    assert.deepEqual(shelfQuickActions(refused), ["bought_another"]);
+    // The next bottle can be taken back again.
+    const again = shelfReducer(state(refused), { type: "acted", key: "a", acted: "bought_another", quantity: 4 }).entries[0];
+    assert.deepEqual(shelfQuickActions(again), ["undo", "bought_another"]);
   });
 
-  it("starts at one bottle when the user does not own it", () => {
-    for (const current of [{}, { status: "wishlist", quantity: 0 }, { status: "archived", quantity: 2 }]) {
-      assert.equal(shelfQuantity(current, "add"), 1);
-      assert.equal(shelfQuantity(current, "bought_another"), 1);
-    }
+  it("names the next save anew after an undo, and after the scan turned out to be another polish", () => {
+    const attempt = { id: "z", status: "owned" as const };
+    const undone = { type: "undone", captureId: CAPTURE, restored: null, shadeDeleted: false } as const;
+    assert.equal(shelfReducer(state({ ...counted, attempt }), undone).entries[0].attempt, undefined);
+    const seen = (shadeId: string) =>
+      shelfReducer(state({ ...counted, attempt }), { type: "verdict_updated", key: "a", entry: { ...counted, shadeId } }).entries[0].attempt;
+    assert.deepEqual([seen("7"), seen("8")], [attempt, undefined]);
+    assert.equal(shelfReducer(state({ ...counted, attempt }), { type: "attempt", key: "a" }).entries[0].attempt, undefined);
+  });
+
+  it("shows the count that is left, with nothing more to undo", () => {
+    const restored = { status: "owned", quantity: 2 };
+    const undone = shelfReducer(state(counted), { type: "undone", captureId: CAPTURE, restored, shadeDeleted: false }).entries[0];
+    assert.deepEqual([undone.quantity, undone.acted, shelfStatus(undone)], [2, undefined, "owned"]);
+    assert.deepEqual(shelfQuickActions(undone), ["bought_another"]);
   });
 });
 
@@ -478,6 +498,9 @@ describe("a save made on the manual form", () => {
     const taken = takeManualSave(storage);
     assert.deepEqual(taken, save);
     assert.deepEqual(manualSaveNotice(save), { text: "Added to your collection", display: "Zoya — Sooki", shadeId: "9" });
+    assert.equal(manualSaveNotice({ ...save, alreadyHeld: true, quantity: 3 }).text, "Saved. You have 3 bottles");
+    assert.equal(manualSaveNotice({ ...save, alreadyHeld: true, quantity: 1 }).text, "Saved. You have 1 bottle");
+    assert.equal(manualSaveNotice({ ...save, alreadyHeld: true, status: "wishlist" }).text, "Saved to your wishlist");
     assert.equal(takeManualSave(storage), null);
     assert.equal(takeManualSave(null), null);
     storage.setItem("swatchwatch.rapid-add.manual-save", "{oops");

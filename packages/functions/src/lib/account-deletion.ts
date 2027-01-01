@@ -198,12 +198,20 @@ export const USER_OWNED_DELETES: ReadonlyArray<{ table: string; sql: string; cou
   { table: "inventory_event", sql: `DELETE FROM inventory_event WHERE user_id = $1` },
   { table: "manicure", sql: `DELETE FROM manicure WHERE user_id = $1`, count: "manicures" },
   { table: "user_inventory_item", sql: `DELETE FROM user_inventory_item WHERE user_id = $1`, count: "inventoryItems" },
+  // After the rows that point at it (#1117).
+  { table: "storage_place", sql: `DELETE FROM storage_place WHERE user_id = $1` },
   { table: "user_submission", sql: `DELETE FROM user_submission WHERE user_id = $1` },
   // Optional site email (#1081): what was queued or sent, and the yes or no.
   { table: "email_message", sql: `DELETE FROM email_message WHERE user_id = $1` },
   { table: "user_email_preference", sql: `DELETE FROM user_email_preference WHERE user_id = $1` },
   { table: "user_external_identities", sql: `DELETE FROM user_external_identities WHERE user_id = $1` },
 ];
+
+/** `$1` user id. The people a feature is limited to (#969) are an array, which no foreign key covers. */
+export const REMOVE_FROM_FEATURE_FLAGS_SQL = `
+  UPDATE feature_flag
+  SET user_ids = array_remove(user_ids, $1::bigint)
+  WHERE $1::bigint = ANY(user_ids)`;
 
 /** `$1` shade ids from `SELECT_PRIVATE_SHADES_SQL`. `shade_alias` has no cascade. */
 export const DELETE_PRIVATE_SHADE_ALIASES_SQL = `
@@ -302,6 +310,8 @@ export async function deleteAccountRows(client: Queryable, userId: number): Prom
     const result = await client.query(step.sql, [userId]);
     if (step.count) counts[step.count] += result.rowCount ?? 0;
   }
+
+  await client.query(REMOVE_FROM_FEATURE_FLAGS_SQL, [userId]);
 
   if (privateShadeIds.length > 0) {
     await client.query(DELETE_PRIVATE_SHADE_ALIASES_SQL, [privateShadeIds]);

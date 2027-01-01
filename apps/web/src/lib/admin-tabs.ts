@@ -1,4 +1,4 @@
-export const ADMIN_TABS = ["configuration", "settings", "job-runs", "admin-jobs", "sources", "invites", "users", "review-queue", "hex-labeling", "bottle-eval", "backfills"] as const;
+export const ADMIN_TABS = ["configuration", "settings", "job-runs", "admin-jobs", "sources", "invites", "barcodes", "features", "trends", "users", "review-queue", "hex-labeling", "bottle-eval", "backfills"] as const;
 
 export type AdminTab = (typeof ADMIN_TABS)[number];
 
@@ -10,6 +10,9 @@ export const ADMIN_TAB_INFO: Record<AdminTab, { label: string; description: stri
   "admin-jobs": { label: "Admin Jobs", description: "Start ingestion jobs, watch them run and read their logs." },
   sources: { label: "Sources", description: "Every store and data source: its permission, and whether it is on." },
   invites: { label: "Invites", description: "Invite people to the beta, and see who has joined." },
+  barcodes: { label: "Barcodes", description: "Which polishes a scan can find, by brand, and the correction of a wrong code." },
+  features: { label: "Features", description: "Which parts of the app are on, and who sees them." },
+  trends: { label: "Trends", description: "What Trending now in Looks shows today, and which sets are due for a review." },
   users: { label: "User Management", description: "Find, suspend and merge accounts." },
   "review-queue": { label: "Review Queue", description: "Shades people added themselves, and the category of any shade." },
   "hex-labeling": { label: "Hex Labeling", description: "Pick the true color of a polish from its pictures, to test color detection." },

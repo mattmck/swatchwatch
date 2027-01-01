@@ -4,8 +4,11 @@ import {
   buildPhotoMatchQueryString,
   DEFAULT_PHOTO_MATCH_STATE,
   hasMatchFilters,
+  matchPlaceId,
   matchRequestKey,
   parsePhotoMatchState,
+  photoColorSearchHref,
+  photoMatchHref,
   toMatchRequestOptions,
 } from "./photo-match-url";
 
@@ -54,5 +57,33 @@ describe("photo-match-url", () => {
     assert.notEqual(matchRequestKey(state), matchRequestKey(parse("scope=catalog&finish=holo&family=red")));
     assert.equal(hasMatchFilters(state), true);
     assert.equal(hasMatchFilters(DEFAULT_PHOTO_MATCH_STATE), false);
+  });
+
+  it("hands the photo's colors to Color Search and keeps the filters for the way back", () => {
+    const back = photoMatchHref(parse("scope=catalog&finish=Holo&family=red&drop=D01020"));
+    assert.equal(back, "/polishes/match?scope=catalog&finish=Holo&family=red&drop=D01020");
+    const open = (hexes: string[], scope: "owned" | "wishlist" | "catalog") =>
+      new URL(photoColorSearchHref(hexes, scope, back), "http://x").searchParams;
+
+    const palette = open(["#c2185b", "#1F6FB2"], "catalog");
+    assert.equal(palette.get("color"), "C2185B");
+    assert.equal(palette.get("focus"), "C2185B,1F6FB2");
+    // The photo's own colors, not the ones that go with them (#1016).
+    assert.equal(palette.get("harmony"), null);
+    assert.equal(palette.get("returnTo"), back);
+    // One color lists its closest polishes, where the match looked.
+    assert.equal(open(["#C2185B"], "owned").get("harmony"), null);
+    assert.equal(open(["#C2185B"], "owned").get("scope"), "collection");
+    assert.equal(open(["#C2185B"], "wishlist").get("avail"), "wishlist");
+    assert.equal(open([], "catalog").get("color"), null);
+    assert.equal(photoMatchHref(DEFAULT_PHOTO_MATCH_STATE), "/polishes/match");
+  });
+
+  it("comes back to a place in the results", () => {
+    assert.equal(matchPlaceId("#E8664D"), "match-e8664d");
+    assert.equal(matchPlaceId("all", "12"), "match-all-12");
+    const back = `/polishes/match?scope=catalog#${matchPlaceId("#E8664D")}`;
+    const href = photoColorSearchHref(["#E8664D"], "catalog", back);
+    assert.equal(new URL(href, "http://x").searchParams.get("returnTo"), back);
   });
 });

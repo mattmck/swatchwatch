@@ -1,7 +1,8 @@
 /**
  * End-to-end test for "an account exists only because someone asked for it": after `DELETE
  * /api/account`, a sign-in from before the deletion is refused with 401 `no_account`, also with a
- * renewed token, until `POST /api/account` starts a new, empty account.
+ * renewed token, until `POST /api/account` starts a new, empty account. Every other signed-in route gives
+ * the same answer.
  *
  * The other suites sign in with `dev:<user_id>`, which cannot express "a good sign-in without an
  * account". So the compiled handlers run in this process with real RS256 tokens (the tenant's
@@ -43,6 +44,10 @@ process.env.AZURE_AD_B2C_CLIENT_ID = CLIENT_ID;
 // Anyone may start an account here; the invite list has its own suite (invitations.e2e).
 process.env.OPEN_SIGN_UP_ENABLED = "true";
 delete process.env.AUTH_DEV_BYPASS;
+// The share routes answer 404 while they are off.
+process.env.SHAREABLE_WISHLIST_ENABLED = "true";
+process.env.SHAREABLE_LOOKS_ENABLED = "true";
+process.env.IMAGE_PROXY_SIGNING_KEY ??= "e2e-account-start";
 delete process.env.REDIS_URL;
 delete process.env.APPLICATIONINSIGHTS_CONNECTION_STRING;
 delete process.env.EMAIL_ENABLED;
@@ -255,6 +260,31 @@ dbTest("starting an account several times at once makes one", async () => {
   const ids = new Set(answers.map((a) => a.body.userId));
   assert.equal(ids.size, 1);
   assert.deepEqual(await accountsOf(ada), [...ids]);
+});
+
+dbTest("every signed-in route gives a sign-in without an account the same answer", async () => {
+  const token = await person("everywhere").token();
+  const { USER_FEATURE_NAMES } = require("swatchwatch-shared");
+  for (const file of fs.readdirSync(path.join(__dirname, "../dist/functions")).filter((name) => name.endsWith(".js"))) {
+    require(`../dist/functions/${file}`);
+  }
+  const source = (file) => fs.readFileSync(path.join(__dirname, "../src/functions", file), "utf8");
+  const signedIn = fs.readdirSync(path.join(__dirname, "../src/functions")).flatMap((file) =>
+    [...source(file).matchAll(/app\.http\(\s*"([^"]+)",\s*\{([\s\S]*?)\n\}\);/g)]
+      .filter(([, , body]) => /withAuth\(|withAdmin\(/.test(body))
+      .map(([, name]) => name)
+  );
+  assert.ok(signedIn.length > 80, `only ${signedIn.length} routes found`);
+  for (const name of signedIn) {
+    const method = routes[name].methods.find((candidate) => candidate !== "OPTIONS");
+    const answer = await call(token, method, {}, name);
+    assert.deepEqual([answer.status, answer.body?.code], [401, "no_account"], `${method} ${name}`);
+  }
+  // Which features to show is asked before there is an account: what everyone sees, and no error.
+  const flags = await call(token, "GET", undefined, "config-flags");
+  assert.equal(flags.status, 200);
+  assert.deepEqual(Object.keys(flags.body.features).sort(), [...USER_FEATURE_NAMES].sort());
+  assert.deepEqual(await accountsOf(person("everywhere")), []);
 });
 
 const YES = { welcome: true, newsletter: true };

@@ -83,6 +83,13 @@ const ACTION_LABELS: Record<AdminAuditEvent["action"], string> = {
   "data_source.images": "Changed a source's image permission",
   "brand.create": "Added a brand",
   "brand.profile_update": "Updated a brand profile",
+  // Neither have feature switches (#969).
+  "feature_flag.update": "Changed a feature switch",
+  // Nor barcode corrections (#1023).
+  "barcode.move": "Pointed a barcode at another polish",
+  "barcode.retire": "Retired a barcode",
+  "barcode.promote": "Shared a barcode that users learned",
+  "barcode.dismiss": "Dismissed a barcode that users learned",
   "setting.override": "Changed a setting",
   "setting.reset": "Reset a setting to its deployed value",
 };
@@ -211,7 +218,7 @@ export function UserDetailDialog({
 
   return (
     <Dialog open={userId !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         {confirmDialog}
         <DialogHeader>
           <DialogTitle>User #{userId}</DialogTitle>

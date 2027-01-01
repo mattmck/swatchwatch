@@ -3,13 +3,13 @@ import { expect, test } from "@playwright/test";
 const TOKEN = "a".repeat(43);
 
 for (const [name, path, api] of [
-  ["wishlist", "/w/", "**/api/wishlist/*"],
-  ["look", "/l/", "**/api/look/*"],
+  ["wishlist", "/w/", "**/api/shared-wishlist"],
+  ["look", "/l/", "**/api/shared-look"],
 ] as const) {
   test(`a ${name} link that is gone says so, without "Try again" or an offer to sign up`, async ({ page }) => {
     await page.route(api, (route) => route.fulfill({ status: 404, json: { error: "Not found" } }));
     await page.goto(`${path}?token=${TOKEN}`);
-    await expect(page.getByText(/unavailable/)).toBeVisible();
+    await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
     await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
     await expect(page.getByText("to try it, you need an invitation", { exact: false })).toBeVisible();
     await expect(page.getByRole("link", { name: "See what it does" })).toHaveAttribute("href", "/");
@@ -45,7 +45,7 @@ for (const [path, title] of [
 }
 
 test("a shared wishlist paints each polish and says its color in words", async ({ page }) => {
-  await page.route("**/api/wishlist/*", (route) =>
+  await page.route("**/api/shared-wishlist", (route) =>
     route.fulfill({
       json: {
         displayName: "Sam",
@@ -61,10 +61,10 @@ test("a shared wishlist paints each polish and says its color in words", async (
   await page.goto(`/w/?token=${TOKEN}`);
   const items = page.getByRole("main").getByRole("listitem");
   await expect(items).toHaveText([
-    /Big Apple Red, Red.*OPI/,
-    /Mirage, .*guessed from the name.*Revlon/,
-    /Clear Sparks, Topper, no color of its own.*Seche/,
-    /Unlisted, Color not known.*Zoya/,
+    /Big Apple Red.*OPI.*Red/,
+    /Mirage.*Revlon.*guessed from the name/,
+    /Clear Sparks.*Seche.*Topper, no color of its own/,
+    /Unlisted.*Zoya.*Color not known/,
   ]);
   await expect(items.first().locator('[data-paint="glitter"]')).toBeVisible();
   // As in the app: a guess has a dashed edge, a topper has glitter and no color.
@@ -74,7 +74,7 @@ test("a shared wishlist paints each polish and says its color in words", async (
 
 test("a shared look paints a guessed color and a topper as the app does, and a loose color as a dot", async ({ page }) => {
   const step = { finishes: ["creme"], estimated: false, topper: false, imageUrl: null };
-  await page.route("**/api/look/*", (route) =>
+  await page.route("**/api/shared-look", (route) =>
     route.fulfill({
       json: {
         displayName: "Sam",
@@ -90,7 +90,7 @@ test("a shared look paints a guessed color and a topper as the app does, and a l
   );
   await page.goto(`/l/?token=${TOKEN}`);
   const items = page.getByRole("region", { name: "Polishes" }).getByRole("listitem");
-  await expect(items).toHaveText([/Mirage, .*guessed from the name/, /Clear Sparks, Topper, no color of its own/, /Any shade close to this color, Red/]);
+  await expect(items).toHaveText([/Mirage.*guessed from the name/, /Clear Sparks.*Topper, no color of its own/, /Any .*red shade/]);
   await expect(items.nth(0).locator("[data-estimated]")).toHaveCount(1);
   expect(await items.nth(1).locator("[data-paint]").getAttribute("style")).toBeNull();
   await expect(items.nth(2).locator(".polish-tip")).toHaveCount(0);

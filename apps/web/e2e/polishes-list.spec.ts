@@ -125,7 +125,8 @@ test("a search starts on its first page after the Polishes link was used on a la
   await expect(page).not.toHaveURL(/page=/);
 });
 
-for (const from of ["status=wishlist", "", "status=owned&q=shade", "status=owned&page=2"]) {
+// Each as the page itself writes it: it would put another order right on load, and that is an address too.
+for (const from of ["status=wishlist", "", "q=shade&status=owned", "status=owned&page=2"]) {
   test(`the Polishes link leaves "${from || "all polishes"}" for the collection, once`, async ({ page }) => {
     await mockCollection(page, 45);
     await page.goto(`/polishes/?${from}`);
@@ -176,7 +177,7 @@ test("a search that cannot be loaded keeps its words, and Try again asks again",
   down = true;
   const search = page.getByRole("textbox", { name: "Search polishes" });
   await search.fill("shade");
-  await expect(page.getByRole("alert").filter({ hasText: "Something went wrong" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Something went wrong" })).toContainText("Your polishes could not be loaded. Try again.");
   await expect(search).toHaveValue("shade");
   await expect(page.getByTestId("polish-card")).toBeHidden();
   down = false;
@@ -198,6 +199,28 @@ test("the undertone filter is the API's: one page is asked for, not the whole ca
     expect(query.get("tone")).toBe("cool");
     expect(query.get("pageSize")).toBe("25");
     expect(query.get("page")).toBe("1");
+  }
+});
+
+test("a search typed right before a dialog opens is still there when it closes (#1017)", async ({ page }) => {
+  await mockList(page, () => [polish(1)]);
+  await page.goto("/polishes/?status=owned");
+  const search = page.getByRole("textbox", { name: "Search polishes" });
+  for (const [words, close] of [
+    ["first", () => page.goBack()],
+    ["second", () => page.keyboard.press("Escape")],
+  ] as const) {
+    await search.fill(words);
+    await page.getByRole("button", { name: /^More: / }).click();
+    await page.getByRole("menuitem", { name: "Pick for me" }).click();
+    const dialog = page.getByRole("dialog", { name: "Pick for me" });
+    await expect(dialog).toBeVisible();
+    // The page writes the search to its address a moment after the last key, here under the dialog.
+    await expect(page).toHaveURL(new RegExp(`q=${words}`));
+    await close();
+    await expect(dialog).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`status=owned&?.*q=${words}|q=${words}.*status=owned`));
+    await expect(search).toHaveValue(words);
   }
 });
 
@@ -236,28 +259,58 @@ test("an empty wishlist offers no link to share; with a polish, or a link alread
       json: { enabled, token: null, path: null, displayName: null, wishlistCount: rows.length, hiddenCount: 0, createdAt: null, rotatedAt: null },
     })
   );
-  const card = page.getByText("Share your wishlist");
+  const share = page.getByRole("button", { name: /your wishlist$/ });
 
   const answered = page.waitForResponse("**/api/wishlist-share");
   await page.goto("/polishes/?status=wishlist");
   await answered;
   await expect(page.getByText("Nothing on your wishlist yet")).toBeVisible();
-  await expect(card).toHaveCount(0);
+  await expect(share).toHaveCount(0);
   // Nor when a filter hides why the list is empty.
   const again = page.waitForResponse("**/api/wishlist-share");
   await page.goto("/polishes/?status=wishlist&q=zzz");
   await again;
   await expect(page.getByText("No matches")).toBeVisible();
-  await expect(card).toHaveCount(0);
+  await expect(share).toHaveCount(0);
 
   await page.goto("/polishes/?status=wishlist");
   enabled = true;
   await page.reload();
-  await expect(card).toBeVisible();
-  await expect(page.getByRole("button", { name: "Replace link" })).toBeVisible();
+  await expect(share).toHaveText(/^Link is on/);
 
   enabled = false;
   rows = [{ ...polish(1), status: "wishlist", quantity: 0 }];
   await page.reload();
-  await expect(card).toBeVisible();
+  await expect(share).toHaveText(/^Share/);
+});
+
+for (const width of [375, 1280]) {
+  test(`a polish without a color says so, and one's own leads to adding one, at ${width} px (#1042)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await mockList(page, () => [
+      { ...polish(1), vendorHex: null as never, color: "Teal", ownSubmitted: true } as never,
+      { ...polish(2), vendorHex: null as never } as never,
+      polish(3),
+    ]);
+    await page.goto("/polishes/?status=owned");
+    await expect(page.getByTestId("no-color")).toHaveText(["No color yet. Add one", "No color yet."]);
+    await page.getByRole("link", { name: /^Add one/ }).click();
+    await expect(page).toHaveURL(/\/polishes\/new\/?\?id=1&returnTo=[^#]*#swatch$/);
+  });
+}
+
+test("the Collection column shows no list of a shop's own, and what a user typed as they typed it (#1132)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await mockList(page, () => [
+    { ...polish(1), collection: "all-products" },
+    { ...polish(2), collection: "danse-macabre" },
+    { ...polish(3), collection: "everything", ownSubmitted: true },
+    polish(4),
+  ]);
+  await page.goto("/polishes/?status=owned");
+  const headers = page.getByRole("columnheader");
+  await expect(page.getByRole("columnheader", { name: "Collection" })).toBeVisible();
+  const column = (await headers.allInnerTexts()).findIndex((text) => text.includes("Collection"));
+  const cells = page.locator(`tbody tr > :nth-child(${column + 1})`);
+  await expect(cells).toHaveText(["—", "danse-macabre", "everything", "—"]);
 });

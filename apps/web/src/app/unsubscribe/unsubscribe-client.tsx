@@ -32,7 +32,7 @@ export function UnsubscribeClient() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="border-b">
+      <header className="border-b pt-(--safe-top)">
         <div className="mx-auto flex max-w-5xl items-center px-4 py-3">
           <Link href="/" className="flex items-center gap-2 font-semibold">
             <SwatchWatchIcon name="monogram" size={24} title="SwatchWatch" />

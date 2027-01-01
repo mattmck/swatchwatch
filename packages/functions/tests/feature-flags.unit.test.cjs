@@ -4,6 +4,9 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 
 const routes = {};
+// The features part of the answer has its own tests (user-features.unit.test.cjs): no database here.
+process.env.PGHOST = "127.0.0.1";
+process.env.PGPORT = "1";
 const originalResolve = Module._resolveFilename;
 const originalLoad = Module._load;
 Module._load = function (request, ...rest) {
@@ -17,7 +20,7 @@ void originalResolve;
 const { FEATURE_FLAGS, isFeatureEnabled, listPublicFeatureFlags, parseFlagValue } = require("../dist/lib/feature-flags");
 require("../dist/functions/config-flags");
 Module._load = originalLoad;
-const { FEATURE_FLAG_NAMES } = require("swatchwatch-shared");
+const { FEATURE_FLAG_NAMES, allUserFeatures } = require("swatchwatch-shared");
 
 describe("lib/feature-flags", () => {
   it("is on only for the exact value true (trimmed, any case)", () => {
@@ -69,7 +72,7 @@ describe("lib/feature-flags", () => {
 });
 
 describe("GET /api/config/flags", () => {
-  it("is anonymous, cacheable, and hides internal flags", async () => {
+  it("is anonymous, never cached, answers without a database, and hides internal flags", async () => {
     const route = routes["config-flags"];
     assert.equal(route.authLevel, "anonymous");
     assert.equal(route.route, "config/flags");
@@ -81,8 +84,12 @@ describe("GET /api/config/flags", () => {
     try {
       const res = await route.handler({ method: "GET", headers: { get: () => null }, url: "http://x/api/config/flags" }, { log() {}, error() {} });
       assert.equal(res.status, 200);
-      assert.equal(res.headers["Cache-Control"], "public, max-age=60");
-      assert.deepEqual(res.jsonBody, { flags: { shareableWishlist: true, shareableLooks: false, bottleCapture: false } });
+      assert.equal(res.headers["Cache-Control"], "no-store");
+      assert.deepEqual(res.jsonBody, {
+        flags: { shareableWishlist: true, shareableLooks: false, bottleCapture: false },
+        features: allUserFeatures(false),
+        featuresUnavailable: true,
+      });
       assert.doesNotMatch(JSON.stringify(res.jsonBody), /hex|ENABLED/i);
     } finally {
       process.env = saved;
@@ -105,7 +112,7 @@ describe("GET /api/config/flags", () => {
       process.env.WEBSITE_INSTANCE_ID = "hosted-instance";
       res = await call();
       assert.equal("aiReplayMode" in res.jsonBody, false);
-      assert.equal(res.headers["Cache-Control"], "public, max-age=60");
+      assert.equal(res.headers["Cache-Control"], "no-store");
 
       delete process.env.WEBSITE_INSTANCE_ID;
       process.env.AI_REPLAY_MODE = "off";

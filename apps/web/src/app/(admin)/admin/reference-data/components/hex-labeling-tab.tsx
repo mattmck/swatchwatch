@@ -17,6 +17,8 @@ import { advancePastShade, applyQueueItemChange } from "@/lib/shade-classificati
 import { ToggleChip } from "@/components/toggle-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ViewSwitch } from "@/components/view-switch";
+import { ThermalLabeling } from "./thermals/thermal-labeling";
 
 const PAGE_SIZE = 20;
 /** Prefetch the next page when this many shades are left in the loaded queue. */
@@ -51,8 +53,27 @@ function filtersKey(filters: FilterState): string {
  * product images with a canvas eyedropper. Saves ground-truth labels for the hex-detection eval
  * (`color_training_sample`, source_type `manual`); never changes the shade's vendor/detected hex,
  * except through the explicit, confirmed "Promote to vendor hex" action on a saved label (#321).
+ * "Thermals" beside it picks the two colors of a thermal polish (#1070).
  */
 export function HexLabelingTab() {
+  const [view, setView] = useState<"all" | "thermals">("all");
+  return (
+    <div className="space-y-4">
+      <ViewSwitch
+        label="What to label"
+        options={[
+          { value: "all", label: "All shades" },
+          { value: "thermals", label: "Thermals, two colors" },
+        ]}
+        value={view}
+        onChange={setView}
+      />
+      {view === "thermals" ? <ThermalLabeling /> : <ShadeQueue />}
+    </div>
+  );
+}
+
+function ShadeQueue() {
   const [filters, setFilters] = useState<FilterState>({
     brand: "",
     disagreeOnly: false,
@@ -240,7 +261,7 @@ export function HexLabelingTab() {
   return (
     <div className="space-y-4" data-testid="hex-labeling-tab">
       <div className="space-y-1">
-        <h2 className="text-lg font-semibold">Hex Labeling</h2>
+        <h2 className="heading-section">Hex Labeling</h2>
         <p className="text-sm text-muted-foreground">
           Pick each polish&apos;s true color from its product images to build ground truth for the hex-detection
           eval (<code className="text-xs">npm run eval:hex:populate -- --source-type manual</code>). Labels never change a

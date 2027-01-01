@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
-import { changedPolishFields } from "./polish-form-changes";
+import { changedPolishFields, withStatus } from "./polish-form-changes";
 
 const loaded = {
   brand: "Orly", name: "Rage", notes: "", rating: 3, quantity: "2", status: "owned" as PolishStatus,
@@ -34,6 +34,15 @@ describe("changedPolishFields", () => {
     });
   });
 
+  it("says that the count it sends with another status was on screen", () => {
+    const typed = { ...payload, quantityTyped: true };
+    assert.deepEqual(changedPolishFields(loaded, { ...loaded, quantity: "4" }, { ...typed, quantity: 4 }), { quantity: 4 });
+    assert.deepEqual(changedPolishFields(loaded, { ...loaded, notes: "x" }, { ...typed, notes: "x" }), { notes: "x" });
+    const archived = { ...loaded, status: "archived" as PolishStatus, quantity: "3" };
+    const owned = { ...archived, status: "owned" as PolishStatus };
+    assert.deepEqual(changedPolishFields(archived, owned, { ...typed, quantity: 3 }), { status: "owned", quantity: 3, quantityTyped: true });
+  });
+
   it("sends fields that belong together, together", () => {
     assert.deepEqual(changedPolishFields(loaded, { ...loaded, purchaseCurrency: "EUR" }, { ...payload, purchaseCurrency: "EUR" }), {
       purchasePrice: 9,
@@ -43,5 +52,32 @@ describe("changedPolishFields", () => {
       brand: "Orly",
       name: "Rage 2",
     });
+  });
+});
+
+describe("withStatus", () => {
+  const archived = { status: "archived" as PolishStatus, quantity: "3" };
+
+  it("starts a polish that comes back at one bottle, and shows the count it kept when it goes back", () => {
+    for (const status of ["owned", "destash"] as const) {
+      const back = withStatus(archived, archived, status);
+      assert.deepEqual(back, { status, quantity: "1" });
+      assert.deepEqual(withStatus(archived, back, "archived"), archived);
+    }
+    assert.equal(withStatus({ status: "wishlist", quantity: "0" }, { status: "wishlist", quantity: "0" }, "owned").quantity, "1");
+  });
+
+  it("keeps a number that was typed", () => {
+    assert.equal(withStatus(archived, { status: "archived", quantity: "2" }, "owned").quantity, "2");
+    assert.equal(withStatus(archived, { status: "owned", quantity: "2" }, "wishlist").quantity, "2");
+    // Between the two, the number stays.
+    assert.equal(withStatus(archived, { status: "owned", quantity: "3" }, "destash").quantity, "3");
+  });
+
+  it("leaves the count of a polish the user has, and of a new one", () => {
+    const owned = { status: "owned" as PolishStatus, quantity: "3" };
+    assert.equal(withStatus(owned, owned, "destash").quantity, "3");
+    assert.equal(withStatus(owned, { ...owned, status: "archived" }, "owned").quantity, "3");
+    assert.equal(withStatus(null, owned, "wishlist").quantity, "3");
   });
 });

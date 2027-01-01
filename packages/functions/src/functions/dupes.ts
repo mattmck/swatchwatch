@@ -27,9 +27,9 @@ import {
 /**
  * Dupe finder (issue #265): the caller's owned shades that are likely dupes of a shade.
  *
- * Grading (shared `findDupes`, documented in packages/shared/src/color/dupes.ts): OKLAB distance
- * between display hexes graded with the match-image HIGH/MEDIUM thresholds, then a finish rule
- * (a clearly different finish family drops the grade one step). Only HIGH/MEDIUM are returned.
+ * Grading (shared `findDupes`, documented in packages/shared/src/color/dupes.ts): how far apart the
+ * display hexes look (`dupeDistance`), then a finish rule (another finish is never HIGH). Only
+ * HIGH (a dupe, may stop an add) and MEDIUM (a similar color, said on the page) are returned.
  *
  * Finish families come from the finish catalog (`finish_type.family`, #320) via the cached
  * `loadFinishCatalog()`, falling back to the built-in `DUPE_FINISH_FAMILIES`.
@@ -106,6 +106,7 @@ export async function getPolishDupes(
         displayHex: target.displayHex,
         displayHexSource: target.displayHexSource,
         finishes: target.finishes,
+        ...(target.extraColors ? { extraColors: target.extraColors } : {}),
       },
       dupes: dupes.slice(0, limit),
       dupeCount: summary.dupeCount,

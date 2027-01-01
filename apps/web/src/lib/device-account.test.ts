@@ -9,9 +9,16 @@ import {
   readDeviceAccount,
 } from "./device-account";
 import { clearLocalAccountData, isAccountDataKey } from "./account-deletion";
+import { USER_FEATURES_STORAGE_KEY } from "./user-features-store";
 import { parseSavedLooks, pendingLooksKey, SAVED_LOOKS_CACHE_KEY, SAVED_LOOKS_PENDING_KEY } from "./looks-saved";
 import { skinToneStorageKey } from "./looks-skin-tone";
+import { inventoryModeStorageKey } from "./inventory-run";
+import { quickLogAttempts } from "./quick-log-attempts";
 import { leaveManualSave, takeManualSave } from "./rapid-add-shelf";
+import { lastUsedPlace } from "./last-used-place";
+import { createListSelections, LIST_SELECTIONS_KEY } from "./list-selections";
+import { runPlace } from "./run-place";
+import { storagePlaces } from "./storage-places";
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {
   const values = new Map(Object.entries(initial));
@@ -44,6 +51,7 @@ const pendingNames = (storage: Storage, account: string) =>
 
 const COPIES = {
   [SAVED_LOOKS_CACHE_KEY]: "[2]",
+  [USER_FEATURES_STORAGE_KEY]: "{}",
   "swatchwatch:api-cache:v1:account-a:polish:1": "{}",
   "swatchwatch-theme": "dark",
 };
@@ -51,10 +59,28 @@ const COPIES = {
 const keys = (storage: Storage) => Array.from({ length: storage.length }, (_, i) => storage.key(i)).sort();
 
 describe("claimDeviceForAccount", () => {
+  it("forgets the storage places and where Rapid Add was putting its bottles (#1117)", () => {
+    const places = { places: [{ id: "31", name: "Mum's bathroom", count: 1 }], withoutPlace: 0 };
+    storagePlaces.put(places);
+    runPlace.set({ id: "31", name: "Mum's bathroom" });
+    lastUsedPlace.set("31");
+    let told = 0;
+    const stop = runPlace.subscribe(() => (told += 1));
+    claimDeviceForAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }), "account-b");
+    assert.equal(storagePlaces.get().places, null);
+    assert.equal(lastUsedPlace.get(), null);
+    assert.equal(told, 1);
+    storagePlaces.put(places);
+    clearLocalAccountData(memoryStorage());
+    assert.equal(storagePlaces.get().places, null);
+    stop();
+  });
+
   it("clears the previous account's copies when someone else signs in", () => {
     const storage = memoryStorage({ ...COPIES, [DEVICE_ACCOUNT_KEY]: "account-a" });
     claimDeviceForAccount(storage, "account-b");
     assert.equal(storage.getItem(SAVED_LOOKS_CACHE_KEY), null);
+    assert.equal(storage.getItem(USER_FEATURES_STORAGE_KEY), null);
     assert.equal(storage.getItem("swatchwatch:api-cache:v1:account-a:polish:1"), null);
     assert.equal(storage.getItem("swatchwatch-theme"), "dark", "device settings stay");
     assert.equal(readDeviceAccount(storage), "account-b");
@@ -115,10 +141,12 @@ describe("forgetDeviceAccount", () => {
       [skinToneStorageKey(null)]: '{"undertone":"warm","depth":"tan"}',
       [skinToneStorageKey("7")]: '{"undertone":"cool","depth":"fair"}',
       [gettingStartedStorageKey(null)]: "{}",
+      [inventoryModeStorageKey(null)]: "{}",
+      [inventoryModeStorageKey("7")]: "{}",
       [DEVICE_ACCOUNT_KEY]: "account-a",
     });
     forgetDeviceAccount(storage);
-    assert.deepEqual(keys(storage), [DEVICE_ACCOUNT_KEY, skinToneStorageKey("7")].sort());
+    assert.deepEqual(keys(storage), [DEVICE_ACCOUNT_KEY, skinToneStorageKey("7"), inventoryModeStorageKey("7")].sort());
   });
 
   it("forgets what the manual form saved for Rapid Add to say, on sign-out and on a change of account (#935)", (t) => {
@@ -155,6 +183,47 @@ describe("forgetDeviceAccount", () => {
     assert.equal(readSuppressedGuardKeys(session).size, 1, "the same person keeps them");
     claimDeviceForAccount(memoryStorage({ [DEVICE_ACCOUNT_KEY]: "account-a" }), "account-b");
     assert.equal(readSuppressedGuardKeys(session).size, 0);
+  });
+
+  it("forgets what is ticked in a list, on sign-out and on a change of account (#1117)", (t) => {
+    const session = memoryStorage();
+    Object.assign(globalThis, { window: { sessionStorage: session } });
+    t.after(() => Reflect.deleteProperty(globalThis, "window"));
+    const deviceOf = (account: string) => memoryStorage({ [DEVICE_ACCOUNT_KEY]: account });
+    const selections = createListSelections(() => session, () => "account-a");
+
+    for (const leave of [() => forgetDeviceAccount(deviceOf("account-a")), () => claimDeviceForAccount(deviceOf("account-a"), "account-b")]) {
+      selections.write("owned|", ["1", "2"]);
+      claimDeviceForAccount(deviceOf("account-a"), "account-a");
+      assert.deepEqual(selections.read("owned|"), ["1", "2"], "the same person keeps it");
+      leave();
+      assert.deepEqual(selections.read("owned|"), []);
+      assert.ok(!session.getItem(LIST_SELECTIONS_KEY)?.includes("1"));
+    }
+  });
+
+  it("forgets the manis logged with one tap, on sign-out, a change of account and account deletion", (t) => {
+    const session = memoryStorage();
+    Object.assign(globalThis, { window: { sessionStorage: session } });
+    t.after(() => {
+      quickLogAttempts.clear();
+      Reflect.deleteProperty(globalThis, "window");
+    });
+    const tap = () => quickLogAttempts.find({ wornOn: "2026-12-27", polishes: [{ shadeId: "1" }] }).requestId;
+    const deviceOf = (account: string) => memoryStorage({ [DEVICE_ACCOUNT_KEY]: account });
+
+    for (const leave of [
+      () => forgetDeviceAccount(deviceOf("account-a")),
+      () => claimDeviceForAccount(deviceOf("account-a"), "account-b"),
+      () => clearLocalAccountData(deviceOf("account-a")),
+    ]) {
+      const mine = tap();
+      claimDeviceForAccount(deviceOf("account-a"), "account-a");
+      assert.equal(tap(), mine, "the same person keeps them");
+      leave();
+      assert.equal(session.getItem("swatchwatch:quick-log-attempts"), null);
+      assert.notEqual(tap(), mine, "nor are they kept in memory");
+    }
   });
 
   it("lets account deletion remove the deleted user's unsent looks, and no one else's", () => {

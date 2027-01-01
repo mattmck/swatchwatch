@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { Camera, CircleCheck, CirclePlus, Copy, Heart, ListChecks, Loader2, PackageCheck, Plus, ScanBarcode, X } from "lucide-react";
-import type { CaptureBrandRef, CaptureCheckCandidate, CreateCardEdits } from "swatchwatch-shared";
+import { resolveShownOwnFinishes, type CaptureBrandRef, type CaptureCheckCandidate, type CreateCardEdits, type ExtraColor } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { PolishTip } from "@/components/polish-tip";
+import { useTwoColors } from "@/lib/use-two-colors";
 import { Badge } from "@/components/ui/badge";
 import { useReferenceData } from "@/hooks/use-reference-data";
 import { resolveFinishLabel } from "@/lib/finish-options";
-import { DUPE_GRADE_META, FINISH_COMPATIBILITY_LABELS, dupeCalloutText, dupeHref } from "@/lib/dupes";
+import { DUPE_GRADE_META, FINISH_COMPATIBILITY_LABELS, dupeCalloutText, dupeHref, similarText } from "@/lib/dupes";
 import {
   NEAR_DUPE_CARD_MAX,
   manualAddHref,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/capture-verdict";
 import { pickRowView } from "@/lib/bottle-rapid-add";
 import { CreateShadeCard } from "@/components/rapid-add/create-shade-card";
+import { OwnedPlace } from "@/components/storage/owned-place";
 import type { RapidAddBusy } from "@/lib/rapid-add-flow";
 import { isSavingVerdict } from "@/lib/rapid-add-verdict-events";
 import { cn } from "@/lib/utils";
@@ -125,7 +127,7 @@ function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: 
       </p>
       <ul className="space-y-2" aria-label="Owned dupes">
         {shown.map((dupe) => {
-          const finishes = dupe.finishes.map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ");
+          const finishes = resolveShownOwnFinishes(dupe).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ");
           return (
             <li key={dupe.shadeId}>
               <Link
@@ -140,8 +142,8 @@ function NearDupeList({ verdict, onLink }: { verdict: NearDupeVerdict; onLink?: 
                 )}
               >
                 <span className="flex shrink-0 items-center" aria-hidden>
-                  <PolishTip hex={targetHex} finishes={verdict.dupes.target.finishes} />
-                  <PolishTip hex={dupe.displayHex} finishes={dupe.finishes} className="ml-1" />
+                  <ShadeTip shade={{ hex: targetHex, finishes: verdict.dupes.target.finishes, extraColors: verdict.dupes.target.extraColors }} />
+                  <ShadeTip shade={{ hex: dupe.displayHex, finishes: dupe.finishes, extraColors: dupe.extraColors }} className="ml-1" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{dupe.name}</span>
@@ -264,12 +266,15 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
           eyebrow: "Already in your collection",
           title: "You own this",
           body: (
-            <p>
-              {typeof count === "number" && count > 0
-                ? `You have ${count} ${count === 1 ? "bottle" : "bottles"}.`
-                : "It's in your collection."}{" "}
-              Bought another? Add it to count the extra bottle.
-            </p>
+            <div className="space-y-3">
+              <p>
+                {typeof count === "number" && count > 0
+                  ? `You have ${count} ${count === 1 ? "bottle" : "bottles"}.`
+                  : "It's in your collection."}{" "}
+                Bought another? Add it to count the extra bottle.
+              </p>
+              {verdict.shadeId && <OwnedPlace shadeId={verdict.shadeId} />}
+            </div>
           ),
           firstAction: addButton("Add another bottle"),
           actions: viewLink,
@@ -289,7 +294,12 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
         icon: <CircleCheck className="size-4" aria-hidden />,
         eyebrow: "Found it",
         title: "You don't own this yet",
-        body: <p>Add it to your collection, or save it to your wishlist for later.</p>,
+        body: (
+          <p>
+            {verdict.similarCount ? `${similarText(verdict.similarCount)}. ` : ""}Add it to your collection, or save it to
+            your wishlist for later.
+          </p>
+        ),
         // A matched bottle the user does not own: adding is the likely next step (#570), so Add
         // is the highlighted button and "Scan next" moves on without adding.
         primaryAction: addButton("Add to collection", "default"),
@@ -398,7 +408,7 @@ function layoutFor(props: VerdictCardProps): VerdictLayout {
                         ABOVE_STICKY_FOOTER_CLASS,
                       )}
                     >
-                      <PolishTip hex={row.hex} finishes={row.finishes} />
+                      <ShadeTip shade={row} />
                       <span className="min-w-0 flex-1">
                         <span className="line-clamp-2 font-medium">{row.display}</span>
                         {details && <span className="block truncate text-sm text-muted-foreground">{details}</span>}
@@ -471,13 +481,33 @@ const CARD_SETTLE_MS = 500;
  * Covers a card that has just appeared. It comes up by itself, or in place of the last one, so a
  * tap already on its way was meant for what was there before and must not add a bottle (#788).
  */
-function TapShield({ verdict }: { verdict: CaptureVerdict }) {
-  const [settled, setSettled] = useState<CaptureVerdict | null>(null);
+export function TapShield({ verdict }: { verdict: CaptureVerdict | string }) {
+  const [settled, setSettled] = useState<CaptureVerdict | string | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => setSettled(verdict), CARD_SETTLE_MS);
     return () => clearTimeout(timer);
   }, [verdict]);
   return settled === verdict ? null : <div aria-hidden className="absolute inset-0 z-10" />;
+}
+
+/** A shade as the scan answered it, a thermal in both of its colors. */
+function ShadeTip({
+  shade,
+  ...look
+}: {
+  shade: { hex?: string; finishes?: readonly string[]; extraColors?: ExtraColor[] | null };
+  size?: "xl";
+  className?: string;
+}) {
+  const colorsOf = useTwoColors();
+  return (
+    <PolishTip
+      hex={shade.hex}
+      finishes={shade.finishes}
+      colors={colorsOf({ vendorHex: shade.hex, extraColors: shade.extraColors })}
+      {...look}
+    />
+  );
 }
 
 export function VerdictCard(props: VerdictCardProps) {
@@ -500,7 +530,7 @@ export function VerdictCard(props: VerdictCardProps) {
       {/* First, so that `space-y` keeps the rest where it is when this goes away. */}
       <TapShield verdict={verdict} />
       <div className="flex items-center gap-4">
-        {polish && <PolishTip hex={polish.hex} finishes={polish.finishes} size="xl" />}
+        {polish && <ShadeTip shade={polish} size="xl" />}
         <div className="min-w-0 flex-1 space-y-1">
           <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
             {layout.icon}

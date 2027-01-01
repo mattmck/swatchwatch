@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -11,6 +13,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { buttonColors, chipColors, type ButtonVariant, type ChipTone } from "@/theme/colors";
 import { useTheme } from "@/theme/theme";
 
 /** Smallest height and width of a touch target, in points. */
@@ -44,8 +47,6 @@ export function AppText({
   return <Text {...rest} style={[base, style]} />;
 }
 
-type ButtonVariant = "primary" | "brand" | "outline" | "ghost" | "destructive";
-
 export function Button({
   title,
   onPress,
@@ -65,20 +66,13 @@ export function Button({
   disabled?: boolean;
   icon?: ReactNode;
   style?: StyleProp<ViewStyle>;
+  /** Smaller text and padding; the touch target stays 44 pt. */
   compact?: boolean;
   accessibilityLabel?: string;
   testID?: string;
 }) {
   const theme = useTheme();
-  const { colors } = theme;
-  const palette: Record<ButtonVariant, { bg: string; fg: string; border: string }> = {
-    primary: { bg: colors.primary, fg: colors.primaryForeground, border: colors.primary },
-    brand: { bg: colors.brand.pink, fg: "#ffffff", border: colors.brand.pink },
-    outline: { bg: "transparent", fg: colors.foreground, border: colors.border },
-    ghost: { bg: "transparent", fg: colors.primary, border: "transparent" },
-    destructive: { bg: colors.destructive, fg: "#ffffff", border: colors.destructive },
-  };
-  const tone = palette[variant];
+  const tone = buttonColors(theme.scheme, theme.colors)[variant];
   const inactive = disabled || loading;
   return (
     <Pressable
@@ -96,6 +90,8 @@ export function Button({
           borderRadius: theme.radius.lg,
           paddingVertical: compact ? 8 : 12,
           paddingHorizontal: compact ? 12 : 16,
+          minHeight: MIN_TOUCH_TARGET,
+          minWidth: MIN_TOUCH_TARGET,
           opacity: inactive ? 0.5 : pressed ? 0.8 : 1,
         },
         style,
@@ -131,30 +127,36 @@ export function Card({ children, style, testID }: { children: ReactNode; style?:
   );
 }
 
+/** A small pill. With `onPress` the pill keeps its size inside a touch target of at least 44 × 44 pt. */
 export function Chip({
   label,
   selected,
   onPress,
-  tone,
-  fullTouchTarget,
+  tone = "default",
+  icon,
+  role = "button",
+  accessibilityLabel,
+  testID,
 }: {
   label: string;
   selected?: boolean;
   onPress?: () => void;
-  tone?: "default" | "brand" | "success" | "warning";
-  /** At least 44 × 44 pt. Off by default: the dense filter rows are laid out for the smaller chip. */
-  fullTouchTarget?: boolean;
+  tone?: ChipTone;
+  icon?: ReactNode;
+  /** `radio` inside a `radiogroup`, `tab` inside a `tablist`. */
+  role?: "button" | "radio" | "tab";
+  accessibilityLabel?: string;
+  testID?: string;
 }) {
   const theme = useTheme();
   const { colors } = theme;
-  const toneColor =
-    tone === "success" ? colors.success : tone === "warning" ? colors.warning : tone === "brand" ? colors.brand.pink : colors.primary;
+  const palette = selected ? { bg: colors.primary, fg: colors.primaryForeground, border: colors.primary } : chipColors(theme.scheme, colors)[tone];
   const content = (
     <Text
       style={{
         fontSize: theme.font.tiny,
         fontWeight: "600",
-        color: selected ? colors.primaryForeground : tone && tone !== "default" ? toneColor : colors.secondaryForeground,
+        color: palette.fg,
       }}
     >
       {label}
@@ -164,21 +166,36 @@ export function Chip({
     paddingHorizontal: 10,
     paddingVertical: onPress ? 7 : 3,
     borderRadius: theme.radius.pill,
-    backgroundColor: selected ? colors.primary : colors.secondary,
+    backgroundColor: palette.bg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: selected ? colors.primary : tone && tone !== "default" ? toneColor : colors.border,
-    alignSelf: "flex-start",
-    ...(fullTouchTarget && { minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET, alignItems: "center", justifyContent: "center" }),
+    borderColor: palette.border,
+    alignSelf: onPress ? "center" : "flex-start",
+    ...(icon ? { flexDirection: "row", alignItems: "center", gap: 6 } : null),
   };
-  if (!onPress) return <View style={style}>{content}</View>;
+  if (!onPress) {
+    // The frame lets the row or column around it place the pill, without stretching it.
+    return (
+      <View style={styles.chipFrame} testID={testID}>
+        <View style={style}>
+          {icon}
+          {content}
+        </View>
+      </View>
+    );
+  }
   return (
     <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: Boolean(selected) }}
+      accessibilityRole={role}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={role === "radio" ? { checked: Boolean(selected) } : { selected: Boolean(selected) }}
+      testID={testID}
       onPress={onPress}
-      style={({ pressed }) => [style, { opacity: pressed ? 0.7 : 1 }]}
+      style={({ pressed }) => [styles.chipTarget, { opacity: pressed ? 0.7 : 1 }]}
     >
-      {content}
+      <View style={style}>
+        {icon}
+        {content}
+      </View>
     </Pressable>
   );
 }
@@ -213,24 +230,61 @@ export function CenteredState({
   );
 }
 
-export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: () => void }) {
+/** Android reads a changed live region by itself; iOS has to be told. */
+function useAnnouncement(message: string) {
+  useEffect(() => {
+    if (Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
+  }, [message]);
+}
+
+/** One sentence that something worked, read out when it appears. */
+export function Notice({ message, testID }: { message: string; testID?: string }) {
   const theme = useTheme();
+  useAnnouncement(message);
+  return (
+    <AppText variant="small" style={{ color: theme.colors.success }} accessibilityLiveRegion="polite" testID={testID}>
+      {message}
+    </AppText>
+  );
+}
+
+/** Something failed: what, and a way on. `onDismiss` for a message that nothing else takes away. */
+export function ErrorBanner({
+  message,
+  onRetry,
+  retryLabel = "Retry",
+  onDismiss,
+  testID,
+}: {
+  message: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+  onDismiss?: () => void;
+  testID?: string;
+}) {
+  const theme = useTheme();
+  useAnnouncement(message);
   return (
     <View
       accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      testID={testID}
       style={{
         flexDirection: "row",
+        flexWrap: "wrap",
         alignItems: "center",
+        justifyContent: "flex-end",
         gap: theme.spacing(2),
         padding: theme.spacing(3),
         borderRadius: theme.radius.lg,
-        backgroundColor: theme.scheme === "dark" ? "#7f1d1d55" : "#fef2f2",
+        backgroundColor: theme.colors.destructiveSurface,
       }}
     >
-      <AppText variant="small" style={{ flex: 1, color: theme.colors.destructive }}>
+      <AppText variant="small" style={{ flexGrow: 1, flexShrink: 1, flexBasis: 160, color: theme.colors.destructive }}>
         {message}
       </AppText>
-      {onRetry && <Button title="Retry" variant="outline" compact onPress={onRetry} style={{ minHeight: MIN_TOUCH_TARGET }} />}
+      {onRetry && <Button title={retryLabel} variant="outline" compact onPress={onRetry} />}
+      {onDismiss && <Button title="✕" variant="ghost" compact accessibilityLabel="Dismiss" onPress={onDismiss} />}
     </View>
   );
 }
@@ -242,6 +296,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 8,
     borderWidth: 1,
+  },
+  chipFrame: {
+    justifyContent: "center",
+  },
+  chipTarget: {
+    minHeight: MIN_TOUCH_TARGET,
+    minWidth: MIN_TOUCH_TARGET,
+    justifyContent: "center",
   },
   centered: {
     flex: 1,

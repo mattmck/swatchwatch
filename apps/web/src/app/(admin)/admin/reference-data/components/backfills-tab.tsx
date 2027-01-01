@@ -59,6 +59,10 @@ interface BackfillDefinition {
   destructive?: boolean;
 }
 
+/** Both colors of a private polish and its catalog match, and how far apart they are (OKLAB). */
+const pairColors = (pair: Record<string, unknown>) =>
+  `(${pair.hex ?? "no color"} / ${pair.targetHex ?? "no color"}, distance ${pair.hexDistance ?? "not compared"})`;
+
 const BACKFILLS: BackfillDefinition[] = [
   {
     id: "image-variants",
@@ -156,8 +160,8 @@ const BACKFILLS: BackfillDefinition[] = [
     lists: [
       {
         key: "conflicts",
-        label: "Conflicts (GTIN already on another shade)",
-        format: (c) => `${c.gtin}: product ${c.externalProductId} → shade ${c.shadeId}, kept on shade ${c.existingShadeId}`,
+        label: "Conflicts (GTIN on another shade, or retired)",
+        format: (c) => `${c.gtin}: product ${c.externalProductId} → shade ${c.shadeId}, ${c.retired ? "retired by an admin" : `kept on shade ${c.existingShadeId}`}`,
       },
       {
         key: "ambiguousProducts",
@@ -246,7 +250,7 @@ const BACKFILLS: BackfillDefinition[] = [
     title: "Colors the photo did not confirm",
     summary: "Measures a polish's color again from its shop photo, where the AI's color was a guess. No AI cost.",
     description:
-      "Looks at color polishes whose AI color matched nothing in the photo, and at those stored as grey. On any photo, a measured color close to the stored one replaces it. On a plain product photo it also takes the bottle's own color when none is close; hands and busy photos otherwise keep the color they have. Store colors and hand-picked colors are not touched. Keep the downloaded report of an Apply: it is the only list of the old colors.",
+      "Looks at color polishes whose AI color matched nothing in the photo, and at those stored as grey. On any photo, a measured color close to the stored one replaces it. On a plain product photo it also takes the bottle's own color when none is close; hands and busy photos otherwise keep the color they have. Store colors, hand-picked colors and thermals whose two colors were checked are not touched. Keep the downloaded report of an Apply: it is the only list of the old colors.",
     command: "npm run backfill:hex-remeasure --workspace=swatchwatch-functions -- --write",
     path: "polishes-admin/hex-remeasure",
     cursorKey: "afterShadeId",
@@ -273,7 +277,7 @@ const BACKFILLS: BackfillDefinition[] = [
     title: "Read unconfirmed colors again with AI",
     summary: "Asks today's AI model for a polish's color again, where an older model's color was a guess. Costs money: one AI call per polish.",
     description:
-      "Sends the shop photo of each color polish whose stored color an earlier AI model guessed to the model in use now, and stores its answer. A dry run only counts the polishes and is free. Polishes this model already read are skipped, so a stopped run can go on without paying twice. Store colors, hand-picked colors and finishes are not touched. Where five or more polishes share one stand-in picture, the color taken from it is removed instead, without an AI call. Keep the downloaded report of an Apply: it is the only list of the old colors.",
+      "Sends the shop photo of each color polish whose stored color an earlier AI model guessed to the model in use now, and stores its answer. A dry run only counts the polishes and is free. Polishes this model already read are skipped, so a stopped run can go on without paying twice. Store colors, hand-picked colors, thermals whose two colors were checked and finishes are not touched. Where five or more polishes share one stand-in picture, the color taken from it is removed instead, without an AI call. Keep the downloaded report of an Apply: it is the only list of the old colors.",
     command: "npm run backfill:hex-reread --workspace=swatchwatch-functions -- --write",
     path: "polishes-admin/hex-reread",
     cursorKey: "afterShadeId",
@@ -472,6 +476,60 @@ const BACKFILLS: BackfillDefinition[] = [
       },
     ],
     applyConfirm: "Rewrite the stored product prices?",
+  },
+  {
+    id: "private-matches",
+    title: "Private polishes the catalog has now",
+    summary: "Merges polishes people added themselves into the catalog's polish of the same brand and name. A merge cannot be undone, so read the dry run first.",
+    description:
+      "Merges a polish a user added themselves into the catalog's, once exactly one catalog shade has the same brand and name (#536). The user's row, manis, listings and learned barcodes move; the catalog shade itself does not change. Left alone and listed: several shades of that name, vendor codes, finishes, collections or colors that contradict each other, a user with a nail photo on both, and a user who said \"No thanks\" to the catalog's polish. Rejected submissions are not read. A merge cannot be undone, so read the dry run first; it shows both colors of every pair.",
+    command: "npm run backfill:private-matches --workspace=swatchwatch-functions -- --write",
+    path: "shades-admin/private-matches/backfill",
+    cursorKey: "afterShadeId",
+    nextKey: "nextAfterShadeId",
+    dryRun: true,
+    defaultLimit: 50,
+    maxLimit: 200,
+    metrics: [
+      {
+        key: "scanned",
+        label: "With a match",
+        hint: "Private polishes waiting for review whose brand and name are in the catalog now.",
+      },
+      {
+        key: "merged",
+        label: "Merged",
+        hint: "Of those, polishes merged into the catalog's. A dry run counts what Apply would do.",
+      },
+      {
+        key: "inventoryRowsMoved",
+        label: "Rows moved",
+        hint: "Entries in users' collections and wishlists that are on the catalog's polish now.",
+      },
+      {
+        key: "inventoryRowsCombined",
+        label: "Rows combined",
+        hint: "Entries joined with the one the user already had for the catalog's polish. Bottles are added only when both entries have the same status.",
+      },
+    ],
+    lists: [
+      {
+        key: "merges",
+        label: "Merges",
+        format: (m) => `${m.shadeId} ${m.brand} "${m.name}" → ${m.targetShadeId} ${m.targetBrand} "${m.targetName}" ${pairColors(m)}`,
+      },
+      {
+        key: "skipped",
+        label: "Left alone",
+        format: (k) =>
+          `${k.shadeId} ${k.brand} "${k.name}" (${Array.isArray(k.reasons) ? k.reasons.join(", ") : ""}): ${Array.isArray(k.candidateShadeIds) ? k.candidateShadeIds.join(", ") : ""} ${pairColors(k)}`,
+      },
+    ],
+    // Every pair with its colors is in the downloaded report, to read before an Apply.
+    uncappedLists: ["merges", "skipped"],
+    applyConfirm:
+      "Merge these private polishes into the catalog's? Users' rows move to the catalog shade. This cannot be undone; each merge is recorded in the admin audit log.",
+    destructive: true,
   },
   {
     id: "imported-wishlist",

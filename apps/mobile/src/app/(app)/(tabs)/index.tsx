@@ -1,13 +1,13 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { NO_PLACE } from "swatchwatch-shared";
 import { ActivityIndicator, FlatList, RefreshControl, ScrollView, TextInput, View } from "react-native";
 import { useAuth } from "@/auth/auth-provider";
 import { HomePanel } from "@/components/home-panel";
 import { CollectionFilterBar } from "@/components/collection-filter-bar";
 import { EmptyState, startCollectionActions, goTo } from "@/components/empty-state";
 import { PolishRow } from "@/components/polish-row";
-import { AppText, CenteredState, Chip, ErrorBanner } from "@/components/ui";
-import { onCollectionChanged } from "@/lib/collection-events";
+import { AppText, CenteredState, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
 import {
   activeFilterCount,
   clearBarFilters,
@@ -15,19 +15,31 @@ import {
   parseCollectionParams,
   setPreset,
   toPolishFilters,
+  withoutPlace,
+  withoutUntried,
   type CollectionView,
   type StatusPresetKey,
 } from "@/lib/collection-filters";
 import { COLLECTION_PRESETS } from "@/lib/status";
+import { useRefreshOnCollectionChange } from "@/lib/use-collection-changes";
 import { usePagedPolishes } from "@/lib/use-paged-polishes";
+import { useEntryPoints } from "@/lib/use-user-features";
+import { useStoragePlaces } from "@/lib/use-storage-places";
 import { useWishlistValue } from "@/lib/use-wishlist-value";
 import { useTheme } from "@/theme/theme";
 
 /** Collection tab (web: `/polishes`): status presets, text filter, infinite scroll. */
 export default function CollectionScreen() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{ status?: string; untried?: string; family?: string; category?: string; sort?: string }>();
-  const [view, setView] = useState<CollectionView>(() => parseCollectionParams(params));
+  const params = useLocalSearchParams<{ status?: string; untried?: string; family?: string; category?: string; place?: string; sort?: string }>();
+  const { triedState, storagePlaces } = useEntryPoints();
+  const { places, answered: placesAnswered } = useStoragePlaces();
+  const [chosenView, setView] = useState<CollectionView>(() => parseCollectionParams(params));
+  const placeIsGone = !storagePlaces || (placesAnswered && chosenView.place !== NO_PLACE && !places.some(({ id }) => id === chosenView.place));
+  const view = useMemo(() => {
+    const tried = triedState ? chosenView : withoutUntried(chosenView);
+    return placeIsGone ? withoutPlace(tried) : tried;
+  }, [chosenView, triedState, placeIsGone]);
   // A deep link (`/?family=red&untried=1`) replaces the view when its params change.
   const linkKey = collectionViewKey(parseCollectionParams(params));
   const [seenLinkKey, setSeenLinkKey] = useState(linkKey);
@@ -50,25 +62,23 @@ export default function CollectionScreen() {
   const list = usePagedPolishes(filters, user ? String(user.userId) : undefined);
   const [homeToken, setHomeToken] = useState(0);
   // Wishlist preset: what the wishlist adds up to in brand list prices (all wishlist rows).
-  const wishlistValue = useWishlistValue(user ? String(user.userId) : undefined, preset === "wishlist", homeToken);
+  const { value: wishlistValue } = useWishlistValue(user ? String(user.userId) : undefined, preset === "wishlist", homeToken);
   const refreshAll = () => {
     setHomeToken((n) => n + 1);
     list.refresh();
   };
-  // A polish added elsewhere (the manual add form) shows up without a pull-to-refresh.
-  const { refresh: refreshList } = list;
-  useEffect(
-    () =>
-      onCollectionChanged(() => {
-        setHomeToken((n) => n + 1);
-        refreshList();
-      }),
-    [refreshList],
+  // A write anywhere in the app shows up here (rows and Home counts) without a pull-to-refresh.
+  const { reload: reloadList } = list;
+  useRefreshOnCollectionChange(
+    useCallback(() => {
+      setHomeToken((n) => n + 1);
+      reloadList();
+    }, [reloadList]),
   );
 
   const header = (
     <View>
-      <HomePanel refreshToken={homeToken} />
+      <HomePanel refreshToken={homeToken} onRetry={refreshAll} />
       <View style={{ gap: theme.spacing(3) }}>
         <View style={{ paddingHorizontal: theme.spacing(4) }}>
           <TextInput
@@ -89,6 +99,7 @@ export default function CollectionScreen() {
               color: theme.colors.foreground,
               backgroundColor: theme.colors.card,
               fontSize: theme.font.body,
+              minHeight: MIN_TOUCH_TARGET,
             }}
           />
         </View>
@@ -97,7 +108,7 @@ export default function CollectionScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: theme.spacing(2), paddingHorizontal: theme.spacing(4) }}
         >
-          {COLLECTION_PRESETS.map((p) => {
+          {COLLECTION_PRESETS.filter((p) => triedState || p.key !== "untried").map((p) => {
             // "Untried" is owned + the untried flag; "Owned" is owned without it.
             const selected = p.key === "untried" ? preset === "owned" && view.untried : p.key === preset && !(p.key === "owned" && view.untried);
             return (
@@ -116,7 +127,7 @@ export default function CollectionScreen() {
             );
           })}
         </ScrollView>
-        <CollectionFilterBar view={view} onChange={setView} />
+        <CollectionFilterBar view={view} onChange={setView} showUntried={triedState} places={places} />
         {!list.loading && !list.error && (
           <AppText variant="tiny" muted style={{ paddingHorizontal: theme.spacing(4) }} testID="collection-total">
             {list.total} {list.total === 1 ? "polish" : "polishes"}

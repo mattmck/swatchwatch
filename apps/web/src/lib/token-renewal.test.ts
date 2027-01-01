@@ -131,6 +131,42 @@ describe("createAccessTokenProvider", () => {
   });
 });
 
+describe("createAccessTokenProvider for a background call", () => {
+  const failing = () => {
+    let reject: (error: Error) => void = () => {};
+    const made = deps({
+      acquireSilent: () => {
+        made.calls.silent += 1;
+        return new Promise<string>((_resolve, fail) => {
+          reject = fail;
+        });
+      },
+    });
+    return { ...made, fail: () => reject(new Error("interaction_required")) };
+  };
+
+  it("gets a renewed token like any other call", async () => {
+    assert.equal(await createAccessTokenProvider(deps().deps)({ interactive: false }), "token-1");
+  });
+
+  it("gives up without the sign-in when the renewal fails", async () => {
+    const { deps: d, calls, fail } = failing();
+    const token = createAccessTokenProvider(d)({ interactive: false });
+    fail();
+    assert.equal(await token, null);
+    assert.equal(calls.interactive, 0);
+  });
+
+  it("shares the renewal with a call someone made, which still goes to the sign-in, once", async () => {
+    const { deps: d, calls, fail } = failing();
+    const getToken = createAccessTokenProvider(d);
+    const tokens = Promise.all([getToken({ interactive: false }), getToken(), getToken()]);
+    fail();
+    assert.deepEqual(await tokens, [null, null, null]);
+    assert.deepEqual([calls.silent, calls.interactive], [1, 1]);
+  });
+});
+
 describe("createAccessTokenProvider offline handling", () => {
   it("does not redirect to sign-in when the failure is a network problem", async () => {
     const offlineStates: boolean[] = [];

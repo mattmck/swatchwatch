@@ -7,29 +7,41 @@
  * mobile asks `check` first: the shopper sees "you own it" / "on your wishlist" / "near-dupe"
  * / "new to you" without anything being written, and only an explicit tap adds it.
  */
-import type {
-  BottleCameraView,
-  BottleSurface,
-  CaptureBrandConflict,
-  CaptureCheckCandidate,
-  CaptureCheckResponse,
-  CaptureFrameType,
-  CaptureGuideRegion,
-  CreateCardModel,
-  NormalizedBarcode,
-  PolishDupesResponse,
-  StickyHints,
-} from "swatchwatch-shared";
 import {
-  deriveCreateCard,
-  hintsToStartMetadata,
+  bottleAnswer,
+  captureStartMetadata,
+  frameQuality,
+  hasScanEvidence,
+  isFrameCapError,
   normalizeScannedBarcode,
+  pickable,
+  scanIsFull,
   shouldCheckBarcodeFrame,
   stillFrameTarget,
+  type BottleCameraView,
+  type BottleSurface,
+  type CaptureBrandConflict,
+  type CaptureCheckCandidate,
+  type CaptureCheckResponse,
+  type CaptureFrameEntry,
+  type CaptureFrameType,
+  type CreateCardModel,
+  type NormalizedBarcode,
+  type PolishDupesResponse,
+  type PolishStatus,
+  type StickyHints,
 } from "swatchwatch-shared";
+import { splitDupes } from "./dupes";
 
-/** Matches the capture API's `guidanceConfig.maxFrames`. */
-export const MAX_CAPTURE_FRAMES = 6;
+export {
+  CAPTURE_RATE_LIMITED_CODE,
+  candidateBrand as candidateBrandBadge,
+  framesReducer,
+  isFrameCapError,
+  MAX_CAPTURE_FRAMES,
+  summarizeFrames,
+  type CaptureFrameEntry,
+} from "swatchwatch-shared";
 
 /** expo-camera barcode types to scan (retail GTINs only). */
 export const NATIVE_BARCODE_TYPES = ["ean13", "ean8", "upc_a", "upc_e"] as const;
@@ -100,77 +112,8 @@ export function nativeShotTarget(input: {
 }
 
 // ---------------------------------------------------------------------------
-// Frame upload queue
+// Frame upload queue (the reducer and what a refusal means: `packages/shared/src/capture/frame-queue.ts`)
 // ---------------------------------------------------------------------------
-
-export type FrameUploadStatus = "uploading" | "uploaded" | "failed";
-
-export interface CaptureFrameEntry {
-  localId: string;
-  frameType: CaptureFrameType;
-  /** `data:image/jpeg;base64,…`, also used as the thumbnail. */
-  dataUrl: string;
-  quality: Record<string, unknown>;
-  status: FrameUploadStatus;
-  attempts: number;
-  frameId?: string;
-  error?: string;
-}
-
-export type FramesAction =
-  | { type: "added"; frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality"> }
-  | { type: "upload_started"; localId: string }
-  | { type: "upload_succeeded"; localId: string; frameId: string }
-  | { type: "upload_failed"; localId: string; error: string }
-  | { type: "removed"; localId: string }
-  | { type: "reset" };
-
-/** Same semantics as the web reducer: failed frames stay with their error until retried or removed. */
-export function framesReducer(state: readonly CaptureFrameEntry[], action: FramesAction): CaptureFrameEntry[] {
-  switch (action.type) {
-    case "added":
-      if (state.length >= MAX_CAPTURE_FRAMES || state.some((f) => f.localId === action.frame.localId)) {
-        return [...state];
-      }
-      return [...state, { ...action.frame, status: "uploading", attempts: 1 }];
-    case "upload_started":
-      return state.map((frame) =>
-        frame.localId === action.localId && frame.status !== "uploading"
-          ? { ...frame, status: "uploading", attempts: frame.attempts + 1, error: undefined }
-          : frame,
-      );
-    case "upload_succeeded":
-      return state.map((frame) =>
-        frame.localId === action.localId ? { ...frame, status: "uploaded", frameId: action.frameId, error: undefined } : frame,
-      );
-    case "upload_failed":
-      return state.map((frame) =>
-        frame.localId === action.localId ? { ...frame, status: "failed", error: action.error } : frame,
-      );
-    case "removed":
-      return state.filter((frame) => !(frame.localId === action.localId && frame.status === "failed"));
-    case "reset":
-      return [];
-  }
-}
-
-export interface FrameSummary {
-  total: number;
-  uploading: number;
-  uploaded: number;
-  failed: number;
-}
-
-export function summarizeFrames(frames: readonly CaptureFrameEntry[]): FrameSummary {
-  return frames.reduce<FrameSummary>(
-    (acc, frame) => {
-      acc.total += 1;
-      acc[frame.status] += 1;
-      return acc;
-    },
-    { total: 0, uploading: 0, uploaded: 0, failed: 0 },
-  );
-}
 
 /**
  * Automatic retries for one upload: network failures (status 0), 408, 429 and 5xx are
@@ -181,26 +124,6 @@ export const UPLOAD_RETRY_DELAYS_MS = [1000, 3000] as const;
 
 export function isRetryableStatus(status: number): boolean {
   return status === 0 || status === 408 || status === 429 || status >= 500;
-}
-
-/** `code` of the capture API's 429 body when the per-user frame cap refuses a photo (#568). */
-export const CAPTURE_RATE_LIMITED_CODE = "capture_rate_limited";
-
-/**
- * True for the frame cap's refusal: HTTP 429 whose body carries `code: "capture_rate_limited"`.
- * It lasts until the oldest photos of the last hour age out (up to an hour), so trying again in
- * a few seconds cannot work. Takes an `ApiError` (`api/client.ts`) or anything shaped like one.
- */
-export function isFrameCapError(error: unknown): boolean {
-  const failure = error as { status?: unknown; body?: unknown } | null | undefined;
-  if (failure?.status !== 429) return false;
-  return (failure.body as { code?: unknown } | null | undefined)?.code === CAPTURE_RATE_LIMITED_CODE;
-}
-
-/** The scan holds all the photos it can (409 `capture_session_full`, #870): sending again cannot work. */
-function isScanFullError(error: unknown): boolean {
-  const failure = error as { status?: unknown; body?: { code?: unknown } | null } | null | undefined;
-  return failure?.status === 409 && failure.body?.code === "capture_session_full";
 }
 
 /** Whether a failed upload is tried again automatically: a retryable status that is not the frame cap. */
@@ -216,39 +139,12 @@ export function shouldRetryUpload(error: unknown): boolean {
  * they are; "Tap Retry on it" would only fail again. `message` is the error's text (`errorMessage` in `api/client.ts`).
  */
 export function uploadFailureMessage(error: unknown, message: string): string {
-  return isFrameCapError(error) || isScanFullError(error) ? message : `Couldn't upload a photo: ${message} Tap Retry on it.`;
+  return isFrameCapError(error) || scanIsFull(error) ? message : `Couldn't upload a photo: ${message} Tap Retry on it.`;
 }
 
-export interface FrameQualityInput {
-  source: "mobile-camera" | "mobile-library";
-  width: number;
-  height: number;
-  sourceWidth: number;
-  sourceHeight: number;
-  barcode?: ScannedBarcode | null;
-  /** Which side of the bottle this photo shows (bottle flow). */
-  surface?: BottleSurface | null;
-  /** The outline drawn over the preview, in fractions of this photo (`lib/guide-outline.ts`); bottle flow only. */
-  guideRegion?: CaptureGuideRegion | null;
-}
-
-/** The `quality` object sent with a frame; a scanned barcode rides along as `gtin` (web parity). */
-export function buildFrameQuality(input: FrameQualityInput): Record<string, unknown> {
-  const quality: Record<string, unknown> = {
-    source: input.source,
-    width: input.width,
-    height: input.height,
-    sourceWidth: input.sourceWidth,
-    sourceHeight: input.sourceHeight,
-  };
-  if (input.barcode) {
-    quality.gtin = input.barcode.gtin;
-    quality.barcodeFormat = input.barcode.format;
-    quality.barcodeDecoder = input.barcode.engine;
-  }
-  if (input.surface) quality.surface = input.surface;
-  if (input.guideRegion) quality.guideRegion = { ...input.guideRegion };
-  return quality;
+/** The `quality` object sent with a frame (`frameQuality`). */
+export function buildFrameQuality(input: Omit<Parameters<typeof frameQuality>[0], "source"> & { source: "mobile-camera" | "mobile-library" }): Record<string, unknown> {
+  return frameQuality(input);
 }
 
 export interface CaptureHints {
@@ -256,26 +152,9 @@ export interface CaptureHints {
   shadeName?: string;
 }
 
-/**
- * Metadata for `POST /api/capture/start`: a scanned GTIN is the strongest evidence. The sticky
- * "going through this brand" hints fill in whatever the shopper did not type for this scan.
- */
-export function buildStartMetadata(input: {
-  barcode: ScannedBarcode | null;
-  hints: CaptureHints;
-  sticky?: StickyHints | null;
-}): Record<string, unknown> {
-  const metadata: Record<string, unknown> = { source: "mobile-rapid-add", ...(input.sticky ? hintsToStartMetadata(input.sticky) : {}) };
-  const brand = input.hints.brand?.trim();
-  const shadeName = input.hints.shadeName?.trim();
-  if (brand) metadata.brand = brand;
-  if (shadeName) metadata.shadeName = shadeName;
-  if (input.barcode) {
-    metadata.gtin = input.barcode.gtin;
-    metadata.barcodeFormat = input.barcode.format;
-    metadata.barcodeDecoder = input.barcode.engine;
-  }
-  return metadata;
+/** Metadata for `POST /api/capture/start` (`captureStartMetadata`). */
+export function buildStartMetadata(input: { barcode: ScannedBarcode | null; hints: CaptureHints; sticky?: StickyHints | null }): Record<string, unknown> {
+  return captureStartMetadata({ ...input, source: "mobile-rapid-add" });
 }
 
 /** Check needs evidence (a frame, a barcode or typed hints) and waits for in-flight uploads. */
@@ -285,10 +164,7 @@ export function canCheck(input: {
   hasHints: boolean;
   busy: boolean;
 }): boolean {
-  if (input.busy) return false;
-  const summary = summarizeFrames(input.frames);
-  if (summary.uploading > 0) return false;
-  return summary.uploaded > 0 || input.hasBarcode || input.hasHints;
+  return !input.busy && hasScanEvidence(input);
 }
 
 // ---------------------------------------------------------------------------
@@ -300,6 +176,8 @@ export interface OwnedVerdict {
   kind: "owned";
   candidate: CaptureCheckCandidate;
   quantity: number;
+  /** ♡ was tapped on it: it was not moved there. */
+  keptFromWishlist?: boolean;
 }
 
 /** It's on your wishlist: offer "I bought it". */
@@ -308,7 +186,7 @@ export interface WishlistedVerdict {
   candidate: CaptureCheckCandidate;
 }
 
-/** New to you, but you own something very close (#265). */
+/** New to you, but you own a close dupe (`isStoppingDupe`, #265, #1041). */
 export interface NearDupeVerdict {
   kind: "near-dupe";
   candidate: CaptureCheckCandidate;
@@ -319,6 +197,8 @@ export interface NearDupeVerdict {
 export interface AddVerdict {
   kind: "add";
   candidate: CaptureCheckCandidate;
+  /** Owned polishes of a similar color, none close enough to ask about: said, never a question. */
+  similarCount?: number;
 }
 
 /** Several candidates and no confident match: let the shopper pick. */
@@ -349,6 +229,12 @@ export interface AddedVerdict {
   status: "owned" | "wishlist";
   /** Bottles owned after the action (owned only). */
   quantity?: number;
+  /** The count went up on a polish that was owned already. */
+  anotherBottle?: boolean;
+  /** The list the save took it from. */
+  movedFrom?: PolishStatus;
+  /** An earlier try of the scan was saved, under another name; what this one asked for was not. In words. */
+  savedEarlier?: string;
 }
 
 export type RapidAddVerdict =
@@ -381,42 +267,26 @@ export function deriveVerdict(check: CaptureCheckResponse, gtin?: string): Rapid
   if (check.outcome === "needs_question") {
     // Only candidates with a catalog shade can be added exactly: finalizing a SKU candidate
     // re-runs the resolver, which may not pick the one the shopper chose.
-    const pickable = check.candidates.filter((c) => c.shadeId !== null).slice(0, 5);
-    if (pickable.length > 0) return { kind: "pick", candidates: pickable };
+    const candidates = pickable(check);
+    if (candidates.length > 0) return { kind: "pick", candidates };
   }
   return { kind: "not-found", gtin };
 }
 
-/**
- * Verdict for the bottle sequence: a match answers as usual; the pickable candidates of a
- * `candidate_select` question are offered (with any brand conflict); otherwise the suggested shade becomes the create card, and with
- * nothing to prefill it is not-found. `afterNoneOfThese` lets the card replace the candidates.
- */
+/** Verdict for the bottle sequence (`bottleAnswer`, shared with the web). `afterNoneOfThese` lets the create card replace the candidates. */
 export function deriveBottleVerdict(check: CaptureCheckResponse, opts: { afterNoneOfThese: boolean; gtin?: string }): RapidAddVerdict {
-  if (check.outcome === "matched" && check.match) return verdictForCandidate(check.match);
-  // Only the candidate question is a pick list: a brand + shade question can carry weak
-  // global candidates that are not worth choosing from.
-  if (check.outcome === "needs_question" && check.questionKey === "candidate_select" && !opts.afterNoneOfThese) {
-    const pickable = check.candidates.filter((c) => c.shadeId !== null).slice(0, 5);
-    if (pickable.length > 0) return { kind: "pick", candidates: pickable, brandConflict: check.brandConflict ?? null };
+  const answer = bottleAnswer(check, opts);
+  const brandConflict = check.brandConflict ?? null;
+  switch (answer.kind) {
+    case "match":
+      return verdictForCandidate(answer.match);
+    case "pick":
+      return { kind: "pick", candidates: answer.candidates, brandConflict };
+    case "create":
+      return { kind: "create", card: answer.card, brandConflict };
+    case "none":
+      return { kind: "not-found", gtin: opts.gtin };
   }
-  const card = deriveCreateCard(check, { afterNoneOfThese: opts.afterNoneOfThese });
-  if (card) return { kind: "create", card, brandConflict: check.brandConflict ?? null };
-  return { kind: "not-found", gtin: opts.gtin };
-}
-
-/**
- * Which brand a pick row came from when the typed brand and the brand read off the bottle
- * disagree: `typed` / `bottle` with that brand's name, or `null` for any other candidate.
- */
-export function candidateBrandBadge(
-  candidate: Pick<CaptureCheckCandidate, "brandId">,
-  conflict: CaptureBrandConflict | null | undefined,
-): { source: "typed" | "bottle"; name: string } | null {
-  if (!conflict || !candidate.brandId) return null;
-  if (candidate.brandId === conflict.read.brandId) return { source: "bottle", name: conflict.read.name };
-  if (candidate.brandId === conflict.hinted.brandId) return { source: "typed", name: conflict.hinted.name };
-  return null;
 }
 
 /** The `added` verdict's candidate for a polish the create card just made. */
@@ -437,10 +307,12 @@ export function createdCandidate(
   return candidate;
 }
 
-/** Upgrade an `add` verdict to `near-dupe` when the shopper owns a dupe. */
+/** Upgrade an `add` verdict to `near-dupe` when the shopper owns a close dupe; similar colors are only counted. */
 export function withDupes(verdict: RapidAddVerdict, dupes: PolishDupesResponse | null): RapidAddVerdict {
-  if (verdict.kind !== "add" || !dupes || dupes.dupeCount === 0) return verdict;
-  return { kind: "near-dupe", candidate: verdict.candidate, dupes };
+  if (verdict.kind !== "add" || !dupes) return verdict;
+  const { stopping, similarCount } = splitDupes(dupes);
+  if (stopping.length > 0) return { kind: "near-dupe", candidate: verdict.candidate, dupes };
+  return similarCount > 0 ? { ...verdict, similarCount } : verdict;
 }
 
 /** Confidence as a short label (resolver confidence is 0–1). */

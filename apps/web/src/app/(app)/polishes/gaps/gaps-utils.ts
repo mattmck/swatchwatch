@@ -1,134 +1,129 @@
-import type { CollectionGapCell, HueFamily, LightnessBand } from "swatchwatch-shared";
-import { gapCellToSeedHex, HUE_FAMILY_ORDER, LIGHTNESS_BAND_ORDER } from "@/lib/color-utils";
+import type { CSSProperties } from "react";
+import {
+  analyzeCollectionGaps,
+  GAP_HUE_META,
+  gapCellKey,
+  gapCellToSeedHex,
+  parseGapCellKey,
+  placePolishes,
+  polishCount as countPolishes,
+  readableTextOn,
+  squarePlace,
+  squaresToFill as squaresToFillOf,
+  squareStates,
+  type CollectionGapAnalysis,
+  type CollectionGapCell,
+  type GapCellSupply,
+  type HueFamily,
+  type PlacedPolish,
+  type Polish,
+  type SquareState,
+} from "swatchwatch-shared";
+import { buildColorSearchQueryString, DEFAULT_COLOR_SEARCH_STATE } from "@/lib/color-search-url";
 
-export type CellSeverity = "missing" | "thin" | "healthy";
+/*
+ * The rules of the Gap Map page. Shared code and the API call one place on the map a "gap cell"
+ * (`hueFamily:lightnessBand`); on the page it is a square.
+ */
 
-export const HUE_META: Record<HueFamily, { label: string }> = {
-  reds: { label: "Reds" },
-  "oranges-corals": { label: "Oranges/Corals" },
-  "yellows-golds": { label: "Yellows/Golds" },
-  greens: { label: "Greens" },
-  "blues-teals": { label: "Blues/Teals" },
-  "purples-violets": { label: "Purples/Violets" },
-  "pinks-magentas": { label: "Pinks/Magentas" },
-  neutrals: { label: "Neutrals" },
+type SquareId = Pick<CollectionGapCell, "hueFamily" | "lightnessBand">;
+
+/** The map's rules are shared with the Expo app (`packages/shared/src/color/gap-map.ts`). */
+export {
+  contrastRatio,
+  GAP_BAND_LABELS as BAND_LABELS,
+  readableTextOn,
+  squareName,
+  type PlacedPolish,
+  type SquareState,
+} from "swatchwatch-shared";
+
+export const SQUARE_STATE_META: Record<SquareState, { label: string; description: string }> = {
+  none: { label: "None yet", description: "You don’t own a polish in this color yet." },
+  few: { label: "Just a few", description: "A start, but you have more of other colors." },
+  covered: { label: "Covered", description: "You have this color well covered." },
 };
 
-export const LIGHTNESS_META: Record<LightnessBand, { label: string }> = {
-  dark: { label: "Dark" },
-  "dark-medium": { label: "Dark-mid" },
-  medium: { label: "Medium" },
-  "medium-light": { label: "Light-mid" },
-  light: { label: "Light" },
-};
+/** "1 polish", "3 polishes". */
+export const polishCount = (count: number): string => countPolishes(count, "en-US");
 
-export const SEVERITY_META: Record<CellSeverity, { label: string; description: string }> = {
-  missing: { label: "Missing", description: "You own nothing here yet, so this adds the most variety." },
-  thin: { label: "Thin", description: "Only a little here so far." },
-  healthy: { label: "Covered", description: "You have this color." },
-};
-
-/** "Dark blues/teals", for a sentence or a button. */
-export function cellName(cell: Pick<CollectionGapCell, "hueFamily" | "lightnessBand">): string {
-  return `${LIGHTNESS_META[cell.lightnessBand].label} ${HUE_META[cell.hueFamily].label.toLowerCase()}`;
+/** The number on a square. */
+export function squareCount(cell: Pick<CollectionGapCell, "count">): string {
+  return cell.count.toLocaleString("en-US");
 }
 
 /**
- * Build a stable key for a hue/lightness cell.
- * @param cell Cell-like object with `hueFamily` and `lightnessBand`.
- * @returns Key in `hueFamily:lightnessBand` format. Never throws.
+ * What a screen reader says for a square: "Reds, dark: 3 owned". It holds the number that is on the
+ * square, so that voice control finds it by what is seen. Which one is selected is `aria-pressed`.
  */
-export function cellKey(cell: Pick<CollectionGapCell, "hueFamily" | "lightnessBand">): string {
-  return `${cell.hueFamily}:${cell.lightnessBand}`;
+export function squareLabel(cell: CollectionGapCell, state: SquareState): string {
+  const note = state === "none" ? ", none yet" : state === "few" ? ", just a few" : "";
+  return `${squarePlace(cell)}: ${squareCount(cell)} owned${note}`;
 }
 
-/**
- * Read the selected cell from the `?cell=` URL param (#348).
- * @param value Raw param value.
- * @returns A valid `hueFamily:lightnessBand` key, or `null` for missing/unknown values.
- */
+export interface GapMap {
+  analysis: CollectionGapAnalysis;
+  /** Every square in the shared order: hue family first, then dark to light. */
+  states: ReadonlyMap<string, SquareState>;
+  placed: PlacedPolish[];
+  /** Owned polishes without any color, so on no square. */
+  withoutColor: number;
+}
+
+/** The map of a collection: each owned color polish once, on the square of its display color (`placePolishes`). */
+export function buildGapMap(polishes: readonly Polish[]): GapMap {
+  const { placed, withoutColor } = placePolishes(polishes);
+  const analysis = analyzeCollectionGaps(placed.map((item) => item.hex));
+  return { analysis, states: squareStates(analysis), placed, withoutColor };
+}
+
+/** "What to add next", except in the color families that are not for the user (`lib/gap-families.ts`). */
+export function squaresToFill(
+  map: GapMap,
+  squares: Readonly<Record<string, GapCellSupply>>,
+  notForMe: readonly HueFamily[] = []
+): CollectionGapCell[] {
+  return squaresToFillOf(map.analysis, squares, notForMe);
+}
+
+/** "Yellows/Golds" in the middle of a sentence. */
+export function familyName(family: HueFamily): string {
+  return GAP_HUE_META[family].label.toLowerCase();
+}
+
+/** Theme tokens of the squares that are not filled with their color (contrast held by a test). */
+export const OPEN_SQUARE_TOKENS: Record<Exclude<SquareState, "covered">, { surface: string; text: string }> = {
+  none: { surface: "card", text: "muted-foreground" },
+  few: { surface: "card", text: "foreground" },
+};
+
+/** A covered square is filled with its color; the others show it as a strip or a dot on the card. */
+export function squareStyle(cell: SquareId, state: SquareState): CSSProperties {
+  if (state === "covered") {
+    const fill = gapCellToSeedHex(cell.hueFamily, cell.lightnessBand);
+    return { backgroundColor: fill, color: readableTextOn(fill) };
+  }
+  const { surface, text } = OPEN_SQUARE_TOKENS[state];
+  return { backgroundColor: `var(--${surface})`, color: `var(--${text})` };
+}
+
+/** The selected square from `?cell=` (#348), or null for a missing or unknown one. */
 export function parseGapCellParam(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const [hueFamily, lightnessBand, ...rest] = value.split(":");
-  if (rest.length > 0) return null;
-  if (!(HUE_FAMILY_ORDER as string[]).includes(hueFamily)) return null;
-  if (!(LIGHTNESS_BAND_ORDER as string[]).includes(lightnessBand)) return null;
-  return value;
+  const cell = parseGapCellKey(value);
+  return cell ? gapCellKey(cell) : null;
 }
 
-/**
- * Gap map URL for a selected cell, so browser back from a detail page restores it (#348).
- * @param selectedCellKey Cell key, or `null` for the default selection.
- */
-export function gapsHref(selectedCellKey: string | null): string {
-  if (!selectedCellKey) return "/polishes/gaps";
-  return `/polishes/gaps?${new URLSearchParams({ cell: selectedCellKey }).toString()}`;
+/** Gap Map URL for a selected square, so browser back from another page restores it (#348). */
+export function gapsHref(squareKey: string | null): string {
+  if (!squareKey) return "/polishes/gaps";
+  return `/polishes/gaps?${new URLSearchParams({ cell: squareKey }).toString()}`;
 }
 
-/**
- * Sort cells by fixed grid order: lightness row first, then hue column.
- * @param cells Cells to sort.
- * @returns New sorted array; input is not mutated. Unknown hue/band values are treated as index `0`.
- */
-export function sortCellsByGridOrder(cells: CollectionGapCell[]): CollectionGapCell[] {
-  const hueOrder = new Map(HUE_FAMILY_ORDER.map((hue, index) => [hue, index]));
-  const lightnessOrder = new Map(LIGHTNESS_BAND_ORDER.map((band, index) => [band, index]));
-  return [...cells].sort((a, b) => {
-    const aBand = lightnessOrder.get(a.lightnessBand) ?? 0;
-    const bBand = lightnessOrder.get(b.lightnessBand) ?? 0;
-    if (aBand !== bBand) return aBand - bBand;
-    return (hueOrder.get(a.hueFamily) ?? 0) - (hueOrder.get(b.hueFamily) ?? 0);
-  });
-}
-
-/**
- * Resolve a cell severity from missing/thin membership.
- * @param cell Target cell.
- * @param missing Set of missing cell keys.
- * @param thin Set of thin/underrepresented cell keys.
- * @returns `"missing"`, `"thin"`, or `"healthy"`. Missing takes precedence when both sets contain the key.
- */
-export function getSeverity(
-  cell: CollectionGapCell,
-  missing: Set<string>,
-  thin: Set<string>,
-): CellSeverity {
-  const key = cellKey(cell);
-  if (missing.has(key)) return "missing";
-  if (thin.has(key)) return "thin";
-  return "healthy";
-}
-
-/**
- * Build a search route for exploring similar colors from a gap seed color.
- * @param cell Gap cell to seed.
- * @returns `/polishes/search` URL with `color` (hex without `#`) and `harmony=similar`.
- */
-export function getGapSearchHref(cell: CollectionGapCell): string {
-  const params = new URLSearchParams({
-    color: gapCellToSeedHex(cell.hueFamily, cell.lightnessBand).replace("#", ""),
-    harmony: "similar",
-  });
-  return `/polishes/search?${params.toString()}`;
-}
-
-/**
- * Return up to `maxVisible` items for compact list rendering.
- * @param items Source items.
- * @param maxVisible Max count to return. Values <= 0 return an empty array.
- * @returns New array slice with at most `maxVisible` items.
- */
-export function getVisibleItems<T>(items: readonly T[], maxVisible = 6): T[] {
-  if (maxVisible <= 0) return [];
-  return items.slice(0, maxVisible);
-}
-
-/**
- * Compute whether a list is truncated for UI summary text.
- * @param totalItems Total item count.
- * @param visibleItems Currently visible item count.
- * @returns `true` when there are hidden items (`totalItems > visibleItems`).
- */
-export function shouldShowTruncationSummary(totalItems: number, visibleItems: number): boolean {
-  return totalItems > visibleItems;
+/** Color Search on a square's color, with a link back to that square. */
+export function gapSearchHref(cell: SquareId): string {
+  return `/polishes/search?${buildColorSearchQueryString({
+    ...DEFAULT_COLOR_SEARCH_STATE,
+    color: gapCellToSeedHex(cell.hueFamily, cell.lightnessBand),
+    returnTo: gapsHref(gapCellKey(cell)),
+  })}`;
 }

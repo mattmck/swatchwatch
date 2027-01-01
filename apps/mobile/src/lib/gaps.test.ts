@@ -1,60 +1,62 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { HUE_FAMILY_ORDER, LIGHTNESS_BAND_ORDER, type Polish } from "swatchwatch-shared";
-import { buildGapsModel, ownedColorHexes, GAPS_MIN_OWNED, NEXT_BUYS_LIMIT } from "./gaps";
+import { HUE_FAMILY_ORDER, LIGHTNESS_BAND_ORDER, type GapCellSupply, type Polish } from "swatchwatch-shared";
+import { buildGapMap, placePolishes, squaresToFill } from "./gaps";
 
 function polish(id: string, extra: Partial<Polish> = {}): Polish {
   return { id, shadeId: id, userId: "1", brand: "B", name: `P${id}`, status: "owned", createdAt: "", updatedAt: "", ...extra } as Polish;
 }
+const squares = (hexes: string[]) => buildGapMap(hexes).rows.flatMap((row) => row.squares);
 
-describe("ownedColorHexes", () => {
-  it("keeps distinct owned color hexes only", () => {
-    const hexes = ownedColorHexes([
-      polish("a", { vendorHex: "#c0392b" }),
-      polish("dupe", { vendorHex: "#C0392B" }),
-      polish("topper", { vendorHex: "#00AA00", productCategory: "topper" }),
-      polish("wish", { vendorHex: "#0000FF", status: "wishlist" }),
-      polish("bad", { vendorHex: "nope" }),
-      polish("none"),
+describe("placePolishes", () => {
+  it("uses the display color, and says when it is only a guess from the name", () => {
+    const { placed, hexes } = placePolishes([
+      polish("1", { nameHex: "#0000FF", detectedHex: "#C0392B" }),
+      polish("2", { nameHex: "#0000FF" }),
     ]);
-    assert.deepEqual(hexes, ["#C0392B"]);
+    assert.deepEqual(hexes, ["#C0392B", "#0000FF"]);
+    assert.deepEqual(placed.map((p) => p.estimated), [false, true]);
   });
 });
 
-describe("buildGapsModel", () => {
-  it("builds a dark → light grid of 5 rows × 8 hue cells", () => {
-    const model = buildGapsModel(["#C0392B", "#008B8B", "#FFFFFF"]);
-    assert.equal(model.rows.length, LIGHTNESS_BAND_ORDER.length);
-    assert.ok(model.rows.every((row) => row.cells.length === HUE_FAMILY_ORDER.length));
-    assert.equal(model.hexCount, 3);
-    assert.equal(model.rows.flatMap((r) => r.cells).reduce((s, c) => s + c.count, 0), 3);
-    assert.equal(model.missingCount + model.thinCount + model.rows.flatMap((r) => r.cells).filter((c) => c.severity === "healthy").length, 40);
-  });
-
-  it("lists next buys (missing first) with By color links", () => {
-    const model = buildGapsModel(["#C0392B", "#008B8B", "#FFFFFF", "#000000", "#00AA00"]);
-    assert.equal(model.nextBuys.length, NEXT_BUYS_LIMIT);
-    for (const buy of model.nextBuys) {
-      assert.equal(buy.severity, "missing");
-      assert.equal(buy.searchHref.pathname, "/search");
-      assert.match(buy.searchHref.params.hex, /^[0-9A-F]{6}$/);
-      assert.equal(`#${buy.searchHref.params.hex}`, buy.seedHex);
+describe("buildGapMap", () => {
+  it("has a row per hue family and a square per lightness, that add up to the collection", () => {
+    const { placed, hexes } = placePolishes(["#C0392B", "#C0392B", "#008B8B", "#FFFFFF"].map((vendorHex, i) => polish(String(i), { vendorHex })));
+    const map = buildGapMap(hexes);
+    assert.equal(map.rows.length, HUE_FAMILY_ORDER.length);
+    assert.ok(map.rows.every((row) => row.squares.length === LIGHTNESS_BAND_ORDER.length));
+    for (const square of map.byKey.values()) {
+      assert.equal(square.count, placed.filter((p) => p.squareKey === square.key).length, square.key);
     }
+    assert.equal([...map.byKey.values()].reduce((sum, s) => sum + s.count, 0), 4);
+    assert.equal(map.noneCount + map.fewCount + squares(hexes).filter((s) => s.state === "covered").length, 40);
   });
 
-  it("marks thin cells and scales healthy tint with density", () => {
-    const hexes = [...Array.from({ length: 30 }, () => "#C0392B"), "#008B8B"];
-    const model = buildGapsModel(hexes);
-    const cells = model.rows.flatMap((r) => r.cells);
-    const full = cells.find((c) => c.count === 30)!;
-    const thin = cells.find((c) => c.count === 1)!;
-    assert.equal(full.severity, "healthy");
-    assert.equal(thin.severity, "thin");
-    assert.ok(full.tintOpacity > thin.tintOpacity);
-    assert.ok(cells.find((c) => c.severity === "missing")!.tintOpacity < thin.tintOpacity);
+  it("names each square for a screen reader, with the right plural", () => {
+    const labels = squares(["#C0392B", "#008B8B", ...Array.from({ length: 30 }, () => "#000000")]).map((s) => s.label);
+    assert.ok(labels.includes("Reds, medium: 1 polish, just a few"), labels.join("\n"));
+    assert.ok(labels.includes("Neutrals, dark: 30 polishes"));
+    assert.ok(labels.includes("Greens, dark: none yet"));
+  });
+});
+
+describe("squaresToFill", () => {
+  const supply = (cells: Record<string, GapCellSupply>) => cells;
+
+  it("names only squares the catalog can fill with a measured color", () => {
+    const map = buildGapMap(["#C0392B"]);
+    const names = squaresToFill(
+      map,
+      supply({
+        "blues-teals:dark": { available: 40, measured: 30 },
+        "greens:dark": { available: 5, measured: 0 },
+        "pinks-magentas:light": { available: 90, measured: 80 },
+      }),
+    ).map((s) => s.name);
+    assert.deepEqual(names, ["Light pinks/magentas", "Dark blues/teals"]);
   });
 
-  it("has an empty-collection threshold constant", () => {
-    assert.equal(GAPS_MIN_OWNED, 5);
+  it("names nothing when the catalog has nothing", () => {
+    assert.deepEqual(squaresToFill(buildGapMap([]), {}), []);
   });
 });

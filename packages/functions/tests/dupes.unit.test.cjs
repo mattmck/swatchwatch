@@ -18,9 +18,9 @@ delete process.env.REDIS_KEY;
 
 const {
   DUPE_LIMITS,
-  HIGH_CONFIDENCE_MAX_DISTANCE,
-  MEDIUM_CONFIDENCE_MAX_DISTANCE,
-  colorDistance,
+  DUPE_CLOSE_MAX_DISTANCE,
+  DUPE_SIMILAR_MAX_DISTANCE,
+  dupeDistance,
   finishCompatibility,
   finishFamily,
   findDupes,
@@ -92,7 +92,7 @@ const SHADES = {
   101: { brand: "A", name: "Owned Red Creme", vendorHex: shiftL(BASE_RED, 0.01), finishes: ["creme"] },
   102: { brand: "B", name: "Owned Red Holo", vendorHex: shiftL(BASE_RED, 0.01), finishes: ["holographic"] },
   103: { brand: "C", name: "Owned Red Jelly", vendorHex: shiftL(BASE_RED, 0.03), finishes: ["jelly"] },
-  104: { brand: "D", name: "Owned Darker Red", vendorHex: shiftL(BASE_RED, -0.08), finishes: ["creme"] },
+  104: { brand: "D", name: "Owned Darker Red", vendorHex: shiftL(BASE_RED, -0.06), finishes: ["creme"] },
   105: { brand: "E", name: "Owned Blue", vendorHex: "#2040C0", finishes: ["creme"] },
   106: { brand: "F", name: "Owned No Hex", finishes: ["creme"] },
   107: { brand: "G", name: "Wishlisted Twin", vendorHex: BASE_RED, finishes: ["creme"] },
@@ -303,25 +303,32 @@ function assertScopedToCaller(callerId) {
 // Pure grading rules (swatchwatch-shared color/dupes.ts)
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe("dupe grading — reuses the match-image thresholds", () => {
-  it("HIGH ≤ 0.05, MEDIUM ≤ 0.10, LOW is not a dupe", () => {
-    assert.equal(HIGH_CONFIDENCE_MAX_DISTANCE, 0.05);
-    assert.equal(MEDIUM_CONFIDENCE_MAX_DISTANCE, 0.1);
+// Until #1041 these were Photo Match's 0.05 and 0.10 of plain OKLAB distance, which called plainly
+// different colors dupes. The limits are now the dupe rule's own, on `dupeDistance`.
+describe("dupe grading — limits judged by eye", () => {
+  it("HIGH ≤ 0.045, MEDIUM ≤ 0.07, LOW is not similar", () => {
+    assert.equal(DUPE_CLOSE_MAX_DISTANCE, 0.045);
+    assert.equal(DUPE_SIMILAR_MAX_DISTANCE, 0.07);
     assert.deepEqual(gradeDupe(0, "same"), { colorGrade: "high", grade: "high" });
-    assert.deepEqual(gradeDupe(0.05, "same"), { colorGrade: "high", grade: "high" });
-    assert.deepEqual(gradeDupe(0.0501, "same"), { colorGrade: "medium", grade: "medium" });
-    assert.deepEqual(gradeDupe(0.1, "compatible"), { colorGrade: "medium", grade: "medium" });
-    assert.deepEqual(gradeDupe(0.1001, "same"), { colorGrade: "low", grade: null });
+    assert.deepEqual(gradeDupe(0.045, "same"), { colorGrade: "high", grade: "high" });
+    assert.deepEqual(gradeDupe(0.0451, "same"), { colorGrade: "medium", grade: "medium" });
+    assert.deepEqual(gradeDupe(0.07, "compatible"), { colorGrade: "medium", grade: "medium" });
+    assert.deepEqual(gradeDupe(0.0701, "same"), { colorGrade: "low", grade: null });
   });
 
   it("unknown finishes keep the color grade", () => {
     assert.deepEqual(gradeDupe(0.02, "unknown"), { colorGrade: "high", grade: "high" });
-    assert.deepEqual(gradeDupe(0.08, "unknown"), { colorGrade: "medium", grade: "medium" });
+    assert.deepEqual(gradeDupe(0.06, "unknown"), { colorGrade: "medium", grade: "medium" });
   });
 
   it("a clearly different finish drops one grade step", () => {
     assert.deepEqual(gradeDupe(0.01, "different"), { colorGrade: "high", grade: "medium" });
-    assert.deepEqual(gradeDupe(0.07, "different"), { colorGrade: "medium", grade: null });
+    assert.deepEqual(gradeDupe(0.06, "different"), { colorGrade: "medium", grade: null });
+  });
+
+  it("other effects on a finish in common take only the closest grade away", () => {
+    assert.deepEqual(gradeDupe(0.01, "compatible", false), { colorGrade: "high", grade: "medium" });
+    assert.deepEqual(gradeDupe(0.06, "compatible", false), { colorGrade: "medium", grade: "medium" });
   });
 });
 
@@ -426,11 +433,11 @@ describe("findDupes", () => {
     assert.deepEqual(summarizeDupes("1", []), { shadeId: "1", best: null, dupeCount: 0, highCount: 0 });
   });
 
-  it("distance agrees with the shared colorDistance", () => {
+  it("distance is the shared dupeDistance", () => {
     const target = prepareDupeShade(shadeRow(100));
     const { dupes } = findDupes(target, prepareDupeCandidates(ownedRows));
     for (const dupe of dupes) {
-      assert.ok(Math.abs(dupe.distance - colorDistance(BASE_RED, dupe.displayHex)) < 1e-4);
+      assert.ok(Math.abs(dupe.distance - dupeDistance(hexToOklab(BASE_RED), hexToOklab(dupe.displayHex))) < 1e-4);
     }
   });
 });

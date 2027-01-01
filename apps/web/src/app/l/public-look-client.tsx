@@ -1,91 +1,34 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import type { PublicLookResponse } from "swatchwatch-shared";
-import { BrandSpinner } from "@/components/brand-spinner";
-import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
-import { ErrorState } from "@/components/error-state";
+import { wantedShade, type PublicLookResponse } from "swatchwatch-shared";
 import { FinishBadges } from "@/components/finish-badges";
-import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
-import { SharePageFooter } from "@/components/share-page-footer";
+import { PolishSwatch } from "@/components/polish-tip";
+import { PublicSharePage } from "@/components/public-share-page";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
-import { sharedPolish } from "@/lib/shared-polish";
-import { ApiError, getPublicLook } from "@/lib/api";
+import { usePublicShare } from "@/hooks/use-public-share";
+import { getPublicLook } from "@/lib/api";
 import {
   publicLookDescription,
   publicLookDetailSteps,
   publicLookName,
   publicLookOwnerLine,
   publicLookVibeLine,
-  publicLookView,
-  readShareToken,
 } from "@/lib/look-share";
 import { applicationOrder, finishNotes } from "@/lib/looks-detail";
-
-type LoadResult = { ok: true; look: PublicLookResponse } | { ok: false; status?: number };
+import { sharedPolish } from "@/lib/shared-polish";
+import { sharedColorWords } from "@/lib/wishlist-share";
 
 export function PublicLookClient() {
-  const searchParams = useSearchParams();
-  const token = readShareToken(searchParams);
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ token: string; value: LoadResult } | null>(null);
-
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    getPublicLook(token)
-      .then((look) => {
-        if (!cancelled) setResult({ token, value: { ok: true, look } });
-      })
-      .catch((error) => {
-        if (!cancelled) setResult({ token, value: { ok: false, status: error instanceof ApiError ? error.status : undefined } });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token, attempt]);
-
-  const retry = () => {
-    setResult(null);
-    setAttempt((count) => count + 1);
-  };
-
-  const view = publicLookView(token, result?.token === token ? result.value : undefined);
-
+  const { view, retry } = usePublicShare("look", getPublicLook);
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-          <Link href="/" className="flex items-center gap-2 font-semibold">
-            <SwatchWatchIcon name="monogram" size={24} title="SwatchWatch" />
-            SwatchWatch
-          </Link>
-          <span className="text-xs text-muted-foreground">Shared look · read-only</span>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-4 pt-8 pb-14">
-        {view.kind === "loading" ? (
-          <BrandSpinner label="Loading look…" className="min-h-[320px]" />
-        ) : view.kind === "unavailable" ? (
-          <ErrorState
-            title={view.title}
-            message={view.message}
-            onRetry={view.reason === "error" || view.reason === "rate-limited" ? retry : undefined}
-          />
-        ) : (
-          <SharedLook look={view.look} />
-        )}
-      </main>
-      {view.kind !== "loading" && <SharePageFooter />}
-    </div>
+    <PublicSharePage thing="look" view={view} onRetry={retry}>
+      {(look) => <SharedLook look={look} />}
+    </PublicSharePage>
   );
 }
 
 function SharedLook({ look }: { look: PublicLookResponse }) {
-  const description = publicLookDescription(look.templateId);
+  const description = publicLookDescription(look.templateId, look.steps);
   const detailSteps = publicLookDetailSteps(look);
   const order = applicationOrder({ steps: detailSteps });
   const notes = finishNotes({ steps: detailSteps });
@@ -93,15 +36,16 @@ function SharedLook({ look }: { look: PublicLookResponse }) {
   return (
     <article className="space-y-10">
       <div className="space-y-2">
-        <p className="text-sm text-muted-foreground">{publicLookOwnerLine(look.displayName)}</p>
-        <h1 className="heading-page">{publicLookName(look.templateId)}</h1>
+        <p className="break-words text-sm text-muted-foreground">{publicLookOwnerLine(look.displayName)}</p>
+        <h1 className="heading-page">{publicLookName(look.templateId, look.steps)}</h1>
         <p className="text-sm text-muted-foreground">{publicLookVibeLine(look.vibe)}</p>
         {description && <p className="max-w-prose">{description}</p>}
       </div>
 
       <section aria-labelledby="shared-look-polishes" className="space-y-3">
         <h2 id="shared-look-polishes" className="heading-section">Polishes</h2>
-        <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-4 sm:gap-x-6">
+        {/* role: Safari's screen reader drops the list when the bullets are styled away. */}
+        <ul role="list" className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-4 sm:gap-x-6">
           {look.steps.map((step, index) => {
             const isPolish = Boolean(step.brand && step.name);
             return (
@@ -129,11 +73,15 @@ function SharedLook({ look }: { look: PublicLookResponse }) {
                   )}
                 </div>
                 <p className="mt-3 text-sm text-muted-foreground">{detailSteps[index].label}</p>
-                <p className="font-semibold leading-tight">
-                  {isPolish ? step.name : "Any shade close to this color"}
-                  <SwatchWords polish={sharedPolish(step)} />
+                <p className="break-words font-semibold leading-tight">
+                  {isPolish ? step.name : `Any ${wantedShade(detailSteps[index])}`}
                 </p>
-                <p className="mt-0.5 text-sm text-muted-foreground">{isPolish ? step.brand : step.hex}</p>
+                {isPolish && (
+                  <>
+                    <p className="mt-0.5 break-words text-sm text-muted-foreground">{step.brand}</p>
+                    <p className="mt-0.5 text-sm text-muted-foreground">{sharedColorWords(step)}</p>
+                  </>
+                )}
                 {step.finishes.length > 0 && <FinishBadges polish={{ finishes: step.finishes }} max={2} className="mt-2" />}
               </li>
             );

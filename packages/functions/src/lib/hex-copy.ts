@@ -1,13 +1,17 @@
 import { HEX_DETECTION_METHOD_VISION_DIRECT } from "./ai-color-detection";
+import { thermalCheckHoldsSql } from "./extra-color";
 
 /**
  * Copies the colors the current AI model read in one environment to the same polishes in another,
  * so a photo is paid for once. A polish is matched by a store listing both have (source name and
- * the store's own product id), never by shade id. The sender's color always wins.
+ * the store's own product id), never by shade id. The sender's color always wins, except over a
+ * thermal whose two colors an admin checked here: its first color is the detected one, and another
+ * there would undo the check (#1070, the rule of `lib/hex-remeasure.ts` and `lib/hex-reread.ts`).
  */
 
 type Row = Record<string, unknown>;
 type QueryFn = (sql: string, params: unknown[]) => Promise<{ rows: Row[] }>;
+type TransactionFn = <T>(work: (client: { query: QueryFn }) => Promise<T>) => Promise<T>;
 
 export interface HexCopyItem {
   /** `<source name>|<external id>` of every listing of the shade. */
@@ -24,7 +28,7 @@ export interface HexCopyResult {
   received: number;
   /** Items no active shade here has a listing of. The other counts are shades. */
   unmatched: number;
-  /** Matched shades with a store color, another category, or already this color. */
+  /** Matched shades with a store color, another category, a checked thermal pair, or already this color. */
   unchanged: number;
   updated: number;
   /** The old hex is stored nowhere else, so this list is the way back. */
@@ -106,13 +110,20 @@ export async function exportHexes(
   };
 }
 
-export async function applyHexCopy(query: QueryFn, items: readonly HexCopyItem[], dryRun: boolean): Promise<HexCopyResult> {
+export async function applyHexCopy(
+  query: QueryFn,
+  items: readonly HexCopyItem[],
+  dryRun: boolean,
+  /** The lock and the write need one connection: `transaction` of lib/db.ts. */
+  transaction: TransactionFn
+): Promise<HexCopyResult> {
   const { rows } = await query(
     `SELECT DISTINCT ds.name || '|' || ep.external_id AS listing,
             s.shade_id::text AS "shadeId",
             s.detected_hex AS hex,
             s.detected_hex_model AS model,
-            (s.vendor_hex IS NULL AND s.product_category = 'color') AS writable
+            (s.vendor_hex IS NULL AND s.product_category = 'color'
+             AND NOT ${thermalCheckHoldsSql("s.shade_id")}) AS writable
      FROM unnest($1::text[]) AS wanted(listing)
      JOIN data_source ds ON ds.name = split_part(wanted.listing, '|', 1)
      JOIN external_product ep
@@ -150,7 +161,12 @@ export async function applyHexCopy(query: QueryFn, items: readonly HexCopyItem[]
 
   let written = new Set(writes.keys());
   if (!dryRun && writes.size > 0) {
-    const updated = await query(
+    const shadeIds = [...writes.keys()].sort((a, b) => a - b);
+    const updated = await transaction(async (client) => {
+      // The locks first, in a statement of their own, or an UPDATE that waited for an admin's check
+      // would not see it (#1149, lib/hex-remeasure.ts).
+      await client.query(`SELECT 1 FROM shade WHERE shade_id = ANY($1::bigint[]) ORDER BY shade_id FOR UPDATE`, [shadeIds]);
+      return client.query(
       `UPDATE shade s
        SET detected_hex = c.hex, detected_hex_confidence = c.confidence, detected_hex_method = $2,
            detected_hex_model = c.model, detected_hex_prompt_version = c."promptVersion",
@@ -159,17 +175,19 @@ export async function applyHexCopy(query: QueryFn, items: readonly HexCopyItem[]
          "shadeId" bigint, "from" text, hex text, confidence numeric, model text, "promptVersion" text, "readAt" timestamptz
        )
        WHERE s.shade_id = c."shadeId" AND s.detected_hex IS NOT DISTINCT FROM c."from" AND s.vendor_hex IS NULL
+         AND NOT ${thermalCheckHoldsSql("s.shade_id")}
        RETURNING s.shade_id::text AS "shadeId"`,
       [
         JSON.stringify([...writes.values()].map(({ shadeId, from, item: { listings: _listings, ...color } }) => ({ shadeId, from, ...color }))),
         HEX_DETECTION_METHOD_VISION_DIRECT,
       ]
-    );
+      );
+    });
     written = new Set(updated.rows.map((row) => Number(row.shadeId)));
   }
   for (const { shadeId, from, item } of writes.values()) {
     if (!written.has(shadeId)) {
-      // Changed by somebody else since the SELECT.
+      // Changed or checked by somebody else since the SELECT.
       result.unchanged += 1;
       continue;
     }

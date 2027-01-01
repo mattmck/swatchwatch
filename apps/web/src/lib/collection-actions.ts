@@ -1,4 +1,6 @@
-import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
+import { isPastDay, isUntriedInventory, statusChangePatch, type Polish, type PolishStatus, type PolishUpdateRequest } from "swatchwatch-shared";
+
+export { isPastDay as isValidTriedDate, localIsoDate, statusChangePatch } from "swatchwatch-shared";
 
 /**
  * Row-level collection actions for the `/polishes` table (issue #262): status quick actions
@@ -11,54 +13,24 @@ import type { Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shar
 export type CollectionAction =
   /** Move the row to a status (creates the inventory row for a catalog-only polish). */
   | { kind: "set-status"; status: PolishStatus }
-  /** Take a wishlist polish off the wishlist: back where it was before, or off the list (the API decides). */
+  /** Take a wishlist polish off the wishlist: back to where it was before, or on no list. */
   | { kind: "remove-from-wishlist" }
   /** Record the date the polish was first tried (`YYYY-MM-DD`), or `null` to mark it untried. */
   | { kind: "set-tried"; date: string | null };
 
-/** How an action reaches the API: a `PUT /api/polishes/{id}` body, or a `DELETE`. */
+/**
+ * How an action reaches the API: a `PUT /api/polishes/{id}` body, or a `DELETE`. A delete takes the user's
+ * own details only when they were asked (`confirmed`); of a wishlist polish it only switches the ♡ off, and
+ * the polish goes back to where it was (`lib/fresh-row.ts`).
+ */
 export type CollectionActionRequest =
   | { method: "update"; body: PolishUpdateRequest }
-  /** `confirmed`: the user was asked to remove the polish with everything on it. */
   | { method: "delete"; confirmed?: boolean };
 
 /** Fields an action can change on a row. */
 export type InventoryPatch = Partial<Pick<Polish, "status" | "quantity" | "triedAt">>;
 
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** Today's date in the viewer's time zone as `YYYY-MM-DD` (what a date input and the API use). */
-export function localIsoDate(now: Date = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-/** True for a real calendar date `YYYY-MM-DD` that is not after `today` (also `YYYY-MM-DD`). */
-export function isValidTriedDate(value: string, today: string = localIsoDate()): boolean {
-  if (!YMD_RE.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) return false;
-  return value <= today;
-}
-
-/**
- * The fields a status change writes.
- *
- * - `owned` / `destash` (bottles you physically have) keep the bottle count, with at least one.
- * - `wishlist` / `archived` leave `quantity` alone: it is ignored while the polish is not owned,
- *   and "own it again" restores it (at least one).
- */
-export function statusChangePatch(
-  polish: Pick<Polish, "quantity">,
-  status: PolishStatus
-): { status: PolishStatus; quantity?: number } {
-  if (status === "owned" || status === "destash") {
-    return { status, quantity: Math.max(1, polish.quantity ?? 0) };
-  }
-  return { status };
-}
 
 /** The API request for an action, or null when the action does not apply to the row. */
 export function collectionActionRequest(
@@ -74,7 +46,7 @@ export function collectionActionRequest(
       return polish.status === "wishlist" ? { method: "delete" } : null;
     case "set-tried": {
       if (!canMarkTried(polish)) return null;
-      if (action.date !== null && !isValidTriedDate(action.date)) return null;
+      if (action.date !== null && !isPastDay(action.date)) return null;
       return { method: "update", body: { triedAt: action.date } };
     }
   }
@@ -91,10 +63,10 @@ function triedAtTimestamp(date: string | null): string | null {
   return YMD_RE.test(date) ? `${date}T00:00:00.000Z` : date;
 }
 
-/** Apply a patch to a row, recomputing the derived `isUntried` (owned and never tried). */
+/** Apply a patch to a row, recomputing the derived `isUntried`. */
 export function applyInventoryPatch(polish: Polish, patch: InventoryPatch): Polish {
   const next: Polish = { ...polish, ...patch };
-  next.isUntried = next.status === "owned" && !next.triedAt;
+  next.isUntried = isUntriedInventory(next);
   return next;
 }
 
@@ -116,7 +88,7 @@ export function optimisticPolish(polish: Polish, action: CollectionAction): Poli
 export function statusChangeEvent(
   from: PolishStatus | null | undefined,
   to: PolishStatus | null,
-  via: "quick-action" | "menu" | "stepper"
+  via: "quick-action" | "menu" | "stepper" | "form"
 ): { from: string; to: string; via: string } {
   return { from: from ?? "none", to: to ?? "none", via };
 }

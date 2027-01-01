@@ -3,6 +3,7 @@
  * (the main way in), then a spreadsheet import, then the manual form. Pure, so it is unit-tested
  * in Node; `components/add-polish-menu.tsx` adds the icons and renders the menu.
  */
+import type { UserFeatureName, UserFeatures } from "swatchwatch-shared";
 import { RAPID_ADD_HREF } from "./app-nav";
 
 export type AddPolishOptionId = "scan" | "import" | "manual";
@@ -12,6 +13,8 @@ export interface AddPolishOption {
   href: string;
   title: string;
   description: string;
+  /** Offered only while this feature is on (#969). */
+  feature?: UserFeatureName;
 }
 
 export const ADD_POLISH_OPTIONS: readonly AddPolishOption[] = [
@@ -32,8 +35,14 @@ export const ADD_POLISH_OPTIONS: readonly AddPolishOption[] = [
     href: "/polishes/new",
     title: "Add manually",
     description: "Type in the brand, shade and color yourself.",
+    feature: "manualAdd",
   },
 ];
+
+/** The options to offer, in order. */
+export function addPolishOptions(features: UserFeatures): AddPolishOption[] {
+  return ADD_POLISH_OPTIONS.filter((option) => !option.feature || features[option.feature]);
+}
 
 /** The option shown first and used wherever there is room for only one action. */
 export const PRIMARY_ADD_POLISH_OPTION: AddPolishOption = ADD_POLISH_OPTIONS[0];

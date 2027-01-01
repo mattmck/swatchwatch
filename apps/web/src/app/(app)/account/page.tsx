@@ -3,14 +3,16 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ACCOUNT_DELETE_IDENTITY_NOTE, type AccountProfile } from "swatchwatch-shared";
+import { ACCOUNT_DELETE_IDENTITY_NOTE, accountDeletionText, type AccountProfile } from "swatchwatch-shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CollectionExportButtons, EXPORT_CONTENTS_NOTE } from "@/components/collection-export-menu";
 import { DeleteAccountDialog } from "@/components/delete-account-dialog";
 import { EmailPreferencesCard } from "@/components/email-preferences-card";
 import { NameForm } from "@/components/name-form";
 import { useAuth, useDevAuth } from "@/hooks/use-auth";
 import { getAccountProfile } from "@/lib/account-api";
+import { backSteps } from "@/lib/back-step";
 import { clearLocalAccountData } from "@/lib/account-deletion";
 import { emailChoiceIsDue, markEmailChoiceDue } from "@/lib/account-gate";
 import { accountProfileStore } from "@/lib/account-profile-store";
@@ -18,12 +20,13 @@ import { deleteAccount } from "@/lib/api";
 import { readDeviceAccount } from "@/lib/device-account";
 import { signingOut } from "@/lib/signing-out";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
+import { useUserFeatures } from "@/lib/use-user-features";
 
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
 
 /**
  * `/account` (#539, #701): the signed-in user's name (editable) and email, the choice about emails
- * (#1081, only while site email is on), and "Delete account".
+ * (#1081, only while site email is on), the export of their polishes, and "Delete account".
  */
 export default function AccountPage() {
   return IS_DEV_BYPASS ? <DevAccountPage /> : <B2CAccountPage />;
@@ -53,6 +56,7 @@ function AccountView({
 }) {
   const [confirming, setConfirming] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  const { storagePlaces } = useUserFeatures();
   const { profile, failed, retry } = useLoadedProfile();
 
   if (deleted) {
@@ -98,12 +102,21 @@ function AccountView({
         />
       )}
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Export your polishes</CardTitle>
+          <CardDescription>{EXPORT_CONTENTS_NOTE}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <CollectionExportButtons />
+        </CardContent>
+      </Card>
+
       <Card className="border-destructive/40">
         <CardHeader>
           <CardTitle>Delete account</CardTitle>
           <CardDescription>
-            Permanently deletes your collection, wishlist, mani log, photos, saved looks and shared links. It
-            cannot be undone.
+            {accountDeletionText({ storagePlaces })}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -132,7 +145,9 @@ function AccountView({
           // otherwise land in a new account started with the same sign-in).
           clearLocalAccountData(safeLocalStorage());
           signingOut.start("Your account was deleted. Signing you out…");
-          onSignOut();
+          // Not in the same moment as the dialog closes: its step back in the history would call the way to
+          // the sign-out page off, and leave the user here with the session still open.
+          backSteps.whenClosed(onSignOut);
         }}
       />
     </div>

@@ -2,16 +2,19 @@
  * Validation of what `POST /api/polishes`, `PUT /api/polishes/{id}` and the polish list accept.
  * Pure. The status, price, rating and archive fields have their own rules in `lib/inventory.ts`.
  */
-import type { PolishCreateRequest } from "swatchwatch-shared";
+import {
+  POLISH_MAX_QUANTITY,
+  POLISH_MAX_TAGS,
+  POLISH_NAME_MAX_LENGTH,
+  POLISH_NOTES_MAX_LENGTH,
+  POLISH_TAG_MAX_LENGTH,
+  type PolishCreateRequest,
+} from "swatchwatch-shared";
 import { InventoryValidationError } from "./inventory";
 
-/** Longest brand, polish name, collection or color name (the longest in the catalog is 61). */
-export const POLISH_NAME_MAX_LENGTH = 200;
-export const POLISH_NOTES_MAX_LENGTH = 10_000;
-export const POLISH_MAX_TAGS = 100;
-export const POLISH_TAG_MAX_LENGTH = 100;
+/** The limits the apps' forms know as well (`packages/shared/src/inventory/limits.ts`). */
+export { POLISH_MAX_QUANTITY, POLISH_MAX_TAGS, POLISH_NAME_MAX_LENGTH, POLISH_NOTES_MAX_LENGTH, POLISH_TAG_MAX_LENGTH };
 export const POLISH_MAX_FINISHES = 50;
-export const POLISH_MAX_QUANTITY = 9_999;
 /** Longest search text compared with the catalog; the rest is ignored. */
 export const SEARCH_TEXT_MAX_LENGTH = 100;
 const MAX_LIST_PAGE = 1_000_000;
@@ -76,6 +79,12 @@ export function parsePolishBody(body: Record<string, unknown>): PolishCreateRequ
 
   if (body.retry !== undefined && typeof body.retry !== "boolean") throw invalid("retry must be true or false");
 
+  if (body.undoAdd !== undefined && typeof body.undoAdd !== "boolean") throw invalid("undoAdd must be true or false");
+
+  if (body.quantityTyped !== undefined && typeof body.quantityTyped !== "boolean") {
+    throw invalid("quantityTyped must be true or false");
+  }
+
   const { quantity } = body;
   if (
     quantity !== undefined &&
@@ -84,6 +93,9 @@ export function parsePolishBody(body: Record<string, unknown>): PolishCreateRequ
   ) {
     throw invalid(`quantity must be a whole number from 0 to ${POLISH_MAX_QUANTITY}`);
   }
+  const { addBottle } = body;
+  if (addBottle !== undefined && typeof addBottle !== "boolean") throw invalid("addBottle must be true or false");
+  if (addBottle && quantity !== undefined && quantity !== null) throw invalid("addBottle cannot be sent with quantity");
   return body as unknown as PolishCreateRequest;
 }
 

@@ -1,31 +1,23 @@
-import type { ArchiveReason, Polish, PolishStatus, PolishUpdateRequest } from "swatchwatch-shared";
+import {
+  bottleCount,
+  heldBottles,
+  isOwnedPolish,
+  type ArchiveReason,
+  type Polish,
+  type PolishStatus,
+  type PolishUpdateRequest,
+} from "swatchwatch-shared";
 
-/** Display labels for inventory statuses (issue #261). */
-export const POLISH_STATUS_LABELS: Record<PolishStatus, string> = {
-  owned: "Owned",
-  wishlist: "Wishlist",
-  destash: "Destash",
-  archived: "Archived",
-};
+/** The rules both apps share (`packages/shared/src/inventory/status.ts`). */
+export { POLISH_STATUS_LABELS, heldBottles, isOwnedPolish } from "swatchwatch-shared";
 
 /** Statuses in display order (mirrors `POLISH_STATUSES` in swatchwatch-shared). */
 export const POLISH_STATUS_OPTIONS: PolishStatus[] = ["owned", "wishlist", "destash", "archived"];
 
-/** True when the polish is in the user's collection. Ownership comes from `status`, never `quantity`. */
-export function isOwnedPolish(polish: Pick<Polish, "status">): boolean {
-  return polish.status === "owned";
-}
-
-/** Bottles in the drawer. A wishlist or archived polish holds none, whatever count it kept. */
-export function heldBottles(polish: Pick<Polish, "status" | "quantity">): number {
-  return polish.status === "owned" || polish.status === "destash" ? Math.max(0, polish.quantity ?? 0) : 0;
-}
-
 /**
  * The PUT body for a quantity-control click (`delta` = +1 / -1).
  *
- * - Adding a polish that is not owned (catalog row, wishlist, destash, archived) makes it
- *   `owned` with at least one bottle.
+ * - Adding a polish that is not owned makes it `owned`: with one bottle, or with those it has in Destash.
  * - Decrementing an owned polish to zero bottles archives it (decision D5c): running out is
  *   not wanting it again. The API records the reason (`used_up` unless the toast says
  *   otherwise); moving to the wishlist is a deliberate Rebuy, never automatic.
@@ -37,7 +29,7 @@ export function quantityChangeUpdate(
   const current = Math.max(0, polish.quantity ?? 0);
   if (!isOwnedPolish(polish)) {
     return delta > 0
-      ? { quantity: Math.max(1, current), status: "owned" }
+      ? { quantity: heldBottles(polish) || 1, status: "owned" }
       : { quantity: current, status: polish.status ?? "wishlist" };
   }
   const quantity = Math.max(0, current + delta);
@@ -75,7 +67,7 @@ export function undoArchiveUpdate(archived: Pick<Polish, "quantity">): PolishUpd
 
 /** "3 bottles", for a message that says what the user has; undefined for one. */
 export function bottlesText(polish: Pick<Polish, "quantity">): string | undefined {
-  return (polish.quantity ?? 0) > 1 ? `${polish.quantity} bottles` : undefined;
+  return (polish.quantity ?? 0) > 1 ? bottleCount(polish.quantity!) : undefined;
 }
 
 /** True when the polish can be rebought (moved to the wishlist on purpose). */
@@ -89,17 +81,4 @@ export function rebuyUpdate(): PolishUpdateRequest {
 }
 
 /** Format a purchase price for display, e.g. `$12.50` (null when no price is recorded). */
-export function formatPurchasePrice(
-  price: number | null | undefined,
-  currency: string | null | undefined
-): string | null {
-  if (price === null || price === undefined || !Number.isFinite(price)) return null;
-  if (currency && /^[A-Z]{3}$/.test(currency)) {
-    try {
-      return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(price);
-    } catch {
-      // Unknown ISO code: fall through to the plain format.
-    }
-  }
-  return `${price.toFixed(2)}${currency ? ` ${currency}` : ""}`;
-}
+export { formatPrice as formatPurchasePrice } from "swatchwatch-shared";

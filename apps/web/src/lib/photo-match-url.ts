@@ -1,6 +1,7 @@
 import type { ColorFamily, MatchScope, PolishImageMatchRequest } from "swatchwatch-shared";
 import { isMatchScope } from "swatchwatch-shared";
 import { parseColorFamilyParam } from "@/lib/color-family-filter";
+import { colorSearchHref, DEFAULT_COLOR_SEARCH_STATE, MAX_PALETTE_ANCHORS } from "@/lib/color-search-url";
 import { normalizePaletteHex, type PaletteSelection } from "@/lib/photo-match";
 import type { ReadableParams } from "@/lib/polish-list-url";
 
@@ -92,6 +93,41 @@ export function buildPhotoMatchQueryString(state: PhotoMatchUrlState): string {
   const keep = serializeHexList(state.palette.keep);
   if (keep) params.set("keep", keep);
   return params.toString();
+}
+
+/** The page with these choices, for links that come back to it. */
+export function photoMatchHref(state: PhotoMatchUrlState): string {
+  const query = buildPhotoMatchQueryString(state);
+  return query ? `/polishes/match?${query}` : "/polishes/match";
+}
+
+/**
+ * The id of a place in the results, for the end of a `returnTo` link: the way back then lands where
+ * the user left, and not two screens above it (#1016). A row is named by its color's list as well,
+ * because one polish can be in several.
+ */
+export function matchPlaceId(list: string, polishId?: string): string {
+  return ["match", list.replace("#", "").toLowerCase(), polishId].filter(Boolean).join("-");
+}
+
+/**
+ * Color Search with colors of the photo (#989), looking where the match looked, with a "Back to
+ * Photo Match" link to `returnTo`. The list there is the closest polishes to the first color; the
+ * others are in its palette. Never on the harmonies: those are colors the photo does not have (#1016).
+ */
+export function photoColorSearchHref(hexes: readonly string[], scope: MatchScope, returnTo: string): string {
+  const palette = hexes
+    .map(normalizePaletteHex)
+    .filter((hex): hex is string => hex !== null)
+    .slice(0, MAX_PALETTE_ANCHORS);
+  return colorSearchHref({
+    ...DEFAULT_COLOR_SEARCH_STATE,
+    color: palette[0] ?? null,
+    paletteAnchors: palette,
+    resultsScope: scope === "owned" ? "collection" : "all",
+    availabilityFilter: scope === "wishlist" ? "wishlist" : "all",
+    returnTo,
+  });
 }
 
 /** Request options for the server-side filters (scope, finish, family). */

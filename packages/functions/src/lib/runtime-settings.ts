@@ -38,7 +38,11 @@ export interface RuntimeSettingDefinition {
   type: RuntimeSettingType;
   min?: number;
   max?: number;
+  /** For a number whose 0 means off: the smallest value that switches it on. Anything between is refused. */
+  minWhenOn?: number;
   defaultValue: string;
+  /** Used in place of a stored override that is not valid, which otherwise leaves the deployed value in force. */
+  invalidOverrideValue?: string;
   /** The flag also reads `1`, `yes` and `on` as on in its deployed value. */
   lenient?: boolean;
   /** `/privacy` states this setting in words (docs/agents/environment-variables.md). */
@@ -60,9 +64,9 @@ function integer(
   label: string,
   description: string,
   group: RuntimeSettingGroup,
-  range: { min: number; max: number; defaultValue: number }
+  range: { min: number; max: number; defaultValue: number } & Pick<RuntimeSettingDefinition, "minWhenOn" | "invalidOverrideValue">
 ): RuntimeSettingDefinition {
-  return { key, label, description, group, type: "integer", min: range.min, max: range.max, defaultValue: String(range.defaultValue) };
+  return { key, label, description, group, type: "integer", ...range, defaultValue: String(range.defaultValue) };
 }
 
 export const RUNTIME_SETTINGS: readonly RuntimeSettingDefinition[] = [
@@ -80,6 +84,15 @@ export const RUNTIME_SETTINGS: readonly RuntimeSettingDefinition[] = [
   }),
   flag("CATALOG_REFRESH_ENABLED", "Nightly catalog refresh", "The nightly timer queues one job for each source that can run.", "features"),
   flag("INGESTION_STRANDED_SWEEP_ENABLED", "Stranded job sweep", "The hourly timer recovers ingestion jobs that stopped making progress. Keep it on wherever the nightly refresh is on.", "features"),
+  // 1 would let one person's scan be shared, so it is refused. 1000 is far more people than could
+  // agree today and stops a slip such as a pasted barcode. Terraform checks the same range.
+  integer(
+    "BARCODE_PROMOTION_MIN_USERS",
+    "Learned barcodes: people needed before a code can be shared",
+    "How many people must have taught the app the same code for the same polish before the Barcodes tab offers it. An admin still approves each code by hand, and nobody sees who scanned it. 0 is off; 2 or more switches it on. Check first that the privacy policy covers it.",
+    "features",
+    { min: 0, minWhenOn: 2, max: 1000, defaultValue: 0, invalidOverrideValue: "0" }
+  ),
   flag("HEX_DETECTION_BATCH_ENABLED", "Batch color detection", "Ingestion sends pictures to the batch deployment (cheaper, slower) and the poller collects the answers.", "hex-detection", {
     lenient: true,
   }),
@@ -190,16 +203,52 @@ export function normalizeRuntimeSettingValue(definition: RuntimeSettingDefinitio
   const text = typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw.trim() : "";
   const min = definition.min ?? 0;
   const max = definition.max ?? Number.MAX_SAFE_INTEGER;
-  if (!/^\d{1,15}$/.test(text)) return { error: `${definition.key} must be a whole number from ${min} to ${max}` };
+  const { minWhenOn } = definition;
+  const range = minWhenOn === undefined ? `a whole number from ${min} to ${max}` : `0 (off) or a whole number from ${minWhenOn} to ${max}`;
   const value = Number(text);
-  if (value < min || value > max) return { error: `${definition.key} must be a whole number from ${min} to ${max}` };
+  if (!/^\d{1,15}$/.test(text) || value < min || value > max || (minWhenOn !== undefined && value !== 0 && value < minWhenOn)) {
+    return { error: `${definition.key} must be ${range}` };
+  }
   return { value: String(value) };
 }
 
-/** A stored override is used only while it is still valid for its setting. */
-function usableOverride(definition: RuntimeSettingDefinition, stored: unknown): string | null {
-  const normalized = normalizeRuntimeSettingValue(definition, stored);
+/** A value in its stored form, or null when it is not valid for its setting. */
+function validValue(definition: RuntimeSettingDefinition, raw: unknown): string | null {
+  const normalized = normalizeRuntimeSettingValue(definition, raw);
   return "value" in normalized ? normalized.value : null;
+}
+
+/** What a stored override does: a valid one its value, any other `invalidOverrideValue`, or nothing. */
+function usableOverride(definition: RuntimeSettingDefinition, stored: unknown): string | null {
+  return validValue(definition, stored) ?? definition.invalidOverrideValue ?? null;
+}
+
+/**
+ * The number a setting has now, read at call time: the override (written over `env` by
+ * `applyRuntimeOverrides`), else the deployed value, else, when that is unset or not valid, the default.
+ */
+export function runtimeIntegerSetting(key: string, env: NodeJS.ProcessEnv = process.env): number {
+  const definition = integerDefinition(key);
+  return Number(validValue(definition, env[key]) ?? definition.defaultValue);
+}
+
+function integerDefinition(key: string): RuntimeSettingDefinition {
+  const definition = findRuntimeSetting(key);
+  if (definition?.type !== "integer") throw new Error(`${key} is not a whole-number runtime setting`);
+  return definition;
+}
+
+/**
+ * The same number read from the database, for an action that must not run on a value this instance
+ * has not loaded yet (`refreshRuntimeSettings` may fail or time out). Throws when the read fails.
+ */
+export async function readRuntimeIntegerSetting(client: Pick<PoolClient, "query">, key: string): Promise<number> {
+  const definition = integerDefinition(key);
+  const { rows } = await client.query<{ setting_value: unknown }>(`SELECT setting_value FROM app_settings WHERE setting_key = $1`, [
+    RUNTIME_SETTING_KEY_PREFIX + key,
+  ]);
+  const override = rows.length > 0 ? usableOverride(definition, rows[0].setting_value) : null;
+  return Number(effectiveValue(definition, override, deployedValues.get(key) ?? null));
 }
 
 /**
@@ -293,8 +342,7 @@ interface StoredOverrideRow {
 function effectiveValue(definition: RuntimeSettingDefinition, override: string | null, deployed: string | null): string {
   if (override !== null) return override;
   if (definition.type === "flag") return String(parseFlagValue(deployed ?? undefined, definition.lenient));
-  const normalized = deployed === null ? null : usableOverride(definition, deployed);
-  return normalized ?? definition.defaultValue;
+  return validValue(definition, deployed) ?? definition.defaultValue;
 }
 
 /** Every setting with its deployed value, its override and what the app uses now. */
@@ -321,6 +369,7 @@ export async function listRuntimeSettings(): Promise<RuntimeSetting[]> {
       group: definition.group,
       type: definition.type,
       ...(definition.type === "integer" ? { min: definition.min, max: definition.max } : {}),
+      ...(definition.minWhenOn === undefined ? {} : { minWhenOn: definition.minWhenOn }),
       defaultValue: definition.defaultValue,
       deployedValue: deployed,
       overrideValue: override,
@@ -349,6 +398,7 @@ async function recordSettingChange(
   );
 }
 
+/** What the stored override does now, so a damaged one is recorded as the value it gave. */
 async function readStoredOverride(client: AuditClient, definition: RuntimeSettingDefinition): Promise<string | null> {
   const existing = await client.query<{ setting_value: unknown }>(`SELECT setting_value FROM app_settings WHERE setting_key = $1 FOR UPDATE`, [
     RUNTIME_SETTING_KEY_PREFIX + definition.key,

@@ -14,14 +14,16 @@ import {
 } from "swatchwatch-shared";
 import { listReferenceFinishTypes } from "@/api/client";
 import { normalizeHexParam } from "@/lib/color-search";
+import { dupesTitle, similarText } from "@/lib/dupes";
 import { finishLabel } from "@/lib/finishes";
 import { buildFinishOptions } from "@/lib/manual-add";
-import type { CaptureFrameEntry, RapidAddVerdict } from "@/lib/rapid-add";
+import type { AddedVerdict, CaptureFrameEntry, RapidAddVerdict } from "@/lib/rapid-add";
 import { candidateBrandBadge, confidenceLabel } from "@/lib/rapid-add";
+import { bottlesText, movedTitle } from "@/lib/saved-message";
 import { useTheme } from "@/theme/theme";
+import { DupeList } from "./dupe-list";
 import { FrameStrip } from "./frame-strip";
 import { ColorField, Field, FormInput } from "./polish-form-fields";
-import { ColorDot } from "./swatch";
 import { AppText, Button, Chip } from "./ui";
 
 export type VerdictBusy = "owned" | "wishlist" | "bottle" | null;
@@ -30,7 +32,7 @@ export interface VerdictCardProps {
   verdict: RapidAddVerdict;
   busy: VerdictBusy;
   onAdd: (candidate: CaptureCheckCandidate, status: "owned" | "wishlist") => void;
-  onAddBottle: (candidate: CaptureCheckCandidate, quantity: number) => void;
+  onAddBottle: (candidate: CaptureCheckCandidate) => void;
   onPick: (candidate: CaptureCheckCandidate) => void;
   onNoneOfThese: () => void;
   onScanLabel: () => void;
@@ -76,7 +78,7 @@ export function VerdictCard(props: VerdictCardProps) {
       title = "You own this";
       body = (
         <AppText variant="small" muted>
-          You have {verdict.quantity} {verdict.quantity === 1 ? "bottle" : "bottles"}. Nothing was added.
+          You have {bottlesText(verdict.quantity)}. Nothing was added{verdict.keptFromWishlist ? ", and it was not moved to your wishlist" : ""}.
         </AppText>
       );
       actions = (
@@ -91,7 +93,7 @@ export function VerdictCard(props: VerdictCardProps) {
               compact
               loading={busy === "bottle"}
               disabled={busy !== null}
-              onPress={() => props.onAddBottle(verdict.candidate, verdict.quantity + 1)}
+              onPress={() => props.onAddBottle(verdict.candidate)}
             />
           )}
         </>
@@ -115,20 +117,8 @@ export function VerdictCard(props: VerdictCardProps) {
       tone = "dupe";
       icon = "copy";
       eyebrow = "New to you — but close";
-      title = `You own ${verdict.dupes.dupeCount} close ${verdict.dupes.dupeCount === 1 ? "dupe" : "dupes"}`;
-      body = (
-        <View style={{ gap: theme.spacing(1.5) }}>
-          {verdict.dupes.dupes.slice(0, 3).map((dupe) => (
-            <View key={dupe.shadeId} style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
-              <ColorDot hex={dupe.displayHex} size={16} />
-              <AppText variant="small" style={{ flex: 1 }} numberOfLines={1}>
-                {dupe.brand} — {dupe.name}
-              </AppText>
-              <Chip label={dupe.grade === "high" ? "Near-identical" : "Close"} tone="warning" />
-            </View>
-          ))}
-        </View>
-      );
+      title = dupesTitle(verdict.dupes) ?? "You own a close dupe";
+      body = <DupeList dupes={verdict.dupes.dupes.slice(0, 3)} />;
       actions = (
         <>
           <Button title="Add anyway" compact loading={busy === "owned"}
@@ -146,6 +136,11 @@ export function VerdictCard(props: VerdictCardProps) {
       icon = "add-circle";
       eyebrow = "New to you";
       title = "You don't own this yet";
+      body = verdict.similarCount ? (
+        <AppText variant="small" muted>
+          {similarText(verdict.similarCount)}.
+        </AppText>
+      ) : null;
       actions = (
         <>
           <Button title="Add to collection" compact loading={busy === "owned"}
@@ -215,13 +210,16 @@ export function VerdictCard(props: VerdictCardProps) {
       tone = "done";
       icon = "checkmark-circle";
       eyebrow = verdict.status === "owned" ? "Saved" : "Saved for later";
-      title = verdict.status === "owned" ? "Added to your collection" : "Added to your wishlist";
-      body =
-        verdict.quantity && verdict.quantity > 1 ? (
-          <AppText variant="small" muted>
-            You now have {verdict.quantity} bottles.
-          </AppText>
-        ) : null;
+      title = addedTitle(verdict);
+      body = verdict.savedEarlier ? (
+        <AppText variant="small" muted>
+          {verdict.savedEarlier}
+        </AppText>
+      ) : verdict.quantity && verdict.quantity > 1 ? (
+        <AppText variant="small" muted>
+          You {verdict.anotherBottle ? "now have" : "have"} {bottlesText(verdict.quantity)}.
+        </AppText>
+      ) : null;
       actions = Boolean(verdict.candidate.shadeId) ? <Button title="View polish" variant="outline" compact onPress={() => openPolish(verdict.candidate.shadeId)} /> : null;
       break;
   }
@@ -242,6 +240,13 @@ export function VerdictCard(props: VerdictCardProps) {
 }
 
 const noop = () => undefined;
+
+function addedTitle({ status, anotherBottle, movedFrom, savedEarlier }: AddedVerdict): string {
+  if (savedEarlier) return "Saved earlier";
+  if (movedFrom) return movedTitle(movedFrom);
+  if (anotherBottle) return "Another bottle added";
+  return status === "owned" ? "Added to your collection" : "Added to your wishlist";
+}
 
 /** The card frame shared by every verdict: icon, headline, body, and the action row after Scan next. */
 function VerdictShell({
@@ -383,13 +388,13 @@ function CreateVerdictCard(props: VerdictCardProps & { verdict: Extract<RapidAdd
         />
       )}
       <Field label="Brand" required hint={confirmBrand ? "Read from the bottle. Check it, or fix it." : undefined}>
-        <FormInput value={brand} onChangeText={setBrand} placeholder="Brand" autoCapitalize="words" />
+        <FormInput accessibilityLabel="Brand" value={brand} onChangeText={setBrand} placeholder="Brand" autoCapitalize="words" />
         {confirmBrand && brand.trim() !== "" && (
           <Button title={`Yes, it's ${brand.trim()}`} variant="outline" compact onPress={() => setBrandConfirmed(true)} />
         )}
       </Field>
       <Field label="Shade name" required>
-        <FormInput value={shadeName} onChangeText={setShadeName} placeholder="Shade name" autoCapitalize="words" />
+        <FormInput accessibilityLabel="Shade name" value={shadeName} onChangeText={setShadeName} placeholder="Shade name" autoCapitalize="words" />
       </Field>
       <ColorField
         hex={hexText}

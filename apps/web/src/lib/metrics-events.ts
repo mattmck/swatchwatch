@@ -276,8 +276,8 @@ export function trackImportCompleted(
 
 // ── Looks (`/polishes/looks`) ────────────────────────────────
 
-/** What produced a set of looks: first render or a vibe change (`vibe`), or Shuffle. */
-export type LooksTrigger = "vibe" | "shuffle";
+/** What produced a set of looks: first render or a vibe change (`vibe`), Shuffle, a set under Trending now, or a pile (#1130). */
+export type LooksTrigger = "vibe" | "shuffle" | "trend" | "pile";
 
 type LookCounts = Pick<Look, "templateId" | "ownedSteps" | "missingSteps">;
 

@@ -2,25 +2,14 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   archiveReasonUpdate,
+  bottlesText,
   canRebuy,
   formStatusForSave,
   isArchivingChange,
-  isOwnedPolish,
   quantityChangeUpdate,
   rebuyUpdate,
   undoArchiveUpdate,
 } from "./inventory-status";
-
-describe("isOwnedPolish", () => {
-  it("is driven by status, not quantity", () => {
-    assert.equal(isOwnedPolish({ status: "owned" }), true);
-    assert.equal(isOwnedPolish({ status: "wishlist" }), false);
-    assert.equal(isOwnedPolish({ status: "destash" }), false);
-    assert.equal(isOwnedPolish({ status: "archived" }), false);
-    assert.equal(isOwnedPolish({ status: null }), false);
-    assert.equal(isOwnedPolish({}), false);
-  });
-});
 
 describe("quantityChangeUpdate", () => {
   it("adding a catalog or wishlist polish makes it owned with one bottle", () => {
@@ -28,8 +17,10 @@ describe("quantityChangeUpdate", () => {
     assert.deepEqual(quantityChangeUpdate({ status: "wishlist", quantity: 0 }, 1), { quantity: 1, status: "owned" });
   });
 
-  it("adding an archived polish keeps its bottle count (at least one)", () => {
-    assert.deepEqual(quantityChangeUpdate({ status: "archived", quantity: 2 }, 1), { quantity: 2, status: "owned" });
+  it("adding an archived or wishlist polish is one bottle, whatever count it kept (#1039); one in Destash keeps its own", () => {
+    assert.deepEqual(quantityChangeUpdate({ status: "archived", quantity: 2 }, 1), { quantity: 1, status: "owned" });
+    assert.deepEqual(quantityChangeUpdate({ status: "wishlist", quantity: 3 }, 1), { quantity: 1, status: "owned" });
+    assert.deepEqual(quantityChangeUpdate({ status: "destash", quantity: 2 }, 1), { quantity: 2, status: "owned" });
   });
 
   it("increments and decrements owned polishes", () => {
@@ -64,8 +55,10 @@ describe("archive flow (D5c)", () => {
 
   it("builds the reason, undo and rebuy request bodies", () => {
     assert.deepEqual(archiveReasonUpdate("decluttered"), { status: "archived", archiveReason: "decluttered" });
+    // The API puts back what it recorded; these count when it recorded nothing.
+    assert.deepEqual(undoArchiveUpdate({ quantity: 3 }), { status: "owned", quantity: 3, undoArchive: true });
     assert.deepEqual(undoArchiveUpdate({ quantity: 0 }), { status: "owned", quantity: 1, undoArchive: true });
-    assert.equal(undoArchiveUpdate({ quantity: 3 }).quantity, 3, "for an archive the API has no record of");
+    assert.deepEqual([bottlesText({ quantity: 3 }), bottlesText({ quantity: 1 })], ["3 bottles", undefined]);
     assert.deepEqual(rebuyUpdate(), { status: "wishlist" });
   });
 

@@ -75,6 +75,15 @@ describe("parseIntegerInput", () => {
     assert.deepEqual(parseIntegerInput(setting(), "0"), { value: "0" });
   });
 
+  it("refuses a number between 0 (off) and the smallest that switches the setting on", () => {
+    const people = setting({ min: 0, minWhenOn: 2, max: 1000 });
+    assert.deepEqual(parseIntegerInput(people, "0"), { value: "0" });
+    assert.deepEqual(parseIntegerInput(people, "2"), { value: "2" });
+    for (const raw of ["1", "1001", "-1", "2.5", ""]) {
+      assert.deepEqual(parseIntegerInput(people, raw), { error: "Enter 0 (off) or a whole number from 2 to 1,000." }, raw);
+    }
+  });
+
   it("refuses anything else with the range in words", () => {
     for (const raw of ["", "abc", "1.5", "-1", "100001", "1e3"]) {
       assert.deepEqual(parseIntegerInput(setting(), raw), { error: "Enter a whole number from 0 to 100,000." }, raw);

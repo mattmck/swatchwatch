@@ -1287,6 +1287,7 @@ locals {
     CAPTURE_FRAME_SWEEP_BATCH_SIZE        = tostring(var.capture_frame_sweep_batch_size)
     CAPTURE_FRAME_SWEEP_MAX_PER_RUN       = tostring(var.capture_frame_sweep_max_per_run)
     CAPTURE_FRAMES_PER_HOUR               = tostring(var.capture_frames_per_hour) # per-user cap on capture frames (paid vision calls); 0 = off
+    BARCODE_PROMOTION_MIN_USERS           = tostring(var.barcode_promotion_min_users)
     CATALOG_REFRESH_SCHEDULE              = var.catalog_refresh_schedule
     CATALOG_REFRESH_STAGGER_SECONDS       = tostring(var.catalog_refresh_stagger_seconds)
     CATALOG_REFRESH_MAX_SOURCES_PER_RUN   = tostring(var.catalog_refresh_max_sources_per_run)

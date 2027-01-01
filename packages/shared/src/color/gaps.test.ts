@@ -9,7 +9,7 @@ import {
   HUE_FAMILY_ORDER,
   LIGHTNESS_BAND_ORDER,
   parseGapCellKey,
-  recommendGapCells,
+  recommendFillableGapCells,
   sortGapCellsByGridOrder,
 } from "./gaps";
 import { clampChromaToSrgb, clampOklchToSrgb, isOklchInSrgb } from "./gamut";
@@ -171,12 +171,43 @@ describe("keys, order and recommendations", () => {
     ]);
     assert.deepEqual(sorted.map(gapCellKey), ["greens:dark", "neutrals:dark", "reds:light"]);
   });
-  it("recommends missing first (grid order) then thin emptiest first", () => {
-    const hexes = Array.from({ length: 80 }, () => "#FF0000").concat(["#008B8B"]);
-    const rec = recommendGapCells(analyzeCollectionGaps(hexes), 3);
-    assert.equal(rec.length, 3);
-    assert.ok(rec.every((c) => c.count === 0));
-    const all = recommendGapCells(analyzeCollectionGaps(hexes), 100);
-    assert.equal(all[all.length - 1].count, 1);
+});
+
+describe("recommendFillableGapCells", () => {
+  const RED = "#8B1A1A"; // reds, dark-medium
+  const NUDE = "#E8D5C4"; // neutrals, light
+  const supply = { "reds:dark-medium": 100, "neutrals:light": 300, "blues-teals:light": 200, "greens:medium": 50 };
+  const keys = (hexes: string[], limit?: number) =>
+    recommendFillableGapCells(analyzeCollectionGaps(hexes), supply, limit).map(gapCellKey);
+
+  it("names only cells the catalog can fill, and not a thin one that already holds its share", () => {
+    assert.deepEqual(keys([RED]), ["neutrals:light", "blues-teals:light", "greens:medium"]);
+    assert.deepEqual(recommendFillableGapCells(analyzeCollectionGaps([RED]), {}), []);
+  });
+  it("follows the collection: what one person lacks another has", () => {
+    assert.equal(keys([NUDE, NUDE, NUDE])[0], "blues-teals:light");
+    assert.ok(!keys([NUDE, NUDE, NUDE]).includes("neutrals:light"));
+  });
+  it("puts a large collection's biggest hole before a rare empty cell", () => {
+    // 200 reds and one nude: nudes are far below their share, and medium greens are empty but rare.
+    const order = keys([...Array<string>(200).fill(RED), NUDE]);
+    assert.ok(order.indexOf("neutrals:light") < order.indexOf("greens:medium"), order.join(", "));
+  });
+  it("suggests nothing to a collection with a few of what the catalog hardly has", () => {
+    // Ten polishes per cell, but four dark golds; the catalog has one dark gold among thousands.
+    const golds = "yellows-golds:dark-medium";
+    const all = analyzeCollectionGaps([]).cells.map(gapCellKey);
+    const hexes = analyzeCollectionGaps([]).cells.flatMap((cell) =>
+      Array<string>(gapCellKey(cell) === golds ? 4 : 10).fill(gapCellToSeedHex(cell.hueFamily, cell.lightnessBand))
+    );
+    const analysis = analyzeCollectionGaps(hexes);
+    assert.deepEqual(analysis.underrepresented.map(gapCellKey), [golds]);
+    const catalog = Object.fromEntries(all.map((key) => [key, key === golds ? 1 : 200]));
+    assert.deepEqual(recommendFillableGapCells(analysis, catalog), []);
+    // The same four are a gap when the catalog is full of them.
+    assert.deepEqual(recommendFillableGapCells(analysis, { ...catalog, [golds]: 400 }).map(gapCellKey), [golds]);
+  });
+  it("stops at the limit", () => {
+    assert.equal(keys([RED], 2).length, 2);
   });
 });

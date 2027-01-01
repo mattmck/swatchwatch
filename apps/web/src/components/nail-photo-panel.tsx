@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Camera, ImageOff, Lock, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import type { NailPhoto } from "swatchwatch-shared";
+import { COLOR_SOURCE_WORDS, type NailPhoto, type knownColors } from "swatchwatch-shared";
 import { ApiError, deleteNailPhoto, getNailPhoto, uploadNailPhoto } from "@/lib/api";
 import { describeNailPhotoError, prepareNailPhotoUpload } from "@/lib/nail-photo";
 import { PhotoPickerButtons } from "@/components/photo-picker-buttons";
@@ -17,9 +17,8 @@ interface NailPhotoPanelProps {
   inventoryItemId: string;
   /** "Brand Name", used for alt text. */
   polishLabel: string;
-  vendorHex?: string;
-  detectedHex?: string;
-  nameHex?: string;
+  /** The colors known of it, shown beside the photo (`knownColors`). */
+  colors: ReturnType<typeof knownColors>;
 }
 
 type LoadState = "loading" | "ready" | "error";
@@ -36,7 +35,7 @@ function SwatchTile({ hex, label }: { hex?: string; label: string }) {
         className="size-24 rounded-xl border shadow-sm sm:size-28"
         style={{ backgroundColor: hex || undefined }}
         role="img"
-        aria-label={hex ? `${label} color ${hex}` : `${label} color unknown`}
+        aria-label={hex ? `${label}: ${hex}` : label}
       >
         {!hex && (
           <div className="flex size-full items-center justify-center rounded-xl bg-muted text-xs text-muted-foreground">
@@ -54,11 +53,11 @@ function SwatchTile({ hex, label }: { hex?: string; label: string }) {
 
 /**
  * The caller's private on-nail photo for one inventory item (#270), shown
- * beside the vendor / AI-detected swatches. Upload (file or camera), replace and
+ * beside the colors known of the polish and where each comes from. Upload (file or camera), replace and
  * delete. The photo is an owner-scoped `v3` image URL rendered with
  * `PrivateImage`, which sends the bearer token; the server strips EXIF/GPS.
  */
-export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detectedHex, nameHex }: NailPhotoPanelProps) {
+export function NailPhotoPanel({ inventoryItemId, polishLabel, colors }: NailPhotoPanelProps) {
   const { confirm, dialog: confirmDialog } = useConfirm();
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -148,7 +147,7 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
     <div className="flex size-full flex-col items-center justify-center gap-2 rounded-xl bg-muted p-2 text-center text-xs text-muted-foreground">
       <ImageOff className="size-5" aria-hidden="true" />
       <span>Couldn&apos;t load your photo.</span>
-      <Button type="button" variant="ghost" size="xs" onClick={retryImage}>
+      <Button type="button" variant="ghost" size="xs" className="pointer-coarse:min-h-11" onClick={retryImage}>
         <RefreshCw aria-hidden="true" />
         Retry
       </Button>
@@ -163,7 +162,7 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
       <div className="flex size-full flex-col items-center justify-center gap-2 rounded-xl bg-muted p-2 text-center text-xs text-muted-foreground">
         <ImageOff className="size-5" aria-hidden="true" />
         <span>{loadError}</span>
-        <Button type="button" variant="ghost" size="xs" onClick={reload}>
+        <Button type="button" variant="ghost" size="xs" className="pointer-coarse:min-h-11" onClick={reload}>
           <RefreshCw aria-hidden="true" />
           Retry
         </Button>
@@ -209,9 +208,10 @@ export function NailPhotoPanel({ inventoryItemId, polishLabel, vendorHex, detect
             <div className="size-36 overflow-hidden rounded-xl border shadow-sm sm:size-40">{photoTile}</div>
             <figcaption className="text-[11px] text-muted-foreground">Your nail photo</figcaption>
           </figure>
-          {vendorHex && <SwatchTile hex={vendorHex} label="Brand's color" />}
-          {detectedHex && <SwatchTile hex={detectedHex} label="From a picture" />}
-          {!vendorHex && !detectedHex && <SwatchTile hex={nameHex} label="From the name" />}
+          {colors.map(({ hex, source }) => (
+            <SwatchTile key={source} hex={hex} label={COLOR_SOURCE_WORDS[source].label} />
+          ))}
+          {colors.length === 0 && <SwatchTile label="Color not known yet" />}
         </div>
 
         <PhotoPickerButtons

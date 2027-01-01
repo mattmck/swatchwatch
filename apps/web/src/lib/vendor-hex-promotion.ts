@@ -1,15 +1,16 @@
-import type { HexLabelPromoteResponse, HexLabelQueueItem } from "swatchwatch-shared";
+import { isThermal, type ExtraColor, type HexLabelPromoteResponse, type HexLabelQueueItem } from "swatchwatch-shared";
 
 /**
  * "Promote to vendor hex" (#321, decision D12): what the admin labeler offers for a shade.
  *
  * - `none`: no saved label, or it is flagged unreliable / has no hex. Nothing to promote.
  * - `available`: a saved, approved label that is not promoted.
- * - `promoted`: `vendor_hex` is this label's hex.
- * - `stale`: this label is promoted, but it was re-saved with another hex since (promote again
- *   to update `vendor_hex`).
- * - `orphaned`: `vendor_hex` is a promoted manual label whose label row was deleted (or another
- *   label); only Undo is offered.
+ * - `promoted`: an admin set `vendor_hex`, and it is what the saved label says, whether it came from that
+ *   label or was typed in shade review (#1158). There is nothing to promote, only Undo.
+ * - `stale`: an admin set `vendor_hex`, and the saved label says another hex or another second color.
+ *   Promote updates both.
+ * - `orphaned`: an admin set `vendor_hex` and there is no label to promote: its label was deleted, or the
+ *   color was typed in shade review (#1158). Only Undo is offered.
  */
 export type VendorHexPromotionState =
   | { kind: "none" }
@@ -24,13 +25,18 @@ export function vendorHexPromotionState(item: HexLabelQueueItem): VendorHexPromo
 
   if (item.vendorHexSource === "manual_label") {
     const previous = item.vendorHexPrevious;
-    if (label && item.promotedLabelId === label.trainingSampleId) {
-      if (promotable && promotable.hex === item.vendorHex) return { kind: "promoted", ...promotable, previous };
-      if (promotable) return { kind: "stale", ...promotable, promotedHex: item.vendorHex, previous };
-    }
-    return { kind: "orphaned", promotedHex: item.vendorHex, previous };
+    if (!promotable) return { kind: "orphaned", promotedHex: item.vendorHex, previous };
+    const second = promotedSecondColor(item);
+    const isShown = !second || (second.hex === item.extraColor?.hex && second.role === item.extraColor.role);
+    if (promotable.hex === item.vendorHex && isShown) return { kind: "promoted", ...promotable, previous };
+    return { kind: "stale", ...promotable, promotedHex: item.vendorHex, previous };
   }
   return promotable ? { kind: "available", ...promotable } : { kind: "none" };
+}
+
+/** The second color a Promote of the saved label publishes with the first (#1070); only a thermal has one. */
+export function promotedSecondColor(item: HexLabelQueueItem): ExtraColor | null {
+  return item.label?.extraColor && isThermal(item) ? item.label.extraColor : null;
 }
 
 /** Apply a promote/undo response to the loaded queue item. Pure. */
@@ -42,6 +48,7 @@ export function applyPromotionResponse(item: HexLabelQueueItem, response: HexLab
     vendorHexSource: response.vendorHexSource,
     promotedLabelId: response.promotedLabelId,
     vendorHexPrevious: response.vendorHexPrevious,
+    extraColor: response.extraColor,
     // hex_agreement is recomputed by Postgres; the next load brings the new value.
     hexAgreement: response.changed ? null : item.hexAgreement,
     flagged: response.changed ? false : item.flagged,

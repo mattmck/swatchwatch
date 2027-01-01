@@ -22,10 +22,11 @@ import type {
   CaptureOwnershipRelationship,
   CaptureStatus,
   CreateCardModel,
+  ExtraColor,
   Polish,
   PolishDupesResponse,
 } from "swatchwatch-shared";
-import { deriveCreateCard, resolveDisplayHex } from "swatchwatch-shared";
+import { bottleAnswer, parseScanPrefill, resolveDisplayHex, scanPrefillParams, type ScanPrefill } from "swatchwatch-shared";
 import { resolveAddGuard, shadeGuardKey, type AddGuardOutcome } from "./add-guard";
 import { dupeVerdict, type DupeVerdictKind } from "./dupes";
 import { isOwnedPolish } from "./inventory-status";
@@ -39,6 +40,7 @@ export interface OwnedPolishEntry {
   name: string;
   quantity: number;
   hex?: string;
+  extraColors?: ExtraColor[] | null;
 }
 
 /** Owned inventory rows keyed by inventory item id. `null` means "couldn't load". */
@@ -58,6 +60,7 @@ export function buildOwnershipSnapshot(polishes: readonly Polish[]): OwnershipSn
       name: polish.name,
       quantity,
       hex: resolveDisplayHex(polish),
+      ...(polish.extraColors ? { extraColors: polish.extraColors } : {}),
     });
   }
   return snapshot;
@@ -102,6 +105,7 @@ export interface OwnedVerdict {
   quantity: number;
   hex?: string;
   finishes?: string[];
+  extraColors?: ExtraColor[] | null;
 }
 
 /** Matched and new to the collection (or ownership unknown); finalize added it. */
@@ -140,9 +144,13 @@ export interface CheckedVerdict {
   quantity?: number;
   hex?: string;
   finishes?: string[];
+  /** A labeled thermal's other color: the card draws both (#1070). */
+  extraColors?: ExtraColor[] | null;
   gtin: string;
   /** Set right after Rapid Add put it on the wishlist. */
   wishlistedNow?: boolean;
+  /** Owned polishes of a similar color, none close enough to ask about (#1041): said, never a question. */
+  similarCount?: number;
 }
 
 /** The scanned barcode matches nothing yet: photograph the label, or add it by hand. */
@@ -155,8 +163,8 @@ export interface UnknownBarcodeVerdict {
 }
 
 /**
- * A scanned barcode matched a shade the caller does not own, but they own HIGH/MEDIUM
- * near-dupes of it (#265): "New to you — but close". Nothing is added yet; the card offers
+ * A scanned barcode matched a shade the caller does not own, but they own a close dupe of it
+ * (#265; `isStoppingDupe`, #1041): "New to you — but close". Nothing is added yet; the card offers
  * Add anyway / Wishlist instead / Cancel. Built from a `checked` verdict by `withNearDupes`.
  */
 export interface NearDupeVerdict {
@@ -166,6 +174,7 @@ export interface NearDupeVerdict {
   shadeId: string;
   hex?: string;
   finishes?: string[];
+  extraColors?: ExtraColor[] | null;
   gtin: string;
   /** The full `GET /api/polishes/{id}/dupes` response (dupes best first). */
   dupes: PolishDupesResponse;
@@ -298,6 +307,7 @@ export function deriveCaptureVerdict(
       previousQuantity: owned.quantity,
       quantity: owned.quantity + 1,
       hex: owned.hex,
+      ...(owned.extraColors ? { extraColors: owned.extraColors } : {}),
     };
   }
 
@@ -355,6 +365,7 @@ export function ownedEntryAfterVerdict(verdict: CaptureVerdict): OwnedPolishEntr
       name: verdict.display,
       quantity: verdict.quantity,
       hex: verdict.hex,
+      ...(verdict.extraColors ? { extraColors: verdict.extraColors } : {}),
     };
   }
   if (verdict.kind === "added" && verdict.inventoryItemId) {
@@ -392,14 +403,14 @@ export function verdictFromCheck(
     }
     if (match.hex) verdict.hex = match.hex;
     if (match.finishes) verdict.finishes = match.finishes;
+    if (match.extraColors) verdict.extraColors = match.extraColors;
     return verdict;
   }
   if (!barcode) return null;
   return { kind: "unknown_barcode", gtin: barcode.gtin, ...(barcode.format ? { format: barcode.format } : {}) };
 }
 
-/** The most candidates the pick card lists. */
-export const PICK_CANDIDATE_MAX = 5;
+export { PICK_CANDIDATE_MAX } from "swatchwatch-shared";
 
 /**
  * The verdict for the bottle sequence (check-first): a match is `checked`; the candidates of a
@@ -410,22 +421,18 @@ export function verdictFromBottleCheck(
   check: CaptureCheckResponse,
   opts: { afterNoneOfThese: boolean; evidence: CaptureEvidenceSummary },
 ): CaptureVerdict {
-  if (check.outcome === "matched" && check.match) {
-    const checked = verdictFromCheck(check, null);
-    if (checked) return checked;
-  }
+  const answer = bottleAnswer(check, opts);
   const brandConflict = check.brandConflict ?? null;
-  // Only the candidate question is a pick list: a brand + shade question can carry weak
-  // global candidates that are not worth choosing from.
-  if (check.outcome === "needs_question" && check.questionKey === "candidate_select" && !opts.afterNoneOfThese) {
-    const candidates = check.candidates.filter((c) => c.shadeId).slice(0, PICK_CANDIDATE_MAX);
-    if (candidates.length > 0) return { kind: "pick", candidates, brandConflict, check };
+  switch (answer.kind) {
+    case "match":
+      return verdictFromCheck(check, null) ?? { kind: "add", evidence: opts.evidence };
+    case "pick":
+      return { kind: "pick", candidates: answer.candidates, brandConflict, check };
+    case "create":
+      return { kind: "create_card", card: answer.card, brandConflict };
+    case "none":
+      return { kind: "add", evidence: opts.evidence };
   }
-  // Weak candidates of a brand + shade question are not shown, so they do not keep the card away.
-  const listed = check.questionKey === "candidate_select";
-  const card = deriveCreateCard(check, { afterNoneOfThese: opts.afterNoneOfThese || !listed });
-  if (card) return { kind: "create_card", card, brandConflict };
-  return { kind: "add", evidence: opts.evidence };
 }
 
 /**
@@ -440,40 +447,16 @@ export function manualAddHref(evidence: {
   format?: string;
   brand?: string;
   shadeName?: string;
+  /** Where the bottle goes (#1117), when that was settled at its scan; null: nowhere. Left out: as Rapid Add says now. */
+  placeId?: string | null;
 }): string {
-  const params = new URLSearchParams();
-  if (evidence.gtin) params.set("barcode", evidence.gtin);
-  if (evidence.gtin && evidence.format) params.set("barcodeFormat", evidence.format);
-  if (evidence.brand) params.set("brand", evidence.brand);
-  if (evidence.shadeName) params.set("name", evidence.shadeName);
-  if (evidence.captureId) params.set("capture", evidence.captureId);
+  const params = new URLSearchParams(scanPrefillParams({ ...evidence, name: evidence.shadeName }));
   params.set("returnTo", "/rapid-add");
   return `/polishes/new?${params}`;
 }
 
 /** What the add form prefills from a Rapid Add link (`manualAddHref`). */
-export function scanPrefillFromParams(params: URLSearchParams): {
-  barcode?: string;
-  barcodeFormat?: string;
-  brand?: string;
-  name?: string;
-  captureId?: string;
-} {
-  const prefill: ReturnType<typeof scanPrefillFromParams> = {};
-  const barcode = params.get("barcode")?.trim();
-  if (barcode && /^\d{8,14}$/.test(barcode)) {
-    prefill.barcode = barcode;
-    const format = params.get("barcodeFormat")?.trim();
-    if (format && /^[a-z0-9_]{1,16}$/i.test(format)) prefill.barcodeFormat = format;
-  }
-  const brand = params.get("brand")?.trim();
-  if (brand) prefill.brand = brand.slice(0, 200);
-  const name = params.get("name")?.trim();
-  if (name) prefill.name = name.slice(0, 200);
-  const captureId = params.get("capture")?.trim();
-  if (captureId && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(captureId)) prefill.captureId = captureId;
-  return prefill;
-}
+export const scanPrefillFromParams = (params: Pick<URLSearchParams, "get">): ScanPrefill => parseScanPrefill((param) => params.get(param));
 
 /** The most dupes the Rapid Add card lists (the API response is already best first). */
 export const NEAR_DUPE_CARD_MAX = 3;
@@ -501,6 +484,7 @@ export function withNearDupes(
   };
   if (verdict.hex) near.hex = verdict.hex;
   if (verdict.finishes) near.finishes = verdict.finishes;
+  if (verdict.extraColors) near.extraColors = verdict.extraColors;
   return near;
 }
 
@@ -515,6 +499,7 @@ export function checkedFromNearDupe(verdict: NearDupeVerdict): CheckedVerdict {
   };
   if (verdict.hex) checked.hex = verdict.hex;
   if (verdict.finishes) checked.finishes = verdict.finishes;
+  if (verdict.extraColors) checked.extraColors = verdict.extraColors;
   return checked;
 }
 
@@ -537,7 +522,9 @@ export interface NearDupeCheckResult {
 
 /**
  * The near-dupe step of a scan: for a `checked` shade the caller neither owns nor wishlists, ask
- * for its owned dupes (one call, `ADD_GUARD_TIMEOUT_MS`, never throws) and upgrade the verdict.
+ * for its owned dupes (one call, `ADD_GUARD_TIMEOUT_MS`, never throws) and upgrade the verdict when
+ * one is close enough to ask about. Similar colors only go on the verdict (`similarCount`), so
+ * inventory mode adds the bottle and says so.
  * Honours the add guard's "don't warn me again this session" flag. Every other verdict passes
  * through untouched with no call.
  */
@@ -563,7 +550,10 @@ export async function resolveNearDupeVerdict(
   });
   if (outcome.kind === "warn") return { verdict: withNearDupes(verdict, outcome.response), answered: true };
   if (outcome.kind === "proceed-unchecked") return { verdict, answered: false, failure: outcome };
-  return { verdict, answered: outcome.reason === "no-dupes" };
+  return {
+    verdict: outcome.similar ? { ...verdict, similarCount: outcome.similar.dupeCount } : verdict,
+    answered: outcome.reason === "no-dupes",
+  };
 }
 
 /** A few words for a verdict, shown over the live camera so the result is visible without scrolling. */

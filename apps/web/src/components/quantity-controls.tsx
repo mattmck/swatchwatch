@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 interface QuantityControlsProps {
   /** Whether the polish is in the collection (`status === "owned"`); otherwise an Add button shows. */
   owned: boolean;
+  /** The polish, for the names of the buttons: "Increase quantity of OPI Big Apple Red", "Add to collection: OPI Big Apple Red". */
+  label?: string;
   quantity: number;
   onIncrement: () => void;
   onDecrement: () => void;
@@ -14,20 +16,19 @@ interface QuantityControlsProps {
   disabled?: boolean;
   /** The add is waiting on the add-guard dupe check (#266): disable the button meanwhile. */
   addPending?: boolean;
-  /** What is added, for a screen reader. */
-  name?: string;
 }
 
 export function QuantityControls({
   owned,
+  label,
   quantity,
   onIncrement,
   onDecrement,
   onAdd,
   disabled = false,
   addPending = false,
-  name,
 }: QuantityControlsProps) {
+  const of = label ? ` of ${label}` : "";
   if (!owned) {
     return (
       <div className="flex justify-end sm:w-[88px] pointer-coarse:w-auto">
@@ -35,7 +36,7 @@ export function QuantityControls({
           variant="outline"
           size="xs"
           className="min-w-[88px] pointer-coarse:h-11"
-          aria-label={name && !addPending ? `Add to collection: ${name}` : undefined}
+          aria-label={label && !addPending ? `Add to collection: ${label}` : undefined}
           title="Add to collection"
           onClick={onAdd}
           disabled={disabled || addPending}
@@ -63,7 +64,7 @@ export function QuantityControls({
         className="pointer-coarse:size-11"
         onClick={onDecrement}
         disabled={disabled}
-        aria-label={quantity <= 1 ? "Remove last bottle (moves to Archived)" : "Decrease quantity"}
+        aria-label={quantity <= 1 ? `Remove last bottle${of} (moves to Archived)` : `Decrease quantity${of}`}
         title={quantity <= 1 ? "Used up? Moves the polish to Archived" : undefined}
       >
         {quantity <= 1 ? (
@@ -78,6 +79,7 @@ export function QuantityControls({
         aria-atomic="true"
       >
         {quantity}
+        <span className="sr-only"> {quantity === 1 ? "bottle" : "bottles"}</span>
       </span>
       <Button
         variant="outline"
@@ -85,7 +87,7 @@ export function QuantityControls({
         className="pointer-coarse:size-11"
         onClick={onIncrement}
         disabled={disabled}
-        aria-label="Increase quantity"
+        aria-label={`Increase quantity${of}`}
       >
         <BsPlusLg className="h-3 w-3" aria-hidden="true" />
       </Button>

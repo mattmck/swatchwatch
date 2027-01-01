@@ -18,11 +18,15 @@ import {
   type CollectionExport,
   type CollectionExportFormat,
   type CollectionExportItem,
+  type ExtraColor,
   type PolishCsvColumnKey,
   type PolishStatus,
   resolveProductCategory,
 } from "swatchwatch-shared";
 import { CSV_UTF8_BOM, encodeCsvRecord } from "./csv";
+import { EXTRA_COLORS_JSON_SQL } from "./extra-color";
+import { UNTRIED_SQL } from "./inventory";
+import { STORAGE_PLACE_JSON_SQL } from "./storage-places";
 
 /** Rows per keyset page. */
 export const EXPORT_PAGE_SIZE = 500;
@@ -70,7 +74,7 @@ export const COLLECTION_EXPORT_SQL = `
     NULLIF(s.collection, '')                                          AS collection,
     ui.quantity,
     ui.status,
-    (ui.status = 'owned' AND ui.tried_at IS NULL)                     AS "isUntried",
+    COALESCE(${UNTRIED_SQL}, false)                                    AS "isUntried",
     to_char(ui.tried_at AT TIME ZONE 'UTC', ${UTC_TIMESTAMP})         AS "triedAt",
     to_char(ui.last_worn_at AT TIME ZONE 'UTC', ${UTC_TIMESTAMP})     AS "lastWornAt",
     ui.wear_count                                                     AS "wearCount",
@@ -86,6 +90,9 @@ export const COLLECTION_EXPORT_SQL = `
     s.detected_hex                                                    AS "detectedHex",
     s.name_hex                                                        AS "nameHex",
     s.product_category                                                AS "productCategory",
+    ${EXTRA_COLORS_JSON_SQL} AS "extraColors",
+    -- Where it lives (#1117): the caller's own words, in their own file.
+    ${STORAGE_PLACE_JSON_SQL}->>'name' AS place,
     to_char(ui.created_at AT TIME ZONE 'UTC', ${UTC_TIMESTAMP})       AS "createdAt",
     to_char(ui.updated_at AT TIME ZONE 'UTC', ${UTC_TIMESTAMP})       AS "updatedAt"
   FROM user_inventory_item ui
@@ -130,6 +137,8 @@ export interface CollectionExportDbRow {
   detectedHex: string | null;
   nameHex: string | null;
   productCategory: string | null;
+  extraColors: ExtraColor[] | null;
+  place: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -167,12 +176,14 @@ export function toCollectionExportItem(row: CollectionExportDbRow): CollectionEx
     detectedHex: row.detectedHex ?? undefined,
     nameHex: row.nameHex ?? undefined,
     productCategory: resolveProductCategory(row.productCategory),
+    extraColors: row.extraColors ?? [],
     displayHex:
       resolveDisplayHex({
         vendorHex: row.vendorHex ?? undefined,
         detectedHex: row.detectedHex ?? undefined,
         nameHex: row.nameHex ?? undefined,
       }) ?? null,
+    place: row.place ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -215,6 +226,8 @@ const CSV_CELL: Readonly<Record<PolishCsvColumnKey, (item: CollectionExportItem)
   createdAt: (item) => item.createdAt,
   updatedAt: (item) => item.updatedAt,
   productCategory: (item) => item.productCategory,
+  extraColors: (item) => item.extraColors.map(({ hex, role }) => `${hex} (${role})`).join(POLISH_CSV_LIST_SEPARATOR),
+  place: (item) => item.place ?? "",
 };
 
 /** The item's cells in `POLISH_CSV_COLUMNS` order (unescaped). */

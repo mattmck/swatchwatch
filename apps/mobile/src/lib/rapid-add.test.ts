@@ -4,25 +4,19 @@ import type { CaptureCheckCandidate, CaptureCheckResponse, PolishDupesResponse }
 import {
   buildFrameQuality,
   buildStartMetadata,
-  candidateBrandBadge,
   canCheck,
   createdCandidate,
   deriveBottleVerdict,
   deriveVerdict,
   framesReducer,
-  CAPTURE_RATE_LIMITED_CODE,
-  isFrameCapError,
   isRetryableStatus,
   shouldRetryUpload,
   uploadFailureMessage,
-  MAX_CAPTURE_FRAMES,
   nativeShotTarget,
   normalizeNativeBarcode,
   shouldCheckLiveBarcode,
-  summarizeFrames,
   verdictForCandidate,
   withDupes,
-  type CaptureFrameEntry,
 } from "./rapid-add";
 
 function candidate(relationship: "owned" | "wishlisted" | "notOwned", extra: Partial<CaptureCheckCandidate> = {}): CaptureCheckCandidate {
@@ -70,33 +64,6 @@ describe("normalizeNativeBarcode", () => {
   });
 });
 
-describe("framesReducer", () => {
-  it("caps a scan at MAX_CAPTURE_FRAMES", () => {
-    let state: CaptureFrameEntry[] = [];
-    for (let i = 0; i < MAX_CAPTURE_FRAMES + 2; i += 1) state = framesReducer(state, { type: "added", frame: frame(String(i)) });
-    assert.equal(state.length, MAX_CAPTURE_FRAMES);
-  });
-
-  it("keeps a failed frame until retried, counting attempts", () => {
-    let state = framesReducer([], { type: "added", frame: frame("a") });
-    state = framesReducer(state, { type: "upload_failed", localId: "a", error: "boom" });
-    assert.equal(state[0].status, "failed");
-    state = framesReducer(state, { type: "upload_started", localId: "a" });
-    assert.equal(state[0].status, "uploading");
-    assert.equal(state[0].attempts, 2);
-    state = framesReducer(state, { type: "upload_succeeded", localId: "a", frameId: "f1" });
-    assert.deepEqual(summarizeFrames(state), { total: 1, uploading: 0, uploaded: 1, failed: 0 });
-  });
-
-  it("only removes failed frames", () => {
-    let state = framesReducer([], { type: "added", frame: frame("a") });
-    state = framesReducer(state, { type: "removed", localId: "a" });
-    assert.equal(state.length, 1);
-    state = framesReducer(state, { type: "upload_failed", localId: "a", error: "x" });
-    assert.equal(framesReducer(state, { type: "removed", localId: "a" }).length, 0);
-  });
-});
-
 describe("canCheck", () => {
   it("waits for uploads and needs some evidence", () => {
     const uploading = framesReducer([], { type: "added", frame: frame("a") });
@@ -118,18 +85,6 @@ describe("the capture API's per-user frame cap (429 capture_rate_limited)", () =
   const apiError = (status: number, message: string, body?: unknown) => Object.assign(new Error(message), { status, body });
   const sentence = "You're on a roll: that's 300 photos in an hour, the most Rapid Add can read. Everything you added is saved. Try again in about 12 minutes.";
   const capped = apiError(429, sentence, { error: sentence, code: "capture_rate_limited", limit: 300, retryAfterSeconds: 700 });
-
-  it("is recognised by status and body code together", () => {
-    assert.equal(CAPTURE_RATE_LIMITED_CODE, "capture_rate_limited");
-    assert.equal(isFrameCapError(capped), true);
-    assert.equal(isFrameCapError(apiError(429, "Too Many Requests", { error: "Too Many Requests" })), false);
-    assert.equal(isFrameCapError(apiError(429, "Request failed (429)", null)), false);
-    assert.equal(isFrameCapError(apiError(429, "Request failed (429)")), false);
-    assert.equal(isFrameCapError(apiError(500, sentence, { code: "capture_rate_limited" })), false);
-    assert.equal(isFrameCapError(new Error("offline")), false);
-    assert.equal(isFrameCapError(null), false);
-    assert.equal(isFrameCapError("boom"), false);
-  });
 
   it("is not retried, while every other 429 still is", () => {
     assert.equal(shouldRetryUpload(capped), false);
@@ -201,12 +156,14 @@ describe("verdicts", () => {
     assert.equal(deriveVerdict(check({ outcome: "matched", match: candidate("owned") })).kind, "owned");
   });
 
-  it("upgrades a new shade to near-dupe only when an owned dupe exists", () => {
+  it("upgrades a new shade to near-dupe only for a close dupe, and counts similar colors", () => {
     const add = verdictForCandidate(candidate("notOwned"));
-    const none = { dupeCount: 0, dupes: [] } as unknown as PolishDupesResponse;
-    const some = { dupeCount: 1, highCount: 1, dupes: [] } as unknown as PolishDupesResponse;
+    const none = { dupeCount: 0, highCount: 0, dupes: [] } as unknown as PolishDupesResponse;
+    const similar = { dupeCount: 2, highCount: 0, dupes: [] } as unknown as PolishDupesResponse;
+    const some = { dupeCount: 1, highCount: 1, dupes: [{ grade: "high" }] } as unknown as PolishDupesResponse;
     assert.equal(withDupes(add, null).kind, "add");
     assert.equal(withDupes(add, none).kind, "add");
+    assert.deepEqual(withDupes(add, similar), { ...add, similarCount: 2 });
     assert.equal(withDupes(add, some).kind, "near-dupe");
     assert.equal(withDupes(verdictForCandidate(candidate("owned")), some).kind, "owned");
   });
@@ -288,6 +245,9 @@ describe("deriveBottleVerdict", () => {
       deriveBottleVerdict(check({ outcome: "needs_question", questionKey: "brand_shade", candidates: weak }), { afterNoneOfThese: false, gtin: "9" }),
       { kind: "not-found", gtin: "9" },
     );
+    // They are not shown, so they do not keep the create card away (#1088).
+    const suggested = deriveBottleVerdict(check({ outcome: "needs_question", questionKey: "brand_shade", candidates: weak, suggestedShade }), { afterNoneOfThese: false });
+    assert.equal(suggested.kind, "create");
   });
 
   it("shows the create card after None of these, with the capture id", () => {
@@ -311,24 +271,6 @@ describe("deriveBottleVerdict", () => {
 
   it("falls back to not-found with the gtin when there is nothing to prefill", () => {
     assert.deepEqual(deriveBottleVerdict(check({ outcome: "unmatched" }), { afterNoneOfThese: false, gtin: "123" }), { kind: "not-found", gtin: "123" });
-  });
-});
-
-describe("candidateBrandBadge", () => {
-  const conflict = {
-    hinted: { brandId: "1", name: "OPI", source: "hint" as const },
-    read: { brandId: "2", name: "Essie", source: "read" as const },
-  };
-
-  it("names the brand a candidate belongs to when the hint and the bottle disagree", () => {
-    assert.deepEqual(candidateBrandBadge({ brandId: "2" }, conflict), { source: "bottle", name: "Essie" });
-    assert.deepEqual(candidateBrandBadge({ brandId: "1" }, conflict), { source: "typed", name: "OPI" });
-  });
-
-  it("is null without a conflict, without a brand id or for another brand", () => {
-    assert.equal(candidateBrandBadge({ brandId: "2" }, null), null);
-    assert.equal(candidateBrandBadge({ brandId: undefined }, conflict), null);
-    assert.equal(candidateBrandBadge({ brandId: "9" }, conflict), null);
   });
 });
 

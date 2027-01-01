@@ -12,10 +12,12 @@ import { query, transaction } from "../lib/db";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
 import { recomputeWearStats } from "../lib/manicure";
+import { mergedPlaceSql, mergePlaces } from "../lib/storage-places";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { RequestBodyError, readJsonObject } from "../lib/request-body";
 import { INVENTORY_STATUS_MERGE_PRIORITY } from "../lib/shade-review";
 import { trackEvent } from "../lib/telemetry";
+import { forgetFeatureRows } from "../lib/user-features";
 import {
   ADMIN_USER_FROM,
   ADMIN_USER_SELECT,
@@ -194,6 +196,9 @@ async function mergeUsers(
         [sourceUserId]
       );
 
+      // Before the rows move: from here on every row of the duplicate points at a place of the kept account.
+      await mergePlaces(client, sourceUserId, targetUserId);
+
       const mergeDuplicateInventory = await client.query(
         `UPDATE user_inventory_item target
          SET -- Bottles add up only when both rows say the same about them; otherwise the row whose
@@ -230,7 +235,10 @@ async function mergeUsers(
                WHEN target.purchase_price IS NULL AND source.purchase_price IS NOT NULL THEN source.purchase_currency
                ELSE target.purchase_currency
              END,
-             purchase_price = COALESCE(target.purchase_price, source.purchase_price)
+             purchase_price = COALESCE(target.purchase_price, source.purchase_price),
+             storage_place_id = ${mergedPlaceSql("target", "source")},
+             -- The row is no longer as one save left it, so an undo of that save leaves it alone (#533).
+             updated_at = now()
          FROM user_inventory_item source
          WHERE source.user_id = $1
            AND target.user_id = $2
@@ -318,10 +326,12 @@ async function mergeUsers(
         [targetUserId, sourceUserId]
       );
 
-      // Mani log (#269); its used-events move with the other inventory_event rows below.
+      // Mani log (#269); its used-events move with the other inventory_event rows below. The request
+      // ids go: they are unique per user (#990), and one that both accounts had used would undo the merge.
       const movedManicures = await client.query(
         `UPDATE manicure
-         SET user_id = $1
+         SET user_id = $1,
+             client_request_id = NULL
          WHERE user_id = $2`,
         [targetUserId, sourceUserId]
       );
@@ -436,6 +446,18 @@ async function mergeUsers(
         [targetUserId, sourceUserId]
       );
 
+      // The people a feature is limited to (#969) are an array, which no foreign key covers.
+      const movedFeatureLists = await client.query(
+        `UPDATE feature_flag
+         SET user_ids = ARRAY(
+           SELECT DISTINCT CASE WHEN listed.id = $2::bigint THEN $1::bigint ELSE listed.id END
+           FROM unnest(user_ids) AS listed(id)
+           ORDER BY 1
+         )
+         WHERE $2::bigint = ANY(user_ids)`,
+        [targetUserId, sourceUserId]
+      );
+
       // Optional email (#1081). What the source was sent moves over, replacing an unsent one of the
       // target's, so the merged account is not sent it again. The rest goes with the source.
       await client.query(DELETE_UNSENT_TARGET_EMAIL_SQL, [targetUserId, sourceUserId]);
@@ -462,6 +484,7 @@ async function mergeUsers(
           movedManicureRows: movedManicures.rowCount || 0,
           movedLookRows: movedLooks.rowCount || 0,
           bottleEvalSamplesMoved: movedBottleEvalSamples.rowCount || 0,
+          featureListsMoved: movedFeatureLists.rowCount || 0,
           targetRole: { from: targetUser.role, to: mergedTargetRole },
           ...(carrySuspension
             ? {
@@ -495,6 +518,7 @@ async function mergeUsers(
       return { status: 404, jsonBody: result };
     }
 
+    forgetFeatureRows();
     // The merge is committed: a cache that cannot be cleared must not turn it into an error.
     try {
       await Promise.all([

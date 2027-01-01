@@ -25,3 +25,16 @@ export function parseContactEmail(raw: string | null | undefined): string | null
   if (trimmed.includes("..") || trimmed.startsWith(".") || trimmed.includes(".@")) return null;
   return trimmed;
 }
+
+/**
+ * The prefilled "Send feedback" email: two blank lines to write in, then `about`, such as the page it was opened
+ * from. Nothing about the user goes in; their mail app adds the sender.
+ *
+ * `email` must come from `parseContactEmail`: it goes in as is, which is safe because that accepts only characters
+ * that need no encoding in a `mailto:` address.
+ */
+export function feedbackMail(email: string, about: readonly string[]): string {
+  // RFC 6068: line breaks in a body are %0D%0A, and spaces are %20 (never "+").
+  const body = ["", "", ...about].join("\r\n");
+  return `mailto:${email}?subject=${encodeURIComponent(FEEDBACK_SUBJECT)}&body=${encodeURIComponent(body)}`;
+}

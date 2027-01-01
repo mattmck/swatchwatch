@@ -1,8 +1,8 @@
 import type { CollectionStatsResponse } from "swatchwatch-shared";
-import { barPercent, currencyLabel, findSpend, formatMoney } from "@/lib/collection-stats";
-import { StatsEmpty, StatsPanel, StatsTable } from "./stats-panel";
+import { barPercent, countPolishes, currencyLabel, findSpend, formatMoney } from "@/lib/collection-stats";
+import { StatsPanel } from "./stats-panel";
 
-/** All-time spend per brand in one currency (top brands + "Other"), as horizontal bars. */
+/** All-time spend per brand in one currency (top brands + "Other"): name and amount over a bar. Shown once there is a price. */
 export function SpendByBrandPanel({
   stats,
   currency,
@@ -14,70 +14,54 @@ export function SpendByBrandPanel({
 }) {
   const group = stats ? findSpend(stats, currency) : undefined;
   const label = group ? currencyLabel(group.currency) : null;
+  const max = Math.max(0, ...(group?.byBrand ?? []).map((entry) => entry.total));
 
   return (
     <StatsPanel
       title="Spend by brand"
-      description={group && label ? `All-time, ${label}` : "Where your polish money goes"}
+      description={label ? `All time, ${label}` : "Where your polish money goes"}
       loading={!stats}
     >
-      {stats && !group && (
-        <StatsEmpty
-          message={
-            stats.spend.currencies.length === 0
-              ? "Add a purchase price to your polishes to see spend by brand."
-              : "No purchases recorded in this currency."
-          }
-          actionLabel={stats.spend.currencies.length === 0 ? "Go to your collection" : undefined}
-          actionHref="/polishes"
-        />
-      )}
-      {group && (
+      {stats && group && (
         <>
           <p className="mb-3 text-sm text-muted-foreground">
-            <span className="text-2xl font-semibold text-foreground">{formatMoney(group.total, group.currency)}</span>{" "}
-            across {group.itemCount} {group.itemCount === 1 ? "polish" : "polishes"}
+            <span className="text-2xl font-bold text-foreground font-stretch-expanded">{formatMoney(group.total, group.currency)}</span>{" "}
+            for {countPolishes(group.itemCount)}
           </p>
-          <ul aria-hidden className="space-y-2">
-            {group.byBrand.map((entry) => {
-              const max = group.byBrand[0]?.total ?? 0;
-              const name = entry.isOther ? `Other (${entry.brandCount} brands)` : entry.brand;
-              const value = formatMoney(entry.total, group.currency);
-              return (
-                <li
-                  key={`${entry.isOther}-${entry.brand}`}
-                  className="group flex items-center gap-3"
-                  title={`${name}: ${value} · ${entry.itemCount} ${entry.itemCount === 1 ? "polish" : "polishes"}`}
-                >
-                  <span className="w-28 shrink-0 truncate text-sm">{name}</span>
-                  <span className="relative h-3 flex-1">
-                    <span
-                      className={`absolute inset-y-0 left-0 rounded-r-[4px] transition-opacity group-hover:opacity-80 ${
-                        entry.isOther ? "bg-brand-purple/45" : "bg-brand-purple"
-                      }`}
-                      style={{ width: `${barPercent(entry.total, max)}%` }}
-                    />
+          <ul role="list" aria-label={`Spend by brand, ${label}`} className="space-y-3">
+            {group.byBrand.map((entry) => (
+              <li key={`${entry.isOther}-${entry.brand}`} className="text-sm">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 break-words">
+                    {entry.isOther
+                      ? `${entry.brandCount} other ${entry.brandCount === 1 ? "brand" : "brands"}`
+                      : entry.brand}{" "}
+                    <span className="whitespace-nowrap text-xs text-muted-foreground">
+                      {countPolishes(entry.itemCount)}
+                    </span>
                   </span>
-                  <span className="w-20 shrink-0 text-right text-sm tabular-nums text-muted-foreground">{value}</span>
-                </li>
-              );
-            })}
+                  <span className="shrink-0 font-medium tabular-nums">{formatMoney(entry.total, group.currency)}</span>
+                </div>
+                <div
+                  aria-hidden
+                  data-testid="bar"
+                  className={`mt-1 h-2 rounded-full ${entry.isOther ? "bg-foreground/35" : "bg-foreground/70"} ${
+                    entry.total > 0 ? "min-w-0.5" : ""
+                  }`}
+                  style={{ width: `${barPercent(entry.total, max)}%` }}
+                />
+              </li>
+            ))}
           </ul>
-          {stats && stats.spend.unpricedCount > 0 && (
-            <p className="mt-3 text-xs text-muted-foreground">
-              {stats.spend.unpricedCount} {stats.spend.unpricedCount === 1 ? "polish has" : "polishes have"} no
-              price and {stats.spend.unpricedCount === 1 ? "isn't" : "aren't"} counted.
-            </p>
-          )}
-          <StatsTable
-            caption={`Spend by brand, ${label}`}
-            columns={["Brand", "Spend", "Polishes"]}
-            rows={group.byBrand.map((entry) => [
-              entry.isOther ? `Other (${entry.brandCount} brands)` : entry.brand,
-              formatMoney(entry.total, group.currency),
-              entry.itemCount,
-            ])}
-          />
+          <p className="mt-4 text-xs text-muted-foreground">
+            Each polish counts once, at the price you saved for it, however many bottles you have.
+            {stats.totals.byStatus.destash + stats.totals.byStatus.archived > 0 &&
+              " Polishes you have since destashed or archived count too."}
+            {stats.spend.unpricedCount > 0 &&
+              ` ${countPolishes(stats.spend.unpricedCount)} ${
+                stats.spend.unpricedCount === 1 ? "has no price and isn't" : "have no price and aren't"
+              } counted.`}
+          </p>
         </>
       )}
     </StatsPanel>

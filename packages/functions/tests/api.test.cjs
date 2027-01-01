@@ -269,6 +269,79 @@ describe("Polishes API — pagination and quantity controls", () => {
     assert.match((await res.json()).error, /warm, cool, neutral/);
   });
 
+  it("the Gap Map: a square's list, its count and the caller's own polishes agree", async () => {
+    const get = async (path) => {
+      const res = await fetch(`${BASE}${path}`, { headers: AUTH_HEADERS });
+      return { status: res.status, body: await res.json() };
+    };
+    // No other suite puts a polish on this square: they run at the same time on this database.
+    const square = "greens:medium-light";
+    const counts = async () => (await get("/catalog/gap-squares")).body.squares[square];
+    const toAdd = () => get(`/polishes?gap=${square}&availability=not-owned&category=color&nearHex=6AB06A&pageSize=5`);
+
+    const before = await counts();
+    // #5FB35F is a medium light green. A wished-for polish can still be added; an owned one cannot.
+    const { body: created } = await postJson("/polishes", {
+      brand: TEST_BRAND, name: `Gap Shade ${Date.now()}`, vendorHex: "#5FB35F", status: "wishlist",
+    });
+    createdIds.push(created.id);
+    assert.deepEqual(await counts(), { available: before.available + 1, measured: before.measured + 1 });
+    const wished = await toAdd();
+    assert.equal(wished.status, 200);
+    assert.equal(wished.body.total, before.available + 1);
+    assert.ok(wished.body.polishes.some((p) => p.id === created.id));
+
+    await putJson(`/polishes/${created.id}`, { status: "owned", quantity: 1 });
+    assert.deepEqual(await counts(), before);
+    const owned = await toAdd();
+    assert.equal(owned.body.total, before.available);
+    assert.ok(!owned.body.polishes.some((p) => p.id === created.id));
+
+    assert.equal((await get("/polishes?gap=greens:pale")).status, 400);
+    assert.equal((await fetch(`${BASE}/catalog/gap-squares`)).status, 401);
+  });
+
+  it("GET /api/catalog/nearest-colors names the nearest polish of every color, crowded out of a nearHex page or not", async () => {
+    // Four polishes on one color and one on another: a page of four for both colors has only the first.
+    const get = async (path) => {
+      const res = await fetch(`${BASE}${path}`, { headers: AUTH_HEADERS });
+      return { status: res.status, body: await res.json() };
+    };
+    const run = Date.now();
+    const crowd = "#B0129B";
+    const lone = "#0A7A40";
+    const ids = [];
+    for (const [i, vendorHex] of [crowd, crowd, crowd, crowd, "#0B7B42"].entries()) {
+      const { status, body } = await postJson("/polishes", {
+        brand: TEST_BRAND, name: `Nearest ${i} ${run}`, vendorHex, status: "wishlist",
+      });
+      assert.equal(status, 201);
+      createdIds.push(body.id);
+      ids.push(body.id);
+    }
+    const page = await get(`/polishes?nearHex=${crowd.slice(1)},${lone.slice(1)}&category=color&pageSize=4`);
+    assert.ok(!page.body.polishes.some((p) => p.id === ids[4]), "the page is full of the other color");
+
+    const { status, body } = await get(`/catalog/nearest-colors?hex=${crowd.slice(1)},${lone.slice(1)}`);
+    assert.equal(status, 200);
+    const [loneAnswer, crowdAnswer] = body.colors;
+    assert.equal(loneAnswer.hex, lone);
+    assert.ok(crowdAnswer.nearest.distance < 1e-9);
+    assert.ok(loneAnswer.nearest.distance < 0.01, `${loneAnswer.nearest.name} at ${loneAnswer.nearest.distance}`);
+
+    const ours = `brand=${encodeURIComponent(TEST_BRAND)}`;
+    const filtered = await get(`/catalog/nearest-colors?hex=${lone.slice(1)}&${ours}`);
+    const { nearest } = filtered.body.colors[0];
+    assert.equal(nearest.brand, TEST_BRAND);
+    // Both routes measure the same polish alike.
+    const listed = await get(`/polishes?nearHex=${lone.slice(1)}&${ours}&category=color&pageSize=250`);
+    assert.equal(listed.body.polishes.find((p) => p.id === nearest.shadeId).colorDistance, nearest.distance);
+    const none = await get(`/catalog/nearest-colors?hex=${lone.slice(1)}&brand=no-such-brand`);
+    assert.deepEqual(none.body.colors, [{ hex: lone, nearest: null }]);
+    assert.equal((await get("/catalog/nearest-colors?hex=green")).status, 400);
+    assert.equal((await fetch(`${BASE}/catalog/nearest-colors?hex=0A7A40`)).status, 401);
+  });
+
   it("GET /api/polishes paginates when items exceed page size", async () => {
     // Seed enough polishes to guarantee pagination with pageSize=5
     const PAGE_SIZE = 5;

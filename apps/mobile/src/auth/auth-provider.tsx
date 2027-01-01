@@ -36,6 +36,10 @@ import { entraApiScopes, entraExtraParams, entraIssuer, entraLoginScopes, entraR
 import { clearApiCache } from "@/lib/api-cache";
 import { clearExportFiles } from "@/lib/share-export";
 import { clearPrivateImages } from "@/lib/private-image-loader";
+import { clearTempPhotos } from "@/lib/temp-photos";
+import { clearQuickLogs } from "@/lib/quick-log";
+import { clearPolishWrites } from "@/lib/use-polish-status";
+import { clearUserFeatures } from "@/lib/use-user-features";
 import { claimString, decodeJwtPayload, nameClaim } from "./jwt";
 
 // Completes a pending auth popup when the web preview reloads on the redirect URI.
@@ -70,6 +74,20 @@ export interface AuthContextValue {
 const NO_NEW_ACCOUNT = { newAccount: null, createAccount: async () => {} };
 
 const ACCOUNT_DELETED_MESSAGE = "Your account was deleted. If you sign in again, you can start a new, empty account.";
+
+/**
+ * Forget everything of the account that was signed in: a sign-out, an expired session, or an account that was
+ * deleted elsewhere. All but the saved API responses are gone when this returns.
+ */
+function clearAccountData(): Promise<void> {
+  clearPrivateImages();
+  clearUserFeatures();
+  clearQuickLogs();
+  clearPolishWrites();
+  clearTempPhotos();
+  clearExportFiles();
+  return clearApiCache();
+}
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -176,9 +194,7 @@ function DevBypassAuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     setDevSignedIn(false);
     setUser(null);
-    clearPrivateImages();
-    clearExportFiles();
-    await clearApiCache();
+    await clearAccountData();
     // Last: this is the only step that can fail, and the saved data must be gone either way.
     await clearStoredAuth();
     setStatus("signedOut");
@@ -237,9 +253,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
         setTokens(null);
         // A saved session had an account; a new sign-in is asked whether to start one.
         if (restoring) {
-          clearPrivateImages();
-          clearExportFiles();
-          await clearApiCache();
+          await clearAccountData();
           setError(ACCOUNT_DELETED_MESSAGE);
         } else setPending({ tokens, name: normalizeDisplayName(nameClaim(claims)) ?? "" });
         return false;
@@ -376,9 +390,7 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
     setError(null);
     setTokens(null);
     setUser(null);
-    clearPrivateImages();
-    clearExportFiles();
-    await clearApiCache();
+    await clearAccountData();
     // Last: this is the only step that can fail, and the saved data must be gone either way.
     await clearStoredAuth();
     setStatus("signedOut");
@@ -396,12 +408,10 @@ function EntraAuthProvider({ settings, children }: { settings: EntraSettings; ch
     setSessionExpiredHandler((reason) => {
       setTokens(null);
       setUser(null);
-      clearPrivateImages();
-      clearExportFiles();
+      void clearAccountData();
       setError(reason === "no_account" ? ACCOUNT_DELETED_MESSAGE : "Your session expired. Sign in again.");
       setStatus("signedOut");
       void clearStoredAuth();
-      void clearApiCache();
     });
     return () => setSessionExpiredHandler(null);
   }, []);

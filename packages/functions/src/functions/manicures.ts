@@ -16,11 +16,13 @@ import type {
   ManicurePolishRole,
   ManicureWearStat,
 } from "swatchwatch-shared";
+import { hasPolishOfLook, type ExtraColor } from "swatchwatch-shared";
 import type { PoolClient } from "pg";
 import { query, transaction } from "../lib/db";
 import { withAuth } from "../lib/auth";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { EXTRA_COLORS_JSON_SQL } from "../lib/extra-color";
 import { toImageProxyUrl } from "../lib/image-proxy";
 import { isCatalogStorageUrl, isUserMediaStorageUrl } from "../lib/blob-storage";
 import { CAPTURE_FRAME_INLINE_PREFIX, isCaptureFrameStorageUrl } from "../lib/capture-frame-store";
@@ -31,14 +33,17 @@ import { trackEvent } from "../lib/telemetry";
 import { RequestBodyError, readJsonObject } from "../lib/request-body";
 import {
   ManicureRequestError,
+  findManicureByRequestId,
   lockInventoryRows,
   parseManicureBody,
   parseManicureListQuery,
   parsePositiveId,
+  readManicureWearStats,
   recomputeWearStats,
   replaceManicurePolishes,
   resolveManicurePolishes,
   syncManicureEvents,
+  type ResolvedManicurePolish,
 } from "../lib/manicure";
 
 interface ManicureRow {
@@ -47,6 +52,8 @@ interface ManicureRow {
   notes: string | null;
   photoImageId: string | null;
   photoStorageUrl: string | null;
+  lookKey: string | null;
+  lookName: string | null;
   createdAt: Date | string;
   updatedAt: Date | string;
   totalCount?: string | number;
@@ -63,6 +70,7 @@ interface ManicurePolishRow {
   vendorHex: string | null;
   detectedHex: string | null;
   nameHex: string | null;
+  extraColors: ExtraColor[] | null;
 }
 
 /**
@@ -79,6 +87,8 @@ const MANICURE_SELECT = `
          m.notes,
          m.photo_image_id::text             AS "photoImageId",
          ia.storage_url                     AS "photoStorageUrl",
+         m.look_key                         AS "lookKey",
+         m.look_name                        AS "lookName",
          m.created_at                       AS "createdAt",
          m.updated_at                       AS "updatedAt"`;
 
@@ -121,7 +131,8 @@ async function loadPolishes(userId: number, manicureIds: string[]): Promise<Map<
             s.shade_name_canonical      AS name,
             s.vendor_hex                AS "vendorHex",
             s.detected_hex              AS "detectedHex",
-            s.name_hex                  AS "nameHex"
+            s.name_hex                  AS "nameHex",
+            ${EXTRA_COLORS_JSON_SQL}    AS "extraColors"
      FROM manicure_polish mp
      JOIN manicure m ON m.manicure_id = mp.manicure_id AND m.user_id = $1
      JOIN shade s ON s.shade_id = mp.shade_id
@@ -143,6 +154,7 @@ async function loadPolishes(userId: number, manicureIds: string[]): Promise<Map<
       vendorHex: row.vendorHex,
       detectedHex: row.detectedHex,
       nameHex: row.nameHex,
+      extraColors: row.extraColors ?? null,
     });
     byManicure.set(row.manicureId, list);
   }
@@ -161,6 +173,7 @@ async function toManicures(rows: ManicureRow[], userId: number, requestUrl: stri
     photoImageId: row.photoImageId,
     photoUrl: photoUrlFor(row.photoStorageUrl, requestUrl, userId),
     polishes: polishes.get(row.id) ?? [],
+    look: row.lookKey && row.lookName ? { key: row.lookKey, name: row.lookName } : null,
     createdAt: toIso(row.createdAt),
     updatedAt: toIso(row.updatedAt),
   }));
@@ -224,6 +237,15 @@ async function currentPhotoImageId(client: PoolClient, userId: number, manicureI
     [manicureId, userId]
   );
   return result.rows[0]?.photoImageId ?? null;
+}
+
+/** `look_key` of a manicure already locked by `lockOwnManicure`. */
+async function currentLookKey(client: PoolClient, userId: number, manicureId: number): Promise<string | null> {
+  const result = await client.query<{ lookKey: string | null }>(
+    `SELECT look_key AS "lookKey" FROM manicure WHERE manicure_id = $1 AND user_id = $2`,
+    [manicureId, userId]
+  );
+  return result.rows[0]?.lookKey ?? null;
 }
 
 /** Lock the caller's manicure and return its current shade ids; 404 when it is not theirs. */
@@ -325,42 +347,88 @@ async function finishWrite(
   );
 }
 
+/**
+ * Log a manicure. A `clientRequestId` the caller has used before (a double tap, a retry after a lost
+ * answer) writes nothing and answers 200 with the mani the first request logged (#990); two at once
+ * are settled by the unique index, so exactly one inserts.
+ */
 async function createManicure(request: HttpRequest, context: InvocationContext, userId: number): Promise<HttpResponseInit> {
   try {
     const body = parseManicureBody(await readJsonObject(request), "create");
     const polishRefs = body.polishes!;
 
-    const { manicureId, wearStats, shadeIds } = await transaction(async (client) => {
-      if (body.photoImageId) await assertOwnedPhoto(client, userId, body.photoImageId);
-      const resolved = await resolveManicurePolishes(client, userId, polishRefs);
+    const { clientRequestId } = body;
+
+    const { manicureId, wearStats, shadeIds, alreadyLogged } = await transaction(async (client) => {
+      const repeated = async (manicureId: number) => {
+        const wearStats = await readManicureWearStats(client, userId, manicureId);
+        return { manicureId, wearStats, shadeIds: [] as number[], alreadyLogged: true };
+      };
+      // First, so a retry is answered even if a polish was archived in the meantime.
+      const loggedBefore = clientRequestId ? await findManicureByRequestId(client, userId, clientRequestId) : null;
+      if (loggedBefore !== null) return repeated(loggedBefore);
+
+      let resolved: ResolvedManicurePolish[];
+      try {
+        if (body.photoImageId) await assertOwnedPhoto(client, userId, body.photoImageId);
+        resolved = await resolveManicurePolishes(client, userId, polishRefs);
+      } catch (error) {
+        // The first request may have committed after the look above, and a polish been archived since:
+        // this is still a repeat of it, not a request to refuse.
+        const isRefusal = error instanceof ManicureRequestError && clientRequestId;
+        const winner = isRefusal ? await findManicureByRequestId(client, userId, clientRequestId) : null;
+        if (winner === null) throw error;
+        return repeated(winner);
+      }
       const shadeIds = Array.from(new Set(resolved.map((p) => p.shadeId)));
       await lockInventoryRows(client, userId, shadeIds);
+      const look = body.look && hasPolishOfLook(body.look.key, shadeIds) ? body.look : null;
 
       const inserted = await client.query<{ manicureId: string }>(
-        `INSERT INTO manicure (user_id, worn_on, notes, photo_image_id)
-         VALUES ($1, $2::date, $3, $4)
+        `INSERT INTO manicure (user_id, worn_on, notes, photo_image_id, client_request_id, look_key, look_name)
+         VALUES ($1, $2::date, $3, $4, $5::uuid, $6, $7)
+         ON CONFLICT (user_id, client_request_id) WHERE client_request_id IS NOT NULL DO NOTHING
          RETURNING manicure_id::text AS "manicureId"`,
-        [userId, body.wornOn, body.notes ?? null, body.photoImageId ?? null]
+        [
+          userId,
+          body.wornOn,
+          body.notes ?? null,
+          body.photoImageId ?? null,
+          clientRequestId,
+          look?.key ?? null,
+          look?.name ?? null,
+        ]
       );
+      if (inserted.rows.length === 0) {
+        // The same request, a moment earlier, won the race and has committed.
+        const winner = clientRequestId ? await findManicureByRequestId(client, userId, clientRequestId) : null;
+        if (winner === null) throw new ManicureRequestError(409, "The mani wasn't logged. Please try again.");
+        return repeated(winner);
+      }
       const manicureId = Number(inserted.rows[0].manicureId);
       await replaceManicurePolishes(client, manicureId, resolved, { deleteExisting: false });
       await syncManicureEvents(client, userId, manicureId);
       const wearStats = await recomputeWearStats(client, userId, shadeIds);
-      return { manicureId, wearStats, shadeIds };
+      return { manicureId, wearStats, shadeIds, alreadyLogged: false };
     });
 
+    // Also after a repeat: the first request may have been cut off between its commit and this.
     await finishWrite(userId, wearStats, shadeIds);
-    trackEvent("manicure.logged", {
-      userId,
-      polishCount: polishRefs.length,
-      hasPhoto: Boolean(body.photoImageId),
-      hasNotes: Boolean(body.notes),
-    });
+    if (alreadyLogged) {
+      trackEvent("manicure.repeat_ignored", { userId });
+    } else {
+      trackEvent("manicure.logged", {
+        userId,
+        polishCount: polishRefs.length,
+        hasPhoto: Boolean(body.photoImageId),
+        hasNotes: Boolean(body.notes),
+      });
+    }
 
     const manicure = await getManicureForUser(manicureId, userId, request.url);
     if (!manicure) return { status: 500, jsonBody: { error: "Created manicure not found" } };
-    const responseBody: ManicureMutationResponse = { ...manicure, wearStats };
-    return { status: 201, jsonBody: responseBody };
+    const responseBody: ManicureMutationResponse = { ...manicure, wearStats, ...(alreadyLogged ? { alreadyLogged } : {}) };
+    return { status: alreadyLogged ? 200 : 201, jsonBody: responseBody };
   } catch (error) {
     if (error instanceof ManicureRequestError || error instanceof RequestBodyError) return requestErrorResponse(error);
     return internalServerError(context, error, "Failed to log manicure", "manicures.create");
@@ -386,6 +454,9 @@ async function updateManicure(request: HttpRequest, context: InvocationContext, 
       );
       await lockInventoryRows(client, userId, affected);
 
+      const lookKey = resolved ? await currentLookKey(client, userId, manicureId) : null;
+      const lookGone = Boolean(resolved && lookKey && !hasPolishOfLook(lookKey, resolved.map((p) => p.shadeId)));
+
       const provided: string[] = [];
       if (body.notes !== undefined) provided.push("notes");
       if (body.photoImageId !== undefined) provided.push("photoImageId");
@@ -394,9 +465,19 @@ async function updateManicure(request: HttpRequest, context: InvocationContext, 
          SET worn_on        = COALESCE($3::date, worn_on),
              notes          = CASE WHEN 'notes' = ANY($6::text[]) THEN $4 ELSE notes END,
              photo_image_id = CASE WHEN 'photoImageId' = ANY($6::text[]) THEN $5::bigint ELSE photo_image_id END,
+             look_key       = CASE WHEN $7::boolean THEN NULL ELSE look_key END,
+             look_name      = CASE WHEN $7::boolean THEN NULL ELSE look_name END,
              updated_at     = now()
          WHERE manicure_id = $1 AND user_id = $2`,
-        [manicureId, userId, body.wornOn ?? null, body.notes ?? null, body.photoImageId ?? null, provided]
+        [
+          manicureId,
+          userId,
+          body.wornOn ?? null,
+          body.notes ?? null,
+          body.photoImageId ?? null,
+          provided,
+          lookGone,
+        ]
       );
       if (resolved) {
         await replaceManicurePolishes(client, manicureId, resolved, { deleteExisting: true });

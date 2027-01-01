@@ -4,15 +4,33 @@ import { useState, useEffect, useMemo, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ManicureWearStat, Polish, PolishDupesResponse } from "swatchwatch-shared";
-import { COLOR_FAMILY_LABELS, isEstimatedDisplayHex, isUntriedInventory, resolveDisplayHex, resolvePolishFinishes, resolveShownFinishes } from "swatchwatch-shared";
-import { ChevronLeft, Heart } from "lucide-react";
+import {
+  COLOR_FAMILY_LABELS,
+  COLOR_SOURCE_WORDS,
+  canBeInLook,
+  displayColorSource,
+  describeTwoColors,
+  isEstimatedDisplayHex,
+  isThermal,
+  withWearStat,
+  knownColors,
+  resolveDisplayHex,
+  THERMAL_WORDS,
+  resolvePolishFinishes,
+  resolveShownFinishes,
+  resolveShownOwnFinishes,
+  shownCollection,
+} from "swatchwatch-shared";
+import { ChevronLeft, Heart, WandSparkles } from "lucide-react";
 import { ApiError, getPolish, getPolishDupes, listPolishes } from "@/lib/api";
+import { backSteps } from "@/lib/back-step";
 import { hexToOklch, oklchToHex } from "@/lib/color-utils";
 import { resolveFinishLabel } from "@/lib/finish-options";
 import { canRebuy, isOwnedPolish, formatPurchasePrice, quantityChangeUpdate, rebuyUpdate } from "@/lib/inventory-status";
 import { useConfirm } from "@/components/confirm-dialog";
-import { showArchivedToast } from "@/components/archived-toast";
-import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
+import { showStatusToast } from "@/components/status-toast";
+import { changeWithUndo, notWrittenMessage, PolishChangedError, type UndoableChange } from "@/lib/fresh-row";
+import { notifyPolishChanged, onPolishChanged } from "@/lib/polish-changes";
 import {
   DUPE_GRADE_META,
   FINISH_COMPATIBILITY_LABELS,
@@ -36,6 +54,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ColorDot } from "@/components/color-dot";
+import { NoColorNote } from "@/components/no-color-note";
+import { useTwoColors } from "@/lib/use-two-colors";
+import { MatchesWhen, ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch, PolishTip, SwatchWords } from "@/components/polish-tip";
 import { inkOn, paintFor, paintStyle } from "@/lib/polish-paint";
 import { StatusChip } from "@/components/status-chip";
@@ -46,11 +67,15 @@ import { statusChangeEvent, type CollectionActionRequest } from "@/lib/collectio
 import { trackEvent } from "@/lib/telemetry";
 import { cn } from "@/lib/utils";
 import { BrandSpinner } from "@/components/brand-spinner";
+import { CatalogMatchBanner } from "@/components/catalog-match-banner";
 import { ErrorState } from "@/components/error-state";
 import { NailPhotoPanel } from "@/components/nail-photo-panel";
 import { LogManiButton } from "@/components/log-mani-button";
 import { WearHistoryPanel } from "@/components/wear-history-panel";
-import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
+import { PlaceLine } from "@/components/storage/place-line";
+import { onPlacesChanged } from "@/lib/storage-places-store";
+import { useUserFeatures } from "@/lib/use-user-features";
+import { looksWithPolishHref } from "@/lib/looks-url";
 import { AdminHexSipSection, AdminVendorHexSourceHint } from "@/components/admin-hex-sip-panel";
 import { AdminCatalogSection } from "@/components/admin-catalog-panel";
 import { canLogPolish, formatWornOn, toLocalIsoDate } from "@/lib/mani-log";
@@ -59,18 +84,13 @@ import { toast } from "sonner";
 import { currentCacheContext, readPolishDetail, removePolishDetail, writePolishDetail } from "@/lib/api-cache";
 import { claimOfflineShown, isApiUnreachable, loadErrorMessage, savedCopyAgeBucket, unreachableMessage } from "@/lib/offline";
 import { trackCollectionOfflineShown } from "@/lib/metrics-events";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { useOnlineRetry } from "@/hooks/use-online-retry";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { SavedCopyBanner } from "@/components/saved-copy-banner";
 
 /** Pictures shown before "Show all"; some catalog shades have thirty. */
 const IMAGES_SHOWN = 6;
-
-/** Where the shown color comes from, in the order `resolveDisplayHex` prefers it. */
-function colorSourceLabel(polish: Pick<Polish, "vendorHex" | "detectedHex">): string {
-  if (polish.vendorHex) return "from the brand";
-  if (polish.detectedHex) return "read from a picture";
-  return "guessed from the name";
-}
 
 /** The color in words. Many catalog shades store the shade's own name as its color, which says nothing. */
 function colorName(polish: Polish): string {
@@ -87,19 +107,50 @@ function colorName(polish: Polish): string {
 export default function PolishDetailClient({
   id,
   returnTo,
-  justArchived = false,
 }: {
   id: string;
   returnTo?: string | null;
-  /** The edit form just archived this polish (saved with 0 bottles): offer reason / Undo. */
-  justArchived?: boolean;
 }) {
   const { confirm, dialog: confirmDialog } = useConfirm();
   const router = useRouter();
   const { finishTypes } = useReferenceData();
+  const features = useUserFeatures();
+  const colorsOf = useTwoColors();
   // Back link: the page the user came from (#348); same-origin relative paths only.
   const listHref = safeReturnTo(returnTo);
   const [polish, setPolish] = useState<Polish | null>(null);
+  /** This polish, changed from a toast (Undo) while it is being read, whose answer may be from before that. */
+  const changedRef = useRef<Polish | null>(null);
+  useEffect(
+    () =>
+      onPolishChanged((changed) => {
+        if (changed.id !== id) return;
+        changedRef.current = changed;
+        setPolish((current) => (current?.id === id ? { ...current, ...changed } : current));
+      }),
+    [id]
+  );
+  // Moved to another place, here or by a toast's Undo (#1117). Read again as a whole: `updatedAt` changed too,
+  // and Remove asks about the polish as it is on the page.
+  const placeReadRef = useRef(0);
+  useEffect(
+    () =>
+      onPlacesChanged(() => {
+        const mine = ++placeReadRef.current;
+        getPolish(id).then(
+          (now) => {
+            // Two moves in a row: the answers can come in the other order.
+            if (mine !== placeReadRef.current) return;
+            changedRef.current = now;
+            setPolish((current) => (current?.id === id ? { ...current, ...now } : current));
+            const ctx = currentCacheContext();
+            if (ctx && isOwnedPolish(now)) writePolishDetail(ctx, now);
+          },
+          () => undefined
+        );
+      }),
+    [id]
+  );
   // Nearest shades to this one, ranked over the whole catalog by the API (`?nearHex=`), keyed
   // by the hex so a stale response never shows for another color.
   const [nearbyState, setNearbyState] = useState<{ hex: string; polishes: Polish[] } | null>(null);
@@ -107,6 +158,8 @@ export default function PolishDetailClient({
   const [error, setError] = useState<string | null>(null);
   // The API has no such polish (or not for this user): trying again cannot help.
   const [notFound, setNotFound] = useState(false);
+  // From a similar color to the next page `polish` is the old one until the new one is here.
+  usePageTitle(polish && polish.id === id && !error ? `${polish.brand} ${polish.name}` : null);
   // Offline: the API is unreachable and an owned polish's saved copy is shown read-only.
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const offline = savedAt !== null;
@@ -116,7 +169,6 @@ export default function PolishDetailClient({
   const [adding, setAdding] = useState(false);
   const { guardAdd, active: activeGuard, choose: chooseGuard } = useAddGuard();
   const [showAllImages, setShowAllImages] = useState(false);
-  const archivedToastShown = useRef(false);
   // Keyed by id so a stale response never shows on another polish's page.
   const [dupesState, setDupesState] = useState<{ id: string; response: PolishDupesResponse } | null>(null);
   const dupes = dupesState?.id === id ? dupesState.response : null;
@@ -135,8 +187,12 @@ export default function PolishDetailClient({
           setPolish(warm.data);
           setLoading(false);
         }
-        const data = await getPolish(id);
+        changedRef.current = null;
+        const read = await getPolish(id);
         if (cancelled) return;
+        // Set by a listener during the read, which the compiler cannot know.
+        const changed = changedRef.current as Polish | null;
+        const data = changed ? { ...read, ...changed } : read;
         setPolish(data);
         setError(null);
         setNotFound(false);
@@ -160,7 +216,7 @@ export default function PolishDetailClient({
           setError(
             isApiUnreachable(err)
               ? unreachableMessage("polish")
-              : err instanceof Error ? err.message : "Failed to load polish"
+              : loadErrorMessage(err, "The polish could not be loaded. Try again.")
           );
         }
       } finally {
@@ -193,22 +249,10 @@ export default function PolishDetailClient({
     }
   }, [id, savedAt]);
 
-  // Once per visit: the archive toast for a polish the edit form just archived. The query flag
-  // is dropped so a reload doesn't offer it again.
-  useEffect(() => {
-    if (!justArchived || !polish || archivedToastShown.current) return;
-    archivedToastShown.current = true;
-    if (polish.status === "archived") {
-      showArchivedToast({ polish, onUpdated: (updated) => setPolish((current) => ({ ...current, ...updated })) });
-    }
-    const params = new URLSearchParams(window.location.search);
-    params.delete("archived");
-    router.replace(`${window.location.pathname}?${params.toString()}`);
-  }, [justArchived, polish, router]);
-
   // A topper has no single color (#349, D-D): no hex-driven hero, color profile or related shades.
   const isTopper = showsTopperSwatch(polish?.productCategory);
   const displayHex = polish && !isTopper ? resolveDisplayHex(polish) : undefined;
+  const colors = polish && displayHex ? colorsOf(polish) : null;
   const dupeCallout = dupeCalloutText(dupes);
   const dupesUnchecked = polish ? dupesUncheckedText(dupes, polish.productCategory) : null;
 
@@ -273,32 +317,27 @@ export default function PolishDetailClient({
 
   /** Apply the wear stats a mani log / undo returned (the API recomputes them server-side). */
   function applyWearStats(stats: ManicureWearStat[]) {
-    setPolish((current) => {
-      if (!current) return current;
-      const stat = stats.find((s) => s.shadeId === current.id);
-      if (!stat) return current;
-      const next = { ...current, wearCount: stat.wearCount, lastWornAt: stat.lastWornAt, triedAt: stat.triedAt };
-      return { ...next, isUntried: isUntriedInventory(next) };
-    });
+    setPolish((current) => current && withWearStat(current, stats));
   }
 
   /**
-   * Change this polish as it is now, which may not be what the page shows (#1071). Null when it had been
+   * Change this polish as it is now, which may not be what the page shows (#1039). Null when it had been
    * changed somewhere else: nothing was written, the page shows it as it is and says so. `asked`: the polish
-   * as it was when the user was asked to remove it.
+   * as it was when the user was asked to remove it (#1071).
    */
   async function change(
     shown: Polish,
     request: (now: Polish) => CollectionActionRequest,
     asked?: Polish
-  ): Promise<Polish | null> {
+  ): Promise<UndoableChange | null> {
     try {
-      const updated = await changeFreshPolish(shown, request, { untouchedSince: asked });
-      setPolish((current) => ({ ...current, ...updated }));
-      return updated;
+      const done = await changeWithUndo(shown, request, { untouchedSince: asked });
+      // The page itself, or another one that is open by now.
+      notifyPolishChanged(done.polish);
+      return done;
     } catch (err: unknown) {
       if (!(err instanceof PolishChangedError)) throw err;
-      setPolish((current) => ({ ...current, ...err.current }));
+      notifyPolishChanged(err.current);
       const { title, description } =
         asked && err.current.status === shown.status
           ? {
@@ -316,11 +355,11 @@ export default function PolishDetailClient({
     if (!polish) return;
     try {
       setRebuying(true);
-      if (!(await change(polish, () => ({ method: "update", body: rebuyUpdate() })))) return;
-      toast.success("Added to your wishlist", { description: `${polish.brand} ${polish.name}` });
+      const done = await change(polish, () => ({ method: "update", body: rebuyUpdate() }));
+      if (done) showStatusToast({ ...done, source: "quick-action" });
     } catch (err: unknown) {
       toast.error("Rebuy failed", {
-        description: err instanceof Error ? err.message : "Please try again.",
+        description: loadErrorMessage(err, "Try again."),
       });
     } finally {
       setRebuying(false);
@@ -334,7 +373,7 @@ export default function PolishDetailClient({
     asked.catch(() => {}); // A failure is told after the answer.
     const confirmed = await confirm({
       title: `Remove ${polish.brand} ${polish.name}?`,
-      description: "Your notes and rating for it go too.",
+      description: "Everything you wrote on it is deleted for good, and your nail photo of it.",
       confirmLabel: "Remove",
       destructive: true,
     });
@@ -348,7 +387,7 @@ export default function PolishDetailClient({
       toast.success("Polish removed", {
         description: `${polish.brand} ${polish.name} is no longer on your list.`,
       });
-      router.push(listHref);
+      backSteps.whenClosed(() => router.push(listHref));
     } catch (err: unknown) {
       toast.error("Couldn’t remove the polish", {
         description: loadErrorMessage(err, "Try again."),
@@ -372,18 +411,16 @@ export default function PolishDetailClient({
       onCancel: () => setAdding(false),
       proceed: async (finalIntent) => {
         try {
-          const updated = await change(polish, (now) => ({
+          const done = await change(polish, (now) => ({
             method: "update",
             body: finalIntent === "wishlist" ? wishlistInsteadUpdate() : quantityChangeUpdate(now, 1),
           }));
-          if (!updated) return;
+          if (!done) return;
           trackEvent(
             "collection.status_changed",
             statusChangeEvent(polish.status, finalIntent === "wishlist" ? "wishlist" : "owned", "quick-action")
           );
-          toast.success(finalIntent === "wishlist" ? "Added to your wishlist" : "Added to your collection", {
-            description: label,
-          });
+          showStatusToast({ ...done, source: "quick-action" });
         } catch (err: unknown) {
           toast.error("Couldn’t add the polish", { description: loadErrorMessage(err, "Try again.") });
         } finally {
@@ -393,7 +430,10 @@ export default function PolishDetailClient({
     });
   }
 
-  const paint = isTopper ? "glitter" : paintFor(polish ? resolvePolishFinishes(polish) : []);
+  const isWide = useMediaQuery("(min-width: 1024px)");
+  const colorSource = polish && displayColorSource(polish);
+  // Beside a thermal's second color only the gloss: a rainbow there would look like a third.
+  const paint = isTopper ? "glitter" : colors ? "creme" : paintFor(polish ? resolvePolishFinishes(polish) : []);
 
   const backToList = (
     <Button variant="outline" asChild>
@@ -422,135 +462,12 @@ export default function PolishDetailClient({
   }
 
   const purchasePrice = formatPurchasePrice(polish.purchasePrice, polish.purchaseCurrency);
-  // Only panels that always render a card: WearHistoryPanel hides itself while loading or on error.
+  // Only panels that always render a card.
   const hasSidePanels = Boolean(polish.inventoryItemId || (dupes && dupeCallout) || dupesUnchecked);
 
-  return (
-    <div className="space-y-4 sm:space-y-6">
-      {confirmDialog}
-      {savedAt !== null && (
-        <SavedCopyBanner savedAt={savedAt} subject="polish" retrying={loading} onRetry={retryNow} />
-      )}
-      <Link
-        href={listHref}
-        className="-ml-1 inline-flex min-h-9 items-center gap-1 rounded-md px-1 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-      >
-        <ChevronLeft className="size-4" aria-hidden="true" />
-        {returnToLabel(listHref)}
-      </Link>
-
-      {/* The page opens in the polish's own color. The finish shines in its own strip, never under the words. */}
-      <div
-        className={cn(
-          "relative flex min-h-52 flex-col justify-end overflow-hidden rounded-2xl border border-foreground/10 p-5 sm:min-h-72 sm:p-8",
-          (displayHex || isTopper) && "pt-24 sm:pt-8",
-          !displayHex && "bg-muted"
-        )}
-        style={displayHex ? { backgroundColor: displayHex, color: inkOn(displayHex) } : undefined}
-      >
-        {(displayHex || isTopper) && (
-          <span
-            aria-hidden="true"
-            data-testid="polish-shine"
-            data-paint={paint}
-            className="polish-paint polish-flood animate-paint absolute! inset-x-0 top-0 h-20 sm:left-auto sm:h-full sm:w-2/5"
-            style={displayHex ? paintStyle(displayHex, paint) : undefined}
-          />
-        )}
-        <div className="relative sm:max-w-[60%]" data-testid="polish-words">
-          <h1 className="text-balance break-words text-3xl font-bold leading-[1.05] font-stretch-expanded sm:text-5xl">
-            {polish.name}
-          </h1>
-          <p className="mt-1.5 text-lg sm:text-xl">{polish.brand}</p>
-          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-            <StatusChip status={polish.status} className="border-current bg-transparent text-current dark:border-current dark:bg-transparent dark:text-current" />
-            <ProductCategoryPill category={polish.productCategory} />
-            {isTopper && (
-              <FinishBadges polish={polish} finishTypes={finishTypes} empty={<span>Topper</span>} />
-            )}
-            {isOwnedPolish(polish) && (polish.quantity ?? 1) > 1 && <span>{polish.quantity} bottles</span>}
-            {displayHex && (
-              <span>
-                <span className="tabular-nums">{displayHex}</span>, {colorSourceLabel(polish)}
-              </span>
-            )}
-            {polish.vendorHex && <AdminVendorHexSourceHint shadeId={polish.id} />}
-          </div>
-        </div>
-      </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Not owned yet: adding it is the main action, with the same near-dupe check as the list. */}
-            {!isOwnedPolish(polish) && polish.status !== "archived" && (
-              <Button size="sm" disabled={adding || offline} onClick={() => void handleAdd("own")}>
-                {adding ? "Adding…" : "Add to collection"}
-              </Button>
-            )}
-            {!polish.status && (
-              <Button variant="outline" size="sm" disabled={adding || offline} onClick={() => void handleAdd("wishlist")}>
-                <Heart aria-hidden="true" />
-                Wishlist
-              </Button>
-            )}
-            {/* A catalog polish that is not on the user's list has nothing of theirs to edit. */}
-            {(polish.status || polish.ownSubmitted) && (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={offline}
-                onClick={() =>
-                  router.push(
-                    `/polishes/new?id=${polish.id}&returnTo=${encodeURIComponent(listHref)}`
-                  )
-                }
-              >
-                Edit
-              </Button>
-            )}
-            {SHOW_NON_BETA_FEATURES && (
-              <LogManiButton polish={polish} onWearStatsChange={applyWearStats} disabled={offline} />
-            )}
-            {canRebuy(polish) && (
-              <Button variant="outline" size="sm" onClick={handleRebuy} disabled={rebuying || offline}>
-                {rebuying ? "Adding…" : "Rebuy"}
-              </Button>
-            )}
-            {polish.status && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-destructive hover:text-destructive"
-                onClick={handleDelete}
-                disabled={deleting || offline}
-              >
-                {deleting ? "Removing…" : "Remove"}
-              </Button>
-            )}
-            <BuyFromBrandLink
-              url={polish.buyUrl}
-              brand={polish.brand}
-              name={polish.name}
-              price={polish}
-              variant="button"
-            />
-          </div>
-
-      {/* Admins only: sip a ground-truth hex from the catalog images (#351). Not mounted for others. */}
-      <AdminHexSipSection key={`hex-sip-${polish.id}`} shadeId={polish.id} />
-
-      {/* Admins only: product category override and the vendor listings' source JSON. */}
-      <AdminCatalogSection
-        key={`catalog-${polish.id}`}
-        shadeId={polish.id}
-        productCategory={polish.productCategory}
-        onCategoryChange={(productCategory) => setPolish((current) => (current ? { ...current, productCategory } : current))}
-      />
-
-      {/* Wide screens: personal panels (photo, wear, dupes) beside the shade details. */}
-      <div className={`grid items-start gap-6 ${hasSidePanels ? "lg:grid-cols-2" : ""}`}>
-      {hasSidePanels && (
-      <div className={cn("min-w-0 space-y-6 lg:order-last", isOwnedPolish(polish) && "order-last")}>
-
+  // Your own panels: the photo, the wears, the dupes.
+  const sidePanels = hasSidePanels && (
+    <div key="panels" className="min-w-0 space-y-6">
       {polish.inventoryItemId && offline && (
         <Card data-testid="nail-photo-offline">
           <CardHeader>
@@ -567,18 +484,16 @@ export default function PolishDetailClient({
           key={`nail-photo-${polish.inventoryItemId}`}
           inventoryItemId={polish.inventoryItemId}
           polishLabel={`${polish.brand} ${polish.name}`}
-          vendorHex={polish.vendorHex}
-          detectedHex={polish.detectedHex}
-          nameHex={polish.nameHex}
+          colors={knownColors(polish)}
         />
       )}
 
-      {SHOW_NON_BETA_FEATURES && canLogPolish(polish) && (
+      {features.maniLog && polish.status && (
         <WearHistoryPanel
           key={`wear-history-${polish.id}`}
           shadeId={polish.id}
           wearCount={polish.wearCount ?? 0}
-          logButton={<LogManiButton polish={polish} onWearStatsChange={applyWearStats} disabled={offline} />}
+          canLog={canLogPolish(polish) && !offline}
         />
       )}
 
@@ -610,14 +525,20 @@ export default function PolishDetailClient({
                 >
                   <span className="flex shrink-0 items-center" aria-hidden>
                     <PolishSwatch polish={polish} decorative />
-                    <PolishTip hex={dupe.displayHex} finishes={dupe.finishes} topper={isTopper} className="ml-1" />
+                    <PolishTip
+                      hex={dupe.displayHex}
+                      finishes={dupe.finishes}
+                      topper={isTopper}
+                      colors={colorsOf({ vendorHex: dupe.displayHex, extraColors: dupe.extraColors })}
+                      className="ml-1"
+                    />
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{dupe.name}</p>
                     <p className="truncate text-sm text-muted-foreground">
                       {dupe.brand}
-                      {dupe.finishes.length > 0
-                        ? ` · ${dupe.finishes.map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
+                      {resolveShownOwnFinishes(dupe).length > 0
+                        ? ` · ${resolveShownOwnFinishes(dupe).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
                         : ""}
                       {" · "}
                       {FINISH_COMPATIBILITY_LABELS[dupe.finishCompatibility]}
@@ -640,11 +561,11 @@ export default function PolishDetailClient({
           </CardContent>
         </Card>
       )}
+    </div>
+  );
 
-      </div>
-      )}
-
-      <div className="min-w-0 space-y-6">
+  const details = (
+    <div key="details" className="min-w-0 space-y-6">
       <Card className="relative overflow-hidden">
         <CardHeader>
           <CardTitle>Details</CardTitle>
@@ -653,9 +574,10 @@ export default function PolishDetailClient({
           <dl className="grid grid-cols-2 gap-4 text-sm">
             <DetailField label="Color">
               <span className="flex items-center gap-2">
-                {isTopper ? <TopperSwatch size="md" /> : <ColorDot hex={displayHex} size="md" className="shrink-0" />}
+                {isTopper ? <TopperSwatch size="md" /> : displayHex && <ColorDot hex={displayHex} size="md" className="shrink-0" />}
                 {isTopper ? "Topper (worn over another polish)" : colorName(polish)}
               </span>
+              <NoColorNote polish={polish} returnTo={listHref} className="font-normal" />
             </DetailField>
             <DetailField label={resolveShownFinishes(polish).finishes.length > 1 ? "Finishes" : "Finish"}>
               <FinishBadges polish={polish} finishTypes={finishTypes} empty="Not known yet" />
@@ -665,7 +587,7 @@ export default function PolishDetailClient({
                 </span>
               )}
             </DetailField>
-            {polish.collection && <DetailField label="Collection">{polish.collection}</DetailField>}
+            {shownCollection(polish) && <DetailField label="Collection">{shownCollection(polish)}</DetailField>}
             {polish.size && <DetailField label="Size">{polish.size}</DetailField>}
             {polish.status && <DetailField label="Bottles">{polish.quantity ?? 1}</DetailField>}
             {purchasePrice && <DetailField label="Purchase price">{purchasePrice}</DetailField>}
@@ -680,7 +602,7 @@ export default function PolishDetailClient({
                 )}
               </DetailField>
             )}
-            {SHOW_NON_BETA_FEATURES && canLogPolish(polish) && (
+            {features.maniLog && polish.status && (
               <DetailField label="Worn">
                 {polish.wearCount
                   ? `${polish.wearCount}× · last ${formatWornOn(
@@ -688,9 +610,6 @@ export default function PolishDetailClient({
                       toLocalIsoDate(new Date())
                     )}`
                   : "Not logged yet"}
-                <Link href={`/manis?log=${polish.id}`} className="block text-xs font-normal text-primary hover:underline">
-                  Log a mani with this polish
-                </Link>
               </DetailField>
             )}
           </dl>
@@ -804,16 +723,18 @@ export default function PolishDetailClient({
                 >
                   <PolishSwatch polish={related} decorative />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">
-                      {related.name}
+                    <p className="flex items-center font-medium">
+                      <span className="truncate">{related.name}</span>
                       <SwatchWords polish={related} />
+                      <ThermalMark polish={related} />
                     </p>
                     <p className="truncate text-sm text-muted-foreground">
                       {related.brand}
-                      {resolvePolishFinishes(related).length > 0
-                        ? ` · ${resolvePolishFinishes(related).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
+                      {resolveShownOwnFinishes(related).length > 0
+                        ? ` · ${resolveShownOwnFinishes(related).map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ")}`
                         : ""}
                     </p>
+                    <MatchesWhen polish={related} />
                   </div>
                   {/* No match % against a guess, on either side. */}
                   {isEstimatedDisplayHex(related) ? (
@@ -827,7 +748,166 @@ export default function PolishDetailClient({
           </CardContent>
         </Card>
       )}
+    </div>
+  );
+  // In the order they are read, which is the order they are drawn in (#1039): below one another on a phone,
+  // the dupes first for a polish the user may add; side by side with the panels on the right from 1024 px.
+  const panelsFirst = !isWide && !isOwnedPolish(polish);
+
+  return (
+    <div className="space-y-4 sm:space-y-6">
+      {confirmDialog}
+      {savedAt !== null && (
+        <SavedCopyBanner savedAt={savedAt} subject="polish" retrying={loading} onRetry={retryNow} />
+      )}
+      <Link
+        href={listHref}
+        className="-ml-1 inline-flex min-h-9 items-center gap-1 rounded-md px-1 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+      >
+        <ChevronLeft className="size-4" aria-hidden="true" />
+        {returnToLabel(listHref)}
+      </Link>
+
+      {/* A private polish the catalog has by now (#1008). */}
+      {features.manualAdd && polish.ownSubmitted && polish.inventoryItemId && !offline && (
+        <CatalogMatchBanner key={`catalog-match-${polish.id}`} polish={polish} listHref={listHref} />
+      )}
+
+      {/* The page opens in the polish's own color. The finish shines in its own strip, never under the words. */}
+      <div
+        className={cn(
+          "relative flex min-h-52 flex-col justify-end overflow-hidden rounded-2xl border border-foreground/10 p-5 sm:min-h-72 sm:p-8",
+          (displayHex || isTopper) && "pt-24 sm:pt-8",
+          !displayHex && "bg-muted"
+        )}
+        style={displayHex ? { backgroundColor: displayHex, color: inkOn(displayHex) } : undefined}
+      >
+        {(displayHex || isTopper) && (
+          <span
+            aria-hidden="true"
+            data-testid="polish-shine"
+            data-paint={paint}
+            className="polish-paint polish-flood animate-paint absolute! inset-x-0 top-0 h-20 sm:left-auto sm:h-full sm:w-2/5"
+            style={displayHex ? paintStyle(displayHex, paint) : undefined}
+          />
+        )}
+        {/* A thermal's other color, flat, in a corner of its own: the words stay on the first one. */}
+        {colors && (
+          <span
+            aria-hidden="true"
+            data-testid="polish-other-color"
+            className="absolute inset-x-0 top-0 h-20 [clip-path:polygon(45%_0,100%_0,100%_100%)] sm:left-auto sm:h-full sm:w-2/5 sm:[clip-path:polygon(100%_0,100%_100%,0_100%)]"
+            style={{ backgroundColor: colors.extra.hex }}
+          />
+        )}
+        <div className="relative sm:max-w-[60%]" data-testid="polish-words">
+          <h1 className="text-balance break-words text-3xl font-bold leading-[1.05] font-stretch-expanded sm:text-5xl">
+            {polish.name}
+          </h1>
+          <p className="mt-1.5 text-lg sm:text-xl">{polish.brand}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <StatusChip status={polish.status} className="border-current bg-transparent text-current dark:border-current dark:bg-transparent dark:text-current" />
+            <ProductCategoryPill category={polish.productCategory} />
+            {isTopper && (
+              <FinishBadges polish={polish} finishTypes={finishTypes} empty={<span>Topper</span>} />
+            )}
+            {isOwnedPolish(polish) && (polish.quantity ?? 1) > 1 && <span>{polish.quantity} bottles</span>}
+            {displayHex && (
+              <span>
+                <span className="tabular-nums">{displayHex}</span>
+                {colorSource && `, ${COLOR_SOURCE_WORDS[colorSource].text}`}
+              </span>
+            )}
+            {polish.vendorHex && <AdminVendorHexSourceHint shadeId={polish.id} />}
+          </div>
+          {features.multiColor && isThermal(polish) && (
+            <p className="mt-2 text-sm">
+              {colors ? `${THERMAL_WORDS}. ${describeTwoColors(colors)}.` : THERMAL_WORDS}
+            </p>
+          )}
+        </div>
       </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Not owned yet: adding it is the main action, with the same near-dupe check as the list. */}
+            {!isOwnedPolish(polish) && polish.status !== "archived" && (
+              <Button size="sm" disabled={adding || offline} onClick={() => void handleAdd("own")}>
+                {adding ? "Adding…" : "Add to collection"}
+              </Button>
+            )}
+            {!polish.status && (
+              <Button variant="outline" size="sm" disabled={adding || offline} onClick={() => void handleAdd("wishlist")}>
+                <Heart aria-hidden="true" />
+                Wishlist
+              </Button>
+            )}
+            {/* A catalog polish that is not on the user's list has nothing of theirs to edit. */}
+            {(polish.status || polish.ownSubmitted) && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={offline}
+                onClick={() =>
+                  router.push(
+                    `/polishes/new?id=${polish.id}&returnTo=${encodeURIComponent(listHref)}`
+                  )
+                }
+              >
+                Edit
+              </Button>
+            )}
+            {features.maniLog && (
+              <LogManiButton polish={polish} onWearStatsChange={applyWearStats} disabled={offline} />
+            )}
+            {features.looks && canBeInLook(polish) && (
+              <Button asChild variant="outline" size="sm">
+                <Link href={looksWithPolishHref(polish.id)}>
+                  <WandSparkles aria-hidden="true" />
+                  Looks with this polish
+                </Link>
+              </Button>
+            )}
+            {canRebuy(polish) && (
+              <Button variant="outline" size="sm" onClick={handleRebuy} disabled={rebuying || offline}>
+                {rebuying ? "Adding…" : "Rebuy"}
+              </Button>
+            )}
+            {polish.status && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-destructive hover:text-destructive"
+                onClick={handleDelete}
+                disabled={deleting || offline}
+              >
+                {deleting ? "Removing…" : "Remove"}
+              </Button>
+            )}
+            <BuyFromBrandLink
+              url={polish.buyUrl}
+              brand={polish.brand}
+              name={polish.name}
+              price={polish}
+              variant="button"
+            />
+          </div>
+
+      <PlaceLine polish={polish} disabled={offline} />
+
+      {/* Admins only: sip a ground-truth hex from the catalog images (#351). Not mounted for others. */}
+      <AdminHexSipSection key={`hex-sip-${polish.id}`} shadeId={polish.id} />
+
+      {/* Admins only: product category override and the vendor listings' source JSON. */}
+      <AdminCatalogSection
+        key={`catalog-${polish.id}`}
+        shadeId={polish.id}
+        productCategory={polish.productCategory}
+        onCategoryChange={(productCategory) => setPolish((current) => (current ? { ...current, productCategory } : current))}
+      />
+
+      {/* Wide screens: personal panels (photo, wear, dupes) beside the shade details. */}
+      <div className={`grid items-start gap-6 ${hasSidePanels ? "lg:grid-cols-2" : ""}`}>
+        {panelsFirst ? [sidePanels, details] : [details, sidePanels]}
       </div>
       <AddGuardDialog guard={activeGuard} onChoice={chooseGuard} returnTo={listHref} />
     </div>

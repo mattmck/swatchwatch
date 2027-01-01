@@ -5,6 +5,7 @@
  * Money is never summed across currencies: every amount lives inside a per-currency group
  * (`currency` is the ISO 4217 code, or `null` for prices saved without a currency).
  */
+import type { ExtraColor } from "../color/extra-colors";
 import type { ColorFamily } from "../color/color-family";
 import type { PolishStatus } from "./inventory";
 import type { ListPriceTotals } from "../money/price-totals";
@@ -64,9 +65,9 @@ export interface CollectionSpendStats {
   currencies: CurrencySpend[];
   /** The `YYYY-MM` months of the by-month window, oldest first. */
   months: string[];
-  /** Bought items (`SPEND_STATUSES`) with a purchase price. */
+  /** Bought items (`SPEND_STATUSES`) with a purchase price; accessories are left out, as in every total. */
   pricedCount: number;
-  /** Bought items (`SPEND_STATUSES`) without a purchase price (left out of every total). */
+  /** The other bought items: no purchase price, so they are missing from every total. */
   unpricedCount: number;
 }
 
@@ -79,6 +80,8 @@ export interface CollectionStatsShade {
   vendorHex: string | null;
   detectedHex: string | null;
   nameHex: string | null;
+  /** The other color of a labeled thermal (`Polish.extraColors`), to draw it as everywhere else. */
+  extraColors?: ExtraColor[] | null;
 }
 
 export interface MostWornEntry extends CollectionStatsShade {
@@ -136,19 +139,21 @@ export interface CollectionStatsResponse {
   /** ISO timestamp the stats were computed (responses may be cached for up to 60s). */
   generatedAt: string;
   totals: {
-    /** Inventory rows per status, every status present (0 when none). */
+    /** Inventory rows per status, whatever their category; every status present (0 when none). */
     byStatus: Record<PolishStatus, number>;
     /** All inventory rows. */
     total: number;
   };
+  /** Color polishes and toppers only (`WEAR_CATEGORIES`), as in every number about wear. */
   untried: {
+    /** Owned color polishes and toppers: the base of `untried`, `percent` and `wornVsWaiting`. */
     owned: number;
-    /** Owned and never tried (`triedAt` null). */
+    /** Those never tried (`isUntriedInventory`), the total of `GET /api/polishes?untried=true`. */
     untried: number;
     /** `untried / owned * 100`, 1 decimal; null when nothing is owned. */
     percent: number | null;
   };
-  /** Owned items worn at least once (`wearCount > 0`) vs never worn. */
+  /** Of `untried.owned`: worn at least once (`wearCount > 0`) vs never worn. */
   wornVsWaiting: { worn: number; waiting: number };
   spend: CollectionSpendStats;
   /** Most-worn inventory items (any status, `wearCount > 0`), highest first. */

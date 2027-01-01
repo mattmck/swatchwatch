@@ -72,6 +72,7 @@ function resetState() {
     ],
     // Mani log (#269): id -> { userId, wornOn, polishes: [{ shadeId, role }] }. Empty by default.
     manicures: new Map(),
+    looks: [], // user_look: { id, userId, key, templateId, steps, shared }
     // Derived wear stats written by recomputeWearStats, by inventory item id.
     wear: new Map(),
     aliases: [
@@ -317,6 +318,8 @@ async function fakeQuery(sql, params = []) {
     state.sourceProducts = state.sourceProducts.filter((l) => l.shadeId !== Number(params[0]));
     return { rows: [], rowCount: before - state.sourceProducts.length };
   }
+  // The second color of a thermal (#1070): what it does is tested against Postgres, multi-color.e2e.test.cjs.
+  if (/^INSERT INTO shade_extra_color/i.test(text)) return { rows: [], rowCount: 0 };
   if (/^UPDATE user_shade_barcode SET shade_id = \$2 WHERE shade_id = \$1$/i.test(text)) {
     const [sourceId, targetId] = params.map(Number);
     const moved = state.userBarcodes.filter((b) => b.shadeId === sourceId);
@@ -363,9 +366,53 @@ async function fakeQuery(sql, params = []) {
     shade.lastApproveParams = params;
     return rowsResult([{ reviewedAt: "2026-10-17T00:00:00.000Z" }]);
   }
+  // setReviewedVendorHex (lib/vendor-hex.ts); what each column holds is tested against Postgres, inventory-writes.e2e.test.cjs.
+  if (/^SELECT vendor_hex AS "vendorHex"/i.test(text)) {
+    const { vendorHex = null, vendorHexSource = null } = state.shades.get(Number(params[0]));
+    return rowsResult([{ vendorHex, vendorHexSource, vendorHexPrevious: null }]);
+  }
+  if (/^UPDATE shade\s+SET vendor_hex = /i.test(text)) {
+    const checked = /vendor_hex_source = 'manual_label'/.test(text);
+    Object.assign(state.shades.get(Number(params[0])), {
+      vendorHex: checked ? params[1] : null,
+      vendorHexSource: checked ? "manual_label" : null,
+    });
+    return { rows: [], rowCount: 1 };
+  }
+  if (/^INSERT INTO admin_audit_event/i.test(text)) return { rows: [], rowCount: 1 };
   if (/FROM user_inventory_item WHERE shade_id = \$1/i.test(text)) {
     const ids = [...new Set(state.inventory.filter((r) => r.shadeId === Number(params[0])).map((r) => r.userId))];
     return rowsResult(ids.map((id) => ({ userId: String(id) })));
+  }
+  // lib/look-shades.ts
+  const shadesOf = (key) => (key ? key.split(":")[1].split(",") : []);
+  if (/^SELECT ul\.user_id::text AS "userId" FROM user_look ul WHERE .* UNION\s+SELECT m\.user_id::text FROM manicure m/is.test(text)) {
+    const has = (row) => shadesOf(row.key ?? row.lookKey).includes(params[0]);
+    const users = [...state.looks, ...state.manicures.values()].filter(has).map((row) => String(row.userId));
+    return rowsResult([...new Set(users)].map((userId) => ({ userId })));
+  }
+  if (/^SELECT s\.shade_id::text AS "shadeId", b\.name_canonical AS brand/i.test(text)) {
+    const shade = state.shades.get(Number(params[0]));
+    return rowsResult([{ shadeId: String(params[0]), brand: `Brand ${shade.brandId}`, name: shade.name }]);
+  }
+  if (/^UPDATE manicure m\s+SET look_key = .*WHERE m\.user_id = \$1/is.test(text)) {
+    const [userId, from, to] = params;
+    for (const m of state.manicures.values()) {
+      if (m.userId !== userId || !shadesOf(m.lookKey).includes(from)) continue;
+      m.lookKey = `${m.lookKey.split(":")[0]}:${shadesOf(m.lookKey).map((id) => (id === from ? to : id)).join(",")}`;
+    }
+    return { rows: [], rowCount: 0 };
+  }
+  if (/FROM user_look ul\s+WHERE ul\.user_id = \$1/i.test(text)) {
+    return rowsResult(state.looks.filter((l) => l.userId === params[0]).map((l) => ({ ...l })));
+  }
+  if (/^UPDATE user_look SET look_key = \$3, steps = \$4::jsonb WHERE user_id = \$1 AND user_look_id = \$2$/i.test(text)) {
+    Object.assign(state.looks.find((l) => l.userId === params[0] && l.id === params[1]), { key: params[2], steps: JSON.parse(params[3]) });
+    return { rows: [], rowCount: 1 };
+  }
+  if (/^DELETE FROM user_look WHERE user_id = \$1 AND user_look_id = \$2$/i.test(text)) {
+    state.looks = state.looks.filter((l) => !(l.userId === params[0] && l.id === params[1]));
+    return { rows: [], rowCount: 1 };
   }
   throw new Error(`fake client: unexpected statement: ${text.slice(0, 120)}`);
 }
@@ -638,10 +685,28 @@ describe("approve / reject", () => {
     assert.equal(shade.note, "fixed");
     assert.match(shade.lastApproveSql, /shade_name_canonical = \$\d+/);
     assert.match(shade.lastApproveSql, /finishes = \$\d+::text\[\]/);
-    assert.match(shade.lastApproveSql, /vendor_hex = \$\d+/);
     assert.doesNotMatch(shade.lastApproveSql, /brand_id =|collection =|color_name =|name_hex =|\bfinish =/);
-    assert.ok(shade.lastApproveParams.includes("#AABBCC"));
+    assert.deepEqual([shade.vendorHex, shade.vendorHexSource], ["#AABBCC", "manual_label"]);
     assert.equal(outcome.reviewedAt, "2026-10-17T00:00:00.000Z");
+  });
+
+  it("only a color the admin changed counts as checked (#1158)", async () => {
+    const isAudit = (s) => /^INSERT INTO admin_audit_event/i.test(s.sql);
+    // Left out, or sent again as it is: whose color it is stays as it was.
+    for (const [sent, vendorHex] of [[{}, "#C4113C"], [{ vendorHex: "#c4113c" }, "#C4113C"], [{ vendorHex: "#C4113C" }, "c4113c"]]) {
+      resetState();
+      const shade = Object.assign(state.shades.get(OTHER_PENDING), { vendorHex, vendorHexSource: "user" });
+      await approveShade(client, OTHER_PENDING, parseApproveEdits(sent, DEFAULT_FINISH_CATALOG), ADMIN);
+      assert.deepEqual([shade.status, shade.vendorHex, shade.vendorHexSource], ["active", vendorHex, "user"], JSON.stringify(sent));
+      assert.ok(!statements.some(isAudit));
+    }
+    for (const [sent, expected] of [["#123456", ["#123456", "manual_label"]], [null, [null, null]]]) {
+      resetState();
+      const shade = Object.assign(state.shades.get(OTHER_PENDING), { vendorHex: "#C4113C", vendorHexSource: "user" });
+      await approveShade(client, OTHER_PENDING, parseApproveEdits({ vendorHex: sent }, DEFAULT_FINISH_CATALOG), ADMIN);
+      assert.deepEqual([shade.vendorHex, shade.vendorHexSource], expected);
+      assert.equal(statements.filter(isAudit).length, sent ? 1 : 0);
+    }
   });
 
   it("approve refuses (409) a duplicate of an active shade and writes nothing to the shade", async () => {
@@ -733,6 +798,29 @@ describe("mergeShadeInto: mani log and wear history follow the shade (#269, D8 /
     // Recomputation is per user and bound to that user.
     const recomputes = statements.filter((s) => /^WITH target AS/i.test(s.sql));
     assert.deepEqual(recomputes.map((s) => [Number(s.params[0]), s.params[1].map(Number)]), [[1, [TARGET]], [2, [TARGET]], [4, [TARGET]]]);
+  });
+
+  it("moves the looks that name the source, on saved looks and on manis alike, for each user", async () => {
+    const step = (shadeId) => ({ role: "base", label: "Base", hex: "#111111", source: "owned", shadeId: String(shadeId), brand: "Typed", name: "Typed" });
+    const saved = (id, userId, shadeIds, shared = false) => ({
+      id, userId, shared, templateId: "french-modern", key: `french-modern:${shadeIds.join(",")}`, steps: shadeIds.map(step),
+    });
+    const other = 12345;
+    state.looks.push(saved("1", 2, [SOURCE, other]), saved("2", 4, [SOURCE], true), saved("3", 4, [TARGET]), saved("4", 4, [other]));
+    state.manicures.get(1).lookKey = `french-modern:${SOURCE},${other}`;
+    // Worn, but never saved.
+    state.manicures.get(3).lookKey = `coral-pop:-,${SOURCE}`;
+    await mergeShadeInto(client, { sourceShadeId: SOURCE, targetShadeId: TARGET, adminUserId: ADMIN });
+    assert.deepEqual(
+      state.looks.map((l) => [l.id, l.key]),
+      [["1", `french-modern:${TARGET},${other}`], ["2", `french-modern:${TARGET}`], ["4", `french-modern:${other}`]],
+      "one look per combination, the shared one kept"
+    );
+    assert.equal(state.looks[0].steps[0].shadeId, String(TARGET));
+    assert.equal(state.looks[0].steps[0].name, state.shades.get(TARGET).name);
+    assert.equal(state.looks[0].steps[1].name, "Typed");
+    assert.equal(state.manicures.get(1).lookKey, `french-modern:${TARGET},${other}`, "still the key of its saved look");
+    assert.equal(state.manicures.get(3).lookKey, `coral-pop:-,${TARGET}`);
   });
 
   it("runs the mani-log moves after the inventory moves and before retiring the source", async () => {

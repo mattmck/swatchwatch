@@ -1,112 +1,99 @@
 /**
- * Gaps screen (web: `/polishes/gaps`): pure helpers over the shared gap rules
- * (`analyzeCollectionGaps` & co. in swatchwatch-shared `color/gaps.ts`, the same cells the web
- * draws and "Pick for me" weights by). Only owned color polishes count (D23).
+ * Collection gaps screen (web: the Gap Map, `/polishes/gaps`). The map's rules are shared (`packages/shared/src/color/gap-map.ts`);
+ * this file lays the squares out for the screen, from the hexes alone when only the saved copy is there.
  */
 import {
   analyzeCollectionGaps,
   GAP_HUE_META,
-  GAP_LIGHTNESS_META,
   gapCellKey,
   gapCellToSeedHex,
   HUE_FAMILY_ORDER,
   LIGHTNESS_BAND_ORDER,
-  recommendGapCells,
-  resolveDisplayHex,
-  resolveProductCategory,
+  placePolishes as placeOnMap,
+  polishCount as polishesText,
+  squareName,
+  squarePlace,
+  squaresToFill as squaresToFillOf,
+  squareStates,
   type CollectionGapAnalysis,
   type CollectionGapCell,
+  type GapCellSupply,
+  type PlacedPolish,
   type Polish,
+  type SquareState,
 } from "swatchwatch-shared";
-import { hexRouteParam } from "./goes-with";
-import { isOwnedPolish } from "./status";
 
-/** Same threshold as the web's getting-started checklist: fewer owned colors → explain, not a map. */
+export { GAP_BAND_LABELS as BAND_LABELS, polishCount as polishesText, readableTextOn, type PlacedPolish, type SquareState } from "swatchwatch-shared";
+
+/** Fewer polishes with a color than this: explain, not a map (as the getting-started checklist). */
 export const GAPS_MIN_OWNED = 5;
 
-/** Most "Next buys" listed (as on the web). */
-export const NEXT_BUYS_LIMIT = 6;
+/** Catalog polishes listed for a square. */
+export const SQUARE_CATALOG_ROWS = 6;
 
-export type GapSeverity = "missing" | "thin" | "healthy";
-
-export interface GapGridCell {
+export interface GapSquare {
   key: string;
-  hueLabel: string;
-  lightnessLabel: string;
+  /** "Medium dark reds". */
+  name: string;
+  /** What a screen reader says: "Reds, dark: 3 polishes". */
+  label: string;
   count: number;
-  severity: GapSeverity;
-  /** Representative `#RRGGBB` of the cell: swatch tint and the By color seed. */
+  state: SquareState;
+  /** Representative `#RRGGBB`: the square's fill, and the color its catalog list is ranked by. */
   seedHex: string;
-  /** Tint opacity: missing cells faint, thin cells medium, healthy ones scale with density. */
-  tintOpacity: number;
 }
 
-export interface GapNextBuy extends GapGridCell {
-  /** `/search?hex=…` target for "Find in catalog". */
-  searchHref: { pathname: "/search"; params: { hex: string } };
+export interface GapMap {
+  analysis: CollectionGapAnalysis;
+  /** One row per hue family, dark to light. */
+  rows: { hueLabel: string; squares: GapSquare[] }[];
+  byKey: ReadonlyMap<string, GapSquare>;
+  noneCount: number;
+  fewCount: number;
 }
 
-export interface GapsModel {
-  /** Distinct valid display hexes of the owned color polishes (the web de-duplicates the same way). */
-  hexCount: number;
-  /** Grid rows, dark → light, each with one cell per hue family (`HUE_FAMILY_ORDER`). */
-  rows: { lightnessLabel: string; cells: GapGridCell[] }[];
-  missingCount: number;
-  thinCount: number;
-  nextBuys: GapNextBuy[];
+/** The owned color polishes with their square (`placePolishes`), and the hexes that the saved copy of the map keeps. */
+export function placePolishes(polishes: readonly Polish[]): { placed: PlacedPolish[]; hexes: string[]; withoutColor: number } {
+  const { placed, withoutColor } = placeOnMap(polishes);
+  return { placed, hexes: placed.map((item) => item.hex), withoutColor };
 }
 
-/** Distinct, upper-cased display hexes of the owned color polishes. */
-export function ownedColorHexes(polishes: readonly Polish[]): string[] {
-  const seen = new Set<string>();
-  for (const polish of polishes) {
-    if (!isOwnedPolish(polish) || resolveProductCategory(polish.productCategory) !== "color") continue;
-    const hex = resolveDisplayHex(polish)?.toUpperCase();
-    if (hex && /^#[0-9A-F]{6}$/.test(hex)) seen.add(hex);
-  }
-  return [...seen];
+function squareLabel(cell: CollectionGapCell, state: SquareState): string {
+  const place = squarePlace(cell);
+  if (state === "none") return `${place}: none yet`;
+  return `${place}: ${polishesText(cell.count)}${state === "few" ? ", just a few" : ""}`;
 }
 
-export function gapSeverity(cell: CollectionGapCell, analysis: CollectionGapAnalysis): GapSeverity {
-  const key = gapCellKey(cell);
-  if (analysis.missing.some((c) => gapCellKey(c) === key)) return "missing";
-  if (analysis.underrepresented.some((c) => gapCellKey(c) === key)) return "thin";
-  return "healthy";
-}
-
-function toGridCell(cell: CollectionGapCell, severity: GapSeverity, maxCount: number): GapGridCell {
-  const density = maxCount > 0 ? cell.count / maxCount : 0;
-  return {
-    key: gapCellKey(cell),
-    hueLabel: GAP_HUE_META[cell.hueFamily].label,
-    lightnessLabel: GAP_LIGHTNESS_META[cell.lightnessBand].label,
-    count: cell.count,
-    severity,
-    seedHex: gapCellToSeedHex(cell.hueFamily, cell.lightnessBand),
-    tintOpacity: severity === "missing" ? 0.18 : severity === "thin" ? 0.55 : 0.7 + 0.3 * density,
-  };
-}
-
-/** The heatmap model (grid, counts, next buys) for a list of display hexes. */
-export function buildGapsModel(hexes: readonly string[]): GapsModel {
+/** The map for one display hex per polish (the saved copy keeps nothing else). */
+export function buildGapMap(hexes: readonly string[]): GapMap {
   const analysis = analyzeCollectionGaps(hexes);
-  const maxCount = analysis.cells.reduce((max, cell) => Math.max(max, cell.count), 0);
-  const byKey = new Map(analysis.cells.map((cell) => [gapCellKey(cell), cell]));
-  const grid = (cell: CollectionGapCell) => toGridCell(cell, gapSeverity(cell, analysis), maxCount);
-
-  const rows = LIGHTNESS_BAND_ORDER.map((lightnessBand) => ({
-    lightnessLabel: GAP_LIGHTNESS_META[lightnessBand].label,
-    cells: HUE_FAMILY_ORDER.map((hueFamily) => grid(byKey.get(gapCellKey({ hueFamily, lightnessBand }))!)),
-  }));
-
+  const states = squareStates(analysis);
+  const byKey = new Map<string, GapSquare>();
+  for (const cell of analysis.cells) {
+    const key = gapCellKey(cell);
+    const state = states.get(key)!;
+    byKey.set(key, {
+      key,
+      name: squareName(cell),
+      label: squareLabel(cell, state),
+      count: cell.count,
+      state,
+      seedHex: gapCellToSeedHex(cell.hueFamily, cell.lightnessBand),
+    });
+  }
   return {
-    hexCount: hexes.length,
-    rows,
-    missingCount: analysis.missing.length,
-    thinCount: analysis.underrepresented.length,
-    nextBuys: recommendGapCells(analysis, NEXT_BUYS_LIMIT).map((cell) => {
-      const item = grid(cell);
-      return { ...item, searchHref: { pathname: "/search" as const, params: { hex: hexRouteParam(item.seedHex) } } };
-    }),
+    analysis,
+    byKey,
+    rows: HUE_FAMILY_ORDER.map((hueFamily) => ({
+      hueLabel: GAP_HUE_META[hueFamily].label,
+      squares: LIGHTNESS_BAND_ORDER.map((lightnessBand) => byKey.get(gapCellKey({ hueFamily, lightnessBand }))!),
+    })),
+    noneCount: analysis.missing.length,
+    fewCount: analysis.underrepresented.length,
   };
+}
+
+/** "What to add next": only squares the catalog has measured colors for, the biggest shortfall first. */
+export function squaresToFill(map: GapMap, supply: Readonly<Record<string, GapCellSupply>>): GapSquare[] {
+  return squaresToFillOf(map.analysis, supply).map((cell) => map.byKey.get(gapCellKey(cell))!);
 }

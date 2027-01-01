@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Dices, MoreHorizontal, Upload } from "lucide-react";
 import { AddPolishMenu } from "@/components/add-polish-menu";
 import { CollectionExportItems, CollectionExportMenu, useCollectionExport } from "@/components/collection-export-menu";
-import { PickForMeDialog } from "@/components/pick-for-me";
+import { NavIcon } from "@/components/nav-icon";
+import { PickForMeDialog, type PickList } from "@/components/pick-for-me";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,6 +14,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { PLACES_HREF } from "@/lib/app-nav";
+import { useUserFeatures } from "@/lib/use-user-features";
 
 const IMPORT_HREF = "/polishes/import";
 
@@ -20,9 +23,18 @@ const IMPORT_HREF = "/polishes/import";
  * The `/polishes` header actions: "+ Add Polish" always, with Pick for me, Export and Import as
  * buttons on wide screens and behind "More" on phones, so the list starts higher. Everything is
  * disabled while a saved copy is shown (`offline`). `showImport` is off when the page's empty state
- * has its own Import button.
+ * has its own Import button. `pickFrom`: what the list is narrowed to, which is then what Pick for me draws from.
  */
-export function PolishesPageActions({ offline, showImport }: { offline: boolean; showImport: boolean }) {
+export function PolishesPageActions({
+  offline,
+  showImport,
+  pickFrom,
+}: {
+  offline: boolean;
+  showImport: boolean;
+  pickFrom: PickList | null;
+}) {
+  const features = useUserFeatures();
   const [picking, setPicking] = useState(false);
   const { pending, exportAs } = useCollectionExport();
 
@@ -51,7 +63,7 @@ export function PolishesPageActions({ offline, showImport }: { offline: boolean;
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="outline" size="icon" className="lg:hidden" disabled={offline} aria-label="More: import, export, pick for me">
+          <Button type="button" variant="outline" size="icon" className="lg:hidden" disabled={offline} aria-label={`More: import, export, pick for me${features.storagePlaces ? ", places" : ""}`}>
             <MoreHorizontal aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
@@ -67,10 +79,19 @@ export function PolishesPageActions({ offline, showImport }: { offline: boolean;
             <Dices aria-hidden="true" />
             Pick for me
           </DropdownMenuItem>
+          {/* On a wide screen it is in the sidebar. */}
+          {features.storagePlaces && (
+            <DropdownMenuItem asChild>
+              <Link href={PLACES_HREF}>
+                <NavIcon id="places" />
+                Places
+              </Link>
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <AddPolishMenu disabled={offline} />
-      <PickForMeDialog open={picking} onOpenChange={setPicking} />
+      <PickForMeDialog open={picking} onOpenChange={setPicking} from={pickFrom} />
     </div>
   );
 }

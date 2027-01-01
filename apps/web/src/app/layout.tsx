@@ -1,8 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Mona_Sans } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/components/auth-provider";
+import { BackStepsFirst } from "@/components/back-steps-first";
 import { TelemetryProvider } from "@/components/telemetry-provider";
+import { TITLE_TEMPLATE } from "@/lib/page-title";
 import "./globals.css";
 
 const metadataBase =
@@ -26,7 +28,7 @@ export const metadata: Metadata = {
   metadataBase,
   title: {
     default: "SwatchWatch",
-    template: "%s | SwatchWatch",
+    template: TITLE_TEMPLATE,
   },
   description: DESCRIPTION,
   openGraph: {
@@ -57,6 +59,12 @@ export const metadata: Metadata = {
   },
 };
 
+/**
+ * The page reaches the edges of the screen, and iOS reports how much of them the notch and the home bar
+ * take (`env(safe-area-inset-*)`, 0 without this). `globals.css` keeps the content out of there.
+ */
+export const viewport: Viewport = { viewportFit: "cover" };
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -80,6 +88,7 @@ export default function RootLayout({
       <body
         className={`${monaSans.variable} font-sans antialiased`}
       >
+        <BackStepsFirst />
         <AuthProvider>
           <TelemetryProvider>
             {children}

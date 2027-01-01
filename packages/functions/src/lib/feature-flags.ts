@@ -4,6 +4,7 @@ import { FEATURE_FLAG_NAMES, type FeatureFlagsResponse } from "swatchwatch-share
  * Feature-flag registry (#313, decision D22): the one place that knows which env var backs a
  * flag and how it is parsed. Env-backed today; moving to Azure App Configuration later means
  * changing `isFeatureEnabled` only. Every flag fails closed: unset, empty or unrecognized = off.
+ * User-facing features (#969) are not here: their `feature_flag` row decides (`user-features.ts`).
  */
 interface FeatureFlagDefinition {
   /** Environment variable that turns the flag on. */

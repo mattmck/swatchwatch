@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
   onlyOptionalBoxLeft,
   serverWantsNoMoreFrames,
@@ -16,10 +16,10 @@ import {
   canCheckBarcodeFromMetadata,
   canUseBarcodeStill,
   FRAME_UPLOAD_TIMEOUT_MS,
+  frameLimitSeconds,
   frameUploadFailureMessage,
   isDoneBottleInView,
   isOwnBarcodeWhileCollecting,
-  photoLimitWaitMs,
   photoNeedsRetake,
   scanIsFull,
   surfaceAlreadyPending,
@@ -34,6 +34,7 @@ import {
   type CaptureFrameEntry,
 } from "@/lib/rapid-add-flow";
 import { guideRegionForFrame } from "@/lib/guide-region";
+import { runPlace } from "@/lib/run-place";
 import { assessFrameQuality, FRAME_QUALITY_WARNING_COPY } from "@/lib/camera";
 import type { ScannedBarcode } from "@/lib/barcode-scan";
 import type { CameraCaptureEvent } from "@/components/rapid-add/camera-capture";
@@ -59,6 +60,7 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
     dispatch,
     sessionRef,
     scanRef,
+    scanPlaceRef,
     ensureSession,
     frames,
     dispatchFrames,
@@ -74,14 +76,15 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
     stickyRef,
     setCameraFlash,
     scanNextRef,
+    frameLimit,
+    setFrameLimit,
+    runRef,
     scrollToVerdict,
   } = scan;
   const { runBottleCheck, checkBarcode } = check;
 
   const handleCaptureRef = useRef<(event: CameraCaptureEvent) => void>(() => {});
 
-  /** The hourly photo limit was reached: when the photo that hit it can go. */
-  const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
   const uploadFrame = useCallback(
     async (
       frame: Pick<CaptureFrameEntry, "localId" | "frameType" | "dataUrl" | "quality">,
@@ -146,11 +149,11 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
           retake: photoNeedsRetake(error) || scanIsFull(error),
         });
         dispatch({ type: "failed", error: frameUploadFailureMessage(error) });
-        const wait = photoLimitWaitMs(error);
-        if (wait !== null) setLimitedUntil(Date.now() + wait);
+        const wait = frameLimitSeconds(error);
+        if (wait !== null) setFrameLimit({ until: Date.now() + wait * 1000 });
       }
     },
-    [scanRef, bottleRef, framesRef, dispatchFrames, ensureSession, sessionRef, bottleSequenceRef, dispatch, setReadSoFar, checkBarcode, applyBottle, stickyRef, runBottleCheck],
+    [setFrameLimit, scanRef, bottleRef, framesRef, dispatchFrames, ensureSession, sessionRef, bottleSequenceRef, dispatch, setReadSoFar, checkBarcode, applyBottle, stickyRef, runBottleCheck],
   );
 
   /** Send a photo: at once on the legacy path, after the photos before it in the bottle sequence. */
@@ -243,6 +246,7 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
       }
       const current = sessionRef.current;
       if (rapidAddPhase(current) === "verdict" || rapidAddPhase(current) === "resolving") return;
+      scanPlaceRef.current = runPlace.get();
       if (event.barcode) {
         dispatch({ type: "barcode_detected", barcode: event.barcode });
         sessionRef.current = { ...sessionRef.current, barcode: event.barcode };
@@ -363,7 +367,7 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
         sendFrame(surfaceFrame, event.barcode ?? sessionRef.current.barcode);
       }
     },
-    [captureReadyRef, sessionRef, activeViewRef, bottleSequenceRef, framesRef, dropSupersededFrames, setQualityHint, dispatchFrames, setManualSurface, sendFrame, setCameraFlash, doneBarcodeRef, scrollToVerdict, scanNextRef, dispatch, scanRef, ensureSession, checkBarcode],
+    [captureReadyRef, sessionRef, activeViewRef, bottleSequenceRef, framesRef, dropSupersededFrames, setQualityHint, dispatchFrames, setManualSurface, sendFrame, setCameraFlash, doneBarcodeRef, scrollToVerdict, scanNextRef, dispatch, scanRef, scanPlaceRef, ensureSession, checkBarcode],
   );
   useEffect(() => {
     handleCaptureRef.current = handleCapture;
@@ -386,19 +390,22 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
   }
 
   // The photo that hit the hourly limit goes by itself once there is room. After "Start over" or a new
-  // bottle there is no failed photo left, and nothing is sent.
+  // bottle there is no failed photo left, and nothing is sent. An inventory run waits for a tap instead
+  // (`carryOn`): it would go on taking photos of whatever the camera sees by then. When the mode is
+  // switched off after this timer passed, `useInventoryRun` sends it.
   const retryFailedRef = useRef(handleRetryFailedFrames);
   useEffect(() => {
     retryFailedRef.current = handleRetryFailedFrames;
   });
   useEffect(() => {
-    if (limitedUntil === null) return;
+    if (!frameLimit) return;
     const timer = setTimeout(() => {
-      setLimitedUntil(null);
+      if (runRef.current) return;
+      setFrameLimit(null);
       if (framesRef.current.some((f) => f.status === "failed" && !f.retake)) retryFailedRef.current();
-    }, Math.max(0, limitedUntil - Date.now()));
+    }, Math.max(0, frameLimit.until - Date.now()));
     return () => clearTimeout(timer);
-  }, [limitedUntil, framesRef]);
+  }, [frameLimit, setFrameLimit, runRef, framesRef]);
 
   return {
     handleCapture,
@@ -407,3 +414,5 @@ export function useScanPhotos(scan: BottleScan, check: BottleCheck) {
     removeFailedFrames,
   };
 }
+
+export type ScanPhotos = ReturnType<typeof useScanPhotos>;

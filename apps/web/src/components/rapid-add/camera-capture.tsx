@@ -110,6 +110,8 @@ export interface ViewfinderStatus {
   tone: "success" | "info" | "warning";
   text: string;
   action?: { label: string; onClick: () => void };
+  /** The same words are announced elsewhere on the page: this copy is only to be seen. */
+  quiet?: boolean;
 }
 
 export interface CameraCaptureEvent {
@@ -268,6 +270,10 @@ export function CameraCapture({
   const lastReportedRef = useRef<{ gtin: string; at: number } | null>(null);
   /** The preview thumbnail at the last photo: what the next prompt's outline must differ from. */
   const lastShotRef = useRef<LuminanceSample | null>(null);
+  /** The preview at each photo of the scan `scanKey` names; the next bottle's first photo must be unlike them. */
+  const bottleShotsRef = useRef<{ scanKey?: number; shots: LuminanceSample[] }>({ shots: [] });
+  /** Inventory mode: false while the last bottle may still be in the hand, so its barcode starts nothing. */
+  const lastBottleLeftRef = useRef(true);
   const onAutoShutterRef = useRef(onAutoShutter);
   /** The barcode the "Barcode read" confirmation was last shown for: repeat reads stay quiet. */
   const lastChipRef = useRef<{ gtin: string; at: number } | null>(null);
@@ -334,6 +340,14 @@ export function CameraCapture({
     [guide, measureShownGuide],
   );
 
+  const rememberShot = useCallback(
+    (sample: LuminanceSample | null) => {
+      if (bottleShotsRef.current.scanKey !== scanKey) bottleShotsRef.current = { scanKey, shots: [] };
+      if (sample) bottleShotsRef.current.shots.push(sample);
+    },
+    [scanKey],
+  );
+
   /** A photo of the live video, cut around the outline. */
   const takeStill = useCallback(
     (video: HTMLVideoElement) => {
@@ -373,7 +387,7 @@ export function CameraCapture({
           const barcode = await scanner.detect(video);
           if (cancelled) return;
           const now = Date.now();
-          if (barcode && shouldReportLiveBarcode(lastReportedRef.current, barcode.gtin, now)) {
+          if (barcode && lastBottleLeftRef.current && shouldReportLiveBarcode(lastReportedRef.current, barcode.gtin, now)) {
             lastReportedRef.current = { gtin: barcode.gtin, at: now };
             setReadFlash(true);
             navigator.vibrate?.(40);
@@ -381,6 +395,7 @@ export function CameraCapture({
             let surfaceStill: SurfaceStill | undefined;
             try {
               frame = captureFrameFromSource(video, BARCODE_FRAME_MAX_EDGE);
+              rememberShot(sampleLuminance(video));
               // A sticker with a barcode usually carries the name too: keep this moment as a photo of the outlined surface.
               if (guide === "bottom") {
                 const sample = sampleLuminance(video);
@@ -423,7 +438,7 @@ export function CameraCapture({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [getScanner, isLive, scanBarcodes, scannerFailed, guide, measuredRegion, takeStill]);
+  }, [getScanner, isLive, scanBarcodes, scannerFailed, guide, measuredRegion, rememberShot, takeStill]);
 
   const shutterRef = useRef(handleShutter);
   const processingRef = useRef(processing);
@@ -440,7 +455,8 @@ export function CameraCapture({
     const blockers: Partial<Record<AutoShutterBlocker, number>> = {};
     const scratch = document.createElement("canvas");
     // A new bottle starts from the empty scene, not from the last bottle's photo.
-    if (autoCaptureArrival === "empty") lastShotRef.current = null;
+    if (autoCaptureArrival === "empty" || autoCaptureArrival === "next") lastShotRef.current = null;
+    lastBottleLeftRef.current = autoCaptureArrival !== "next";
     const timer = setInterval(() => {
       const video = videoRef.current;
       if (cancelled || processingRef.current) return;
@@ -456,14 +472,18 @@ export function CameraCapture({
       const now = Date.now();
       if (!gate) {
         const last = lastShotRef.current;
+        const cut = (shot: LuminanceSample) => ({
+          scene: cropLuminance(shot.luminance, shot.width, shot.height, visible),
+          region: cropLuminance(shot.luminance, shot.width, shot.height, area),
+        });
         gate = armAutoShutter(now, {
           arrival: autoCaptureArrival,
-          reference: last
-            ? {
-                scene: cropLuminance(last.luminance, last.width, last.height, visible),
-                region: cropLuminance(last.luminance, last.width, last.height, area),
-              }
-            : null,
+          lastBottle: bottleShotsRef.current.shots.map((shot) => {
+            const views = cut(shot);
+            const { luminance, width, height } = views.region;
+            return { ...views, metrics: computeFrameQuality(luminance, width, height) };
+          }),
+          reference: last ? cut(last) : null,
         });
       }
       const step = stepAutoShutter(
@@ -480,6 +500,7 @@ export function CameraCapture({
       const armedAt = gate.armedAt;
       const arrival = gate.arrival;
       gate = step.state;
+      if (gate.left) lastBottleLeftRef.current = true;
       setAutoStatus(step.status);
       if (step.status.blocker) blockers[step.status.blocker] = (blockers[step.status.blocker] ?? 0) + 1;
       if (step.status.phase === "fire") {
@@ -492,6 +513,8 @@ export function CameraCapture({
       cancelled = true;
       clearInterval(timer);
       setAutoStatus(null);
+      // Off, or on to the next photo: nothing watches for the bottle to leave any more.
+      lastBottleLeftRef.current = true;
     };
   }, [autoArmed, autoCaptureKey, autoCaptureArrival, frameType, guide, measuredRegion, visibleRegion]);
 
@@ -519,6 +542,7 @@ export function CameraCapture({
     try {
       const { frame, shownGuide } = takeStill(video);
       lastShotRef.current = sampleLuminance(video);
+      rememberShot(lastShotRef.current);
       // Say so at once: reading the photo takes the server a few seconds.
       setShot({ text: GUIDE_SHOT_LABEL[guide], imageUrl: frame.dataUrl });
       navigator.vibrate?.(40);
@@ -548,6 +572,7 @@ export function CameraCapture({
     try {
       const frame = await captureFrameFromFile(file);
       setShot({ text: "Photo added", imageUrl: frame.dataUrl });
+      rememberShot(null);
       const barcode = await detectStill(frame);
       if (scanKeyRef.current !== scanKey) return;
       onCaptureRef.current({
@@ -802,7 +827,10 @@ function ViewfinderStatusPill({ status }: { status: ViewfinderStatus }) {
   const Icon = STATUS_TONE_ICON[status.tone];
   return (
     // Click-through, so a tap on the pill's band still takes the photo; only its action button takes taps.
-    <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-center" role="status" aria-live="polite">
+    <div
+      className="pointer-events-none absolute inset-x-3 top-3 flex justify-center"
+      {...(status.quiet ? { "aria-hidden": true } : { role: "status", "aria-live": "polite" })}
+    >
       <div
         className={cn(
           "flex max-w-full items-center gap-2 rounded-2xl bg-black/80 px-3 py-1.5 text-sm font-medium text-white",

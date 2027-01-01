@@ -79,6 +79,42 @@ export function HexSwatch({ label, hex, detail, large }: { label: string; hex: s
   );
 }
 
+// ── Picked points on a picture ──────────────────────────────────────────────
+
+/** A picked point with its name on it, for a polish that has more than one ("Cold", "Warm"). x/y in 0..1. */
+export interface ColorPin {
+  x: number;
+  y: number;
+  label: string;
+  hex: string;
+}
+
+export function ColorPins({ pins }: { pins: readonly ColorPin[] }) {
+  return pins.map((pin) => (
+    <span
+      key={pin.label}
+      aria-hidden
+      data-testid="color-pin"
+      className="pointer-events-none absolute"
+      style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }}
+    >
+      <span
+        className="absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_2px_rgba(0,0,0,0.8)]"
+        style={{ backgroundColor: pin.hex }}
+      />
+      <span
+        className={cn(
+          "absolute top-0 -translate-y-1/2 rounded bg-black/80 px-1.5 py-0.5 text-xs font-medium text-white",
+          // Turned inwards near the right edge, so the word stays on the picture.
+          pin.x > 0.75 ? "right-4" : "left-4"
+        )}
+      >
+        {pin.label}
+      </span>
+    </span>
+  ));
+}
+
 // ── Image sampler (canvas eyedropper) ───────────────────────────────────────
 
 export type ImageStatus = "loading" | "ready" | "tainted" | "error";
@@ -120,15 +156,18 @@ export function ImageSampler({
   src,
   alt,
   sampleSize,
-  marker,
+  marker = null,
+  pins = [],
   onHover,
   onPick,
 }: {
   src: string;
   alt: string;
   sampleSize: number;
-  marker: HexLabelSamplePoint | null;
-  onHover: (sample: RegionSample | null) => void;
+  marker?: HexLabelSamplePoint | null;
+  /** Several named points, in place of `marker`. */
+  pins?: readonly ColorPin[];
+  onHover?: (sample: RegionSample | null) => void;
   onPick: (pick: SamplerPick) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -246,7 +285,7 @@ export function ImageSampler({
     const hit = locate(event);
     if (!hit) {
       setPointer(null);
-      onHover(null);
+      onHover?.(null);
       return;
     }
     setPointer({
@@ -260,7 +299,7 @@ export function ImageSampler({
       imageW: hit.imageW,
       imageH: hit.imageH,
     });
-    onHover(sampleAt(hit.pixel));
+    onHover?.(sampleAt(hit.pixel));
   }
 
   function handleUp(event: React.PointerEvent<HTMLCanvasElement>) {
@@ -278,7 +317,7 @@ export function ImageSampler({
 
   function handleLeave() {
     setPointer(null);
-    onHover(null);
+    onHover?.(null);
   }
 
   const sampleBounds =
@@ -317,6 +356,7 @@ export function ImageSampler({
               style={{ left: `${marker.x * 100}%`, top: `${marker.y * 100}%` }}
             />
           ) : null}
+          {status !== "loading" && status !== "error" ? <ColorPins pins={pins} /> : null}
           {sampleOutline ? (
             // The sample window outlined on the image itself, so large windows are easy to place
             // inside the polish (away from the cap, label and highlights). Clamped to the image

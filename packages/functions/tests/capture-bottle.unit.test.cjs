@@ -1093,6 +1093,14 @@ describe("functions/capture — skipping a surface", () => {
     assert.equal(bottleUpdates().length, 0);
   });
 
+  it("a skip that cannot be stored is this route's 500, not an unhandled failure (#1112)", async () => {
+    useHintedSession([]);
+    state.failBottleUpdate = true;
+    const res = await answer({ skipSurface: "bottom" });
+    assert.equal(res.status, 500);
+    assert.equal(res.jsonBody.error, "Failed to answer capture question");
+  });
+
   it("a cancelled, matched or unmatched session is a 409, with no re-resolve and no metadata write", async () => {
     for (const status of ["cancelled", "matched", "unmatched"]) {
       sqlCalls = [];

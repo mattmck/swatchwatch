@@ -1,4 +1,12 @@
-import type { PolishFilters, PolishStatus } from "swatchwatch-shared";
+import {
+  NO_PLACE,
+  PLACED_STATUSES,
+  canHavePlace,
+  parsePlaceFilter,
+  type PickScope,
+  type PolishFilters,
+  type PolishStatus,
+} from "swatchwatch-shared";
 import type { Undertone } from "@/lib/color-utils";
 import { parseColorFamilyParam } from "@/lib/color-family-filter";
 import { parseProductCategoryParam } from "@/lib/product-category-filter";
@@ -12,7 +20,7 @@ import { parseProductCategoryParam } from "@/lib/product-category-filter";
  * still read so old links and bookmarks keep working, but the page only ever writes `status`
  * and `untried`: `scope=collection` ≡ `status=owned`, `availability=wishlist` ≡ `status=wishlist`.
  * The color family chips (#103) live in the same state as `family` (canonical comma list), and
- * the product category chips (#349) as `category`.
+ * the product category chips (#349) as `category`; the storage place (#1117) as `place`.
  */
 
 export const DEFAULT_PAGE_SIZE = 25;
@@ -43,6 +51,8 @@ export interface PolishesListState {
   familyFilter: string;
   /** Canonical comma-separated product categories (`color,topper`, #349), or "" for all. */
   categoryFilter: string;
+  /** A storage place's id, `none` for the polishes that live nowhere, or "" for no place filter (#1117). */
+  placeFilter: string;
   sortKey: SortKey;
   sortDirection: SortDirection;
   page: number;
@@ -57,6 +67,7 @@ export const DEFAULT_LIST_STATE: PolishesListState = {
   finishFilter: "all",
   familyFilter: "",
   categoryFilter: "",
+  placeFilter: "",
   sortKey: "name",
   sortDirection: "asc",
   page: 1,
@@ -132,6 +143,7 @@ export function parsePolishesListState(params: ReadableParams): PolishesListStat
     finishFilter: !finish || finish === "all" ? "all" : finish,
     familyFilter: parseColorFamilyParam(params.get("family")).join(","),
     categoryFilter: parseProductCategoryParam(params.get("category")).join(","),
+    placeFilter: parsePlaceFilter(params.get("place")) ?? "",
     sortKey: parseSortKey(params.get("sort")),
     sortDirection: params.get("dir") === "desc" ? "desc" : "asc",
     page: parsePositiveInt(params.get("page"), 1),
@@ -152,6 +164,7 @@ export function buildPolishesListQueryString(state: PolishesListState): string {
   if (families.length > 0) params.set("family", families.join(","));
   const categories = parseProductCategoryParam(state.categoryFilter);
   if (categories.length > 0) params.set("category", categories.join(","));
+  if (state.placeFilter) params.set("place", state.placeFilter);
   if (state.sortKey !== "name") params.set("sort", state.sortKey);
   if (state.sortDirection !== "asc") params.set("dir", state.sortDirection);
   if (state.page !== 1) params.set("page", String(state.page));
@@ -169,6 +182,7 @@ export function sameFilters(a: PolishesListState, b: PolishesListState): boolean
     a.finishFilter === b.finishFilter &&
     a.familyFilter === b.familyFilter &&
     a.categoryFilter === b.categoryFilter &&
+    a.placeFilter === b.placeFilter &&
     a.sortKey === b.sortKey &&
     a.sortDirection === b.sortDirection
   );
@@ -193,6 +207,40 @@ export function clampPageAfterLoad(input: {
   const totalPages = input.pageSize > 0 ? Math.ceil(input.total / input.pageSize) : 0;
   if (totalPages === 0) return input.page !== 1 ? 1 : null;
   return input.page > totalPages ? totalPages : null;
+}
+
+/**
+ * Which of All / My Collection / Wishlist to mark as chosen. A place holds what the user has there, owned and Destash,
+ * so a list of both is all of that place, however the address says it (#1134).
+ */
+export function chosenPreset(state: Pick<PolishesListState, "statuses" | "placeFilter">): StatusPreset {
+  return state.placeFilter && PLACED_STATUSES.every((status) => state.statuses.includes(status))
+    ? "all"
+    : statusPresetFor(state.statuses);
+}
+
+/**
+ * What Pick for me draws from on this list (#1134): the owned polishes the filters leave, and how to call them. Null for
+ * the whole collection: All and My Collection with no filter on. `filters: null`: a list of what is not owned (Wishlist,
+ * Destash) has nothing to pick.
+ * `placeName`: of the place filter, when it is known.
+ */
+export function pickListOf(
+  state: PolishesListState,
+  placeName: string | null
+): { filters: Omit<PolishFilters, "page" | "pageSize"> | null; scope: PickScope } | null {
+  const search = state.search.trim() !== "";
+  const filters = hasActiveFilters({ ...state, search: "", statuses: [], placeFilter: "" });
+  const holdsOwned = canHoldOwned(state);
+  if (holdsOwned && !(search || filters || state.placeFilter)) return null;
+  const place = state.placeFilter === NO_PLACE ? null : state.placeFilter ? (placeName ?? "this place") : undefined;
+  if (holdsOwned) return { filters: toApiFilters({ ...state, statuses: ["owned"] }), scope: { place, search, filters } };
+  const [status, ...others] = state.statuses;
+  // Several statuses are a list without a name.
+  return {
+    filters: null,
+    scope: others.length === 0 && status !== "owned" ? { status, place, search, filters } : { place, search, filters: true },
+  };
 }
 
 /** Which preset (if any) the status list corresponds to. */
@@ -235,7 +283,7 @@ export function toggleStatus(
 /** True when any filter (not sort or paging) differs from the defaults. */
 export function hasActiveFilters(
   state: Pick<PolishesListState, "search" | "statuses" | "untried" | "toneFilter" | "finishFilter"> &
-    Partial<Pick<PolishesListState, "familyFilter" | "categoryFilter">>
+    Partial<Pick<PolishesListState, "familyFilter" | "categoryFilter" | "placeFilter">>
 ): boolean {
   return (
     state.search.trim().length > 0 ||
@@ -244,7 +292,8 @@ export function hasActiveFilters(
     state.toneFilter !== "all" ||
     state.finishFilter !== "all" ||
     Boolean(state.familyFilter) ||
-    Boolean(state.categoryFilter)
+    Boolean(state.categoryFilter) ||
+    Boolean(state.placeFilter)
   );
 }
 
@@ -253,15 +302,16 @@ export function hasActiveFilters(
  * Wishlist switch are always in view and say so themselves, so they do not count.
  */
 export function countActiveFilters(
-  state: Pick<PolishesListState, "statuses" | "untried" | "toneFilter" | "finishFilter" | "familyFilter" | "categoryFilter">
+  state: Pick<PolishesListState, "statuses" | "untried" | "toneFilter" | "finishFilter" | "familyFilter" | "categoryFilter" | "placeFilter">
 ): number {
   return [
-    statusPresetFor(state.statuses) === "custom",
+    chosenPreset(state) === "custom",
     state.untried,
     state.toneFilter !== "all",
     state.finishFilter !== "all",
     Boolean(state.familyFilter),
     Boolean(state.categoryFilter),
+    Boolean(state.placeFilter),
   ].filter(Boolean).length;
 }
 
@@ -285,7 +335,38 @@ export function toApiFilters(
     ...(state.toneFilter !== "all" ? { tone: state.toneFilter } : {}),
     ...(families.length > 0 ? { families } : {}),
     ...(categories.length > 0 ? { categories } : {}),
+    ...(state.placeFilter ? { place: state.placeFilter } : {}),
   };
+}
+
+/**
+ * Whether every polish of the list is one the user has, so that all of them can be put somewhere (#1117):
+ * My Collection, Destash, and any list that is narrowed to a place.
+ */
+export function listsPlacedOnly(state: Pick<PolishesListState, "statuses" | "placeFilter">): boolean {
+  return state.placeFilter !== "" || (state.statuses.length > 0 && state.statuses.every(canHavePlace));
+}
+
+/**
+ * Whether the rows of this list can be ticked in select mode: when every one of them can be put somewhere, or, with
+ * no places to put them in, when every one can go in a pile (#1130), which takes owned polishes only.
+ */
+export function listsSelectableOnly(
+  state: Pick<PolishesListState, "statuses" | "placeFilter">,
+  { storagePlaces, looks }: { storagePlaces: boolean; looks: boolean }
+): boolean {
+  if (storagePlaces) return listsPlacedOnly(state);
+  return looks && state.statuses.length > 0 && state.statuses.every((status) => status === "owned");
+}
+
+/** Whether the list can hold an owned polish, which is what a pile is made of. */
+export function canHoldOwned(state: Pick<PolishesListState, "statuses">): boolean {
+  return state.statuses.length === 0 || state.statuses.includes("owned");
+}
+
+/** Whether the list can hold a polish with a place at all: not the wishlist, and not the archive. */
+export function canFilterByPlace(state: Pick<PolishesListState, "statuses">): boolean {
+  return state.statuses.length === 0 || state.statuses.some(canHavePlace);
 }
 
 /** Short label for the status filter trigger, e.g. "Any status", "Owned", "Owned +1". */

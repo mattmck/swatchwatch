@@ -1,19 +1,10 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { PolishTip } from "@/components/polish-tip";
-import Link from "next/link";
+import { OwnedDupeList } from "@/components/owned-dupe-list";
 import type { ActiveAddGuard, AddGuardChoiceOptions } from "@/hooks/use-add-guard";
 import type { AddGuardChoice } from "@/lib/add-guard";
-import {
-  DUPE_GRADE_META,
-  FINISH_COMPATIBILITY_LABELS,
-  dupeCalloutText,
-  dupeHref,
-} from "@/lib/dupes";
-import { resolveFinishLabel } from "@/lib/finish-options";
-import { useReferenceData } from "@/hooks/use-reference-data";
-import { Badge } from "@/components/ui/badge";
+import { splitDupes } from "@/lib/dupes";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,9 +24,9 @@ interface AddGuardDialogProps {
 }
 
 /**
- * Add guard dialog (#266): the owned near-dupes of a shade the user is about to add or
- * wishlist, as swatch pairs with grade, finish compatibility and links, plus
- * cancel / wishlist instead / add anyway. Focus starts on Cancel (the safe choice); Esc,
+ * Add guard dialog (#266): the owned dupes of a shade the user is about to add or wishlist,
+ * as swatch pairs with finish compatibility and links, plus cancel / wishlist instead / add anyway.
+ * Colors that are only similar are counted, not listed (#1041). Focus starts on Cancel (the safe choice); Esc,
  * the close button and an overlay click count as cancel.
  */
 export function AddGuardDialog({ guard, onChoice, returnTo }: AddGuardDialogProps) {
@@ -81,14 +72,12 @@ function AddGuardDialogBody({
   returnTo?: string;
 }) {
   const { request, response, verdict } = guard;
-  const { finishTypes } = useReferenceData();
   const [suppress, setSuppress] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const checkboxId = useId();
   const owning = request.intent === "own";
   const offerWishlist = owning && request.status !== "wishlist";
-  const callout = dupeCalloutText(response);
-  const targetHex = response.target.displayHex ?? undefined;
+  const { stopping, stoppingCount, similarCount } = splitDupes(response);
 
   function choose(choice: AddGuardChoice, via = "button") {
     onChoice(choice, { suppress, via });
@@ -110,52 +99,29 @@ function AddGuardDialogBody({
           {verdict === "dupe-owned" ? "You already own a close dupe" : "You own something similar"}
         </DialogTitle>
         <DialogDescription>
-          {owning ? "Before adding" : "Before wishlisting"}{" "}
-          <span className="font-medium text-foreground">{request.shadeLabel}</span>
-          {callout ? `: ${callout.charAt(0).toLowerCase()}${callout.slice(1)}.` : "."}
+          {stoppingCount === 1 ? "This polish of yours looks" : `These ${stoppingCount} polishes of yours look`} much like{" "}
+          <span className="font-medium text-foreground">{request.shadeLabel}</span>.{" "}
+          {owning ? "Add it all the same?" : "Put it on your wishlist all the same?"}
         </DialogDescription>
       </DialogHeader>
 
-      <ul className="max-h-[50vh] space-y-2 overflow-y-auto" aria-label="Owned dupes">
-        {response.dupes.map((dupe) => {
-          const finishes = dupe.finishes.map((finish) => resolveFinishLabel(finish, finishTypes)).join(", ");
-          return (
-            <li key={dupe.shadeId}>
-              <Link
-                href={dupeHref(dupe, returnTo)}
-                onClick={() => choose("cancelled", "dupe_link")}
-                className="flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors hover:bg-brand-pink-light/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-              >
-                <span className="flex shrink-0 items-center" aria-hidden>
-                  <PolishTip hex={targetHex} finishes={response.target.finishes} size="lg" />
-                  <PolishTip hex={dupe.displayHex} finishes={dupe.finishes} size="lg" className="ml-1" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{dupe.name}</span>
-                  <span className="block truncate text-sm text-muted-foreground">
-                    {dupe.brand}
-                    {finishes ? ` · ${finishes}` : ""}
-                    {" · "}
-                    {FINISH_COMPATIBILITY_LABELS[dupe.finishCompatibility]}
-                  </span>
-                </span>
-                <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
-                  ΔE {dupe.distance.toFixed(3)}
-                </span>
-                <Badge
-                  className={`shrink-0 ${DUPE_GRADE_META[dupe.grade].badgeClassName}`}
-                  title={DUPE_GRADE_META[dupe.grade].description}
-                >
-                  {DUPE_GRADE_META[dupe.grade].label}
-                </Badge>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-      {response.dupeCount > response.dupes.length && (
-        <p className="-mt-2 text-xs text-muted-foreground">
-          Showing the closest {response.dupes.length} of {response.dupeCount}.
+      <div className="max-h-[50vh] overflow-y-auto">
+        <OwnedDupeList
+          target={response.target}
+          dupes={stopping}
+          label="Dupes you own"
+          returnTo={returnTo}
+          onOpen={() => choose("cancelled", "dupe_link")}
+        />
+      </div>
+      {(stoppingCount > stopping.length || similarCount > 0) && (
+        <p className="-mt-2 text-sm text-muted-foreground">
+          {[
+            stoppingCount > stopping.length ? `Showing the closest ${stopping.length} of ${stoppingCount}.` : null,
+            similarCount > 0 ? `You also own ${similarCount} similar ${similarCount === 1 ? "color" : "colors"}.` : null,
+          ]
+            .filter(Boolean)
+            .join(" ")}
         </p>
       )}
 
@@ -170,7 +136,7 @@ function AddGuardDialogBody({
           }}
           className="size-4 rounded border-border accent-primary"
         />
-        <label htmlFor={checkboxId} className="text-muted-foreground">
+        <label htmlFor={checkboxId} className="flex min-h-11 flex-1 cursor-pointer items-center text-muted-foreground">
           Don&apos;t warn me for this shade again this session
         </label>
       </div>

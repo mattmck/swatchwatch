@@ -1,124 +1,70 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import type { PublicWishlistResponse } from "swatchwatch-shared";
-import { BrandSpinner } from "@/components/brand-spinner";
-import { SwatchWatchIcon } from "@/components/brand/swatchwatch-brand";
-import { ErrorState } from "@/components/error-state";
+import type { PublicWishlistItem, PublicWishlistResponse } from "swatchwatch-shared";
 import { EmptyState } from "@/components/empty-state";
 import { FinishBadges } from "@/components/finish-badges";
-import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
-import { SharePageFooter } from "@/components/share-page-footer";
-import { sharedPolish } from "@/lib/shared-polish";
-import { ApiError, getPublicWishlist } from "@/lib/api";
+import { PolishSwatch } from "@/components/polish-tip";
+import { PublicSharePage } from "@/components/public-share-page";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
-import { publicWishlistErrorMessage, publicWishlistTitle, readShareToken } from "@/lib/wishlist-share";
-
-type LoadState =
-  | { kind: "loading" }
-  | { kind: "error"; status?: number }
-  | { kind: "ready"; data: PublicWishlistResponse };
+import { usePublicShare } from "@/hooks/use-public-share";
+import { getPublicWishlist } from "@/lib/api";
+import { sharedPolish } from "@/lib/shared-polish";
+import { publicWishlistCount, publicWishlistTitle, sharedColorWords } from "@/lib/wishlist-share";
 
 export function PublicWishlistClient() {
-  const searchParams = useSearchParams();
-  const token = readShareToken(searchParams);
-  const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<LoadState>({ kind: "loading" });
-
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    getPublicWishlist(token)
-      .then((data) => {
-        if (!cancelled) setState({ kind: "ready", data });
-      })
-      .catch((error) => {
-        if (!cancelled) setState({ kind: "error", status: error instanceof ApiError ? error.status : undefined });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token, attempt]);
-
-  const retry = () => {
-    setState({ kind: "loading" });
-    setAttempt((count) => count + 1);
-  };
-
+  const { view, retry } = usePublicShare("wishlist", getPublicWishlist);
   return (
-    <div className="min-h-screen bg-background">
-      <header className="border-b">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-          <Link href="/" className="flex items-center gap-2 font-semibold">
-            <SwatchWatchIcon name="monogram" size={24} title="SwatchWatch" />
-            SwatchWatch
-          </Link>
-          <span className="text-xs text-muted-foreground">Shared wishlist · read-only</span>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-5xl px-4 pt-8 pb-14">
-        {!token ? (
-          <ErrorState title="Wishlist unavailable" message={publicWishlistErrorMessage(404)} />
-        ) : state.kind === "loading" ? (
-          <BrandSpinner label="Loading wishlist…" className="min-h-[320px]" />
-        ) : state.kind === "error" ? (
-          <ErrorState
-            title="Wishlist unavailable"
-            message={publicWishlistErrorMessage(state.status)}
-            onRetry={state.status === 404 ? undefined : retry}
-          />
-        ) : (
-          <WishlistGrid data={state.data} />
-        )}
-      </main>
-      {(!token || state.kind !== "loading") && <SharePageFooter />}
-    </div>
+    <PublicSharePage thing="wishlist" view={view} onRetry={retry}>
+      {(data) => <Wishlist data={data} />}
+    </PublicSharePage>
   );
 }
 
-function WishlistGrid({ data }: { data: PublicWishlistResponse }) {
-  const title = publicWishlistTitle(data.displayName);
+function Wishlist({ data }: { data: PublicWishlistResponse }) {
   return (
-    <section className="space-y-6">
+    <div className="space-y-6">
       <div>
-        <h1 className="heading-page">{title}</h1>
-        <p className="text-muted-foreground">
-          {data.items.length} {data.items.length === 1 ? "polish" : "polishes"}
-        </p>
+        <h1 className="heading-page break-words">{publicWishlistTitle(data.displayName)}</h1>
+        {data.items.length > 0 && (
+          <p className="text-muted-foreground">{publicWishlistCount(data.items.length, data.totalCount)}</p>
+        )}
       </div>
 
       {data.items.length === 0 ? (
         <EmptyState title="Nothing here yet" description="This wishlist is empty right now. Check back later." />
       ) : (
-        <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-5">
+        // role: Safari's screen reader drops the list when the bullets are styled away.
+        <ul role="list" className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 lg:grid-cols-5">
           {data.items.map((item, index) => (
-            <li key={`${item.brand}|${item.name}|${index}`} className="min-w-0">
-              <div className="flex items-end gap-2">
-                <PolishSwatch polish={sharedPolish(item)} decorative size="fill" className="max-w-28 shrink" />
-                {item.imageUrl && (
-                  <SwatchThumbnail
-                    src={item.imageUrl}
-                    displaySize={56}
-                    alt=""
-                    hideWhenMissing
-                    referrerPolicy="no-referrer"
-                    className="size-14 shrink-0 rounded-lg object-cover"
-                  />
-                )}
-              </div>
-              <p className="mt-3 font-semibold leading-tight">
-                {item.name}
-                <SwatchWords polish={sharedPolish(item)} />
-              </p>
-              <p className="mt-0.5 text-sm text-muted-foreground">{item.brand}</p>
-              <FinishBadges polish={{ finishes: item.finishes }} max={2} className="mt-2" />
-            </li>
+            <WishlistCard key={`${item.brand}|${item.name}|${index}`} item={item} />
           ))}
         </ul>
       )}
-    </section>
+    </div>
+  );
+}
+
+function WishlistCard({ item }: { item: PublicWishlistItem }) {
+  return (
+    <li className="min-w-0">
+      <div className="flex items-end gap-2">
+        {/* Its color is in the words below, for everyone. */}
+        <PolishSwatch polish={sharedPolish(item)} decorative size="fill" className="max-w-28 shrink" />
+        {item.imageUrl && (
+          <SwatchThumbnail
+            src={item.imageUrl}
+            displaySize={56}
+            alt=""
+            hideWhenMissing
+            referrerPolicy="no-referrer"
+            className="size-14 shrink-0 rounded-lg object-cover"
+          />
+        )}
+      </div>
+      <p className="mt-3 break-words font-semibold leading-tight">{item.name}</p>
+      <p className="mt-0.5 break-words text-sm text-muted-foreground">{item.brand}</p>
+      <p className="mt-0.5 text-sm text-muted-foreground">{sharedColorWords(item)}</p>
+      <FinishBadges polish={{ finishes: item.finishes }} max={2} className="mt-2" />
+    </li>
   );
 }

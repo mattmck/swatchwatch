@@ -1,18 +1,15 @@
 /**
- * Catalog rows for `/polishes/search`: which target colors the page asks the API to rank
- * (`GET /api/polishes?nearHex=`), and a loader that keeps those rows current while the color
- * moves (wheel hover, lightness slider, swatch hover) without a request per mouse move.
+ * What `/polishes/search` asks the API about colors, and a loader that keeps the answers current while
+ * the color moves (wheel hover, lightness slider, swatch hover) without a request per mouse move.
  *
- * The page ranks every row it holds on the client (the whole owned collection plus these
- * catalog rows). The catalog part is only right when it was fetched for the colors the list is
- * ranked against, so the page shows the list as provisional until the rows for the current
- * targets have arrived.
+ * Two questions, because one page of rows cannot answer both (#1040):
+ * - the list: `GET /api/polishes?nearHex=` with exactly the colors the list is ranked by
+ *   (`rankedColors`). Its rows are shown in the order they come; the page never sorts them again.
+ * - each palette color on its own: `GET /api/catalog/nearest-colors` (`colorsToCheck` in
+ *   `color-search-match.ts`).
  */
 
-import type { Undertone } from "swatchwatch-shared";
-
-/** The API's `?nearHex=` cap. */
-export const MAX_NEAR_HEX_TARGETS = 24;
+import type { NearestColorMatch, Undertone } from "swatchwatch-shared";
 
 export function uniqueHexes(hexes: readonly (string | null | undefined)[]): string[] {
   const seen = new Set<string>();
@@ -27,46 +24,49 @@ export function uniqueHexes(hexes: readonly (string | null | undefined)[]): stri
   return result;
 }
 
-export interface NearbyTargetsInput {
+export interface RankedColorsInput {
   /** Color under the wheel cursor (only the Similar list follows it). */
   hoverHex: string | null;
   selectedHex: string | null;
-  /** Hovered or locked harmony swatch: the list is then ranked against it alone. */
+  /** Hovered or locked harmony swatch: the list is then ranked by it alone. */
   focusedTargetHex: string | null;
   similarMode: boolean;
-  paletteAnchors: readonly string[];
-  /**
-   * Harmony targets of the selected color before they are snapped to polishes, so the query
-   * never depends on its own results.
-   */
-  rawHarmonyColors: readonly string[];
-  /**
-   * Slots of the recommended palettes (each anchor, or the selected color, through each shown
-   * harmony) before snapping, so every slot's Have / Buy is graded against nearby catalog rows.
-   */
-  paletteSlotHexes: readonly string[];
-}
-
-/** The colors the result list is ranked against, so its catalog rows are the nearest ones. */
-export function listNearbyTargets(input: NearbyTargetsInput): string[] {
-  if (input.focusedTargetHex) return uniqueHexes([input.focusedTargetHex]);
-  if (input.similarMode) return uniqueHexes([input.hoverHex ?? input.selectedHex]);
-  if (!input.selectedHex) return [];
-  return uniqueHexes([input.selectedHex, ...input.rawHarmonyColors]).slice(0, MAX_NEAR_HEX_TARGETS);
+  /** The colors of the chosen recommended palette or harmony; `null` while they are not known yet. */
+  paletteHexes: readonly string[] | null;
 }
 
 /**
- * Every color the rest of the page matches against (Have / Buy for focused colors and palette
- * slots, "All" harmony snapping). Never the hover color: it changes on every mouse move.
+ * The colors the list is ranked by, which are the colors the API is asked for. `null` while they are
+ * not known yet (a harmony moved to polishes that are still loading): then nothing may be ranked.
  */
-export function contextNearbyTargets(input: NearbyTargetsInput): string[] {
-  return uniqueHexes([
-    input.selectedHex,
-    input.focusedTargetHex,
-    ...input.paletteAnchors,
-    ...input.rawHarmonyColors,
-    ...input.paletteSlotHexes,
-  ]).slice(0, MAX_NEAR_HEX_TARGETS);
+export function rankedColors(input: RankedColorsInput): string[] | null {
+  if (input.focusedTargetHex) return uniqueHexes([input.focusedTargetHex]);
+  if (input.similarMode) return uniqueHexes([input.hoverHex ?? input.selectedHex]);
+  return input.paletteHexes && uniqueHexes(input.paletteHexes);
+}
+
+/** What the API said about colors, one by one, under one brand and finish filter. */
+export interface NearestAnswers {
+  filter: string;
+  byHex: ReadonlyMap<string, NearestColorMatch | null>;
+}
+
+export interface NearestColorsQuery {
+  hexes: string[];
+  brand?: string;
+  finish?: string;
+}
+
+/** Answers hold for a brand and finish filter only. */
+export function nearestFilterKey(query: Pick<NearestColorsQuery, "brand" | "finish">): string {
+  return JSON.stringify([query.brand ?? null, query.finish ?? null]);
+}
+
+/** One key per distinct question; `null` when every color is answered already. */
+export function nearestColorsKey(query: NearestColorsQuery, answers: NearestAnswers): string | null {
+  const filter = nearestFilterKey(query);
+  if (query.hexes.every((hex) => answers.filter === filter && answers.byHex.has(hex))) return null;
+  return `${filter} ${[...query.hexes].sort().join(",")}`;
 }
 
 export interface NearbyQuery {
@@ -87,8 +87,11 @@ export function nearbyQueryKey(query: NearbyQuery): string | null {
 
 export interface LatestLoaderOptions<P, T> {
   load: (params: P, signal: AbortSignal) => Promise<T>;
-  /** A response newer than every one applied so far; older responses are dropped. */
+  /** A request starts, a retry included. */
+  onStarted?: (key: string) => void;
+  /** An answer newer than every one before it, and than the newest failure. */
   onLoaded: (key: string, value: T) => void;
+  /** The newest request failed. */
   onFailed?: (key: string, error: unknown) => void;
   /** At most one request starts per interval; the latest key is always fetched in the end. */
   minIntervalMs: number;
@@ -100,8 +103,10 @@ export interface LatestLoaderOptions<P, T> {
 /**
  * Throttled "latest wins" loader. While the key keeps changing it starts a request at most
  * every `minIntervalMs` (leading and trailing), so the rows follow a moving color instead of
- * waiting for it to stop. Responses apply in request order: a slow older response never
- * overwrites a newer one, and once a newer response lands the older requests are aborted.
+ * waiting for it to stop, also when an answer takes longer than the interval: earlier requests run
+ * on, and each answer is applied until a newer request has settled. Settling, by an answer or a
+ * failure, aborts the earlier ones, whose late answers then change nothing. So a slow older answer
+ * never replaces a newer one, nor a newer failure and its Try again (#1040).
  * At most one result is ever held by the caller, so nothing grows with the number of colors.
  */
 export class LatestLoader<P, T> {
@@ -115,7 +120,8 @@ export class LatestLoader<P, T> {
   private lastStartAt = Number.NEGATIVE_INFINITY;
   private timer: unknown = null;
   private seq = 0;
-  private appliedSeq = 0;
+  /** The newest request that answered or failed: nothing older is applied. */
+  private settledSeq = 0;
   private readonly inFlight = new Map<number, AbortController>();
   private disposed = false;
 
@@ -133,7 +139,7 @@ export class LatestLoader<P, T> {
     this.wantedParams = params;
     if (key === null) {
       this.cancelTimer();
-      this.abortWhere(() => true);
+      this.abortBefore(Infinity);
       this.lastStartedKey = null;
       return;
     }
@@ -157,7 +163,7 @@ export class LatestLoader<P, T> {
   dispose(): void {
     this.disposed = true;
     this.cancelTimer();
-    this.abortWhere(() => true);
+    this.abortBefore(Infinity);
   }
 
   /** Requests started and not yet settled (for tests). */
@@ -174,23 +180,33 @@ export class LatestLoader<P, T> {
     this.inFlight.set(seq, controller);
     this.lastStartedKey = key;
     this.lastStartAt = this.now();
+    this.options.onStarted?.(key);
     this.options.load(params, controller.signal).then(
       (value) => {
-        this.inFlight.delete(seq);
-        if (this.disposed || controller.signal.aborted || seq <= this.appliedSeq) return;
-        this.appliedSeq = seq;
-        this.abortWhere((other) => other < seq);
+        if (controller.signal.aborted || seq < this.settledSeq) return;
+        this.settle(seq);
         this.options.onLoaded(key, value);
       },
       (error: unknown) => {
-        this.inFlight.delete(seq);
-        if (this.disposed || controller.signal.aborted || seq <= this.appliedSeq) return;
+        if (controller.signal.aborted || seq < this.settledSeq) return;
+        // A newer request is on its way: its answer decides.
+        if (seq !== this.seq) {
+          this.inFlight.delete(seq);
+          return;
+        }
+        this.settle(seq);
         // A failed request can be retried by asking for the same key again.
-        if (this.lastStartedKey === key) this.lastStartedKey = null;
+        this.lastStartedKey = null;
         if (this.wantedKey === key) this.wantedKey = null;
         this.options.onFailed?.(key, error);
       },
     );
+  }
+
+  private settle(seq: number): void {
+    this.inFlight.delete(seq);
+    this.settledSeq = seq;
+    this.abortBefore(seq);
   }
 
   private cancelTimer(): void {
@@ -199,11 +215,11 @@ export class LatestLoader<P, T> {
     this.timer = null;
   }
 
-  private abortWhere(predicate: (seq: number) => boolean): void {
-    for (const [seq, controller] of this.inFlight) {
-      if (!predicate(seq)) continue;
+  private abortBefore(seq: number): void {
+    for (const [other, controller] of this.inFlight) {
+      if (other >= seq) continue;
       controller.abort();
-      this.inFlight.delete(seq);
+      this.inFlight.delete(other);
     }
   }
 }

@@ -1,15 +1,17 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
-import type { FinishType, Polish } from "swatchwatch-shared";
+import { POLISH_MAX_QUANTITY, type FinishType, type Polish, type PolishCreateResponse, type PolishStatus } from "swatchwatch-shared";
 import { createPolish, errorMessage, listAllPolishes, listReferenceFinishTypes } from "@/api/client";
+import { FeatureGate } from "@/components/feature-gate";
 import { ColorField, Field, FinishField, FormInput, QuantityStepper, StarRating } from "@/components/polish-form-fields";
-import { AppText, Button, Card, Chip, ErrorBanner } from "@/components/ui";
+import { AppText, Button, Card, Chip, ErrorBanner, Notice } from "@/components/ui";
 import { confirmAlreadyOwned, confirmDupes } from "@/lib/add-guard";
-import { notifyCollectionChanged } from "@/lib/collection-events";
+import { outcomeUnknown } from "@/lib/collection-writes";
+import { similarText, splitDupes } from "@/lib/dupes";
+import { manualFormAlwaysOpen } from "@/lib/entry-points";
 import {
-  MAX_QUANTITY,
   asWishlistRequest,
   buildCreateRequest,
   buildFinishOptions,
@@ -19,11 +21,14 @@ import {
   hasErrors,
   initialManualAddForm,
   manualAddPrefillFromParams,
+  namedPolish,
   nextRating,
   validateManualAdd,
   type ManualAddErrors,
   type ManualAddForm,
 } from "@/lib/manual-add";
+import { isEarlierTry, savedMessage, savedOf } from "@/lib/saved-message";
+import { useIsMounted } from "@/lib/use-is-mounted";
 import { useTheme } from "@/theme/theme";
 
 const GUARD_TIMEOUT_MS = 2000;
@@ -40,24 +45,44 @@ function loadOwnedForGuard(): Promise<Polish[] | null> {
  * shade) and from Search's empty result (with the query as the name). The barcode is sent with
  * the new polish so the API remembers it for this user (`user_shade_barcode`) and the next scan
  * matches. Before saving, owned near-dupes of the entered color are shown (add guard, computed
- * on device like the web form), and a polish already owned under the same brand + name is
- * opened instead of saved over. Nothing is saved until the user taps Add.
+ * on device like the web form), and a polish already owned under the same brand + name is asked
+ * about: another bottle, or its own screen. Nothing is saved until the user taps Add. The same add
+ * after a lost answer is sent as a repeat (`retry`), so it adds no second bottle, and what is said
+ * afterwards is what the API answered. As a plain form (no scan or
+ * name to start from) it depends on the "Add by hand" feature.
  */
-export default function NewPolishScreen() {
+export default function NewPolishRoute() {
+  const params = useLocalSearchParams<FormParams>();
+  return manualFormAlwaysOpen(params) ? (
+    <NewPolishScreen />
+  ) : (
+    <FeatureGate name="manualAdd">
+      <NewPolishScreen />
+    </FeatureGate>
+  );
+}
+
+type FormParams = {
+  barcode?: string;
+  barcodeFormat?: string;
+  brand?: string;
+  name?: string;
+  capture?: string;
+};
+
+function NewPolishScreen() {
   const theme = useTheme();
-  const params = useLocalSearchParams<{
-    barcode?: string;
-    barcodeFormat?: string;
-    brand?: string;
-    name?: string;
-    capture?: string;
-  }>();
-  const [prefill] = useState(() => manualAddPrefillFromParams(params));
+  const params = useLocalSearchParams<FormParams>();
+  const [prefill, setPrefill] = useState(() => manualAddPrefillFromParams(params));
   const [form, setForm] = useState<ManualAddForm>(() => initialManualAddForm(prefill));
   const [errors, setErrors] = useState<ManualAddErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [finishTypes, setFinishTypes] = useState<FinishType[] | null>(null);
+  const [saved, setSaved] = useState<{ polish: PolishCreateResponse; asked: PolishStatus; repeated: boolean; savedEarlier: boolean; similarCount: number } | null>(null);
+  /** The polishes whose add got no answer, by name: they may be saved, so adding one again is a repeat. */
+  const unanswered = useRef(new Set<string>());
+  const isMounted = useIsMounted();
 
   useEffect(() => {
     let cancelled = false;
@@ -89,17 +114,17 @@ export default function NewPolishScreen() {
     try {
       let request = buildCreateRequest(form, prefill);
       const owned = await loadOwnedForGuard();
-      // Already owned under this brand + name: saving would overwrite that row's status and
-      // bottle count through the create upsert, so open it instead.
-      const existing = owned ? findOwnedSameShade(form, owned) : null;
+      const repeated = unanswered.current.has(namedPolish(form));
+      // A repeat can find what the first try saved: not a polish to ask about, but the answer to wait for.
+      const existing = owned && !repeated ? findOwnedSameShade(form, owned) : null;
       if (existing) {
-        if ((await confirmAlreadyOwned(`${existing.brand} ${existing.name}`)) === "view") {
-          router.replace({ pathname: "/polishes/[id]", params: { id: existing.id } });
-        }
-        return;
+        const choice = await confirmAlreadyOwned(`${existing.brand} ${existing.name}`, form.status === "owned" ? form.quantity : null);
+        if (choice === "view") router.replace({ pathname: "/polishes/[id]", params: { id: existing.id } });
+        if (choice !== "another") return;
       }
       // Add guard (#266): a brand-new shade has no id, so compare the entered color against
-      // the owned collection with the shared dupe rule (skipped without a color).
+      // the owned collection with the shared dupe rule (skipped without a color). Only a close one asks.
+      let similarCount = 0;
       if (request.vendorHex) {
         const dupes = owned
           ? dupesForNewShade({ brand: form.brand, name: form.name, hex: request.vendorHex, finishes: form.finishes }, owned, {
@@ -109,16 +134,56 @@ export default function NewPolishScreen() {
         const choice = await confirmDupes(dupes, form.status);
         if (choice === "cancel") return;
         if (choice === "wishlist") request = asWishlistRequest(request);
+        similarCount = splitDupes(dupes).similarCount;
       }
-      const created = await createPolish(request);
-      notifyCollectionChanged();
-      if (created?.id) router.replace({ pathname: "/polishes/[id]", params: { id: created.id } });
-      else router.back();
+      let polish: PolishCreateResponse;
+      try {
+        polish = await createPolish(repeated ? { ...request, retry: true } : request);
+      } catch (err) {
+        if (outcomeUnknown(err)) unanswered.current.add(namedPolish(form));
+        throw err;
+      }
+      const savedEarlier = Boolean(request.captureId) && isEarlierTry(polish, form, unanswered.current);
+      if (request.captureId) unanswered.current.clear();
+      else unanswered.current.delete(namedPolish(form));
+      if (isMounted()) setSaved({ polish, asked: request.status ?? "owned", repeated, savedEarlier, similarCount });
     } catch (err) {
-      setSubmitError(errorMessage(err, "Couldn't add the polish."));
+      if (!isMounted()) return;
+      const message = errorMessage(err, "Couldn't add the polish.");
+      setSubmitError(unanswered.current.has(namedPolish(form)) ? `${message} It may be saved already. If you try again, it won't be added twice.` : message);
     } finally {
-      setSubmitting(false);
+      if (isMounted()) setSubmitting(false);
     }
+  }
+
+  /** The next one is not from the scan this form was opened with. */
+  function addAnother() {
+    setPrefill({});
+    setForm(initialManualAddForm({}));
+    setSaved(null);
+  }
+
+  if (saved) {
+    const { title, text } = savedMessage(saved.polish, savedOf(saved.polish), saved);
+    return (
+      <ScrollView contentContainerStyle={{ padding: theme.spacing(4), gap: theme.spacing(4) }}>
+        <Card testID="manual-add-saved">
+          <AppText variant="heading" accessibilityRole="header">
+            {title}
+          </AppText>
+          <Notice message={text} />
+          {/* Compared with the color typed, which is not the catalog's or that of an earlier try. */}
+          {saved.similarCount > 0 && savedOf(saved.polish).as === "private" && !savedOf(saved.polish).alreadyHeld && (
+            <AppText variant="small" muted testID="manual-add-similar">
+              {similarText(saved.similarCount)}.
+            </AppText>
+          )}
+        </Card>
+        <Button title="View polish" variant="brand" onPress={() => router.replace({ pathname: "/polishes/[id]", params: { id: saved.polish.id } })} />
+        <Button title="Add another polish" variant="outline" onPress={addAnother} />
+        <Button title="Done" variant="ghost" onPress={() => router.back()} />
+      </ScrollView>
+    );
   }
 
   return (
@@ -147,6 +212,7 @@ export default function NewPolishScreen() {
 
         <Field label="Brand" required error={errors.brand}>
           <FormInput
+            accessibilityLabel="Brand"
             value={form.brand}
             onChangeText={(v) => update("brand", v)}
             placeholder="e.g. Holo Taco"
@@ -157,6 +223,7 @@ export default function NewPolishScreen() {
 
         <Field label="Shade name" required error={errors.name}>
           <FormInput
+            accessibilityLabel="Shade name"
             value={form.name}
             onChangeText={(v) => update("name", v)}
             placeholder="e.g. Scattered Holo Taco"
@@ -185,7 +252,7 @@ export default function NewPolishScreen() {
 
         {form.status === "owned" && (
           <Field label="Bottles" error={errors.quantity}>
-            <QuantityStepper value={form.quantity} max={MAX_QUANTITY} onChange={(next) => update("quantity", clampQuantity(next))} />
+            <QuantityStepper value={form.quantity} max={POLISH_MAX_QUANTITY} onChange={(next) => update("quantity", clampQuantity(next))} />
           </Field>
         )}
 
@@ -195,6 +262,7 @@ export default function NewPolishScreen() {
 
         <Field label="Notes" error={errors.notes}>
           <FormInput
+            accessibilityLabel="Notes"
             value={form.notes}
             onChangeText={(v) => update("notes", v)}
             placeholder="Where you bought it, how many coats…"

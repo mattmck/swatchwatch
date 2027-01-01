@@ -3,9 +3,9 @@
 import { useState } from "react";
 import { ArrowUpToLine, BadgeCheck, Undo2 } from "lucide-react";
 import { toast } from "sonner";
-import type { HexLabelPromoteResponse, HexLabelQueueItem } from "swatchwatch-shared";
+import { describeHexColor, type HexLabelPromoteResponse, type HexLabelQueueItem } from "swatchwatch-shared";
 import { promoteHexLabel, undoVendorHexPromotion } from "@/lib/api";
-import { vendorHexPromotionState } from "@/lib/vendor-hex-promotion";
+import { promotedSecondColor, vendorHexPromotionState } from "@/lib/vendor-hex-promotion";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -81,6 +81,7 @@ export function VendorHexPromotion({
     }
   }
 
+  const second = promotedSecondColor(item);
   const promotable = state.kind === "available" || state.kind === "stale" ? state : null;
   const previous = state.kind === "available" ? item.vendorHex : state.previous;
 
@@ -93,11 +94,10 @@ export function VendorHexPromotion({
       ) : (
         <p className="flex flex-wrap items-center gap-1">
           <BadgeCheck className="size-3.5 text-primary" />
-          <span className="font-medium">Promoted</span>
+          <span className="font-medium">Checked</span>
           <span className="text-muted-foreground">
-            vendor hex is <Hex hex={state.kind === "promoted" ? state.hex : state.promotedHex} /> from a manual label
-            {state.kind === "stale" ? <> (label is now <Hex hex={state.hex} />)</> : null}
-            {state.kind === "orphaned" ? " (label since removed)" : null} · was <Hex hex={previous} />
+            vendor hex is <Hex hex={state.kind === "promoted" ? state.hex : state.promotedHex} />, {state.kind === "orphaned" ? "set by an admin without a saved label" : "set by an admin"}
+            {state.kind === "stale" ? <> (label is now <Hex hex={state.hex} />)</> : null} · was <Hex hex={previous} />
           </span>
         </p>
       )}
@@ -116,12 +116,25 @@ export function VendorHexPromotion({
       </div>
 
       {promotable ? (
-        <Dialog open={confirmOpen} onOpenChange={(open) => !busy && setConfirmOpen(open)}>
+        <Dialog
+          open={confirmOpen}
+          onOpenChange={(open) => !busy && setConfirmOpen(open)}
+          onBack={() => {
+            if (!busy) setConfirmOpen(false);
+            return !busy;
+          }}
+        >
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Promote to vendor hex?</DialogTitle>
               <DialogDescription>
                 {item.brand} {item.name}: the vendor hex changes from <Hex hex={item.vendorHex} /> to <Hex hex={promotable.hex} />.
+                {second ? (
+                  <>
+                    Its second color from Thermals is published with it: {describeHexColor(second.hex)} <Hex hex={second.hex} /> when{" "}
+                    {second.role}.{" "}
+                  </>
+                ) : null}
                 Every user sees it as this shade&apos;s color, and future ingests will not overwrite it. You can undo
                 this later; the change is recorded in the admin audit log.
               </DialogDescription>

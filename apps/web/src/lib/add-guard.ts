@@ -1,12 +1,7 @@
 import {
-  DUPE_LIMITS,
-  buildFinishFamilyMap,
-  findDupes,
-  prepareDupeCandidates,
-  prepareDupeShade,
-  type DupeShade,
-  type FinishFamilySource,
-  type Polish,
+  ADD_GUARD_TIMEOUT_MS,
+  isStoppingDupe,
+  typedName,
   type PolishDupeHint,
   type PolishDupesResponse,
   type PolishStatus,
@@ -16,7 +11,9 @@ import type { DupeWarningOutcome } from "./metrics-events";
 
 /**
  * Add guard (#266): before a shade is added to the collection or the wishlist, show the owned
- * near-dupes first so the user can cancel or wishlist instead of double-buying.
+ * dupes first so the user can cancel or wishlist instead of double-buying. Only the grade of
+ * `DUPE_STOP_GRADE` (shared) stops an add; a merely similar color never does (#1041), and is
+ * handed back as `similar` for the page to mention.
  *
  * Everything here is pure (the API call, storage and clock are injected) so the decision logic
  * is unit-tested; the React side is `useAddGuard` + `AddGuardDialog`.
@@ -41,10 +38,11 @@ export type AddGuardSurface =
   | "rapid-add"
   | "polish-form-create"
   | "polish-form-edit"
-  | "looks";
+  | "looks"
+  | "gap-map";
 
-/** Abandon the dupe check after this long and proceed with the add. */
-export const ADD_GUARD_TIMEOUT_MS = 2000;
+/** Shared with the Expo app: the time limit, and the check of a polish that does not exist yet. */
+export { ADD_GUARD_TIMEOUT_MS, dupesForNewShade } from "swatchwatch-shared";
 
 /** sessionStorage key holding the shade keys the user asked not to be warned about again. */
 export const ADD_GUARD_SESSION_KEY = "swatchwatch.add-guard.suppressed";
@@ -74,7 +72,7 @@ export type AddGuardSkipReason =
   | "already-in-status"
   /** "Don't warn me for this shade again this session". */
   | "suppressed"
-  /** A batch hint already loaded on the page says there is no owned dupe. */
+  /** A batch hint already loaded on the page says no owned dupe is close enough to ask about. */
   | "hint-none";
 
 export type AddGuardPrecheck = { action: "skip"; reason: AddGuardSkipReason } | { action: "check" };
@@ -83,8 +81,8 @@ export type AddGuardPrecheck = { action: "skip"; reason: AddGuardSkipReason } | 
  * Decide, without any network call, whether a guard check is needed.
  *
  * `hint` is the batch dupe hint for the shade when the page already has one (`useDupeHints`):
- * `best: null` means "no owned dupe" and skips the call; a hint with a dupe still needs the
- * full `GET /dupes` response for the dialog. `undefined` (no hint loaded) always checks.
+ * without a dupe that stops an add the call is skipped; a hint with one still needs the full
+ * `GET /dupes` response for the dialog. `undefined` (no hint loaded) always checks.
  */
 export function addGuardPrecheck(input: {
   status: PolishStatus | null | undefined;
@@ -98,7 +96,7 @@ export function addGuardPrecheck(input: {
     return { action: "skip", reason: "already-in-status" };
   }
   if (input.suppressed.has(input.guardKey)) return { action: "skip", reason: "suppressed" };
-  if (input.hint && input.hint.best === null) return { action: "skip", reason: "hint-none" };
+  if (input.hint && !isStoppingDupe(input.hint.best)) return { action: "skip", reason: "hint-none" };
   return { action: "check" };
 }
 
@@ -137,7 +135,8 @@ export function withTimeout<T>(
 }
 
 export type AddGuardOutcome =
-  | { kind: "proceed"; reason: AddGuardSkipReason | "no-dupes" }
+  /** `similar`: nothing to ask about, but the user owns similar colors, worth a line on the page. */
+  | { kind: "proceed"; reason: AddGuardSkipReason | "no-dupes"; similar?: PolishDupesResponse }
   /** The check failed or timed out: proceed with the add and log telemetry. */
   | { kind: "proceed-unchecked"; reason: "error" | "timeout"; error: unknown }
   | {
@@ -182,6 +181,7 @@ export async function resolveAddGuard(input: {
   if (!response) return { kind: "proceed", reason: "already-owned" };
   const verdict = dupeVerdict(response);
   if (verdict.kind === "none") return { kind: "proceed", reason: "no-dupes" };
+  if (!isStoppingDupe(verdict.best)) return { kind: "proceed", reason: "no-dupes", similar: response };
   return { kind: "warn", response, verdict: verdict.kind };
 }
 
@@ -232,82 +232,7 @@ export function shadeGuardKey(shadeId: string | number): string {
 
 /** Suppression key for a brand-new shade (no id yet): brand + name, case-insensitive. */
 export function newShadeGuardKey(brand: string, name: string): string {
-  return `new:${normalizeName(brand)}|${normalizeName(name)}`;
-}
-
-function normalizeName(value: string | null | undefined): string {
-  return (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-}
-
-// ── Brand-new shades (/polishes/new) ─────────────────────────────────────────────────────────
-
-/**
- * Dupes for a shade that does not exist yet, computed client-side from the entered hex and
- * finishes against the caller's owned shades (`GET /api/polishes?status=owned`) with the same
- * shared rule as the API (`prepareDupeShade` / `findDupes`). `options.finishTypes` are the reference
- * finish types (`useReferenceData`): their `family` grades admin-created finishes the way the API
- * does (#320); without them the built-in families apply. Returns null when the user already
- * owns a shade with the same brand and name (saving it is a quantity increase, not a dupe) or
- * when the entered hex is unusable.
- */
-export function dupesForNewShade(
-  shade: { brand: string; name: string; hex: string; finishes: readonly string[] },
-  owned: readonly Polish[],
-  options: { limit?: number; finishTypes?: readonly FinishFamilySource[] } = {}
-): PolishDupesResponse | null {
-  const limit = options.limit ?? DUPE_LIMITS.defaultLimit;
-  const brand = normalizeName(shade.brand);
-  const name = normalizeName(shade.name);
-  const ownedPool = owned.filter((polish) => polish.status === "owned");
-  if (
-    brand &&
-    name &&
-    ownedPool.some((polish) => normalizeName(polish.brand) === brand && normalizeName(polish.name) === name)
-  ) {
-    return null;
-  }
-
-  const target = prepareDupeShade({
-    shadeId: "new",
-    brand: shade.brand,
-    name: shade.name,
-    vendorHex: shade.hex,
-    finishes: [...shade.finishes],
-  });
-  if (!target) return null;
-
-  const candidates = prepareDupeCandidates(
-    ownedPool.map(
-      (polish): DupeShade => ({
-        shadeId: polish.id,
-        brand: polish.brand,
-        name: polish.name,
-        vendorHex: polish.vendorHex,
-        detectedHex: polish.detectedHex,
-        nameHex: polish.nameHex,
-        hexAgreement: polish.hexAgreement,
-        finish: polish.finish,
-        finishes: polish.finishes,
-        // A new shade is a color polish: owned toppers and coats are never its dupes (#349).
-        productCategory: polish.productCategory,
-      })
-    )
-  );
-  const { dupes, candidateCount } = findDupes(target, candidates, {
-    finishFamilies: buildFinishFamilyMap(options.finishTypes),
-  });
-  return {
-    target: {
-      shadeId: target.shadeId,
-      displayHex: target.displayHex,
-      displayHexSource: target.displayHexSource,
-      finishes: target.finishes,
-    },
-    dupes: dupes.slice(0, Math.max(1, limit)),
-    dupeCount: dupes.length,
-    highCount: dupes.filter((dupe) => dupe.grade === "high").length,
-    candidateCount,
-  };
+  return `new:${typedName(brand)}|${typedName(name)}`;
 }
 
 // ── Telemetry ────────────────────────────────────────────────────────────────────────────────

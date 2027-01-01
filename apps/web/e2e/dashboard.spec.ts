@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { allUserFeatures } from "swatchwatch-shared";
 
-/** The dashboard at phone width, with the collection answered here. */
+/** The dashboard at phone width, with the collection answered here and every feature off (#969). */
 async function mockCollection(page: Page, polishes: Record<string, unknown>[]) {
+  await page.route("**/api/config/flags", (route) => route.fulfill({ json: { features: allUserFeatures(false) } }));
   await page.route("**/api/polishes?*", (route) =>
     route.fulfill({ json: { polishes, total: polishes.length, page: 1, pageSize: 100 } })
   );
@@ -26,7 +28,7 @@ const polish = (id: number, rating?: number) => ({
 test("the average rating leaves out polishes with no rating", async ({ page }) => {
   await mockCollection(page, [polish(1, 5), polish(2, 4), polish(3), polish(4)]);
   await page.goto("/dashboard/");
-  await expect(page.getByText("4.5★ average, 2 rated")).toBeVisible();
+  await expect(page.getByText("4.5 star average, 2 rated")).toBeVisible();
 });
 
 test("the collection tile and button open the collection, not the whole catalog", async ({ page }) => {
@@ -71,17 +73,17 @@ test("the page shows as soon as the collection is in, whatever the stats and the
 
   await page.goto("/dashboard/");
   await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Wishlist: loading. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist Loading… View wishlist" })).toBeVisible();
 
   answerStats();
-  await expect(page.getByRole("link", { name: "Wishlist: 3 polishes. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist 3 Polishes you want next View wishlist" })).toBeVisible();
 });
 
 test("a wishlist that cannot be counted leaves the rest of the page up (#878)", async ({ page }) => {
   await mockCollection(page, [1, 2, 3, 4, 5].map((id) => polish(id)));
   await page.route("**/api/polishes?*status=wishlist*", (route) => route.fulfill({ status: 500, json: { error: "none" } }));
   await page.goto("/dashboard/");
-  await expect(page.getByRole("link", { name: "Wishlist: could not be loaded. View wishlist" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Wishlist Could not be loaded View wishlist" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your polishes" })).toBeVisible();
 });
 
@@ -112,6 +114,34 @@ test("the wishlist tile says what the wishlist adds up to, and nothing else", as
   await expect(page.getByText("$547.68 + €20.00", { exact: true })).toBeVisible();
 });
 
+test("a tile's name for a screen reader has everything it shows, and where it leads (#1017)", async ({ page }) => {
+  await mockCollection(page, [polish(1, 5), polish(2, 4), polish(3), polish(4), polish(5)]);
+  await page.route("**/api/config/flags", (route) => route.fulfill({ json: { features: allUserFeatures(true) } }));
+  await page.route("**/api/stats/**", (route) =>
+    route.fulfill({
+      json: {
+        totals: { byStatus: { owned: 5, wishlist: 2, destash: 0, archived: 0 }, total: 7 },
+        untried: { owned: 5, untried: 4, percent: 80 },
+        wornVsWaiting: { worn: 1, waiting: 4 },
+        spend: { currencies: [], months: [], pricedCount: 0, unpricedCount: 5 },
+        mostWorn: [],
+        costPerWear: { currencies: [], pricedUnwornCount: 0 },
+        wishlist: { count: 2, listPrices: { byCurrency: [{ currency: "USD", total: 21.5, count: 2 }], unpricedCount: 0, latestSeenAt: null } },
+      },
+    })
+  );
+  await page.goto("/dashboard/");
+  // Named by what they show, so a name begins with the words on the tile (voice control), then where it leads.
+  for (const name of [
+    "Polishes 5 4.5 star average, 2 rated View your collection",
+    "Wishlist 2 $21.50 View wishlist",
+    "Untried 80% 4 of 5 color polishes never tried View untried polishes",
+  ]) {
+    await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole("main").locator("a[aria-label]")).toHaveCount(0);
+});
+
 test("a large collection is shown from the stats, without loading every polish", async ({ page }) => {
   const asked: URLSearchParams[] = [];
   await page.route("**/api/polishes?*", (route) => {
@@ -126,12 +156,21 @@ test("a large collection is shown from the stats, without loading every polish",
     families: [{ family: "red", count: 400 }, { family: "blue", count: 300 }],
     colors: [{ hex: "#C2185B", finishes: ["creme"], family: "red" }, { hex: "#1E3A9F", finishes: ["holographic"], family: "blue" }],
   };
-  await page.route("**/api/stats/**", (route) =>
-    route.fulfill({ json: { untried: { owned: 700, untried: 700, percent: 100 }, wishlist: { count: 0, listPrices: { byCurrency: [], unpricedCount: 0, latestSeenAt: null } }, owned } })
-  );
+  const stats = {
+    generatedAt: "2026-12-27T00:00:00.000Z",
+    totals: { byStatus: { owned: 700, wishlist: 0, destash: 0, archived: 0 }, total: 700 },
+    untried: { owned: 700, untried: 700, percent: 100 },
+    wornVsWaiting: { worn: 0, waiting: 700 },
+    spend: { currencies: [], months: [], pricedCount: 0, unpricedCount: 700 },
+    mostWorn: [],
+    costPerWear: { currencies: [], pricedUnwornCount: 0 },
+    wishlist: { count: 0, listPrices: { byCurrency: [], unpricedCount: 0, latestSeenAt: null } },
+    owned,
+  };
+  await page.route("**/api/stats/**", (route) => route.fulfill({ json: stats }));
   await page.goto("/dashboard/");
-  await expect(page.getByRole("link", { name: "Polishes: 700. View your collection" })).toBeVisible();
-  await expect(page.getByText("4.3★ average, 80 rated")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Polishes 700 4.3 star average, 80 rated View your collection" })).toBeVisible();
+  await expect(page.getByText("4.3 star average, 80 rated")).toBeVisible();
   await expect(page.getByText("41", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /Red\s*400/ })).toHaveAttribute("href", /status=owned&family=red/);
   expect(asked.map((query) => query.get("pageSize"))).toEqual(["20"]);

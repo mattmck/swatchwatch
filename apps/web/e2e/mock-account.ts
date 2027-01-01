@@ -19,13 +19,16 @@ export const account = (more: Partial<AccountProfile> = {}): AccountProfile => (
  */
 export async function mockAccount(page: Page, stored: AccountProfile | null, emailChoiceFor?: string) {
   await mockRapidAddApi(page);
-  const state = { stored, down: false, silent: false, invited: true, hold: null as Promise<void> | null, answerWith: {} as Partial<AccountProfile> };
+  const state = { stored, down: false, silent: false, invited: true, unanswered: 0, hold: null as Promise<void> | null, answerWith: {} as Partial<AccountProfile> };
   const writes: { method: string; body: Record<string, unknown> }[] = [];
   await page.route("**/api/account", async (route) => {
     const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*" };
     const method = route.request().method();
     if (method === "OPTIONS") return route.fulfill({ status: 204, headers });
-    if (method === "GET" && state.silent) return;
+    if (method === "GET" && state.silent) {
+      state.unanswered += 1;
+      return;
+    }
     if (method !== "GET") {
       const body = route.request().postDataJSON();
       writes.push({ method, body });

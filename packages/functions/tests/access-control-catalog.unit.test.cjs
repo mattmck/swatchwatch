@@ -165,6 +165,12 @@ async function fakeQuery(via, sql, params = []) {
     return { rows, rowCount: rows.length };
   }
 
+  // What the create answers as `saved.as`: [shadeId]
+  if (/^\s*SELECT\s+status\s+FROM\s+shade\s+WHERE\s+shade_id\s*=\s*\$1\s*$/i.test(text)) {
+    const shade = state.shades.get(Number(params[0]));
+    return { rows: shade ? [{ status: shade.status }] : [], rowCount: shade ? 1 : 0 };
+  }
+
   // getVisibleShade: [shadeId, userId]
   if (/AS\s+"ownSubmitted"/i.test(text) && !/AS\s+"inventoryItemId"/i.test(text)) {
     const shade = state.shades.get(Number(params[0]));
@@ -543,6 +549,13 @@ describe("F2 — user-submitted shades are private until approved", () => {
     const created = [...state.shades.values()].find((s) => s.name === "Fresh Shade");
     assert.equal(created.status, "user_submitted");
     assert.equal(created.createdBy, USER_B);
+  });
+
+  it("a create says whether it saved the catalog's polish or a private one", async () => {
+    const own = await post(USER_B, { brand: "Acme", name: "Fresh Shade", quantity: 1 });
+    assert.deepEqual(own.jsonBody.saved, { as: "private", alreadyHeld: false });
+    const adopted = await post(USER_B, { shadeId: String(CATALOG_SHADE), quantity: 1 });
+    assert.deepEqual(adopted.jsonBody.saved, { as: "catalog", alreadyHeld: false });
   });
 
   it("the creator can see their own shade in detail and list; other users cannot", async () => {

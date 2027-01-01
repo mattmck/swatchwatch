@@ -13,8 +13,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { ToggleChip } from "@/components/toggle-chip";
+import { ViewSwitch } from "@/components/view-switch";
 import { POLISH_STATUS_LABELS, POLISH_STATUS_OPTIONS } from "@/lib/inventory-status";
 import {
   statusFilterSummary,
@@ -24,7 +25,7 @@ import {
   type StatusPreset,
 } from "@/lib/polish-list-url";
 
-const PRESETS: Array<{ value: Exclude<StatusPreset, "custom">; label: string }> = [
+const PRESETS: { value: Exclude<StatusPreset, "custom">; label: string }[] = [
   { value: "all", label: "All" },
   { value: "collection", label: "My Collection" },
   { value: "wishlist", label: "Wishlist" },
@@ -38,27 +39,26 @@ interface StatusFilterProps {
 /**
  * Ownership filters for the `/polishes` table (issue #262). `StatusPresets` is the All / My
  * Collection / Wishlist switch; `StatusMenu` picks any combination (e.g. Destash + Archived) and,
- * outside the beta, "Untried" (owned, never tried). The presets are shortcuts for the status list,
+ * with the mani log on (#969), "Untried" (owned, never tried). The presets are shortcuts for the status list,
  * so there is one source of truth (`status=` in the URL).
  */
-export function StatusPresets({ statuses, onStatusesChange, className }: StatusFilterProps & { className?: string }) {
-  const preset = statusPresetFor(statuses);
+export function StatusPresets({
+  chosen: preset,
+  onStatusesChange,
+  className,
+}: Pick<StatusFilterProps, "onStatusesChange"> & {
+  /** `chosenPreset` of the list; for `custom` none is marked. */
+  chosen: StatusPreset;
+  className?: string;
+}) {
   return (
-    <div role="group" aria-label="Show" className={cn("flex rounded-lg border bg-muted p-1", className)}>
-      {PRESETS.map((option) => (
-        <Button
-          key={option.value}
-          type="button"
-          variant={preset === option.value ? "default" : "ghost"}
-          size="sm"
-          className="max-md:flex-1"
-          aria-pressed={preset === option.value}
-          onClick={() => onStatusesChange(statusesForPreset(option.value))}
-        >
-          {option.label}
-        </Button>
-      ))}
-    </div>
+    <ViewSwitch
+      label="Show"
+      options={PRESETS}
+      value={preset === "custom" ? null : preset}
+      onChange={(next) => onStatusesChange(statusesForPreset(next))}
+      className={cn("max-md:[&>button]:flex-1", className)}
+    />
   );
 }
 
@@ -69,6 +69,7 @@ export function StatusMenu({
   onUntriedChange,
 }: StatusFilterProps & { untried: boolean; onUntriedChange: (untried: boolean) => void }) {
   const preset = statusPresetFor(statuses);
+  const features = useUserFeatures();
   return (
     <>
       <DropdownMenu>
@@ -106,8 +107,8 @@ export function StatusMenu({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* Tried dates are part of the wear features, which are not in the beta. */}
-      {(SHOW_NON_BETA_FEATURES || untried) && (
+      {/* Tried dates belong to the mani log. A link can still set the filter; then it can be cleared here. */}
+      {(features.maniLog || untried) && (
       <ToggleChip
         pressed={untried}
         onPressedChange={onUntriedChange}

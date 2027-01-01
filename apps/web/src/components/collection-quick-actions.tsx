@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import type { Polish, PolishStatus } from "swatchwatch-shared";
-import { Plus, Heart, MoreHorizontal } from "lucide-react";
+import { Heart, MoreHorizontal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -31,7 +31,7 @@ import {
   localIsoDate,
   type CollectionAction,
 } from "@/lib/collection-actions";
-import { SHOW_NON_BETA_FEATURES } from "@/lib/app-nav";
+import { useUserFeatures } from "@/lib/use-user-features";
 import { cn } from "@/lib/utils";
 
 /** Where an action came from (sent with the `collection.status_changed` telemetry event). */
@@ -67,6 +67,7 @@ export function CollectionQuickActions({
   onAction,
   onQuantityChange,
 }: CollectionQuickActionsProps) {
+  const features = useUserFeatures();
   const [dateDialogOpen, setDateDialogOpen] = useState(false);
   const [triedDate, setTriedDate] = useState("");
   const owned = isOwnedPolish(polish);
@@ -76,6 +77,8 @@ export function CollectionQuickActions({
   const showWishlistToggle = status === null || status === "wishlist" || status === "archived";
   const today = localIsoDate();
   const triedDateValid = isValidTriedDate(triedDate, today);
+  // Tried dates belong to the mani log (#969): switched off, an open dialog closes for good.
+  if (dateDialogOpen && !features.maniLog) setDateDialogOpen(false);
 
   function openDateDialog() {
     setTriedDate(polish.triedAt ? polish.triedAt.slice(0, 10) : today);
@@ -94,6 +97,7 @@ export function CollectionQuickActions({
       {owned ? (
         <QuantityControls
           owned
+          label={label}
           quantity={polish.quantity ?? 0}
           onIncrement={() => onQuantityChange(1)}
           onDecrement={() => onQuantityChange(-1)}
@@ -174,7 +178,7 @@ export function CollectionQuickActions({
               Remove from wishlist
             </DropdownMenuItem>
           )}
-          {SHOW_NON_BETA_FEATURES && canMarkTried(polish) && (
+          {features.maniLog && canMarkTried(polish) && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuLabel className="font-normal text-muted-foreground">

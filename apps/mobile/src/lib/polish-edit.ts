@@ -10,14 +10,26 @@
  * the shared catalog row's, so the form edits them only for the caller's own private
  * `user_submitted` shade (`polish.ownSubmitted`); for every other shade they are not sent.
  */
-import { resolvePolishFinishes, type FinishName, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
+import {
+  formatPrice,
+  parsePriceInput,
+  POLISH_MAX_QUANTITY,
+  POLISH_NAME_MAX_LENGTH,
+  POLISH_NOTES_MAX_LENGTH,
+  resolvePolishFinishes,
+  type FinishName,
+  type Polish,
+  type PolishStatus,
+  type PolishUpdateRequest,
+} from "swatchwatch-shared";
 import { normalizeHexParam } from "./color-search";
-import { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity, colorNameFor } from "./manual-add";
+import { clampQuantity, colorNameFor, NOTES_ERROR, QUANTITY_ERROR } from "./manual-add";
+import { bottlesText } from "./saved-message";
+import { heldBottles, holdsBottles, statusChoicesFor } from "./status";
+import { outdatedMessage } from "./status-change";
 
-export { MAX_NOTES_LENGTH, MAX_QUANTITY, clampQuantity };
-
-/** Largest price `NUMERIC(10,2)` holds (matches `MAX_PURCHASE_PRICE` in the API). */
-export const MAX_PURCHASE_PRICE = 99_999_999.99;
+export { parsePriceInput, startsWithOneBottle } from "swatchwatch-shared";
+export { clampQuantity };
 
 /** Currencies offered in the picker (ISO 4217); a saved currency outside the list is added. */
 export const CURRENCY_CODES = [
@@ -48,62 +60,6 @@ export function currencyOptions(extra?: string | null): string[] {
   return code && /^[A-Z]{3}$/.test(code) && !(CURRENCY_CODES as readonly string[]).includes(code) ? [code, ...CURRENCY_CODES] : [...CURRENCY_CODES];
 }
 
-export type PriceParse = { ok: true; value: number | null } | { ok: false; error: string };
-
-const PRICE_FORMAT_ERROR = "Enter a price such as 12.50.";
-
-/**
- * Parse a typed price without relying on the device locale: `12.50`, `12,50`, `$1,234.56`,
- * `1.234,56` and `1 234,56` all work. Empty = no price (`value: null`). With one kind of
- * separator, groups of exactly three digits after a leading 1–3 digit group are thousands
- * (`1,234` = 1234) and anything else is the decimal point (`12,5` = 12.5).
- */
-export function parsePriceInput(text: string): PriceParse {
-  const cleaned = text.replace(/[\s  '’]/g, "").replace(/\p{Sc}/gu, "");
-  if (!cleaned) return { ok: true, value: null };
-  if (cleaned.startsWith("-")) return { ok: false, error: "A price can't be negative." };
-  if (!/^[\d.,]+$/.test(cleaned) || !/\d/.test(cleaned)) return { ok: false, error: PRICE_FORMAT_ERROR };
-
-  const lastDot = cleaned.lastIndexOf(".");
-  const lastComma = cleaned.lastIndexOf(",");
-  let integerPart = cleaned;
-  let fraction = "";
-  if (lastDot >= 0 && lastComma >= 0) {
-    const decimalAt = Math.max(lastDot, lastComma);
-    const decimalChar = cleaned[decimalAt];
-    const groupChar = decimalChar === "." ? "," : ".";
-    const head = cleaned.slice(0, decimalAt);
-    fraction = cleaned.slice(decimalAt + 1);
-    if (head.includes(decimalChar)) return { ok: false, error: PRICE_FORMAT_ERROR };
-    const groups = head.split(groupChar);
-    if (!/^[1-9]\d{0,2}$/.test(groups[0]) || groups.slice(1).some((g) => g.length !== 3)) {
-      return { ok: false, error: PRICE_FORMAT_ERROR };
-    }
-    integerPart = groups.join("");
-  } else if (lastDot >= 0 || lastComma >= 0) {
-    const sep = lastDot >= 0 ? "." : ",";
-    const parts = cleaned.split(sep);
-    const last = parts[parts.length - 1];
-    const thousands = parts.length > 2 || (parts.length === 2 && last.length === 3 && /^[1-9]\d{0,2}$/.test(parts[0]));
-    if (thousands) {
-      if (!/^[1-9]\d{0,2}$/.test(parts[0]) || parts.slice(1).some((p) => p.length !== 3)) {
-        return { ok: false, error: PRICE_FORMAT_ERROR };
-      }
-      integerPart = parts.join("");
-    } else {
-      integerPart = parts[0];
-      fraction = last;
-    }
-  }
-  if (integerPart === "" && fraction === "") return { ok: false, error: PRICE_FORMAT_ERROR };
-  if (!/^\d*$/.test(integerPart) || !/^\d*$/.test(fraction)) return { ok: false, error: PRICE_FORMAT_ERROR };
-  if (fraction.length > 2) return { ok: false, error: "Use at most 2 decimal places." };
-  const value = Number(`${integerPart || "0"}.${fraction || "0"}`);
-  if (!Number.isFinite(value)) return { ok: false, error: PRICE_FORMAT_ERROR };
-  if (value > MAX_PURCHASE_PRICE) return { ok: false, error: "That price is too large." };
-  return { ok: true, value: Math.round(value * 100) / 100 };
-}
-
 const YMD_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** A real calendar date `YYYY-MM-DD` (no 2026-02-30), not later than `today` when given. */
@@ -125,11 +81,14 @@ export interface PolishEditForm {
   /** 0 = unrated, else 1–5. */
   rating: number;
   notes: string;
-  /** Bottles (owned only). */
+  status: PolishStatus | null;
+  /** Bottles; shown and saved only while `status` is one that holds bottles. */
   quantity: number;
   /** Price text as typed; empty = none. */
   price: string;
   currency: string;
+  /** The user tapped the currency; not one that was saved, offered or taken from the price (`isCurrencyChosen`, #1132). */
+  currencyTapped: boolean;
   /** `YYYY-MM-DD` as typed; empty = none. */
   purchaseDate: string;
   /** Catalog fields; used (and shown) only when the polish is the caller's own private shade. */
@@ -147,9 +106,12 @@ export function initialEditForm(polish: Polish, currency: string): PolishEditFor
   return {
     rating: polish.rating && polish.rating >= 1 && polish.rating <= 5 ? Math.round(polish.rating) : 0,
     notes: polish.notes ?? "",
-    quantity: clampQuantity(polish.quantity ?? 1),
+    status: polish.status ?? null,
+    // A wishlist or archived polish holds none, whatever count it kept: one that comes back starts at one.
+    quantity: holdsBottles(polish.status) ? clampQuantity(polish.quantity ?? 1) : 1,
     price: priceToInput(polish.purchasePrice),
     currency,
+    currencyTapped: false,
     purchaseDate: polish.purchaseDate ? polish.purchaseDate.slice(0, 10) : "",
     brand: polish.brand,
     name: polish.name,
@@ -159,12 +121,15 @@ export function initialEditForm(polish: Polish, currency: string): PolishEditFor
   };
 }
 
+/** Whether the currency on the form is the user's own, tapped or saved with the polish as it is now: a price typed with another one leaves it. */
+export function isCurrencyChosen(form: Pick<PolishEditForm, "currencyTapped">, polish: Pick<Polish, "purchaseCurrency">): boolean {
+  return form.currencyTapped || Boolean(polish.purchaseCurrency);
+}
+
 /** Tapping the current star clears the rating (sent as `rating: null` when one was saved). */
 export function nextEditRating(current: number, tapped: number): number {
   return current === tapped ? 0 : tapped;
 }
-
-const MAX_NAME_LENGTH = 200;
 
 export type PolishEditField = "notes" | "price" | "purchaseDate" | "rating" | "quantity" | "brand" | "name" | "hex";
 export type PolishEditErrors = Partial<Record<PolishEditField, string>>;
@@ -172,7 +137,7 @@ export type PolishEditErrors = Partial<Record<PolishEditField, string>>;
 /** Field errors; empty when the form can be saved. `today` bounds the purchase date. */
 export function validateEditForm(form: PolishEditForm, polish: Polish, today: string): PolishEditErrors {
   const errors: PolishEditErrors = {};
-  if (form.notes.length > MAX_NOTES_LENGTH) errors.notes = `Notes are limited to ${MAX_NOTES_LENGTH} characters.`;
+  if (form.notes.length > POLISH_NOTES_MAX_LENGTH) errors.notes = NOTES_ERROR;
   const price = parsePriceInput(form.price);
   if (!price.ok) errors.price = price.error;
   const date = form.purchaseDate.trim();
@@ -182,15 +147,15 @@ export function validateEditForm(form: PolishEditForm, polish: Polish, today: st
   if (!Number.isInteger(form.rating) || form.rating < 0 || form.rating > 5) errors.rating = "Rating must be 0–5 stars.";
   if (polish.ownSubmitted) {
     if (!form.brand.trim()) errors.brand = "Enter the brand.";
-    else if (form.brand.trim().length > MAX_NAME_LENGTH) errors.brand = "Brand is too long.";
+    else if (form.brand.trim().length > POLISH_NAME_MAX_LENGTH) errors.brand = "Brand is too long.";
     if (!form.name.trim()) errors.name = "Enter the shade name.";
-    else if (form.name.trim().length > MAX_NAME_LENGTH) errors.name = "Shade name is too long.";
+    else if (form.name.trim().length > POLISH_NAME_MAX_LENGTH) errors.name = "Shade name is too long.";
     const hex = form.hex.trim();
     if (hex && !normalizeHexParam(hex)) errors.hex = "Use a 6-digit hex such as #C0392B.";
     else if (!hex && normalizeHexParam(polish.vendorHex)) errors.hex = "A saved color can be changed but not removed.";
   }
-  if (polish.status === "owned" && (!Number.isInteger(form.quantity) || form.quantity < 1 || form.quantity > MAX_QUANTITY)) {
-    errors.quantity = `Bottles must be 1–${MAX_QUANTITY}.`;
+  if (holdsBottles(form.status) && (!Number.isInteger(form.quantity) || form.quantity < 1 || form.quantity > POLISH_MAX_QUANTITY)) {
+    errors.quantity = QUANTITY_ERROR;
   }
   return errors;
 }
@@ -215,7 +180,9 @@ export function hasEditErrors(errors: PolishEditErrors): boolean {
 }
 
 /**
- * The `PUT /api/polishes/{id}` body for a valid form: only fields that differ from the polish.
+ * The `PUT /api/polishes/{id}` body for a valid form: only what the user changed, which is what differs from the
+ * form as it opened on this polish (`opened`). The form shows some values other than they are stored (a count within
+ * the limits, a currency for a price that has none), and those are not the user's.
  * `brand` / `name` / `color` are required by the type; for a shared shade the current values
  * go along (brand + name unchanged keeps the edit on this shade, and the API never writes
  * catalog data for it). For the caller's own private shade (`ownSubmitted`) the edited
@@ -224,33 +191,37 @@ export function hasEditErrors(errors: PolishEditErrors): boolean {
  * in place on the server (same id), or answers `409 shade_identity_taken` when another shade
  * already has that name (`isShadeIdentityTaken`). Returns null when nothing changed.
  */
-export function buildEditPatch(form: PolishEditForm, polish: Polish): PolishUpdateRequest | null {
+export function buildEditPatch(
+  form: PolishEditForm,
+  polish: Polish,
+  opened: PolishEditForm = initialEditForm(polish, polish.purchaseCurrency ?? ""),
+): PolishUpdateRequest | null {
   const patch: PolishUpdateRequest = {};
-  if (form.rating >= 1 && form.rating !== (polish.rating ?? 0)) patch.rating = form.rating;
-  else if (form.rating === 0 && polish.rating) patch.rating = null;
+  if (form.rating !== opened.rating) patch.rating = form.rating || null;
   const notes = form.notes.trim();
-  if (notes !== (polish.notes ?? "").trim()) patch.notes = notes;
-  if (polish.status === "owned") {
-    const quantity = clampQuantity(form.quantity);
-    if (quantity !== (polish.quantity ?? 1)) patch.quantity = quantity;
+  if (notes !== opened.notes.trim()) patch.notes = notes;
+  const moved = form.status !== null && form.status !== opened.status;
+  if (moved) patch.status = form.status!;
+  if (holdsBottles(form.status)) {
+    if (moved || form.quantity !== opened.quantity) patch.quantity = form.quantity;
+    // The API takes the count a polish kept for no count when it comes back; this one was on screen.
+    if (moved) patch.quantityTyped = true;
   }
   const parsed = parsePriceInput(form.price);
   const price = parsed.ok ? parsed.value : null;
   const currency = form.currency.trim().toUpperCase();
   const savedPrice = polish.purchasePrice ?? null;
-  const savedCurrency = polish.purchaseCurrency ?? null;
   if (price === null) {
     if (savedPrice !== null) {
       patch.purchasePrice = null;
       patch.purchaseCurrency = null;
     }
-  } else if (price !== savedPrice || currency !== savedCurrency) {
+  } else if (price !== savedPrice || currency !== opened.currency.trim().toUpperCase()) {
     patch.purchasePrice = price;
     patch.purchaseCurrency = currency;
   }
   const date = form.purchaseDate.trim();
-  if (date && date !== (polish.purchaseDate ?? "").slice(0, 10)) patch.purchaseDate = date;
-  else if (!date && polish.purchaseDate) patch.purchaseDate = null;
+  if (date !== opened.purchaseDate) patch.purchaseDate = date || null;
   const catalog = polish.ownSubmitted ? buildCatalogPatch(form, polish) : null;
   if (Object.keys(patch).length === 0 && !catalog) return null;
   return { brand: polish.brand, name: polish.name, color: polish.color, ...catalog, ...patch };
@@ -285,6 +256,50 @@ function buildCatalogPatch(form: PolishEditForm, polish: Polish): PolishUpdateRe
   return patch;
 }
 
+/** The polish has everything `patch` says already: an earlier try whose answer was lost got through. */
+export function isPatchSaved(now: Polish, patch: PolishUpdateRequest): boolean {
+  const saved = applyEditPatch(now, patch);
+  const text = (value: string | null | undefined) => (value ?? "").trim();
+  return (
+    (["brand", "name", "color", "vendorHex", "notes", "purchaseCurrency"] as const).every((key) => text(saved[key]) === text(now[key])) &&
+    (["status", "rating", "quantity", "purchasePrice"] as const).every((key) => (saved[key] ?? null) === (now[key] ?? null)) &&
+    text(saved.purchaseDate).slice(0, 10) === text(now.purchaseDate).slice(0, 10) &&
+    sameList(resolvePolishFinishes(saved), resolvePolishFinishes(now))
+  );
+}
+
+/** The list a polish is on, with its bottles where the list holds any: what an edit of either replaces. */
+export function placeOf(polish: Pick<Polish, "status" | "quantity">): string {
+  return holdsBottles(polish.status) ? `${polish.status} ${heldBottles(polish)}` : `${polish.status ?? null}`;
+}
+
+/**
+ * The draft to go on from when the polish was changed since the sheet was opened with it as `before`:
+ * everything the user typed. What they left alone is that of `now`, so that saving does not put an old note
+ * or count back. So is a status that the polish can't be moved to from there, and a count that was typed over
+ * another one than there is now: the next Save would replace bottles nobody saw here.
+ */
+export function draftFor(form: PolishEditForm, before: Polish, now: Polish): PolishEditForm {
+  const opened = initialEditForm(before, before.purchaseCurrency ?? form.currency);
+  const current = initialEditForm(now, now.purchaseCurrency ?? form.currency);
+  const typed = Object.fromEntries(
+    Object.entries(form).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(opened[key as keyof PolishEditForm])),
+  ) as Partial<PolishEditForm>;
+  const chosen = form.status !== opened.status && form.status && now.status && statusChoicesFor(now.status).includes(form.status);
+  const recount = holdsBottles(now.status) && placeOf(now) !== placeOf(before);
+  // A tapped currency counts as typed, also one that is the same as the sheet offered.
+  return { ...current, ...typed, ...(form.currencyTapped ? { currency: form.currency } : {}), status: chosen ? form.status : current.status, ...(recount ? { quantity: current.quantity } : {}) };
+}
+
+/**
+ * When the count or the status was changed on another device since the sheet was opened. Nothing was saved, and
+ * the sheet shows the count there is (`draftFor`).
+ */
+export function changedMeanwhileMessage(now: Pick<Polish, "name" | "status" | "quantity">): string {
+  if (!holdsBottles(now.status)) return outdatedMessage(now);
+  return `You have ${bottlesText(heldBottles(now))}${now.status === "destash" ? " in Destash" : ""} now: it was changed somewhere else, so nothing was saved. Check the number, then save again.`;
+}
+
 /** The polish as it will look once `patch` is saved (optimistic update). */
 export function applyEditPatch(polish: Polish, patch: PolishUpdateRequest): Polish {
   const next: Polish = { ...polish };
@@ -298,6 +313,7 @@ export function applyEditPatch(polish: Polish, patch: PolishUpdateRequest): Poli
       next.finish = patch.finishes[0] ?? undefined;
     }
   }
+  if (patch.status !== undefined) next.status = patch.status;
   if (patch.rating !== undefined) next.rating = patch.rating ?? undefined;
   if (patch.notes !== undefined) next.notes = patch.notes ?? undefined;
   if (patch.quantity !== undefined) next.quantity = patch.quantity;
@@ -313,21 +329,8 @@ export function formatPurchaseLine(
   locale?: string,
 ): string | null {
   const parts: string[] = [];
-  const price = polish.purchasePrice;
-  if (typeof price === "number" && Number.isFinite(price) && price >= 0) {
-    const currency = polish.purchaseCurrency;
-    let text: string;
-    if (currency && /^[A-Z]{3}$/.test(currency)) {
-      try {
-        text = new Intl.NumberFormat(locale, { style: "currency", currency }).format(price);
-      } catch {
-        text = `${price.toFixed(2)} ${currency}`;
-      }
-    } else {
-      text = price.toFixed(2);
-    }
-    parts.push(`Paid ${text}`);
-  }
+  const price = (polish.purchasePrice ?? -1) >= 0 ? formatPrice(polish.purchasePrice, polish.purchaseCurrency, locale) : null;
+  if (price) parts.push(`Paid ${price}`);
   const date = polish.purchaseDate?.slice(0, 10);
   if (date && isValidPurchaseDate(date)) parts.push(parts.length ? date : `Bought ${date}`);
   return parts.length ? parts.join(" · ") : null;

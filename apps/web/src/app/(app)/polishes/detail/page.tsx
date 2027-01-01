@@ -3,7 +3,6 @@
 import dynamic from "next/dynamic";
 import { Suspense } from "react";
 import { BrandSpinner } from "@/components/brand-spinner";
-import { ErrorState } from "@/components/error-state";
 
 const ClientContent = dynamic(() => import("./detail-shell"), {
   ssr: false,
@@ -13,7 +12,7 @@ const ClientContent = dynamic(() => import("./detail-shell"), {
 export default function PolishDetailPage() {
   return (
     <Suspense fallback={<BrandSpinner label="Loading polish details…" className="min-h-[240px]" />}>
-      <ClientContent fallback={<ErrorState message="Missing polish id." />} />
+      <ClientContent />
     </Suspense>
   );
 }

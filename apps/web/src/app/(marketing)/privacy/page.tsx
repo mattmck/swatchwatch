@@ -95,8 +95,10 @@ export default function PrivacyPage() {
           We store what you enter: the polishes in your collection and wishlist (including ones you
           have archived or marked for destash), quantities, notes, tags, ratings, sizes, purchase
           prices and dates, expiration dates, your mani log, the looks you save, barcodes you scan,
-          and shades you add that are not in the catalog. If you choose a skin tone preference on
-          the Looks page, it is kept in your browser and inside any look you save with it.
+          and shades you add that are not in the catalog. We also store the names of the places
+          where you keep your polishes, and which polish is where. If you choose a skin tone
+          preference on the Looks page, it is kept in your browser and inside any look you save with
+          it.
         </p>
         <p>
           A spreadsheet you upload on the Import page is kept for about 24 hours while you review

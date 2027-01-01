@@ -198,6 +198,12 @@ describe("hex-labels — admin-only access", () => {
     ["admin-hex-labels-shade", { method: "GET", params: { shadeId: "10" } }],
     ["admin-hex-labels-save", { method: "POST", body: { shadeId: "10", hex: "#112233" } }],
     ["admin-hex-labels-item", { method: "DELETE", params: { id: "1" } }],
+    ["admin-hex-labels-thermals", { method: "GET" }],
+    ["admin-hex-labels-shade-checked", { method: "POST", params: { shadeId: "10" }, body: {} }],
+    ["admin-hex-labels-shade-no-picture", { method: "POST", params: { shadeId: "10" } }],
+    ["admin-hex-labels-shade-two-colors", { method: "PUT", params: { shadeId: "10" }, body: {} }],
+    ["admin-hex-labels-shade-two-colors", { method: "DELETE", params: { shadeId: "10" } }],
+    ["admin-hex-labels-shade-two-colors-undo", { method: "POST", params: { shadeId: "10" }, body: {} }],
   ];
   for (const [name, options] of cases) {
     it(`${name}: 403 for a regular user, no handler SQL`, async () => {
@@ -243,7 +249,26 @@ describe("hex-labels — parseHexLabelRequest", () => {
       note: "bottle shot",
       method: "canvas",
       samplePoint: { x: 0.5, y: 0.25, size: 5, imageWidth: 1024, imageHeight: 768 },
+      extraColor: undefined,
     });
+  });
+
+  it("takes the second color of a thermal with its state and its own picture (#1070)", () => {
+    const samplePoint = { x: 0.1, y: 0.9, size: 15, imageWidth: 800, imageHeight: 800 };
+    const base = { shadeId: 10, hex: "#4B1F47" };
+    assert.deepEqual(ok({ ...base, extraColor: { hex: "#f4c2c2", role: "warm", imageId: 501, method: "canvas", samplePoint } }).extraColor, {
+      hex: "#F4C2C2", role: "warm", imageId: "501", method: "canvas", samplePoint,
+    });
+    assert.deepEqual(ok({ ...base, extraColor: { hex: "#F4C2C2", role: "cold" } }).extraColor, {
+      hex: "#F4C2C2", role: "cold", imageId: null, method: null, samplePoint: null,
+    });
+    assert.equal(ok({ ...base, extraColor: null }).extraColor, null);
+    assert.equal(ok({ shadeId: 10, unreliable: true, extraColor: { hex: "#F4C2C2", role: "warm" } }).extraColor, null);
+    err({ ...base, extraColor: { hex: "#4E224A", role: "warm" } }, /almost the same/);
+    err({ ...base, extraColor: { hex: "#F4C2C2", role: "hot" } }, /cold or warm/);
+    err({ ...base, extraColor: { hex: "pink", role: "warm" } }, /extraColor.hex/);
+    err({ ...base, extraColor: "#F4C2C2" }, /must be an object/);
+    err({ ...base, extraColor: { hex: "#F4C2C2", role: "warm", samplePoint } }, /extraColor.samplePoint requires imageId/);
   });
 
   it("allows a missing hex only when the images are flagged unreliable", () => {
@@ -452,6 +477,7 @@ describe("hex-labels — GET queue", () => {
       note: null,
       method: "canvas",
       samplePoint: { x: 0.1, y: 0.2, size: 5, imageWidth: 100, imageHeight: 50 },
+      extraColor: null,
       labeledByUserId: String(ADMIN),
       labeledAt: "2026-10-17T00:00:00.000Z",
     });
@@ -757,6 +783,58 @@ describe("hex-labels — DELETE label (undo)", () => {
       const res = await invoke("admin-hex-labels-item", { method: "DELETE", userId: ADMIN, params: { id } });
       assert.equal(res.status, 400, id);
     }
+  });
+});
+
+describe("hex-labels — a saved thermal change that cannot be read back (#1112)", () => {
+  const params = { shadeId: "10" };
+  const colors = {
+    first: { vendor_hex: "#101010", vendor_hex_source: "vendor" },
+    extra: { hex: "#F0A0B0", role: "warm", set_at: "2026-12-28T10:00:00Z" },
+    label: null,
+  };
+
+  /** Every read outside the transaction fails: the pool lost its connection right after the commit. */
+  function thermalResponder(sql, _params, via) {
+    if (/FROM app_user/.test(sql)) return undefined;
+    if (via === "pool" && /shade_extra_color/.test(sql)) throw new Error("connection terminated");
+    if (/FROM shade WHERE shade_id = \$1/.test(sql)) return { rows: [{}] };
+    if (/AS first/.test(sql)) return { rows: [structuredClone(colors)] };
+    if (/changes->'undo' AS undo/.test(sql)) {
+      const after = {
+        hex: "#101010", source: "vendor", extraHex: "#F0A0B0", extraRole: "warm",
+        extraSetAt: colors.extra.set_at, labelId: null, labelAt: null,
+      };
+      return { rows: [{ undo: { before: { ...colors, extra: null }, after } }] };
+    }
+    if (/AS id\s+FROM admin_audit_event/.test(sql)) return { rows: [{ id: "77" }] };
+    return undefined;
+  }
+
+  it("DELETE answers 200 with the undoId and leaves the color out", async () => {
+    responder = thermalResponder;
+    const res = await invoke("admin-hex-labels-shade-two-colors", { method: "DELETE", userId: ADMIN, params });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.jsonBody, { shadeId: "10", undoId: "77" });
+    assert.equal(transactionCount, 1);
+  });
+
+  it("Undo answers 200: it is undone", async () => {
+    responder = thermalResponder;
+    const res = await invoke("admin-hex-labels-shade-two-colors-undo", { method: "POST", userId: ADMIN, params, body: { undoId: "77" } });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.jsonBody, { shadeId: "10", undoId: null });
+  });
+
+  it("a change that failed in its transaction is still a 500, with no undoId", async () => {
+    responder = (sql, _params, via) => {
+      if (via === "tx") throw new Error("deadlock");
+      return undefined;
+    };
+    const res = await invoke("admin-hex-labels-shade-two-colors", { method: "DELETE", userId: ADMIN, params });
+    assert.equal(res.status, 500);
+    assert.equal(res.jsonBody.error, "Failed to change the two colors");
+    assert.equal(res.jsonBody.undoId, undefined);
   });
 });
 

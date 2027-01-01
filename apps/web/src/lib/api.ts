@@ -1,15 +1,31 @@
 import type {
+  BarcodeCandidateRequest,
+  BarcodeCandidatesResponse,
+  BarcodeConflictsResponse,
+  BarcodeCoverageResponse,
+  BarcodeLookupResponse,
+  BarcodeMoveRequest,
+  BarcodeRetireRequest,
+  CatalogMatchAnswerRequest,
+  CatalogMatchAnswerResponse,
+  CatalogMatchResponse,
   AccountProfile,
   SavedLook,
   SavedLookInput,
   SavedLookListResponse,
+  SavedLookRenameRequest,
   BulkIngestionRequest,
   BulkIngestionResponse,
   ConnectorProtocol,
   CaptureAnswerRequest,
   CaptureAnswerResponse,
+  CaptureAutoAddRequest,
+  CaptureAutoAddResponse,
+  CaptureAutoAddUndoResponse,
   CaptureCheckResponse,
+  CaptureTakeBackResponse,
   CaptureDismissResponse,
+  CaptureFinalizeRequest,
   CaptureFinalizeResponse,
   CaptureFrameRequest,
   CaptureFrameResponse,
@@ -60,11 +76,15 @@ import type {
   ShadeSourceProductsResponse,
   Polish,
   PolishCreateRequest,
+  PolishCreateResponse,
   PolishDeleteRequest,
   PolishDeleteResponse,
   PolishUpdateRequest,
+  PolishIdsResponse,
   PolishListResponse,
   PolishFilters,
+  GapSquaresResponse,
+  NearestColorsResponse,
   PolishImageMatchRequest,
   PolishImageMatchResponse,
   PolishImportCreateRequest,
@@ -99,6 +119,11 @@ import type {
   HexLabelQueueResponse,
   HexLabelRequest,
   HexLabelSaveResponse,
+  ShadeExtraColor,
+  ThermalCheckRequest,
+  ThermalColorsResponse,
+  ThermalLabelListResponse,
+  ThermalLabelState,
   Manicure,
   ManicureCreateRequest,
   ManicureDeleteResponse,
@@ -107,8 +132,11 @@ import type {
   ManicureMutationResponse,
   ManicurePhotoResponse,
   ManicureUpdateRequest,
+  PublicShareRequest,
   PublicWishlistResponse,
   LookShareCreateRequest,
+  LookTrendsResponse,
+  TrendSet,
   LookShareListResponse,
   LookShareStatus,
   PublicLookResponse,
@@ -118,14 +146,26 @@ import type {
   CollectionStatsResponse,
 } from "swatchwatch-shared";
 import { noticeNoAccount } from "./account-gate";
-import { WISHLIST_SHARE_FEATURE_DISABLED_CODE, type FeatureFlagsResponse } from "swatchwatch-shared";
-import { ACCOUNT_DELETE_CONFIRMATION,
+import {
+  WISHLIST_SHARE_FEATURE_DISABLED_CODE,
+  type AdminFeatureFlag,
+  type AdminFeatureFlagListResponse,
+  type AdminFeatureFlagUpdateRequest,
+  type FeatureFlagsResponse,
+  type UserFeatureName,
+} from "swatchwatch-shared";
+import {
+  ACCOUNT_DELETE_CONFIRMATION,
   ACCOUNT_DELETE_IDENTITY_NOTE,
-  isNoAccountError, type DeleteAccountRequest, type DeleteAccountResponse } from "swatchwatch-shared";
+  isNoAccountError,
+  type DeleteAccountRequest,
+  type DeleteAccountResponse,
+} from "swatchwatch-shared";
 
 import type { NailPhotoResponse } from "swatchwatch-shared";
 
 import { getFreshAccessToken, isAuthOffline } from "./auth-token";
+import type { AccessTokenOptions } from "./token-renewal";
 import { accountProfileStore } from "./account-profile-store";
 import {
   fetchCollectionExport,
@@ -150,7 +190,9 @@ export class ApiError extends Error {
   }
 }
 
-export async function getAuthHeaders(options?: { admin?: boolean }): Promise<Record<string, string>> {
+export async function getAuthHeaders(
+  options?: { admin?: boolean } & AccessTokenOptions
+): Promise<Record<string, string>> {
   if (process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true") {
     const devUserId = options?.admin
       ? process.env.NEXT_PUBLIC_AUTH_DEV_ADMIN_USER_ID || "2"
@@ -158,7 +200,7 @@ export async function getAuthHeaders(options?: { admin?: boolean }): Promise<Rec
     return { Authorization: `Bearer dev:${devUserId}` };
   }
 
-  const token = await getFreshAccessToken();
+  const token = await getFreshAccessToken({ interactive: options?.interactive });
   if (token) {
     return { Authorization: `Bearer ${token}` };
   }
@@ -282,14 +324,8 @@ export async function deleteAccount(): Promise<DeleteAccountResponse> {
   return handleResponse<DeleteAccountResponse>(response);
 }
 
-/**
- * `options.signal` aborts the request; such a call is not shared with other callers of the
- * same URL (an abort must not cancel their request).
- */
-export async function listPolishes(
-  filters?: PolishFilters,
-  options?: { signal?: AbortSignal }
-): Promise<PolishListResponse> {
+/** The filters and the order of a list, as `GET /api/polishes` and `GET /api/polishes/ids` take them. */
+function polishFilterParams(filters: PolishFilters | undefined): URLSearchParams {
   const params = new URLSearchParams();
 
   if (filters?.search) params.set("search", filters.search);
@@ -302,22 +338,51 @@ export async function listPolishes(
   }
   if (filters?.status?.length) params.set("status", filters.status.join(","));
   if (filters?.untried) params.set("untried", "true");
+  if (filters?.place) params.set("place", filters.place);
   if (filters?.tone) params.set("tone", filters.tone);
+  if (filters?.gap) params.set("gap", filters.gap);
   if (filters?.families?.length) params.set("family", filters.families.join(","));
   if (filters?.categories?.length) params.set("category", filters.categories.join(","));
   if (filters?.tags?.length) params.set("tags", filters.tags.join(","));
   if (filters?.nearHex?.length) {
     params.set("nearHex", filters.nearHex.map((hex) => hex.replace(/^#/, "").toUpperCase()).join(","));
   }
+  if (filters?.within) params.set("within", String(filters.within));
   if (filters?.sortBy) params.set("sortBy", filters.sortBy);
   if (filters?.sortOrder) params.set("sortOrder", filters.sortOrder);
+  return params;
+}
+
+/**
+ * The ids of everything these filters find, over all pages and in the list's order (#1134), and how many there
+ * are. `limit`: no more than this many ids.
+ */
+export async function listPolishIds(
+  filters: Omit<PolishFilters, "page" | "pageSize">,
+  options: { limit?: number; signal?: AbortSignal } = {}
+): Promise<PolishIdsResponse> {
+  const params = polishFilterParams(filters);
+  if (options.limit) params.set("limit", String(options.limit));
+  const response = await fetch(`${API_BASE_URL}/polishes/ids?${params}`, { headers: await getAuthHeaders(), signal: options.signal });
+  return handleResponse<PolishIdsResponse>(response);
+}
+
+/**
+ * `options.signal` aborts the request; such a call is not shared with other callers of the
+ * same URL (an abort must not cancel their request).
+ */
+export async function listPolishes(
+  filters?: PolishFilters,
+  options?: { signal?: AbortSignal } & AccessTokenOptions
+): Promise<PolishListResponse> {
+  const params = polishFilterParams(filters);
   if (filters?.page) params.set("page", String(filters.page));
   if (filters?.pageSize) params.set("pageSize", String(filters.pageSize));
 
   const qs = params.toString();
   const url = `${API_BASE_URL}/polishes${qs ? `?${qs}` : ""}`;
   if (options?.signal) {
-    const response = await fetch(url, { headers: await getAuthHeaders(), signal: options.signal });
+    const response = await fetch(url, { headers: await getAuthHeaders({ interactive: options.interactive }), signal: options.signal });
     return handleResponse<PolishListResponse>(response);
   }
   const cacheKey = url;
@@ -333,6 +398,33 @@ export async function listPolishes(
     );
   }
   return listPolishesInFlight.get(cacheKey) as Promise<PolishListResponse>;
+}
+
+/** How many polishes the user could add per square of the Gap Map (`GET /api/catalog/gap-squares`). */
+export async function getGapSquares(options?: { signal?: AbortSignal }): Promise<GapSquaresResponse> {
+  const response = await fetch(`${API_BASE_URL}/catalog/gap-squares`, {
+    headers: await getAuthHeaders(),
+    signal: options?.signal,
+  });
+  return handleResponse<GapSquaresResponse>(response);
+}
+
+/**
+ * Per color, the nearest measured polish the user does not own (`GET /api/catalog/nearest-colors`,
+ * at most `NEAREST_COLORS_MAX` colors).
+ */
+export async function getNearestColors(
+  query: { hexes: readonly string[]; brand?: string; finish?: string },
+  options?: { signal?: AbortSignal }
+): Promise<NearestColorsResponse> {
+  const params = new URLSearchParams({ hex: query.hexes.map((hex) => hex.replace(/^#/, "")).join(",") });
+  if (query.brand) params.set("brand", query.brand);
+  if (query.finish) params.set("finish", query.finish);
+  const response = await fetch(`${API_BASE_URL}/catalog/nearest-colors?${params}`, {
+    headers: await getAuthHeaders(),
+    signal: options?.signal,
+  });
+  return handleResponse<NearestColorsResponse>(response);
 }
 
 /**
@@ -400,13 +492,59 @@ export async function getPolish(id: string | number): Promise<Polish> {
   return handleResponse<Polish>(response);
 }
 
-export async function createPolish(data: PolishCreateRequest): Promise<Polish> {
+/** A catalog polish that may be the one being typed into the manual add form. */
+export type CatalogSuggestion = Pick<Polish, "id" | "brand" | "name" | "finish" | "finishes" | "collection"> & {
+  /** The whole polish with the caller's own status, when the search returned it. */
+  polish?: Polish;
+};
+
+export interface CatalogSuggestions {
+  suggestions: CatalogSuggestion[];
+  /** Polishes that match, the ones not listed here included. */
+  total: number;
+  /** Nothing has all the typed words: these are the closest spellings of the name. */
+  similar: boolean;
+}
+
+const SUGGESTION_LIMIT = 6;
+
+/**
+ * Catalog polishes for what is typed into Brand and Name, in the API's own order: every word must
+ * match (`GET /polishes?search=`), else the closest spellings of the name (`GET /catalog/search`).
+ * `scope: "catalog"` leaves out the caller's private polishes and accessories in the query itself, so
+ * neither the first page nor the total counts them. Nobody asked for this request, so it never sends
+ * anyone to the sign-in, away from what they are typing (`interactive: false`).
+ */
+export async function suggestCatalogPolishes(
+  typed: { brand: string; name: string },
+  signal: AbortSignal
+): Promise<CatalogSuggestions> {
+  const found = await listPolishes(
+    { search: `${typed.brand} ${typed.name}`.trim(), scope: "catalog", sortBy: "name", sortOrder: "asc", pageSize: SUGGESTION_LIMIT },
+    { signal, interactive: false }
+  );
+  if (found.polishes.length > 0) {
+    return { suggestions: found.polishes.map((polish) => ({ ...polish, polish })), total: found.total, similar: false };
+  }
+  const params = new URLSearchParams({ q: typed.name, limit: String(SUGGESTION_LIMIT) });
+  const response = await fetch(`${API_BASE_URL}/catalog/search?${params}`, { signal });
+  const { results } = await handleResponse<CatalogSearchResponse>(response);
+  return {
+    suggestions: results.map(({ shadeId, brand, name, finish, finishes, collection }) => ({
+      id: shadeId, brand, name, finish, finishes, collection,
+    })),
+    total: results.length,
+    similar: true,
+  };
+}
+
+export async function createPolish(data: PolishCreateRequest): Promise<PolishCreateResponse> {
   const response = await fetch(`${API_BASE_URL}/polishes`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
     body: JSON.stringify(data),
   });
-  return handleResponse<Polish>(response);
+  return handleResponse<PolishCreateResponse>(response);
 }
 
 export async function updatePolish(id: string | number, data: PolishUpdateRequest): Promise<Polish> {
@@ -432,6 +570,18 @@ export async function deletePolish(id: string | number, request: PolishDeleteReq
   return handleResponse<PolishDeleteResponse>(response);
 }
 
+/** The mani form cannot be closed while it saves, so no request of it may wait for ever. */
+const MANI_REQUEST_TIMEOUT_MS = 30_000;
+/** A photo is up to a few MB, which takes a while on a slow connection. */
+const MANI_PHOTO_TIMEOUT_MS = 90_000;
+
+async function maniRequest(path: string, init: RequestInit = {}, timeoutMs = MANI_REQUEST_TIMEOUT_MS): Promise<Response> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  const headers = await getAuthHeadersWithin(signal);
+  if (init.body) headers["Content-Type"] = "application/json";
+  return fetch(`${API_BASE_URL}/manicures${path}`, { ...init, headers, signal });
+}
+
 /** List the caller's manicures (`GET /api/manicures`), newest first. */
 export async function listManicures(filters?: ManicureFilters): Promise<ManicureListResponse> {
   const params = new URLSearchParams();
@@ -441,24 +591,19 @@ export async function listManicures(filters?: ManicureFilters): Promise<Manicure
   if (filters?.page) params.set("page", String(filters.page));
   if (filters?.pageSize) params.set("pageSize", String(filters.pageSize));
   const qs = params.toString();
-  const response = await fetch(`${API_BASE_URL}/manicures${qs ? `?${qs}` : ""}`, {
-    headers: await getAuthHeaders(),
-  });
-  return handleResponse<ManicureListResponse>(response);
+  return handleResponse<ManicureListResponse>(await maniRequest(qs ? `?${qs}` : ""));
 }
 
 export async function getManicure(id: string | number): Promise<Manicure> {
-  const response = await fetch(`${API_BASE_URL}/manicures/${id}`, { headers: await getAuthHeaders() });
-  return handleResponse<Manicure>(response);
+  return handleResponse<Manicure>(await maniRequest(`/${id}`));
 }
 
-/** Log a manicure; the response carries the recomputed wear stats of its polishes. */
+/**
+ * Log a manicure; the response carries the recomputed wear stats of its polishes. Send the same
+ * `clientRequestId` with every attempt at one mani: a repeat answers with the first (`alreadyLogged`).
+ */
 export async function createManicure(data: ManicureCreateRequest): Promise<ManicureMutationResponse> {
-  const response = await fetch(`${API_BASE_URL}/manicures`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
-    body: JSON.stringify(data),
-  });
+  const response = await maniRequest("", { method: "POST", body: JSON.stringify(data) });
   return handleResponse<ManicureMutationResponse>(response);
 }
 
@@ -466,24 +611,16 @@ export async function updateManicure(
   id: string | number,
   data: ManicureUpdateRequest
 ): Promise<ManicureMutationResponse> {
-  const response = await fetch(`${API_BASE_URL}/manicures/${id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
-    body: JSON.stringify(data),
-  });
+  const response = await maniRequest(`/${id}`, { method: "PATCH", body: JSON.stringify(data) });
   return handleResponse<ManicureMutationResponse>(response);
 }
 
 export async function deleteManicure(id: string | number): Promise<ManicureDeleteResponse> {
-  const response = await fetch(`${API_BASE_URL}/manicures/${id}`, {
-    method: "DELETE",
-    headers: await getAuthHeaders(),
-  });
-  return handleResponse<ManicureDeleteResponse>(response);
+  return handleResponse<ManicureDeleteResponse>(await maniRequest(`/${id}`, { method: "DELETE" }));
 }
 
-function manicurePhotoUrl(manicureId: string | number): string {
-  return `${API_BASE_URL}/manicures/${encodeURIComponent(String(manicureId))}/photo`;
+function manicurePhotoPath(manicureId: string | number): string {
+  return `/${encodeURIComponent(String(manicureId))}/photo`;
 }
 
 /**
@@ -491,20 +628,14 @@ function manicurePhotoUrl(manicureId: string | number): string {
  * `prepareNailPhotoUpload`); the server re-encodes it and strips all metadata before storing it.
  */
 export async function uploadManicurePhoto(manicureId: string | number, image: string): Promise<ManicurePhotoResponse> {
-  const response = await fetch(manicurePhotoUrl(manicureId), {
-    method: "PUT",
-    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
-    body: JSON.stringify({ image }),
-  });
+  const init = { method: "PUT", body: JSON.stringify({ image }) };
+  const response = await maniRequest(manicurePhotoPath(manicureId), init, MANI_PHOTO_TIMEOUT_MS);
   return handleResponse<ManicurePhotoResponse>(response);
 }
 
 /** Remove a manicure's photo (idempotent; 204). A photo uploaded for this mani is deleted. */
 export async function deleteManicurePhoto(manicureId: string | number): Promise<void> {
-  const response = await fetch(manicurePhotoUrl(manicureId), {
-    method: "DELETE",
-    headers: await getAuthHeaders(),
-  });
+  const response = await maniRequest(manicurePhotoPath(manicureId), { method: "DELETE" });
   if (!response.ok) {
     await handleResponse<unknown>(response);
   }
@@ -516,12 +647,40 @@ export async function listSavedLooks(): Promise<SavedLook[]> {
   return (await handleResponse<SavedLookListResponse>(response)).looks;
 }
 
-/** Save (or re-save) a look (`POST /api/looks`); the server keeps the newest 30. */
-export async function saveLookToServer(look: SavedLookInput): Promise<SavedLook> {
-  const response = await fetch(`${API_BASE_URL}/looks`, {
+/**
+ * Save (or re-save) a look (`POST /api/looks`). When the account is full the API answers 409
+ * (`SavedLooksFullResponse`) unless `replace` names the look to remove for it; `endShare` agrees to
+ * end that look's share link.
+ */
+export async function saveLookToServer(
+  look: SavedLookInput,
+  options?: { replace?: string; endShare?: boolean }
+): Promise<SavedLook> {
+  const params = new URLSearchParams();
+  if (options?.replace) params.set("replace", options.replace);
+  if (options?.endShare) params.set("endShare", "1");
+  const qs = params.toString();
+  const response = await fetch(`${API_BASE_URL}/looks${qs ? `?${qs}` : ""}`, {
     method: "POST",
     headers: { ...(await getAuthHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify({ id: look.id, templateId: look.templateId, name: look.name, vibe: look.vibe, steps: look.steps }),
+  });
+  return handleResponse<SavedLook>(response);
+}
+
+/** Trend sets computed from the catalog's new arrivals, for the caller (`GET /api/looks/trends`, #999). */
+export async function getComputedTrendSets(options?: { admin?: boolean }): Promise<TrendSet[]> {
+  const response = await fetch(`${API_BASE_URL}/looks/trends`, { headers: await getAuthHeaders(options) });
+  return (await handleResponse<LookTrendsResponse>(response)).sets;
+}
+
+/** Name a saved look (`PATCH /api/looks`); answers with the look as it is now. */
+export async function renameSavedLook(id: string, name: string): Promise<SavedLook> {
+  const body: SavedLookRenameRequest = { id, name };
+  const response = await fetch(`${API_BASE_URL}/looks`, {
+    method: "PATCH",
+    headers: { ...(await getAuthHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
   return handleResponse<SavedLook>(response);
 }
@@ -535,21 +694,28 @@ export async function deleteSavedLook(key: string): Promise<void> {
   if (!response.ok && response.status !== 404) await handleResponse<unknown>(response);
 }
 
-/** The caller's dashboard aggregates (`GET /api/stats/collection`, cached server-side ≤60s). */
 let collectionStatsInFlight: Promise<CollectionStatsResponse> | null = null;
 
 /**
- * `GET /api/stats/collection`. Callers that ask while a request is in flight (the dashboard's
- * wishlist card and its stats section) share it; the next call after it settles fetches again.
+ * The caller's dashboard aggregates (`GET /api/stats/collection`, cached server-side ≤60s and dropped
+ * on every write). Callers that ask while a request is in flight (the dashboard's wishlist card and
+ * its stats) share it; the next call after it settles fetches again.
  */
 export function getCollectionStats(): Promise<CollectionStatsResponse> {
-  collectionStatsInFlight ??= (async () => {
+  if (collectionStatsInFlight) return collectionStatsInFlight;
+  const request = (async () => {
     const response = await fetch(`${API_BASE_URL}/stats/collection`, { headers: await getAuthHeaders() });
     return handleResponse<CollectionStatsResponse>(response);
   })().finally(() => {
-    collectionStatsInFlight = null;
+    if (collectionStatsInFlight === request) collectionStatsInFlight = null;
   });
-  return collectionStatsInFlight;
+  collectionStatsInFlight = request;
+  return request;
+}
+
+/** After a write: the next `getCollectionStats` asks again instead of sharing an answer from before it. */
+export function forgetCollectionStatsInFlight(): void {
+  collectionStatsInFlight = null;
 }
 
 /**
@@ -904,10 +1070,11 @@ export async function addCaptureFrameFromFile(
   });
 }
 
-export async function finalizeCapture(captureId: string): Promise<CaptureFinalizeResponse> {
+export async function finalizeCapture(captureId: string, data: CaptureFinalizeRequest = {}): Promise<CaptureFinalizeResponse> {
   const response = await fetch(`${API_BASE_URL}/capture/${captureId}/finalize`, {
     method: "POST",
-    headers: await getAuthHeaders(),
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify(data),
   });
   return handleResponse<CaptureFinalizeResponse>(response);
 }
@@ -935,6 +1102,35 @@ export async function dismissCapture(captureId: string): Promise<CaptureDismissR
     keepalive: true,
   });
   return handleResponse<CaptureDismissResponse>(response);
+}
+
+/** Inventory mode (#533): adds the scan's polish without a tap, once per scan, and only one that is not on the list at all. */
+export async function autoAddCapture(captureId: string, data: CaptureAutoAddRequest): Promise<CaptureAutoAddResponse> {
+  const response = await fetch(`${API_BASE_URL}/capture/${captureId}/auto-add`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<CaptureAutoAddResponse>(response);
+}
+
+/** Takes that add back; safe to repeat. */
+export async function undoAutoAddCapture(captureId: string): Promise<CaptureAutoAddUndoResponse> {
+  const response = await fetch(`${API_BASE_URL}/capture/${captureId}/auto-add`, {
+    method: "DELETE",
+    headers: await getAuthHeaders(),
+  });
+  return handleResponse<CaptureAutoAddUndoResponse>(response);
+}
+
+/** Puts a polish back as it was before one save of the review pass (`saveId` of `updatePolish`), if that is what it still holds. */
+export async function takeBackCaptureSave(captureId: string, saveId: string): Promise<CaptureTakeBackResponse> {
+  const response = await fetch(`${API_BASE_URL}/capture/${captureId}/take-back`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify({ saveId }),
+  });
+  return handleResponse<CaptureTakeBackResponse>(response);
 }
 
 export async function getCaptureStatus(captureId: string): Promise<CaptureStatusResponse> {
@@ -1349,6 +1545,48 @@ export async function updateAdminBrandProfile(
   return handleResponse<AdminBrandCreateResponse>(response);
 }
 
+async function getBarcodesAdmin<T>(path: string, params: Record<string, string | number>): Promise<T> {
+  const query = new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]));
+  const response = await fetch(`${API_BASE_URL}/barcodes-admin/${path}?${query}`, {
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<T>(response);
+}
+
+/** Admin Barcodes tab (#1023): shared and learned codes per brand, most polishes without a code first. */
+export const getBarcodeCoverage = (page: number, pageSize: number) =>
+  getBarcodesAdmin<BarcodeCoverageResponse>("coverage", { page, pageSize });
+
+/** What a code answers and how many people learned it; 400 when it is no barcode. */
+export const lookupBarcode = (code: string) => getBarcodesAdmin<BarcodeLookupResponse>("lookup", { code });
+
+/** Learned codes an admin may share; `minUsers` null = switched off. */
+export const listBarcodeCandidates = (page: number, pageSize: number) =>
+  getBarcodesAdmin<BarcodeCandidatesResponse>("candidates", { page, pageSize });
+
+/** Codes that stand for two polishes. */
+export const listBarcodeConflicts = (page: number, pageSize: number) =>
+  getBarcodesAdmin<BarcodeConflictsResponse>("conflicts", { page, pageSize });
+
+async function decideBarcode(action: string, data: BarcodeRetireRequest | BarcodeCandidateRequest): Promise<BarcodeLookupResponse> {
+  const response = await fetch(`${API_BASE_URL}/barcodes-admin/${action}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders({ admin: true }) },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<BarcodeLookupResponse>(response);
+}
+
+/** Point a shared code at another polish; brings a retired one back. 409 `barcode_changed` when it is no longer as shown. */
+export const moveBarcode = (data: BarcodeMoveRequest) => decideBarcode("move", data);
+
+/** Take a shared code out of service; no feed can bring it back. */
+export const retireBarcode = (data: BarcodeRetireRequest) => decideBarcode("retire", data);
+
+/** Share a code several people learned, or leave it private until its count changes. 409 `candidate_changed`. */
+export const promoteBarcode = (data: BarcodeCandidateRequest) => decideBarcode("promote", data);
+export const dismissBarcode = (data: BarcodeCandidateRequest) => decideBarcode("dismiss", data);
+
 /** Admin Hex Labeling queue (`GET /api/hex-labels-admin/queue`). */
 export async function getHexLabelQueue(filters?: HexLabelQueueFilters): Promise<HexLabelQueueResponse> {
   const params = new URLSearchParams();
@@ -1414,6 +1652,53 @@ export async function undoVendorHexPromotion(shadeId: string): Promise<HexLabelP
     { method: "DELETE", headers: await getAuthHeaders({ admin: true }) }
   );
   return handleResponse<HexLabelPromoteResponse>(response);
+}
+
+/** One list of thermals, with the counts of all three (`GET /api/hex-labels-admin/thermals`, #1070). */
+export async function getThermalLabels(state: ThermalLabelState, search = ""): Promise<ThermalLabelListResponse> {
+  const params = new URLSearchParams({ state });
+  if (search.trim()) params.set("search", search.trim());
+  const response = await fetch(`${API_BASE_URL}/hex-labels-admin/thermals?${params}`, {
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<ThermalLabelListResponse>(response);
+}
+
+async function changeThermalColors(shadeId: string, path: string, method: string, body?: object): Promise<ThermalColorsResponse> {
+  const response = await fetch(`${API_BASE_URL}/hex-labels-admin/shades/${encodeURIComponent(shadeId)}/two-colors${path}`, {
+    method,
+    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(await getAuthHeaders({ admin: true })) },
+    body: body && JSON.stringify(body),
+  });
+  return handleResponse<ThermalColorsResponse>(response);
+}
+
+/** Save both colors of a thermal and show them to users (`PUT …/shades/{shadeId}/two-colors`, #1070). */
+export const saveThermalColors = (shadeId: string, request: HexLabelRequest) => changeThermalColors(shadeId, "", "PUT", request);
+
+/** Take the second color away; the first one is not touched. */
+export const removeThermalColor = (shadeId: string) => changeThermalColors(shadeId, "", "DELETE");
+
+/** Put back what a save or a removal replaced; 409 when the colors changed again since. */
+export const undoThermalColors = (shadeId: string, undoId: string) => changeThermalColors(shadeId, "/undo", "POST", { undoId });
+
+/** Record that both colors of a thermal were looked at and are right; 409 when they changed since. */
+export async function checkThermalLabel(shadeId: string, seen: ThermalCheckRequest): Promise<{ extraColor: ShadeExtraColor }> {
+  const response = await fetch(`${API_BASE_URL}/hex-labels-admin/shades/${encodeURIComponent(shadeId)}/checked`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(await getAuthHeaders({ admin: true })) },
+    body: JSON.stringify(seen),
+  });
+  return handleResponse<{ extraColor: ShadeExtraColor }>(response);
+}
+
+/** Say that no picture of a thermal shows both states, or take that back. */
+export async function setThermalNoPicture(shadeId: string, marked: boolean): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/hex-labels-admin/shades/${encodeURIComponent(shadeId)}/no-picture`, {
+    method: marked ? "POST" : "DELETE",
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  await handleResponse<unknown>(response);
 }
 
 // ── Bottle eval samples (admin) ─────────────────────────────────────────────
@@ -1521,6 +1806,28 @@ export async function deleteNailPhoto(inventoryItemId: string | number): Promise
   if (!response.ok) {
     await handleResponse<unknown>(response);
   }
+}
+
+/** The catalog's polish to offer for a private one (`GET /api/polishes/{id}/catalog-match`). Asked by the page, so never a sign-in. */
+export async function getCatalogMatch(id: string | number, signal?: AbortSignal): Promise<CatalogMatchResponse> {
+  const response = await fetch(`${API_BASE_URL}/polishes/${encodeURIComponent(String(id))}/catalog-match`, {
+    headers: await getAuthHeaders({ interactive: false }),
+    signal,
+  });
+  return handleResponse<CatalogMatchResponse>(response);
+}
+
+/** Take the offered catalog polish, or say no for good (`POST /api/polishes/{id}/catalog-match`). */
+export async function answerCatalogMatch(
+  id: string | number,
+  data: CatalogMatchAnswerRequest
+): Promise<CatalogMatchAnswerResponse> {
+  const response = await fetch(`${API_BASE_URL}/polishes/${encodeURIComponent(String(id))}/catalog-match`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<CatalogMatchAnswerResponse>(response);
 }
 
 /** List the admin review queue of `user_submitted` shades (`GET /api/shades-admin/review`). */
@@ -1690,6 +1997,34 @@ export async function getShadeSourceProducts(shadeId: string | number): Promise<
 // Behind the server-side SHAREABLE_WISHLIST_ENABLED flag: while it is off every route answers
 // 404 `{ code: "feature_disabled" }`, which the client treats as "feature unavailable".
 
+/** Long enough for a server that has to start first (see `ACCOUNT_TIMEOUT_MS`), so no button waits forever. */
+const SHARE_TIMEOUT_MS = 30_000;
+
+/** Both public reads. A POST, because the server logs request URLs and a token opens the page. */
+async function readShared<T>(route: "shared-wishlist" | "shared-look", token: string): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}/${route}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token } satisfies PublicShareRequest),
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
+    signal: AbortSignal.timeout(SHARE_TIMEOUT_MS),
+  });
+  return handleResponse<T>(response);
+}
+
+/** An owner's request. One time limit covers renewing the sign-in, which can hang too, and the request (#936). */
+async function ownerShareFetch(
+  route: string,
+  { json, ...init }: { method?: string; cache?: RequestCache; json?: unknown } = {}
+): Promise<Response> {
+  const signal = AbortSignal.timeout(SHARE_TIMEOUT_MS);
+  const headers = await getAuthHeadersWithin(signal);
+  if (json !== undefined) headers["Content-Type"] = "application/json";
+  return fetch(`${API_BASE_URL}/${route}`, { ...init, headers, body: json === undefined ? undefined : JSON.stringify(json), signal });
+}
+
 async function isFeatureDisabled(response: Response): Promise<boolean> {
   if (response.status !== 404) return false;
   const body = (await response.clone().json().catch(() => null)) as { code?: unknown } | null;
@@ -1698,56 +2033,45 @@ async function isFeatureDisabled(response: Response): Promise<boolean> {
 
 /** The caller's share-link status, or null when the feature is disabled on the server. */
 export async function getWishlistShare(): Promise<WishlistShareStatus | null> {
-  const response = await fetch(`${API_BASE_URL}/wishlist-share`, {
-    headers: await getAuthHeaders(),
-    cache: "no-store",
-  });
+  const response = await ownerShareFetch("wishlist-share", { cache: "no-store" });
   if (await isFeatureDisabled(response)) return null;
   return handleResponse<WishlistShareStatus>(response);
 }
 
-/** Enable the share link (idempotent) and/or set its public display name. */
+/** Turn the share link on (a live link is kept), with an optional public display name. */
 export async function enableWishlistShare(data: WishlistShareEnableRequest = {}): Promise<WishlistShareStatus> {
-  const response = await fetch(`${API_BASE_URL}/wishlist-share`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
-    body: JSON.stringify(data),
-  });
+  return writeWishlistShare("POST", data);
+}
+
+/** Rename the live link. Never turns sharing on: `ApiError` 404 `share_off` when there is no link. */
+export async function renameWishlistShare(data: WishlistShareEnableRequest): Promise<WishlistShareStatus> {
+  return writeWishlistShare("PATCH", data);
+}
+
+async function writeWishlistShare(method: "POST" | "PATCH", data: WishlistShareEnableRequest): Promise<WishlistShareStatus> {
+  const response = await ownerShareFetch("wishlist-share", { method, json: data });
   return handleResponse<WishlistShareStatus>(response);
 }
 
-/** Replace the share token; the previous link stops working immediately. */
+/** Replace the share token; the previous link stops working at once. `ApiError` 404 `share_off` when there is no link. */
 export async function rotateWishlistShare(): Promise<WishlistShareStatus> {
-  const response = await fetch(`${API_BASE_URL}/wishlist-share/rotate`, {
-    method: "POST",
-    headers: await getAuthHeaders(),
-  });
+  const response = await ownerShareFetch("wishlist-share/rotate", { method: "POST" });
   return handleResponse<WishlistShareStatus>(response);
 }
 
 /** Revoke the share link; it 404s immediately. */
 export async function revokeWishlistShare(): Promise<WishlistShareStatus> {
-  const response = await fetch(`${API_BASE_URL}/wishlist-share`, {
-    method: "DELETE",
-    headers: await getAuthHeaders(),
-  });
+  const response = await ownerShareFetch("wishlist-share", { method: "DELETE" });
   return handleResponse<WishlistShareStatus>(response);
 }
 
 /**
- * Anonymous read of a shared wishlist. The link's token goes in a header, never the address, which the
+ * Anonymous read of a shared wishlist. The link's token goes in the request body, never the address, which the
  * server's request log keeps. Never sends the reader's own sign-in. Throws `ApiError` (404 for an
  * unknown, rotated or revoked token or a disabled feature; 429 when rate-limited).
  */
 export async function getPublicWishlist(token: string): Promise<PublicWishlistResponse> {
-  const response = await fetch(`${API_BASE_URL}/wishlist/shared`, {
-    headers: { Authorization: `Share ${encodeURIComponent(token)}` },
-    // One address for every link: a cached answer could be another person's list.
-    cache: "no-store",
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-  });
-  return handleResponse<PublicWishlistResponse>(response);
+  return readShared<PublicWishlistResponse>("shared-wishlist", token);
 }
 
 // ── Email ───────────────────────────────────────────────────────────────────
@@ -1773,54 +2097,82 @@ export async function unsubscribeFromEmail(token: string): Promise<void> {
 
 /** The caller's live look share links, or null when the feature is disabled on the server. */
 export async function listLookShares(): Promise<LookShareListResponse | null> {
-  const response = await fetch(`${API_BASE_URL}/look-share`, {
-    headers: await getAuthHeaders(),
-    cache: "no-store",
-  });
+  const response = await ownerShareFetch("look-share", { cache: "no-store" });
   if (await isFeatureDisabled(response)) return null;
   return handleResponse<LookShareListResponse>(response);
 }
 
-/** Share a saved look (idempotent while live; a new token after a revoke) and/or set its display name. */
+/** Share a saved look (a live link is kept; a new token after a revoke), with an optional display name. */
 export async function createLookShare(data: LookShareCreateRequest): Promise<LookShareStatus> {
-  const response = await fetch(`${API_BASE_URL}/look-share`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...await getAuthHeaders() },
-    body: JSON.stringify(data),
-  });
+  return writeLookShare("POST", data);
+}
+
+/** Rename a look's live link. Never makes a new one: `ApiError` 404 `share_off` when it is off. */
+export async function renameLookShare(data: LookShareCreateRequest): Promise<LookShareStatus> {
+  return writeLookShare("PATCH", data);
+}
+
+async function writeLookShare(method: "POST" | "PATCH", data: LookShareCreateRequest): Promise<LookShareStatus> {
+  const response = await ownerShareFetch("look-share", { method, json: data });
   return handleResponse<LookShareStatus>(response);
 }
 
 /** Turn a saved look's link off; it answers 410 immediately. */
 export async function revokeLookShare(lookKey: string): Promise<LookShareStatus> {
-  const response = await fetch(`${API_BASE_URL}/look-share?key=${encodeURIComponent(lookKey)}`, {
-    method: "DELETE",
-    headers: await getAuthHeaders(),
-  });
+  const response = await ownerShareFetch(`look-share?key=${encodeURIComponent(lookKey)}`, { method: "DELETE" });
   return handleResponse<LookShareStatus>(response);
 }
 
 /**
- * Anonymous read of a shared look. The token goes in a header, as for a wishlist. Never sends the
+ * Anonymous read of a shared look. The token goes in the body, as for a wishlist. Never sends the
  * reader's own sign-in. Throws `ApiError` (404 for an
  * unknown token, a deleted look or a disabled feature; 410 for a link turned off; 429 when
  * rate-limited).
  */
 export async function getPublicLook(token: string): Promise<PublicLookResponse> {
-  const response = await fetch(`${API_BASE_URL}/look/shared`, {
-    headers: { Authorization: `Share ${encodeURIComponent(token)}` },
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-    // Skip the browser cache so a reload shows a link the owner just turned off.
-    cache: "no-store",
-  });
-  return handleResponse<PublicLookResponse>(response);
+  return readShared<PublicLookResponse>("shared-look", token);
 }
 
 // ── Feature flags (#313) ────────────────────────────────────────────────────
 
-/** Public feature flags (anonymous, cached 60s by the API). */
+/** Public feature flags, asked without signing in. For the user-facing features use `getUserFeatures`. */
 export async function getFeatureFlags(): Promise<FeatureFlagsResponse> {
   const response = await fetch(`${API_BASE_URL}/config/flags`);
   return handleResponse<FeatureFlagsResponse>(response);
+}
+
+/**
+ * The user-facing features as the signed-in person sees them (#969), and the public flags. Read them
+ * with `useUserFeatures` and `useFeatureFlags`, which share one request (`lib/config-flags.ts`).
+ * `interactive: false` for the timer: it may not send someone to the sign-in while they are typing.
+ */
+export async function getUserFeatures(
+  options: AccessTokenOptions
+): Promise<FeatureFlagsResponse> {
+  const headers = await getAuthHeaders(options);
+  // Without a token the server would answer for a stranger, and that answer would be kept.
+  if (!headers.Authorization) throw new Error("No access token");
+  const response = await fetch(`${API_BASE_URL}/config/flags`, { headers, cache: "no-store" });
+  return handleResponse<FeatureFlagsResponse>(response);
+}
+
+/** Admin Features tab: every feature with its switch and audience (`GET /api/feature-flags-admin`). */
+export async function listAdminFeatures(): Promise<AdminFeatureFlagListResponse> {
+  const response = await fetch(`${API_BASE_URL}/feature-flags-admin`, {
+    headers: await getAuthHeaders({ admin: true }),
+  });
+  return handleResponse<AdminFeatureFlagListResponse>(response);
+}
+
+/** Switch a feature or change who sees it (`PUT /api/feature-flags-admin/{name}`); audited server-side. */
+export async function updateAdminFeature(
+  name: UserFeatureName,
+  data: AdminFeatureFlagUpdateRequest
+): Promise<AdminFeatureFlag> {
+  const response = await fetch(`${API_BASE_URL}/feature-flags-admin/${name}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...await getAuthHeaders({ admin: true }) },
+    body: JSON.stringify(data),
+  });
+  return handleResponse<AdminFeatureFlag>(response);
 }

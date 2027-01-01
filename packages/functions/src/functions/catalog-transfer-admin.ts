@@ -1,7 +1,7 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import { withAdmin } from "../lib/auth";
 import { hasRunnableConnector, isSupportedSource } from "../lib/connectors/factories";
-import { query } from "../lib/db";
+import { query, transaction } from "../lib/db";
 import { internalServerError } from "../lib/errors";
 import { applyHexCopy, exportHexes, parseHexCopyItems } from "../lib/hex-copy";
 import { withCors } from "../lib/http";
@@ -167,7 +167,7 @@ export async function copyHexes(request: HttpRequest, context: InvocationContext
     const items = parseHexCopyItems(body.items);
     if (typeof items === "string") return { status: 400, jsonBody: { error: items } };
 
-    const result = await applyHexCopy(query, items, dryRun);
+    const result = await applyHexCopy(query, items, dryRun, transaction);
     if (!dryRun && result.updated > 0) {
       await invalidateCatalogWideCaches(result.changes.map((change) => change.shadeId));
     }

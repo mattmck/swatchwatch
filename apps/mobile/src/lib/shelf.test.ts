@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { CaptureCheckCandidate, PolishDupesResponse } from "swatchwatch-shared";
+import type { CaptureCheckCandidate, PolishDupesResponse, PolishStatus } from "swatchwatch-shared";
 import type { RapidAddVerdict } from "./rapid-add";
 import {
   EMPTY_SHELF,
@@ -13,6 +13,8 @@ import {
   shelfReducer,
   shelfStatus,
   shelfToStored,
+  shelfWrite,
+  countedElsewhere,
   type ShelfEntry,
   type ShelfState,
 } from "./shelf";
@@ -173,5 +175,53 @@ describe("formatShelfAge", () => {
     assert.equal(formatShelfAge(0, 10_000), "just now");
     assert.equal(formatShelfAge(0, 120_000), "2 min ago");
     assert.equal(formatShelfAge(0, 3_600_000 * 2), "2 h ago");
+  });
+});
+
+describe("shelfWrite", () => {
+  const now = (status: PolishStatus | null, quantity = 0) => ({ name: "Coral", status, quantity });
+
+  it("does what the button says when the shelf is right", () => {
+    assert.deepEqual(shelfWrite("add", now(null)), { patch: { status: "owned", quantity: 1 }, acted: "added", quantity: 1 });
+    assert.deepEqual(shelfWrite("wishlist", now(null)), { patch: { status: "wishlist" }, acted: "wishlisted" });
+    assert.deepEqual(shelfWrite("bought_another", now("owned", 2)).patch, { status: "owned", quantity: 3 });
+  });
+
+  it("never moves a bottle that was added since to the wishlist, and says so", () => {
+    const result = shelfWrite("wishlist", now("owned", 3));
+    assert.equal(result.patch, null);
+    assert.equal(result.acted, "added");
+    assert.match(result.message ?? "", /already in your collection/);
+  });
+
+  it("never sets the count of a bottle that was added since back to one", () => {
+    assert.deepEqual(shelfWrite("add", now("owned", 3)), { patch: null, acted: "added", quantity: 3, message: undefined });
+  });
+
+  it("♡ leaves a polish marked for destash or archived where it is, and says why", () => {
+    assert.deepEqual(shelfWrite("wishlist", now("destash", 2)), { patch: null, acted: null, message: "Coral is marked for destash now, so nothing was changed." });
+    assert.deepEqual(shelfWrite("wishlist", now("archived")), { patch: null, acted: null, message: "Coral is archived now, so nothing was changed." });
+  });
+
+  it("counts from the bottles of a polish marked for destash", () => {
+    assert.deepEqual(shelfWrite("bought_another", now("destash", 2)).patch, { status: "owned", quantity: 3 });
+    assert.deepEqual(shelfWrite("add", now("destash", 2)).patch, { status: "owned", quantity: 2 });
+  });
+
+  it("trying again after a lost answer adds one bottle, not two", () => {
+    assert.deepEqual(shelfWrite("bought_another", now("owned", 2), 2), { patch: null, acted: "bought_another", quantity: 2 });
+    assert.deepEqual(shelfWrite("bought_another", now("owned", 1), 2).patch, { status: "owned", quantity: 2 }, "that try did not go through");
+  });
+
+  it("trying again: neither the count from before nor the one asked for is another device's, whatever the list", () => {
+    const tried = { before: now("destash", 2), count: 3 };
+    for (const [status, quantity, elsewhere] of [["destash", 2, false], ["owned", 3, false], ["owned", 4, true], ["owned", 2, true], ["destash", 3, true], ["archived", 2, true]] as const) {
+      assert.equal(countedElsewhere(now(status, quantity), tried), elsewhere, `${status} ${quantity}`);
+    }
+    assert.equal(countedElsewhere(now(null, 0), { before: now(null, 4), count: 1 }), false, "on no list there are no bottles to compare");
+  });
+
+  it("another bottle of one that is no longer owned is the first again", () => {
+    assert.deepEqual(shelfWrite("bought_another", now(null, 4)).patch, { status: "owned", quantity: 1 });
   });
 });

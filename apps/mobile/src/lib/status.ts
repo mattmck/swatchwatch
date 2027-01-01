@@ -1,17 +1,7 @@
-import type { Polish, PolishFilters, PolishStatus } from "swatchwatch-shared";
+import type { PolishFilters, PolishStatus } from "swatchwatch-shared";
 
-/** Display labels for inventory statuses (web: `POLISH_STATUS_LABELS`). */
-export const POLISH_STATUS_LABELS: Record<PolishStatus, string> = {
-  owned: "Owned",
-  wishlist: "Wishlist",
-  destash: "Destash",
-  archived: "Archived",
-};
-
-/** Ownership is `status === "owned"`, never `quantity` (CLAUDE.md, decision D5). */
-export function isOwnedPolish(polish: Pick<Polish, "status">): boolean {
-  return polish.status === "owned";
-}
+/** The rules both apps share (`packages/shared/src/inventory/status.ts`). */
+export { POLISH_STATUS_LABELS, heldBottles, holdsBottles, isOwnedPolish, localIsoDate, statusChangePatch } from "swatchwatch-shared";
 
 export interface CollectionPreset {
   key: "owned" | "untried" | "wishlist" | "destash" | "archived" | "all";
@@ -28,28 +18,6 @@ export const COLLECTION_PRESETS: readonly CollectionPreset[] = [
   { key: "archived", label: "Archived", filters: { status: ["archived"] } },
   { key: "all", label: "All mine", filters: { status: ["owned", "wishlist", "destash", "archived"] } },
 ];
-
-/** Today's date in the device time zone as `YYYY-MM-DD`. */
-export function localIsoDate(now: Date = new Date()): string {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-/**
- * The PUT body for a status quick action (web: `statusChangePatch`): owned / destash keep at
- * least one bottle; wishlist / archived leave quantity alone.
- */
-export function statusChangePatch(
-  polish: Pick<Polish, "quantity">,
-  status: PolishStatus,
-): { status: PolishStatus; quantity?: number } {
-  if (status === "owned" || status === "destash") {
-    return { status, quantity: Math.max(1, polish.quantity ?? 0) };
-  }
-  return { status };
-}
 
 /**
  * Status actions offered for a polish. Archived → wishlist only through an explicit Rebuy
@@ -89,7 +57,7 @@ export function statusActionsFor(status: PolishStatus | null | undefined): Statu
   }
 }
 
-/** Role for a one-tap mani log (web: `defaultRoleFor`): toppers log as `topper`. */
-export function quickLogRole(finishes: readonly string[]): "topper" | "color" {
-  return finishes.some((f) => f.toLowerCase() === "topper") ? "topper" : "color";
+/** The status itself and those its buttons offer: what the "Edit details" sheet lets one choose. */
+export function statusChoicesFor(status: PolishStatus): PolishStatus[] {
+  return [status, ...statusActionsFor(status).flatMap((action) => (action.kind === "status" ? [action.status] : []))];
 }

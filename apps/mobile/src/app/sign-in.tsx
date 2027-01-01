@@ -2,7 +2,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { DISPLAY_NAME_MAX_LENGTH, normalizeDisplayName } from "swatchwatch-shared";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { API_BASE_URL, DEV_USER_ID } from "@/config/env";
+import { DEV_USER_ID } from "@/config/env";
 import { useAuth } from "@/auth/auth-provider";
 import { FormInput } from "@/components/polish-form-fields";
 import { AppText, Button, Card, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
@@ -32,8 +32,7 @@ export default function SignInScreen() {
               Development mode
             </AppText>
             <AppText variant="small" muted>
-              Signs in as dev user {DEV_USER_ID} with a `Bearer dev:{DEV_USER_ID}` token, validated by{" "}
-              {API_BASE_URL}/auth/validate. Needs the local Functions host with AUTH_DEV_BYPASS=true.
+              Signs in as dev user {DEV_USER_ID} with a `Bearer dev:{DEV_USER_ID}` token. Needs the local Functions host with AUTH_DEV_BYPASS=true.
             </AppText>
             <Button title="Continue as dev user" variant="brand" loading={busy} onPress={() => void signIn()} testID="dev-sign-in" />
           </Card>

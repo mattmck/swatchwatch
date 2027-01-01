@@ -2,31 +2,38 @@ name: CI
 
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [dev, dev-future, main]
+  # dev-future deploys nowhere, so no other workflow would show that a merge broke it.
+  push:
+    branches: [dev-future]
 
 # Jobs only check out and build; the GITHUB_TOKEN needs read access to contents.
 permissions:
   contents: read
 
+# A new commit on a PR cancels that PR's older run. Each push run gets a group of its own
+# (its run id): `changes` only looks at the commits of one push, so a docs-only push must
+# not cancel the run that is still testing the code pushed before it.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 # Docs-only PRs (only *.md files or docs/**) have nothing to lint, build or test, but
 # "Unit Tests" and "API E2E" are required checks on dev and main, so the workflow must still run and
 # report them. A workflow-level paths-ignore would never report the checks and block the merge;
-# instead `changes` classifies the PR and the jobs below are skipped by `if:`, which
+# instead `changes` classifies the PR (or the pushed commits) and the jobs below are skipped by `if:`, which
 # GitHub counts as passing for required checks.
 #
-# Lint, Build, Test, Mobile and the three E2E runners start in parallel after `changes`; each restores the
+# Lint, Build, Test, Mobile and the five E2E runners start in parallel after `changes`; each restores the
 # same cached node_modules (see .github/actions/setup-deps; Mobile restores its own cache that also
-# holds apps/mobile), so none waits on the others. "API E2E" waits for the three and is their verdict.
+# holds apps/mobile), so none waits on the others. "API E2E" waits for the five and is their verdict.
 jobs:
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
     permissions:
-      pull-requests: read
+      contents: read # compare the pushed commits
+      pull-requests: read # list a PR's files
     outputs:
       code: ${{ steps.classify.outputs.code }}
     steps:
@@ -35,10 +42,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+          FORCED: ${{ github.event.forced }}
         run: |
           set -euo pipefail
-          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' > changed-files.txt
+
+          # A push counts as code whenever its file list may be incomplete.
+          assume_code() {
+            echo "::notice::$1; treating the push as a code change"
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' > changed-files.txt
+          else
+            # The compare starts at the merge base, so it misses commits a forced push dropped.
+            if [ "$FORCED" = "true" ]; then assume_code "Forced push"; fi
+            # A push that creates the branch has an all-zero "before".
+            if [ -z "${BEFORE_SHA//0/}" ]; then assume_code "No previous commit to compare with"; fi
+            # A renamed file counts under both names: moving code into docs/ is a code change.
+            gh api "repos/$REPO/compare/$BEFORE_SHA...$AFTER_SHA" \
+              --jq '.files[] | .filename, (.previous_filename // empty)' > changed-files.txt \
+              || assume_code "Could not compare $BEFORE_SHA with $AFTER_SHA"
+            # The compare API lists at most 300 files.
+            count=$(wc -l < changed-files.txt)
+            if [ "$count" -eq 0 ] || [ "$count" -ge 300 ]; then
+              assume_code "The compare listed $count files"
+            fi
+          fi
+
           code=false
           while IFS= read -r file; do
             case "$file" in
@@ -52,7 +88,7 @@ jobs:
   lint-and-typecheck:
     name: Lint & Typecheck
     needs: changes
-    # Run unless the PR is docs-only. If `changes` fails its output is empty, so the
+    # Run unless the change is docs-only. If `changes` fails its output is empty, so the
     # job still runs (fail safe: never skip checks because detection broke).
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
@@ -151,19 +187,19 @@ jobs:
       - name: Shared unit tests
         run: npm run test --workspace=swatchwatch-shared
 
-  # The API end-to-end suites (npm run test:e2e: api, access-control, account-deletion, capture-replay) against a
-  # real Functions host: Postgres with the migrated dev seed, Azurite for the host's own storage
-  # (timer/queue triggers need AzureWebJobsStorage), dev-bypass auth, the bottle flow on, and every
-  # AI call answered from the committed eval/ai-replay fixtures (placeholder Azure settings on the
-  # never-resolving ai-replay.invalid, so nothing leaves the runner). No AZURE_STORAGE_CONNECTION:
-  # the app's own blob storage stays off, as the tests expect. E2E_REQUIRE_HOST makes the suites
-  # fail instead of skipping when the host or one of its settings is missing. They run once, on the first runner.
+  # The API end-to-end suites (npm run test:e2e: api, access-control, account-deletion, capture-replay,
+  # manicures, ...) against a real Functions host: Postgres with the migrated dev seed, Azurite for the
+  # host's own storage (timer/queue triggers need AzureWebJobsStorage) and for the app's private photos
+  # (AZURE_STORAGE_CONNECTION, #326), dev-bypass auth, the bottle flow on, and every AI call answered
+  # from the committed eval/ai-replay fixtures (placeholder Azure settings on the never-resolving
+  # ai-replay.invalid, so nothing leaves the runner). E2E_REQUIRE_HOST makes the suites fail instead of
+  # skipping when the host or one of its settings is missing. They run once, on the last runner.
   #
-  # Then the browser suite, split over three runners (#1097). Its tests write to the database, so every
+  # Then the browser suite, split over five runners (#1056). Its tests write to the database, so every
   # runner has its own Postgres, Azurite and host, and builds the site itself: that takes less time than
-  # waiting for a build job and its artifact. Playwright shards by number of tests, not by time; the first
-  # shard is the lightest and takes the short API suites too. Measured times, and why three:
-  # docs/agents/completed/1097-ci-split-browser-suite-dev.md.
+  # waiting for a build job and its artifact. Playwright shards by number of tests, not by time, so
+  # the one slow file has a runner of its own and the other files are sharded over four; the last shard is
+  # the lightest and takes the short API suites too. Measured times: docs/agents/completed/1056-ci-split-browser-suite.md.
   e2e:
     name: E2E (${{ matrix.part }})
     needs: changes
@@ -174,18 +210,28 @@ jobs:
       # Let the others finish when one fails: the report then has every failure.
       fail-fast: false
       matrix:
-        # A new spec file lands in a shard by itself.
+        # `files` is a regular expression on the spec's path. A new spec file lands in a browser shard by itself.
         include:
-          - part: API and browser 1 of 3
+          - part: inventory mode
+            id: inventory
+            files: rapid-add-inventory
+          - part: browser 1 of 4
             id: browser-1
-            shard: 1/3
-            api-suites: true
-          - part: browser 2 of 3
+            shard: 1/4
+            files: ^(?!.*rapid-add-inventory)
+          - part: browser 2 of 4
             id: browser-2
-            shard: 2/3
-          - part: browser 3 of 3
+            shard: 2/4
+            files: ^(?!.*rapid-add-inventory)
+          - part: browser 3 of 4
             id: browser-3
-            shard: 3/3
+            shard: 3/4
+            files: ^(?!.*rapid-add-inventory)
+          - part: API and browser 4 of 4
+            id: browser-4
+            shard: 4/4
+            files: ^(?!.*rapid-add-inventory)
+            api-suites: true
 
     services:
       postgres:
@@ -224,24 +270,38 @@ jobs:
       - name: Migrate the database (schema + dev seed)
         run: npm run migrate --workspace=packages/functions
 
+      # The migrations end with every feature off (#1190). The tests were written with the seeds' state.
+      - name: Switch on the features the tests need
+        run: npm run e2e:features --workspace=packages/functions
+
       # The Function App runs Node 22, so the host does here too (setup-deps installs Node 24
       # for the build; the compiled output is the same).
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
 
-      # Core Tools and Chromium come from the Actions cache (#1171). This step only reads it: a PR's own
-      # entries are seen by that PR alone. warm-ci-caches.yml stores them on a push to dev or main.
+      # Core Tools and Chromium come from the cache (#1095). Runs on a push to dev-future store them: PRs into
+      # dev-future read what their base branch stored, and nobody else reads what a PR would store.
+      # For dev and main, warm-ci-caches.yml stores them (#1171): CI does not run on a push there.
       - name: Start Azurite, install Core Tools and Chromium
         uses: ./.github/actions/setup-e2e-tools
+        with:
+          save: ${{ github.event_name == 'push' }}
 
       - name: Start the Functions host
         working-directory: packages/functions
         env:
           FUNCTIONS_WORKER_RUNTIME: node
           AzureWebJobsStorage: UseDevelopmentStorage=true
+          # Azurite's published development account; the app does not take the UseDevelopmentStorage shorthand.
+          AZURE_STORAGE_CONNECTION: DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;
           AUTH_DEV_BYPASS: 'true'
           BOTTLE_CAPTURE_ENABLED: 'true'
+          # Only for this throwaway host: tests/share-links.e2e.test.cjs needs both (#1004).
+          SHAREABLE_WISHLIST_ENABLED: 'true'
+          SHAREABLE_LOOKS_ENABLED: 'true'
+          # Likewise, for tests/barcodes-admin.e2e.test.cjs (#1023).
+          BARCODE_PROMOTION_MIN_USERS: '3'
           AI_REPLAY_MODE: replay
           AZURE_OPENAI_ENDPOINT: https://ai-replay.invalid
           AZURE_OPENAI_KEY: replay
@@ -275,13 +335,17 @@ jobs:
           COLOR_FAMILY_SQL_TEST_DATABASE_URL: postgres://postgres:swatchwatch_ci@localhost:5432/swatchwatch
         run: npm run test:e2e --workspace=swatchwatch-functions
 
-      # In Chromium against the same host: Rapid Add (#534: two uploaded photos, then a barcode on a fake
-      # camera; each gets a matched verdict, Add, and the polish in the collection) and the other pages.
-      # Playwright builds and serves the static export with the dev-bypass sign-in (apps/web/playwright.config.ts).
+      # The browser tests in Chromium against the same host: Rapid Add (#534: two uploaded photos, then
+      # a barcode on a fake camera; each gets a matched verdict, Add, and the polish in the collection),
+      # the mani log with its photo (#990), and the other pages. Playwright builds and serves the static
+      # export with the dev-bypass sign-in (apps/web/playwright.config.ts).
       - name: Browser tests
-        run: npm run test:e2e --workspace=apps/web -- --shard=${{ matrix.shard }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          FILES: ${{ matrix.files }}
+        run: npm run test:e2e --workspace=apps/web -- ${SHARD:+--shard=$SHARD} "$FILES"
 
-      # Results, traces and screenshots of this runner; "API E2E" merges the three into one report.
+      # Results, traces and screenshots of this runner; "API E2E" merges the five into one report.
       - name: Upload the blob report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -302,8 +366,8 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
 
-  # The verdict of the three E2E runners, under the name the branch rules of dev and main require. `always()`,
-  # not `!cancelled()`: a skipped check counts as passing, so this job is skipped for docs-only changes and
+  # The verdict of the five E2E runners, under the name the branch rules of dev and main require. `always()`, not
+  # `!cancelled()`: a skipped check counts as passing, so this job is skipped for docs-only changes and
   # nothing else, and passes only when every runner succeeded.
   api-e2e:
     name: API E2E

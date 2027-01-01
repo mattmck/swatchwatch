@@ -6,8 +6,8 @@ import type { Manicure } from "swatchwatch-shared";
 import { listManicures } from "@/api/client";
 import { PrivateImage } from "@/components/private-image";
 import { ColorDot } from "@/components/swatch";
-import { AppText, Button, Card, Chip } from "@/components/ui";
-import { entryFromManicurePolish, formatWornOn, ROLE_LABELS } from "@/lib/mani";
+import { AppText, Button, Card, Chip, ErrorBanner } from "@/components/ui";
+import { dotOf, entryFromManicurePolish, formatWornOn, ROLE_LABELS } from "@/lib/mani";
 import { useTheme } from "@/theme/theme";
 
 /**
@@ -18,22 +18,30 @@ import { useTheme } from "@/theme/theme";
 export function WearHistory({ shadeId, wearCount }: { shadeId: string; wearCount: number }) {
   const theme = useTheme();
   const [state, setState] = useState<{ manicures: Manicure[]; total: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     listManicures({ shadeId, pageSize: WEAR_HISTORY_PREVIEW_COUNT })
       .then((res) => {
-        if (!cancelled) setState({ manicures: res.manicures, total: res.total });
+        if (cancelled) return;
+        setState({ manicures: res.manicures, total: res.total });
+        setFailed(false);
       })
       .catch(() => {
-        // The panel is an extra; the detail screen stays usable without it.
+        if (!cancelled) setFailed(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [shadeId, wearCount]);
+  }, [shadeId, wearCount, attempt]);
 
-  if (!state) return null;
+  const retry = () => {
+    setFailed(false);
+    setAttempt((n) => n + 1);
+  };
+  if (!state) return failed ? <ErrorBanner message="Couldn't load this polish's wear history." onRetry={retry} testID="wear-history-error" /> : null;
   const entries = buildWearHistory(state.manicures, shadeId);
 
   return (
@@ -42,13 +50,13 @@ export function WearHistory({ shadeId, wearCount }: { shadeId: string; wearCount
       {entries.map((entry) => (
         <View key={entry.manicureId} style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
           {entry.photoUrl ? (
-            <PrivateImage url={entry.photoUrl} compact style={{ width: 48, height: 48 }} accessibilityLabel={`Your mani photo from ${entry.wornOn}`} />
+            <PrivateImage url={entry.photoUrl} compact style={{ width: 48, height: 48 }} accessibilityLabel={`Your mani photo from ${formatWornOn(entry.wornOn)}`} onRetry={retry} />
           ) : null}
           <View style={{ flex: 1, gap: theme.spacing(1) }}>
             <AppText variant="small">{formatWornOn(entry.wornOn)}</AppText>
             <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing(1) }}>
               {entry.others.map((other) => (
-                <ColorDot key={`${other.shadeId}:${other.role}`} hex={entryFromManicurePolish(other).hex} size={16} />
+                <ColorDot key={`${other.shadeId}:${other.role}`} {...dotOf(entryFromManicurePolish(other))} size={16} />
               ))}
             </View>
           </View>

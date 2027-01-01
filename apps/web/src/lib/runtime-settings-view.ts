@@ -32,13 +32,17 @@ export function describeSettingSource(setting: RuntimeSetting): string {
 }
 
 /** The whole number the admin typed, as the API wants it, or a sentence saying why it cannot be saved. */
-export function parseIntegerInput(setting: Pick<RuntimeSetting, "min" | "max">, raw: string): { value: string } | { error: string } {
+export function parseIntegerInput(setting: Pick<RuntimeSetting, "min" | "max" | "minWhenOn">, raw: string): { value: string } | { error: string } {
   const text = raw.trim();
   const min = setting.min ?? 0;
   const max = setting.max ?? Number.MAX_SAFE_INTEGER;
-  const range = `Enter a whole number from ${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")}.`;
+  const { minWhenOn } = setting;
+  const range =
+    minWhenOn === undefined
+      ? `Enter a whole number from ${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")}.`
+      : `Enter 0 (off) or a whole number from ${minWhenOn.toLocaleString("en-US")} to ${max.toLocaleString("en-US")}.`;
   if (!/^\d{1,15}$/.test(text)) return { error: range };
   const value = Number(text);
-  if (value < min || value > max) return { error: range };
+  if (value < min || value > max || (minWhenOn !== undefined && value !== 0 && value < minWhenOn)) return { error: range };
   return { value: String(value) };
 }

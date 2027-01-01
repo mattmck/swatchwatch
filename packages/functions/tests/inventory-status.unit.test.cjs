@@ -144,9 +144,19 @@ describe("lib/inventory — parseInventoryFields", () => {
       archiveReason: undefined,
       purchaseDate: undefined,
       rating: undefined,
+      storagePlaceId: undefined,
       undoArchive: false,
     });
     assert.deepEqual(parseInventoryFields(null).status, undefined);
+  });
+
+  it("takes the id of a place, or null for none (#1117)", () => {
+    assert.equal(parseInventoryFields({ storagePlaceId: "31" }).storagePlaceId, 31);
+    assert.equal(parseInventoryFields({ storagePlaceId: 31 }).storagePlaceId, 31);
+    assert.equal(parseInventoryFields({ storagePlaceId: null }).storagePlaceId, null);
+    for (const storagePlaceId of ["", "0", "-1", "Bin 3", "1 OR 1=1", 1.5, true, {}, ["31"], "1".repeat(16)]) {
+      assert.throws(() => parseInventoryFields({ storagePlaceId }), InventoryValidationError);
+    }
   });
 
   it("accepts every status value", () => {
@@ -310,15 +320,15 @@ describe("functions/polishes — list status filters", () => {
     assert.ok(calls[0].params.some((p) => Array.isArray(p) && p.join() === "owned,destash"));
   });
 
-  it("untried=true restricts to owned rows without tried_at", async () => {
+  it("untried=true restricts to owned color polishes and toppers without tried_at (#1003)", async () => {
     const { res, calls } = await list("?untried=true");
     assert.equal(res.status, 200);
-    assert.match(calls[0].text, /\(ui\.status = 'owned' AND ui\.tried_at IS NULL\)/);
+    assert.match(calls[0].text, /AND \(ui\.status = 'owned' AND ui\.tried_at IS NULL AND ui\.shade_id IS NOT NULL AND COALESCE\(s\.product_category, 'color'\) IN \('color', 'topper'\)\)/);
   });
 
   it("untried=false adds no condition", async () => {
     const { calls } = await list("?untried=false");
-    assert.doesNotMatch(calls[0].text, /ui\.tried_at IS NULL\)/);
+    assert.doesNotMatch(calls[0].text, /AND \(ui\.status = 'owned' AND ui\.tried_at IS NULL/);
   });
 
   it("returns 400 for an unknown status or untried value without querying", async () => {
@@ -368,7 +378,7 @@ describe("functions/polishes — list status filters", () => {
     const sql = calls[0].text;
     for (const column of [
       /ui\.status,/,
-      /COALESCE\(ui\.status = 'owned' AND ui\.tried_at IS NULL, false\) AS "isUntried"/,
+      /COALESCE\(\(ui\.status = 'owned' AND ui\.tried_at IS NULL AND ui\.shade_id IS NOT NULL AND COALESCE\(s\.product_category, 'color'\) IN \('color', 'topper'\)\), false\) AS "isUntried"/,
       /ui\.tried_at\s+AS "triedAt"/,
       /ui\.last_worn_at\s+AS "lastWornAt"/,
       /ui\.wear_count\s+AS "wearCount"/,
@@ -457,6 +467,27 @@ describe("functions/polishes — create/update inventory fields", () => {
     assert.deepEqual(param(call, 14), ["triedAt", "purchasePrice", "purchaseCurrency"]);
     assert.equal(param(call, 15), "destash", "a new row gets the requested status");
     assert.match(call.text, /status\s+= CASE WHEN \$10::text IS NULL OR \(\$16::boolean AND user_inventory_item\.status = 'owned'\) THEN user_inventory_item\.status ELSE EXCLUDED\.status END/);
+  });
+
+  it("a move into the collection without a quantity has at least one bottle (#1008)", async () => {
+    const { tx } = await put({ status: "owned" });
+    const call = upsertCall(tx);
+    assert.equal(param(call, 3), null, "no quantity was sent");
+    const quantity = /quantity\s+= CASE([\s\S]*?)\bEND,/.exec(call.text)[1].replace(/\s+/g, " ");
+    assert.equal(param(call, 17), false, "an edit never adds a bottle by flag");
+    // In this order: a scan's wishlist on an owned row, one more bottle (the first on a row that holds none), a create that found bottles held, a move out of the wishlist or the archive with no new number, a number that was sent, the move, everything else.
+    assert.match(
+      quantity,
+      /user_inventory_item\.status = 'owned' THEN user_inventory_item\.quantity .*WHEN \$17::boolean THEN CASE WHEN user_inventory_item\.status IN \('owned', 'destash'\) THEN LEAST\(user_inventory_item\.quantity \+ 1, 9999\) ELSE 1 END .*WHEN \$18::boolean AND user_inventory_item\.status IN \('owned', 'destash'\) THEN CASE WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status <> \$10::text THEN GREATEST\(user_inventory_item\.quantity, 1\) ELSE user_inventory_item\.quantity END .*WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status IN \('wishlist', 'archived'\) AND \(\$3::int IS NULL OR \(\$19::boolean AND \$3::int = user_inventory_item\.quantity\)\) THEN 1 WHEN \$3::int IS NOT NULL THEN EXCLUDED\.quantity WHEN \$10::text IN \('owned', 'destash'\) AND user_inventory_item\.status <> \$10::text THEN GREATEST\(user_inventory_item\.quantity, 1\) ELSE user_inventory_item\.quantity/
+    );
+  });
+
+  it("a create leaves the count of bottles the user has alone, an edit replaces it (#1017)", async () => {
+    const body = { status: "owned", quantity: 1 };
+    const created = upsertCall((await post({ shadeId: "9", ...body })).tx);
+    assert.deepEqual([param(created, 3), param(created, 18)], [1, true]);
+    const edited = upsertCall((await put(body)).tx);
+    assert.deepEqual([param(edited, 3), param(edited, 18)], [1, false]);
   });
 
   it("PUT without status keeps the stored status (no quantity-derived status on update)", async () => {
@@ -668,7 +699,7 @@ describe("functions/polishes — create/update inventory fields", () => {
     assert.deepEqual(events[0].params, ["42", ["used_up", "decluttered"], 24]);
   });
 
-  it("PUT undoArchive puts back the status and the count the archive recorded, whatever is sent (#1071)", async () => {
+  it("PUT undoArchive puts back the status and the count the archive recorded, whatever is sent (#1039)", async () => {
     const undo = { status: "owned", quantity: 1, undoArchive: true };
     const { tx } = await putArchive(undo, "archived", { event: { status: "destash", quantity: 4 } });
     assert.deepEqual([param(upsertCall(tx), 10), param(upsertCall(tx), 3)], ["destash", 4]);
@@ -677,7 +708,7 @@ describe("functions/polishes — create/update inventory fields", () => {
     assert.deepEqual([param(upsertCall(later.tx), 10), param(upsertCall(later.tx), 3)], ["owned", 1]);
   });
 
-  it("PUT undoArchive sent again changes nothing, and brings back no removed polish (#1071)", async () => {
+  it("PUT undoArchive sent again changes nothing, and brings back no removed polish (#1039)", async () => {
     const undo = { status: "owned", quantity: 1, undoArchive: true };
     for (const [previous, status] of [["owned", 200], ["wishlist", 200], [null, 404]]) {
       const { res, tx } = await putArchive(undo, previous);
@@ -687,7 +718,7 @@ describe("functions/polishes — create/update inventory fields", () => {
     }
   });
 
-  it("a move to the wishlist remembers where the polish was (#1071)", async () => {
+  it("a move to the wishlist remembers where the polish was (#1039)", async () => {
     const { tx } = await putArchive({ status: "wishlist" }, "archived");
     const [event, ...more] = eventCalls(tx);
     assert.equal(more.length, 0);

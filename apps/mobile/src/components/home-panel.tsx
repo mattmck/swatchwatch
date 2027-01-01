@@ -1,10 +1,11 @@
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
-import type { Polish } from "swatchwatch-shared";
+import type { Manicure, Polish } from "swatchwatch-shared";
 import { useAuth } from "@/auth/auth-provider";
-import { readCache, writeCache } from "@/lib/api-cache";
-import { createManicure, deleteManicure, errorMessage, listAllPolishes, listPolishes } from "@/api/client";
+import { usePlaceName } from "@/lib/place";
+import { cacheWriter, readCache } from "@/lib/api-cache";
+import { errorMessage, listAllPolishes, listPolishes } from "@/api/client";
 import { GettingStarted } from "./getting-started";
 import { isBrandNewCollection } from "@/lib/onboarding";
 import { summarizeCollection, type CollectionSummary } from "@/lib/collection-summary";
@@ -14,28 +15,45 @@ import {
   pickForMe,
   pushPickHistory,
   suggestPairings,
+  visiblePickReasons,
   type PairSuggestion,
   type PickResult,
   type RandomSource,
 } from "@/lib/pick-for-me";
+import { homeNewUserText, insightsButtonTitle } from "@/lib/entry-points";
+import { MANI_ALREADY_REMOVED, maniNotUndoneText, maniUndoneText, withWearStat } from "@/lib/mani";
+import { logWithOneTap, undoLog } from "@/lib/quick-log";
 import { localIsoDate } from "@/lib/status";
+import { useIsMounted } from "@/lib/use-is-mounted";
+import { useEntryPoints, useUserFeatures } from "@/lib/use-user-features";
 import { useTheme } from "@/theme/theme";
 import { Swatch } from "./swatch";
-import { AppText, Button, Card, Chip, ErrorBanner } from "./ui";
+import { AppText, Button, Card, Chip, ErrorBanner, MIN_TOUCH_TARGET, Notice } from "./ui";
 
 interface HomeData {
   owned: Polish[];
   summary: CollectionSummary;
 }
 
+/** The rows changed one by one, with the counts that follow from them; the reload after a write confirms both. */
+function withOwned(data: HomeData | null, change: (polish: Polish) => Polish): HomeData | null {
+  if (!data) return data;
+  const owned = data.owned.map(change);
+  return { owned, summary: summarizeCollection(owned, data.summary.wishlist) };
+}
+
 /**
  * Top of the Collection tab: owned / wishlist / untried counts, "Pick for me" (the web's
- * weighting) and a one-tap "Log today's mani" for the pick. `refreshToken` reloads it
+ * weighting) and a one-tap "Log today's mani" for the pick, each with the features it belongs to
+ * (`lib/entry-points.ts`). `refreshToken` reloads it
  * (pull-to-refresh); the previous numbers stay on screen while it does.
  */
-export function HomePanel({ refreshToken }: { refreshToken: number }) {
+export function HomePanel({ refreshToken, onRetry }: { refreshToken: number; onRetry: () => void }) {
   const theme = useTheme();
   const { user } = useAuth();
+  const features = useUserFeatures();
+  const placeName = usePlaceName();
+  const show = useEntryPoints();
   const scope = user ? String(user.userId) : null;
   const [data, setData] = useState<HomeData | null>(null);
   /** Saved counts shown until the fresh ones arrive (stale-while-revalidate). */
@@ -45,7 +63,11 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
   const [pick, setPick] = useState<PickResult | null>(null);
   const [noPick, setNoPick] = useState(false);
   const [logging, setLogging] = useState(false);
-  const [logged, setLogged] = useState<{ id: string; label: string; before: Polish[] } | null>(null);
+  const [logged, setLogged] = useState<{ mani: Manicure; label: string; undoable: boolean } | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const isMounted = useIsMounted();
+  /** What an Undo came to, until the next pick or log. */
+  const [undone, setUndone] = useState<string | null>(null);
   /** "Pair it": owned pairings for the current pick, and which of them to log with it. */
   const [pairings, setPairings] = useState<PairSuggestion<Polish>[]>([]);
   const [selectedPairs, setSelectedPairs] = useState<Set<string>>(new Set());
@@ -65,12 +87,22 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
 
   useEffect(() => {
     let cancelled = false;
+    const save = cacheWriter();
     Promise.all([listAllPolishes({ status: ["owned"] }), listPolishes({ status: ["wishlist"], pageSize: 1 })])
       .then(([owned, wishlist]) => {
         if (cancelled) return;
         const summary = summarizeCollection(owned, wishlist.total);
         setData({ owned, summary });
-        if (scope) void writeCache(scope, "home-summary", summary);
+        // A pick used up, sold or removed since is not one to wear.
+        const stillOwned = new Map(owned.map((p) => [p.id, p]));
+        // As it is now: it may have been moved to another place meanwhile (#1117).
+        const refreshed = <T extends { polish: Polish }>(shown: T): T[] => {
+          const polish = stillOwned.get(shown.polish.id);
+          return polish ? [{ ...shown, polish }] : [];
+        };
+        setPick((now) => (now && refreshed(now)[0]) ?? null);
+        setPairings((now) => now.flatMap(refreshed));
+        if (scope) void save(scope, "home-summary", summary);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -86,6 +118,7 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
     random.current ??= createSeededRandom(Date.now());
     const result = pickForMe(data.owned, { now: Date.now(), random: random.current, exclude: history.current });
     setLogged(null);
+    setUndone(null);
     setNoPick(result === null);
     setPick(result);
     const pairs = result ? suggestPairings(result.polish, data.owned) : [];
@@ -107,29 +140,20 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
     if (!pick || !data) return;
     setLogging(true);
     setActionError(null);
+    setUndone(null);
     try {
       const request = buildPickManicure(pick.polish, pairings, selectedPairs, localIsoDate());
-      const entry = await createManicure(request);
+      const { logged: entry, isRepeat, undoable } = await logWithOneTap(request);
       const stat = entry.wearStats.find((s) => s.shadeId === pick.polish.id);
-      const loggedIds = new Set(request.polishes.map((p) => p.shadeId));
       const extra = request.polishes.length - 1;
       setLogged({
-        id: entry.id,
-        label: `Logged today's mani${extra > 0 ? ` with ${extra} more` : ""}${stat ? ` · worn ${stat.wearCount}×` : ""}`,
-        before: data.owned.filter((p) => loggedIds.has(p.id)),
+        mani: entry,
+        undoable,
+        label: `${isRepeat ? "Already in today's log" : "Logged today's mani"}${extra > 0 ? ` with ${extra} more` : ""}${stat ? ` · worn ${stat.wearCount}×` : ""}`,
       });
       // Reflect the new wear stats so the next pick respects the cooldown.
-      const stats = new Map(entry.wearStats.map((s) => [s.shadeId, s]));
       setData((prev) =>
-        prev
-          ? {
-              owned: prev.owned.map((p) => {
-                const s = stats.get(p.id);
-                return s ? { ...p, wearCount: s.wearCount, lastWornAt: s.lastWornAt, triedAt: s.triedAt, isUntried: !s.triedAt } : p;
-              }),
-              summary: prev.summary,
-            }
-          : prev,
+        withOwned(prev, (p) => withWearStat(p, entry.wearStats)),
       );
     } catch (err) {
       setActionError(errorMessage(err, "Couldn't log the mani."));
@@ -138,16 +162,22 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
     }
   }
 
-  async function undoLog() {
+  async function undoPick() {
     if (!logged) return;
-    try {
-      await deleteManicure(logged.id);
-      // Put the pre-log row back so the cooldown and tried state match the server again.
-      const before = new Map(logged.before.map((p) => [p.id, p]));
-      setData((prev) => (prev ? { ...prev, owned: prev.owned.map((p) => before.get(p.id) ?? p) } : prev));
+    setUndoing(true);
+    setActionError(null);
+    const result = await undoLog(logged.mani);
+    if (!isMounted()) return;
+    setUndoing(false);
+    if (result.kind === "deleted" || result.kind === "gone") {
+      const stats = result.kind === "deleted" ? (result.wearStats ?? []) : [];
+      // The server's stats, for the cooldown: an undo does not make a polish untried again.
+      setData((prev) => withOwned(prev, (p) => withWearStat(p, stats)));
       setLogged(null);
-    } catch (err) {
-      setActionError(errorMessage(err, "Couldn't undo the log."));
+      setUndone(result.kind === "gone" ? MANI_ALREADY_REMOVED : maniUndoneText(stats.find((s) => s.shadeId === pick?.polish.id), pick?.polish.productCategory));
+    } else if (result.kind !== "cancelled") {
+      setActionError(maniNotUndoneText(result));
+      if (result.kind === "changed") setLogged({ ...logged, undoable: false });
     }
   }
 
@@ -159,7 +189,7 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
       <View style={{ padding: theme.spacing(4), gap: theme.spacing(3) }} testID="home-new-user">
         {checklist}
         <AppText variant="small" muted style={{ textAlign: "center" }}>
-          Your counts, picks and insights show up here as soon as you add a polish.
+          {homeNewUserText(features)}
         </AppText>
       </View>
     );
@@ -170,20 +200,24 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
       <View style={{ flexDirection: "row", gap: theme.spacing(2) }}>
         <Stat label="Owned" value={summary?.owned} />
         <Stat label="Wishlist" value={summary?.wishlist} />
-        <Stat label="Untried" value={summary?.untried} hint={summary?.untriedPercent != null ? `${summary.untriedPercent}%` : undefined} />
+        {show.homeUntried && (
+          <Stat label="Untried" value={summary?.untried} hint={summary?.untriedPercent != null ? `${summary.untriedPercent}%` : undefined} />
+        )}
       </View>
 
-      <Button
-        title="Insights: spend, most worn, cost per wear"
-        variant="outline"
-        compact
-        onPress={() => router.push("/insights")}
-        testID="home-insights"
-      />
+      {show.homeInsights && (
+        <Button
+          title={insightsButtonTitle(features)}
+          variant="outline"
+          compact
+          onPress={() => router.push("/insights")}
+          testID="home-insights"
+        />
+      )}
 
       {/* A failed refresh with saved counts on screen is already explained by the list's banner. */}
-      {error && !summary && <ErrorBanner message={error} />}
-      {actionError && <ErrorBanner message={actionError} />}
+      {error && !summary && <ErrorBanner message={error} onRetry={onRetry} />}
+      {actionError && <ErrorBanner message={actionError} onDismiss={() => setActionError(null)} />}
 
       {pick ? (
         <Card testID="pick-card">
@@ -195,6 +229,7 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
             <View style={{ flex: 1, gap: 2 }}>
               <AppText variant="tiny" muted numberOfLines={1}>
                 {pick.polish.brand}
+                {placeName(pick.polish) ? ` · ${placeName(pick.polish)}` : ""}
               </AppText>
               <AppText variant="heading" numberOfLines={2}>
                 {pick.polish.name}
@@ -202,7 +237,7 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
             </View>
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5) }}>
-            {pick.reasons.map((reason) => (
+            {visiblePickReasons(pick.reasons, show.triedState).map((reason) => (
               <Chip key={reason.kind} label={reason.label} tone={reason.kind === "untried" ? "brand" : "default"} />
             ))}
           </View>
@@ -217,20 +252,23 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
                   pairing={pairing}
                   selected={selectedPairs.has(pairing.polish.id)}
                   disabled={Boolean(logged)}
-                  onToggle={() => togglePair(pairing.polish.id)}
+                  onToggle={show.homeLogMani ? () => togglePair(pairing.polish.id) : null}
                 />
               ))}
             </View>
           )}
-          {logged ? (
+          {!show.homeLogMani ? null : logged ? (
             <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
               <AppText variant="small" style={{ color: theme.colors.success, flex: 1 }}>
                 {logged.label}
               </AppText>
-              <Button title="Undo" variant="outline" compact onPress={() => void undoLog()} />
+              {logged.undoable && <Button title="Undo" accessibilityLabel="Undo logging today's mani" variant="outline" compact loading={undoing} onPress={() => void undoPick()} />}
             </View>
           ) : (
-            <Button title="Log today's mani" variant="brand" loading={logging} onPress={() => void logPick()} testID="pick-log" />
+            <>
+              {undone && <Notice message={undone} testID="pick-undone" />}
+              <Button title="Log today's mani" variant="brand" loading={logging} onPress={() => void logPick()} testID="pick-log" />
+            </>
           )}
           <View style={{ flexDirection: "row", gap: theme.spacing(2) }}>
             <Button title="Pick again" variant="outline" compact onPress={doPick} style={{ flex: 1 }} />
@@ -252,13 +290,13 @@ export function HomePanel({ refreshToken }: { refreshToken: number }) {
           testID="pick-for-me"
         />
       )}
-      <Button title="Looks for today" variant="outline" onPress={() => router.push("/looks")} testID="open-looks" />
-      <Button title="Collection gaps" variant="outline" onPress={() => router.push("/gaps")} testID="home-gaps" />
+      {show.homeLooks && <Button title="Looks for today" variant="outline" onPress={() => router.push("/looks")} testID="open-looks" />}
+      {show.homeGaps && <Button title="Collection gaps" variant="outline" onPress={() => router.push("/gaps")} testID="home-gaps" />}
     </View>
   );
 }
 
-/** One "Pair it" suggestion: tap to include / leave it out of the logged mani. */
+/** One "Pair it" suggestion: tap to include / leave it out of the logged mani, or to open it when there is no log. */
 function PairRow({
   pairing,
   selected,
@@ -268,28 +306,31 @@ function PairRow({
   pairing: PairSuggestion<Polish>;
   selected: boolean;
   disabled: boolean;
-  onToggle: () => void;
+  onToggle: (() => void) | null;
 }) {
   const theme = useTheme();
   const { polish } = pairing;
+  const open = () => router.push({ pathname: "/polishes/[id]", params: { id: polish.id } });
+  const highlighted = selected && onToggle !== null;
   return (
     <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: selected, disabled }}
+      accessibilityRole={onToggle ? "checkbox" : "button"}
+      accessibilityState={onToggle ? { checked: selected, disabled } : undefined}
       accessibilityLabel={`${pairing.label}: ${polish.brand} ${polish.name}`}
-      accessibilityHint="Include it in today's mani"
-      disabled={disabled}
-      onPress={onToggle}
-      onLongPress={() => router.push({ pathname: "/polishes/[id]", params: { id: polish.id } })}
+      accessibilityHint={onToggle ? "Include it in today's mani" : undefined}
+      disabled={disabled && onToggle !== null}
+      onPress={onToggle ?? open}
+      onLongPress={open}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
         gap: theme.spacing(2.5),
+        minHeight: MIN_TOUCH_TARGET,
         padding: theme.spacing(2),
         borderRadius: theme.radius.lg,
         borderWidth: 1,
-        borderColor: selected ? theme.colors.primary : theme.colors.border,
-        opacity: pressed ? 0.7 : selected ? 1 : 0.65,
+        borderColor: highlighted ? theme.colors.primary : theme.colors.border,
+        opacity: pressed ? 0.7 : selected || !onToggle ? 1 : 0.65,
       })}
     >
       <Swatch polish={polish} size={36} />
@@ -301,9 +342,11 @@ function PairRow({
           {polish.brand} · {pairing.label}
         </AppText>
       </View>
-      <AppText style={{ color: selected ? theme.colors.primary : theme.colors.mutedForeground, fontWeight: "700" }}>
-        {selected ? "✓" : "+"}
-      </AppText>
+      {onToggle && (
+        <AppText style={{ color: selected ? theme.colors.primary : theme.colors.mutedForeground, fontWeight: "700" }}>
+          {selected ? "✓" : "+"}
+        </AppText>
+      )}
     </Pressable>
   );
 }

@@ -1,29 +1,35 @@
 import { useEffect, useMemo, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { resolvePolishFinishes, type FinishType, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
+import { currencyForPrice, currencyNote, POLISH_MAX_QUANTITY, resolveShownOwnFinishes, type FinishType, type Polish, type PolishUpdateRequest } from "swatchwatch-shared";
 import { listReferenceFinishTypes } from "@/api/client";
 import { buildFinishOptions } from "@/lib/manual-add";
 import { finishLabel } from "@/lib/finishes";
 import {
   buildEditPatch,
+  changedMeanwhileMessage,
   clampQuantity,
   currencyOptions,
+  draftFor,
   hasEditErrors,
-  MAX_QUANTITY,
+  initialEditForm,
+  isCurrencyChosen,
   nextEditRating,
+  placeOf,
+  startsWithOneBottle,
   validateEditForm,
   type PolishEditErrors,
   type PolishEditForm,
 } from "@/lib/polish-edit";
-import { isOwnedPolish, localIsoDate } from "@/lib/status";
+import { holdsBottles, localIsoDate, POLISH_STATUS_LABELS, statusChoicesFor } from "@/lib/status";
 import { useTheme } from "@/theme/theme";
 import { ColorField, Field, FinishField, FormInput, QuantityStepper, StarRating } from "./polish-form-fields";
-import { AppText, Button, Card, Chip } from "./ui";
+import { AppText, Button, Card, Chip, ErrorBanner } from "./ui";
 
 /**
  * "Edit details" sheet on the polish detail screen (web: the edit mode of `/polishes/new`):
- * rating, notes, bottles (owned only), purchase price + currency + date. Brand, shade name,
+ * status and bottles (a polish that comes back from the wishlist or the archive starts at one, and the
+ * sheet says so), rating, notes, purchase price + currency + date. Brand, shade name,
  * finishes and color belong to the shared catalog row, so they are shown read-only, except for
  * the caller's own private shade (`polish.ownSubmitted`), which its creator may keep correcting
  * (catalog write rule, #224). A saved rating or purchase date can be cleared.
@@ -33,8 +39,12 @@ export function EditDetailsSheet(props: {
   polish: Polish;
   /** Form to start from (the polish's values, or the draft of a save that failed). */
   initialForm: PolishEditForm;
+  /** The currency the sheet first offered for a polish without one: left alone, it is not the user's choice. */
+  offeredCurrency: string;
   /** Field errors to show on opening (e.g. the shade name of a rename the API refused). */
   initialErrors?: PolishEditErrors;
+  /** Why the last save of this draft did not work. */
+  failure?: string | null;
   onClose: () => void;
   /** Called with the validated patch; the screen saves it optimistically. */
   onSave: (patch: PolishUpdateRequest, form: PolishEditForm) => void;
@@ -47,12 +57,20 @@ export function EditDetailsSheet(props: {
   );
 }
 
-function SheetBody({ polish, initialForm, initialErrors, onClose, onSave }: Parameters<typeof EditDetailsSheet>[0]) {
+function SheetBody({ polish, initialForm, offeredCurrency, initialErrors, failure, onClose, onSave }: Parameters<typeof EditDetailsSheet>[0]) {
   const theme = useTheme();
   const [form, setForm] = useState<PolishEditForm>(initialForm);
+  /** The polish the form was made from. When it is changed elsewhere the draft goes on from what it is now. */
+  const [base, setBase] = useState(polish);
+  const [changed, setChanged] = useState<string | null>(null);
+  const problem = changed ?? failure;
+  if (polish !== base) {
+    setBase(polish);
+    if (placeOf(polish) !== placeOf(base)) setChanged(changedMeanwhileMessage(polish));
+    setForm(draftFor(form, base, polish));
+  }
   const [errors, setErrors] = useState<PolishEditErrors>(initialErrors ?? {});
-  const finishes = resolvePolishFinishes(polish);
-  const owned = isOwnedPolish(polish);
+  const finishes = resolveShownOwnFinishes(polish);
   const ownShade = Boolean(polish.ownSubmitted);
   const [finishTypes, setFinishTypes] = useState<FinishType[] | null>(null);
   const finishOptions = useMemo(() => buildFinishOptions(finishTypes), [finishTypes]);
@@ -72,6 +90,11 @@ function SheetBody({ polish, initialForm, initialErrors, onClose, onSave }: Para
     };
   }, [ownShade]);
 
+  const savedOptions = currencyOptions(polish.purchaseCurrency);
+  const currencyChoices = !form.currency || savedOptions.includes(form.currency) ? savedOptions : [form.currency, ...savedOptions];
+  const currencyChosen = isCurrencyChosen(form, polish);
+  const priceNote = currencyNote(form.price, { currency: form.currency, chosen: currencyChosen });
+
   function update<K extends keyof PolishEditForm>(field: K, value: PolishEditForm[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
     if (field in errors) setErrors((prev) => ({ ...prev, [field]: undefined }));
@@ -81,7 +104,7 @@ function SheetBody({ polish, initialForm, initialErrors, onClose, onSave }: Para
     const found = validateEditForm(form, polish, localIsoDate());
     setErrors(found);
     if (hasEditErrors(found)) return;
-    const patch = buildEditPatch(form, polish);
+    const patch = buildEditPatch(form, polish, initialEditForm(polish, polish.purchaseCurrency ?? offeredCurrency));
     if (!patch) {
       onClose();
       return;
@@ -108,16 +131,17 @@ function SheetBody({ polish, initialForm, initialErrors, onClose, onSave }: Para
           <Button title="Save" variant="brand" compact onPress={save} testID="edit-details-save" />
         </View>
         <ScrollView contentContainerStyle={{ padding: theme.spacing(4), gap: theme.spacing(4) }} keyboardShouldPersistTaps="handled">
+          {problem && <ErrorBanner message={problem} testID="edit-failure" />}
           {ownShade ? (
             <>
               <AppText variant="small" muted>
                 This is your own private polish, so you can correct its details until it&apos;s reviewed.
               </AppText>
               <Field label="Brand" required error={errors.brand}>
-                <FormInput value={form.brand} onChangeText={(v) => update("brand", v)} autoCapitalize="words" invalid={Boolean(errors.brand)} />
+                <FormInput accessibilityLabel="Brand" value={form.brand} onChangeText={(v) => update("brand", v)} autoCapitalize="words" invalid={Boolean(errors.brand)} />
               </Field>
               <Field label="Shade name" required error={errors.name}>
-                <FormInput value={form.name} onChangeText={(v) => update("name", v)} autoCapitalize="words" invalid={Boolean(errors.name)} />
+                <FormInput accessibilityLabel="Shade name" value={form.name} onChangeText={(v) => update("name", v)} autoCapitalize="words" invalid={Boolean(errors.name)} />
               </Field>
               <FinishField finishOptions={finishOptions} selected={form.finishes} onChange={(next) => update("finishes", next)} />
               <ColorField
@@ -157,14 +181,33 @@ function SheetBody({ polish, initialForm, initialErrors, onClose, onSave }: Para
             </View>
           </Field>
 
-          {owned && (
-            <Field label="Bottles" error={errors.quantity} hint="Out of this polish? Use “Archive (used up)” on the detail screen.">
-              <QuantityStepper value={form.quantity} max={MAX_QUANTITY} onChange={(next) => update("quantity", clampQuantity(next))} />
+          {polish.status && (
+            <Field label="Status">
+              <View accessibilityRole="radiogroup" accessibilityLabel="Status" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(2) }}>
+                {statusChoicesFor(polish.status).map((status) => (
+                  <Chip key={status} label={POLISH_STATUS_LABELS[status]} role="radio" selected={form.status === status} onPress={() => update("status", status)} />
+                ))}
+              </View>
+            </Field>
+          )}
+
+          {holdsBottles(form.status) && (
+            <Field
+              label="Bottles"
+              error={errors.quantity}
+              hint={
+                startsWithOneBottle(polish.status, form.status)
+                  ? "This polish held no bottles. Starting at 1; change it if you have more."
+                  : "Out of this polish? Set its status to Archived."
+              }
+            >
+              <QuantityStepper value={form.quantity} max={POLISH_MAX_QUANTITY} onChange={(next) => update("quantity", clampQuantity(next))} />
             </Field>
           )}
 
           <Field label="Notes" error={errors.notes}>
             <FormInput
+              accessibilityLabel="Notes"
               value={form.notes}
               onChangeText={(v) => update("notes", v)}
               placeholder="Where you bought it, how many coats…"
@@ -177,17 +220,33 @@ function SheetBody({ polish, initialForm, initialErrors, onClose, onSave }: Para
           <Field label="Price paid" error={errors.price} hint="Per bottle. Leave empty for none.">
             <FormInput
               value={form.price}
-              onChangeText={(v) => update("price", v)}
+              onChangeText={(v) => {
+                update("price", v);
+                update("currency", currencyForPrice(v, { currency: form.currency, chosen: currencyChosen }, offeredCurrency));
+              }}
               placeholder="12.50"
               keyboardType="decimal-pad"
               accessibilityLabel="Price paid"
               invalid={Boolean(errors.price)}
             />
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(2) }}>
-              {currencyOptions(polish.purchaseCurrency).map((code) => (
-                <Chip key={code} label={code} selected={form.currency === code} onPress={() => update("currency", code)} />
+              {currencyChoices.map((code) => (
+                <Chip
+                  key={code}
+                  label={code}
+                  selected={form.currency === code}
+                  onPress={() => {
+                    update("currencyTapped", true);
+                    update("currency", code);
+                  }}
+                />
               ))}
             </View>
+            {priceNote && (
+              <AppText variant="tiny" muted accessibilityLiveRegion="polite" testID="currency-note">
+                {priceNote}
+              </AppText>
+            )}
           </Field>
 
           <Field label="Purchase date" error={errors.purchaseDate} hint="YYYY-MM-DD">

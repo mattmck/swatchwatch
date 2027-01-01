@@ -1,15 +1,19 @@
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
-import type { ColorMatchGroup, MatchScope, Polish, PolishImageMatchResponse, PolishMatch, PolishStatus } from "swatchwatch-shared";
-import { errorMessage, matchPolishesToImage, updatePolish } from "@/api/client";
-import { ColorDot, Swatch } from "@/components/swatch";
-import { AppText, Button, Card, CenteredState, Chip, ErrorBanner } from "@/components/ui";
-import { confirmAddWithDupes } from "@/lib/add-guard";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { resolveDisplayHex, type ColorMatchGroup, type MatchScope, type Polish, type PolishImageMatchResponse, type PolishMatch, type PolishStatus } from "swatchwatch-shared";
+import { errorMessage, matchPolishesToImage } from "@/api/client";
+import { FeatureGate } from "@/components/feature-gate";
+import { PhotoErrorBanner } from "@/components/photo-error";
+import { ColorDot } from "@/components/swatch";
+import { AppText, Button, Card, CenteredState, Chip, ErrorBanner, MIN_TOUCH_TARGET } from "@/components/ui";
+import { usePlaceName } from "@/lib/place";
+import { colorTitle, colorWords } from "@/lib/color-words";
 import {
   activeColorGroups,
   activePaletteColors,
+  comparedText,
   CONFIDENCE_LABELS,
   DEFAULT_PALETTE_SELECTION,
   formatFraction,
@@ -25,7 +29,11 @@ import {
   type PaletteSelection,
 } from "@/lib/photo-match";
 import { pickPreparedPhoto, type PhotoSource } from "@/lib/pick-photo";
-import { isOwnedPolish, POLISH_STATUS_LABELS, statusChangePatch } from "@/lib/status";
+import { isOwnedPolish, POLISH_STATUS_LABELS } from "@/lib/status";
+import { hexRouteParam } from "@/lib/goes-with";
+import { useRowChanges } from "@/lib/row-changes";
+import { useRowsOnCollectionChange } from "@/lib/use-collection-changes";
+import { useSetPolishStatus } from "@/lib/use-polish-status";
 import { useTheme } from "@/theme/theme";
 
 /** Same request shape as the web page (#373): up to 8 colors, 8 matches per color. */
@@ -35,9 +43,19 @@ const MATCH_REQUEST = { maxColors: 8, perColorLimit: 8, limit: 20 } as const;
  * Match to Collection (#105, web: `/polishes/match`): pick or take a photo, send a small JPEG to
  * `POST /api/polishes/match-image` (server-side palette extraction; the image is never stored),
  * then show the matches grouped by photo color. Palette chips choose which colors take part
- * (client-side, no re-upload); not-owned matches get Add / ♡ Wishlist behind the add guard.
+ * (client-side, no re-upload); not-owned matches get Add / ♡ Wishlist behind the add guard. An Add
+ * that fails is said on its own row: only a failed match offers to match again. A match changed on
+ * another screen shows what it is now on the way back (#1013).
  */
-export default function MatchScreen() {
+export default function MatchScreenRoute() {
+  return (
+    <FeatureGate name="photoMatch">
+      <MatchScreen />
+    </FeatureGate>
+  );
+}
+
+function MatchScreen() {
   const theme = useTheme();
   const [preview, setPreview] = useState<string | null>(null);
   const [scope, setScope] = useState<MatchScope>("owned");
@@ -45,35 +63,53 @@ export default function MatchScreen() {
   const [selection, setSelection] = useState<PaletteSelection>(DEFAULT_PALETTE_SELECTION);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState<Record<string, boolean>>({});
+  const [photoError, setPhotoError] = useState<unknown>(null);
+  /** The Add / ♡ that failed. */
+  const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
   const generation = useRef(0);
+  /** The matches on screen are from before a change that did not say what it changed. */
+  const [outdated, setOutdated] = useState(false);
 
-  async function runMatch(dataUrl: string, nextScope: MatchScope) {
+  const { replace, load } = useRowChanges(
+    useCallback((_id: string, next: Polish) => setResult((r) => r && { ...r, colorMatches: replaceMatchedPolish(r.colorMatches ?? [], next) }), []),
+  );
+
+  const runMatch = useCallback(async (dataUrl: string, nextScope: MatchScope, options: { again?: boolean } = {}) => {
     const gen = ++generation.current;
-    setLoading(true);
     setError(null);
-    setResult(null);
-    setSelection(DEFAULT_PALETTE_SELECTION);
+    setRowError(null);
+    // Matching the same photo again keeps the matches on screen until the answer is in.
+    if (!options.again) {
+      setLoading(true);
+      setResult(null);
+    }
     try {
-      const res = await matchPolishesToImage(dataUrl, { ...MATCH_REQUEST, scope: nextScope });
-      if (gen === generation.current) setResult(res);
+      await load(matchPolishesToImage(dataUrl, { ...MATCH_REQUEST, scope: nextScope }), (res) => {
+        if (gen !== generation.current) return false;
+        setResult(res);
+        setOutdated(false);
+      });
     } catch (err) {
-      if (gen === generation.current) setError(errorMessage(err, "Couldn't match that photo."));
+      if (gen !== generation.current) return;
+      setOutdated(options.again ?? false);
+      setError(errorMessage(err, "Couldn't match that photo."));
     } finally {
       if (gen === generation.current) setLoading(false);
     }
-  }
+  }, [load]);
 
   async function choose(from: PhotoSource) {
     setError(null);
+    setPhotoError(null);
     try {
       // Palette extraction needs few pixels; 512px keeps the upload small on cellular.
       const prepared = await pickPreparedPhoto(from, { maxEdge: 512, compress: 0.8 });
       if (!prepared) return;
       setPreview(prepared.dataUrl);
+      setSelection(DEFAULT_PALETTE_SELECTION);
       await runMatch(prepared.dataUrl, scope);
     } catch (err) {
-      setError(errorMessage(err, "Couldn't use that photo."));
+      setPhotoError(err);
     }
   }
 
@@ -89,23 +125,22 @@ export default function MatchScreen() {
     setResult(null);
     setSelection(DEFAULT_PALETTE_SELECTION);
     setError(null);
+    setRowError(null);
+    setOutdated(false);
     setLoading(false);
   }
 
-  async function setStatus(polish: Polish, status: PolishStatus) {
-    const choice = await confirmAddWithDupes(polish.id, status === "owned" ? "owned" : "wishlist");
-    if (choice === "cancel") return;
-    const target: PolishStatus = choice === "wishlist" ? "wishlist" : status;
-    setPending((p) => ({ ...p, [polish.id]: true }));
-    try {
-      const updated = await updatePolish(polish.id, statusChangePatch(polish, target));
-      setResult((r) => (r ? { ...r, colorMatches: replaceMatchedPolish(r.colorMatches ?? [], updated) } : r));
-    } catch (err) {
-      setError(errorMessage(err, "Couldn't update that polish."));
-    } finally {
-      setPending((p) => ({ ...p, [polish.id]: false }));
-    }
-  }
+  const { pending, setStatus } = useSetPolishStatus(
+    replace,
+    useCallback((message: string, polish: Polish) => setRowError({ id: polish.id, message }), []),
+  );
+  const hasResult = result !== null;
+  useRowsOnCollectionChange({
+    replace,
+    reload: useCallback(() => {
+      if (preview) void runMatch(preview, scope, { again: hasResult });
+    }, [preview, scope, runMatch, hasResult]),
+  });
 
   const palette = useMemo(() => result?.extractedColors ?? [], [result]);
   const active = useMemo(() => activePaletteColors(palette, selection), [palette, selection]);
@@ -114,14 +149,23 @@ export default function MatchScreen() {
   const fractionByHex = new Map(palette.map((c) => [normalizePaletteHex(c.hex), c.fraction]));
   const anyMatches = groups.some((g) => g.matches.length > 0);
 
+  const searchCatalog =
+    scope === "catalog" ? undefined : <Button title="Search the whole catalog" onPress={() => changeScope("catalog")} testID="match-whole-catalog" />;
+
   return (
     <ScrollView contentContainerStyle={{ padding: theme.spacing(4), gap: theme.spacing(4) }}>
-      <AppText muted>Photograph an outfit, a look or a swatch, and find polishes that match its colors.</AppText>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5) }} accessibilityRole="radiogroup">
+      <View style={{ gap: theme.spacing(1) }}>
+        <AppText muted>Photograph an outfit, a look or a swatch, and find polishes that match its colors.</AppText>
+        <AppText variant="small" muted>
+          Your photo is only used to find its colors. It is not stored.
+        </AppText>
+      </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(1.5) }} accessibilityRole="radiogroup" accessibilityLabel="Compare with">
         {MATCH_SCOPE_OPTIONS.map((option) => (
           <Chip
             key={option.value}
             label={option.label}
+            role="radio"
             selected={scope === option.value}
             onPress={() => changeScope(option.value)}
           />
@@ -135,10 +179,17 @@ export default function MatchScreen() {
           <Button title="Choose photo" variant="outline" onPress={() => void choose("library")} style={{ flex: 1 }} disabled={loading} />
         </View>
       )}
-      {error && <ErrorBanner message={error} onRetry={preview ? () => void runMatch(preview, scope) : undefined} />}
+      {photoError ? <PhotoErrorBanner error={photoError} fallback="Couldn't use that photo." onDismiss={() => setPhotoError(null)} /> : null}
+      {error && (
+        <ErrorBanner
+          message={outdated ? `${error} Your collection changed, so some of these matches may be out of date.` : error}
+          onRetry={preview ? () => void runMatch(preview, scope, { again: outdated }) : undefined}
+          testID="match-error"
+        />
+      )}
 
       {preview && (
-        <Image source={{ uri: preview }} cachePolicy="none" style={{ width: "100%", aspectRatio: 4 / 3, borderRadius: theme.radius.xl }} contentFit="cover" />
+        <Image source={{ uri: preview }} accessibilityLabel="Your photo" cachePolicy="none" style={{ width: "100%", aspectRatio: 4 / 3, borderRadius: theme.radius.xl }} contentFit="cover" />
       )}
 
       {loading && <CenteredState loading message="Finding your matches…" />}
@@ -161,13 +212,14 @@ export default function MatchScreen() {
                   <Pressable
                     key={color.hex}
                     accessibilityRole="button"
-                    accessibilityLabel={`${state === "active" ? "Leave out" : "Use"} ${color.hex}${kind !== "color" ? ` (${PALETTE_KIND_LABELS[kind]})` : ""}`}
+                    accessibilityLabel={`${state === "active" ? "Leave out" : "Use"} ${colorWords(color.hex)}, ${formatFraction(color.fraction)} of the photo${kind !== "color" ? ` (${PALETTE_KIND_LABELS[kind]})` : ""}`}
                     accessibilityState={{ selected: state === "active" }}
                     onPress={() => setSelection((s) => togglePaletteColor(color.hex, palette, s))}
                     style={{
                       alignItems: "center",
                       gap: 4,
                       padding: 4,
+                      minWidth: MIN_TOUCH_TARGET,
                       borderRadius: theme.radius.md,
                       borderWidth: 2,
                       borderColor: state === "active" ? theme.colors.primary : "transparent",
@@ -191,19 +243,30 @@ export default function MatchScreen() {
               />
             )}
             <AppText variant="tiny" muted>
-              Compared against {result.candidateCount} {MATCH_SCOPE_OPTIONS.find((o) => o.value === scope)?.label.toLowerCase()} polishes.
+              {comparedText(result.candidateCount, scope)}
             </AppText>
           </Card>
 
           {result.candidateCount === 0 ? (
             <CenteredState
               title="Nothing to compare"
-              message={scope === "owned" ? "Add polishes with a known color to your collection first." : "No polishes with a known color here yet."}
+              message={
+                scope === "owned"
+                  ? "There are no polishes with a known color in your collection yet."
+                  : scope === "wishlist"
+                    ? "There are no polishes with a known color on your wishlist yet."
+                    : "There are no polishes with a known color in the catalog yet."
+              }
+              action={searchCatalog}
             />
           ) : active.length === 0 ? (
             <CenteredState title="No colors selected" message="Tap a color above to match it." />
           ) : !anyMatches ? (
-            <CenteredState title="No close matches" message="Nothing here is near these colors." />
+            <CenteredState
+              title="No close matches"
+              message={scope === "catalog" ? "Nothing in the catalog is near these colors. Try another photo, or bring back a color above." : "Nothing here is near these colors."}
+              action={searchCatalog}
+            />
           ) : (
             groups.map((group) => (
               <ColorGroup
@@ -211,7 +274,11 @@ export default function MatchScreen() {
                 group={group}
                 fraction={fractionByHex.get(normalizePaletteHex(group.hex)) ?? 0}
                 pending={pending}
-                onSetStatus={(polish, status) => void setStatus(polish, status)}
+                rowError={rowError}
+                onSetStatus={(polish, status) => {
+                  setRowError(null);
+                  void setStatus(polish, status);
+                }}
               />
             ))
           )}
@@ -225,11 +292,13 @@ function ColorGroup({
   group,
   fraction,
   pending,
+  rowError,
   onSetStatus,
 }: {
   group: ColorMatchGroup;
   fraction: number;
   pending: Record<string, boolean>;
+  rowError: { id: string; message: string } | null;
   onSetStatus: (polish: Polish, status: PolishStatus) => void;
 }) {
   const theme = useTheme();
@@ -238,8 +307,16 @@ function ColorGroup({
       <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(2) }}>
         <ColorDot hex={group.hex} size={24} />
         <AppText style={{ fontWeight: "600", flex: 1 }}>
-          {group.hex.toUpperCase()} · {formatFraction(fraction)} of the photo
+          {colorTitle(group.hex)} · {formatFraction(fraction)} of the photo
         </AppText>
+        <Button
+          title="Search"
+          variant="ghost"
+          compact
+          accessibilityLabel={`Search ${colorWords(group.hex)} polishes`}
+          // `at` makes a second tap a new link: Search may show something else by now.
+          onPress={() => router.navigate({ pathname: "/search", params: { hex: hexRouteParam(group.hex), at: String(Date.now()) } })}
+        />
       </View>
       {group.matches.length === 0 ? (
         <AppText variant="small" muted>
@@ -247,7 +324,7 @@ function ColorGroup({
         </AppText>
       ) : (
         group.matches.map((match) => (
-          <MatchRow key={match.polish.id} match={match} busy={Boolean(pending[match.polish.id])} onSetStatus={onSetStatus} />
+          <MatchRow key={match.polish.id} match={match} photoHex={group.hex} busy={Boolean(pending[match.polish.id])} error={rowError?.id === match.polish.id ? rowError.message : null} onSetStatus={onSetStatus} />
         ))
       )}
     </Card>
@@ -256,29 +333,41 @@ function ColorGroup({
 
 function MatchRow({
   match,
+  photoHex,
   busy,
+  error,
   onSetStatus,
 }: {
   match: PolishMatch;
+  /** The photo's color, drawn against the polish's own (left and right half): the match is judged by eye. */
+  photoHex: string;
   busy: boolean;
+  /** Its last Add / ♡ failed; the buttons below try again. */
+  error: string | null;
   onSetStatus: (polish: Polish, status: PolishStatus) => void;
 }) {
   const theme = useTheme();
   const { polish } = match;
+  const placeName = usePlaceName();
   const owned = isOwnedPolish(polish);
   return (
     <View style={{ gap: theme.spacing(1.5) }}>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={`${polish.brand} ${polish.name}, ${matchPercent(match.distance)}% match${placeName(polish) ? `, lives in ${placeName(polish)}` : ""}`}
         onPress={() => router.push({ pathname: "/polishes/[id]", params: { id: polish.id } })}
         style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(3) }}
       >
-        <Swatch polish={polish} size={48} />
+        <View style={{ flexDirection: "row", borderRadius: theme.radius.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border, overflow: "hidden" }}>
+          <View style={{ width: 28, height: 48, backgroundColor: photoHex }} />
+          <View style={{ width: 28, height: 48, backgroundColor: resolveDisplayHex(polish) ?? theme.colors.muted }} />
+        </View>
         <View style={{ flex: 1 }}>
           <AppText variant="tiny" muted numberOfLines={1}>
             {polish.brand}
+            {placeName(polish) ? ` · ${placeName(polish)}` : ""}
           </AppText>
-          <AppText style={{ fontWeight: "600" }} numberOfLines={1}>
+          <AppText style={{ fontWeight: "600" }} numberOfLines={2}>
             {polish.name}
           </AppText>
           <AppText variant="tiny" muted>
@@ -287,6 +376,7 @@ function MatchRow({
         </View>
         <Chip label={CONFIDENCE_LABELS[match.confidence]} tone={match.confidence === "high" ? "success" : match.confidence === "medium" ? "warning" : "default"} />
       </Pressable>
+      {error && <ErrorBanner message={error} testID="match-row-error" />}
       {!owned && (
         <View style={{ flexDirection: "row", gap: theme.spacing(2), justifyContent: "flex-end" }}>
           {polish.status !== "wishlist" && (

@@ -173,6 +173,25 @@ describe("wishlist share token redaction", () => {
     assert.ok(!JSON.stringify(item).includes(token));
   });
 
+  it("redacts the stack frames of an exception, however deep, and survives a cycle", () => {
+    const frame = { fileName: `https://app.example.com/w/?token=${token}`, line: 3 };
+    const exception: Record<string, unknown> = {
+      message: "boom",
+      stack: `Error: boom\n    at https://app.example.com/w/?token=${token}:3:9`,
+      parsedStack: [frame],
+    };
+    exception.outer = { exceptions: [exception] };
+    const item: ITelemetryItem = {
+      name: "Microsoft.ApplicationInsights.Exception",
+      baseType: "ExceptionData",
+      baseData: { exceptions: [exception], severityLevel: 3 },
+    };
+    assert.equal(redactImageUrlsInitializer(item), true);
+    assert.deepEqual(frame, { fileName: "https://app.example.com/w/?token=[redacted]", line: 3 });
+    assert.ok(!String(exception.stack).includes(token));
+    assert.equal(item.baseData?.severityLevel, 3);
+  });
+
   it("leaves the owner share endpoint alone", () => {
     const url = "https://api.example.com/api/wishlist-share/rotate";
     assert.equal(redactWishlistTokens(url), url);

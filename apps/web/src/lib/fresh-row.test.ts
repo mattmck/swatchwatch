@@ -6,10 +6,12 @@ import { collectionActionRequest } from "./collection-actions";
 import {
   changedElsewhereMessage,
   changeFreshPolish,
+  changeWithUndo,
   EarlierChangeFailedError,
+  isDeletedForGood,
   notWrittenMessage,
-  offWishlistMessage,
   PolishChangedError,
+  saveEditedStatus,
 } from "./fresh-row";
 import { quantityChangeUpdate } from "./inventory-status";
 
@@ -125,6 +127,26 @@ describe("changeFreshPolish", () => {
     assert.equal((await changeFreshPolish(owned, more, { api: failing.api })).quantity, 2);
   });
 
+  it("undoes an add only while nothing was added to the polish since", async () => {
+    const added = polish({ status: "owned", quantity: 1, inventoryItemId: "70" });
+    const undo = ({ api }: ReturnType<typeof server>) =>
+      changeFreshPolish(added, () => ({ method: "delete" }), { api, untouchedSince: added });
+    const since = [
+      server({ ...added, quantity: 2 }),
+      server({ ...added, notes: "from Angela", updatedAt: "2026-01-01T00:00:05.000Z" }),
+      // Its nail photo changes nothing but this (`nail-photos.ts`).
+      server({ ...added, updatedAt: "2026-01-01T00:00:06.000Z" }),
+    ];
+    for (const changed of since) {
+      await assert.rejects(undo(changed), PolishChangedError);
+      assert.deepEqual(changed.writes, []);
+    }
+    const same = server(added);
+    await undo(same);
+    const expected = { status: "owned", quantity: 1, updatedAt: added.updatedAt };
+    assert.deepEqual(same.writes, [`DELETE ${JSON.stringify({ offWishlist: false, expected })}`]);
+  });
+
   it("switches the ♡ off without deleting what the user wrote, and shows what the API made of it", async () => {
     const wished = polish({ status: "wishlist", quantity: 0, notes: "Wedding polish" });
     const unwish = (now: Polish) => collectionActionRequest(now, { kind: "remove-from-wishlist" });
@@ -136,13 +158,6 @@ describe("changeFreshPolish", () => {
     const keeps = { ...api, deletePolish: async () => ({ message: "", id: "70", polish: kept }) };
     const now = await changeFreshPolish(wished, unwish, { api: keeps });
     assert.equal(now, kept);
-    assert.deepEqual(offWishlistMessage(now), {
-      title: "Back in your archive",
-      description: "OPI Big Apple Red is off your wishlist, with everything on it.",
-    });
-    assert.equal(offWishlistMessage(polish({ status: "owned", quantity: 3 }))?.title, "Back in your collection, 3 bottles");
-    assert.equal(offWishlistMessage(polish({ status: "destash", quantity: 1 }))?.title, "Back in Destash, 1 bottle");
-    assert.equal(offWishlistMessage(polish({ status: null })), null);
   });
 
   it("asks before the ♡ takes what the user wrote, names it, and leaves the polish alone on a no", async () => {
@@ -426,6 +441,65 @@ describe("changeFreshPolish, for a removal the user said yes to", () => {
   });
 });
 
+describe("saveEditedStatus, for the edit form", () => {
+  const edit: PolishUpdateRequest = { status: "destash", quantity: 1, notes: "chipped" };
+
+  it("sends what was typed whatever the polish is by now, and gives it as it was right before", async () => {
+    for (const row of [polish({ status: "owned", quantity: 4 }), polish({ status: "archived", quantity: 2 })]) {
+      const { api, writes } = server(row);
+      const { before, polish: now, canUndo } = await saveEditedStatus("7", edit, {}, api);
+      assert.deepEqual([before, now.status, canUndo], [row, "destash", true]);
+      assert.deepEqual(writes, [`PUT ${JSON.stringify(edit)}`]);
+    }
+  });
+
+  it("changed between the read and the write: sent again, and that is what it was before", async () => {
+    let row = polish({ status: "owned", quantity: 4 });
+    const other = polish({ status: "owned", quantity: 5, updatedAt: "2026-02-02T00:00:00.000Z" });
+    const api = {
+      getPolish: async () => row,
+      updatePolish: async (_id: string | number, { expected, ...body }: PolishUpdateRequest) => {
+        if (expected?.quantity !== 5) {
+          row = other;
+          throw new ApiError(409, "changed", { code: "polish_changed", polish: other });
+        }
+        return { ...row, ...body } as Polish;
+      },
+    };
+    const { before } = await saveEditedStatus("7", edit, {}, api);
+    assert.equal(before, other);
+  });
+
+  it("sent again after an answer that was lost: no Undo when the polish is there already, whoever moved it", async () => {
+    const owned = polish({ status: "owned", quantity: 4 });
+    const lose = async (row: Polish) => {
+      const lost = {};
+      const down = { getPolish: async () => row, updatePolish: async () => Promise.reject(new TypeError("Failed to fetch")) };
+      await assert.rejects(saveEditedStatus("7", edit, lost, down));
+      return lost;
+    };
+    // The first one arrived, or another device did the very same, or the same with another count: the row cannot say which.
+    for (const quantity of [1, 6]) {
+      const lost = await lose(owned);
+      const { before, polish: now, canUndo } = await saveEditedStatus("7", edit, lost, server(polish({ status: "destash", quantity })).api);
+      assert.deepEqual([before.status, now.status, canUndo], ["owned", "destash", false], `${quantity} there now`);
+    }
+    // Not arrived, and the count changed elsewhere since: this save is the one that moves it, from there.
+    const since = polish({ status: "owned", quantity: 6 });
+    const moved = await saveEditedStatus("7", edit, await lose(owned), server(since).api);
+    assert.deepEqual([moved.before, moved.canUndo], [since, true]);
+  });
+
+  it("a polish that was on no list has no Undo: it would take what was just typed", async () => {
+    const { api } = server(LISTED);
+    assert.equal((await saveEditedStatus("7", edit, {}, api)).canUndo, false);
+    // Nor has one that its new name made another polish.
+    const owned = polish({ status: "owned", quantity: 4 });
+    const other = { getPolish: async () => owned, updatePolish: async () => polish({ id: "8", status: "destash", quantity: 1 }) };
+    assert.equal((await saveEditedStatus("7", edit, {}, other)).canUndo, false);
+  });
+});
+
 describe("changedElsewhereMessage", () => {
   it("says how the polish is now, and that nothing was done", () => {
     assert.deepEqual(changedElsewhereMessage(polish({ status: "owned" })), {
@@ -433,5 +507,55 @@ describe("changedElsewhereMessage", () => {
       description: "It was changed somewhere else, so nothing was changed here.",
     });
     assert.match(changedElsewhereMessage(polish({ status: null })).title, /no longer in your collection or on your wishlist$/);
+  });
+});
+
+describe("changeWithUndo", () => {
+  it("gives back the polish the change was made from, which the row need not have shown", async () => {
+    const shown = polish({ id: "undo", status: "owned", quantity: 1 });
+    const { api } = server({ ...shown, quantity: 4, updatedAt: "2026-01-02T00:00:00.000Z" });
+    const { before, polish: now, canUndo } = await changeWithUndo(shown, wish, { api });
+    assert.deepEqual([before.quantity, now.status, canUndo], [4, "wishlist", true]);
+  });
+
+  it("has no Undo once the user's own details were deleted with it", async () => {
+    const wished = polish({ id: "undo-asked", status: "wishlist", quantity: 0, notes: "for spring" });
+    const { api } = server(wished);
+    const asks = {
+      ...api,
+      deletePolish: async (_id: string | number, how: PolishDeleteRequest = {}) => {
+        if (!how.confirmed) throw new ApiError(409, "no", { code: "polish_has_details", details: ["notes"] });
+        return { message: "", id: "70" };
+      },
+    };
+    const off = (now: Polish) => collectionActionRequest(now, { kind: "remove-from-wishlist" });
+    const { polish: now, canUndo } = await changeWithUndo(wished, off, { api: asks, ask: async () => true });
+    assert.deepEqual([now.status, canUndo], [null, false]);
+  });
+
+  it("nor when the yes got no answer, could not be looked up, and the next tap finds it done", async () => {
+    let row = polish({ id: "undo-lost", status: "wishlist", quantity: 0, notes: "for spring" });
+    const shown = row;
+    let unreachable = false;
+    let asked = 0;
+    const lost = Object.assign(new Error("lost"), { status: 0 });
+    const api = {
+      getPolish: async () => (unreachable ? Promise.reject(lost) : row),
+      updatePolish: () => Promise.reject(new Error("unused")),
+      deletePolish: async (_id: string | number, how: PolishDeleteRequest = {}) => {
+        if (!how.confirmed) throw new ApiError(409, "no", { code: "polish_has_details", details: ["notes"] });
+        row = polish({ id: "undo-lost", status: null, quantity: undefined });
+        unreachable = true;
+        throw lost;
+      },
+    };
+    const off = (now: Polish) => collectionActionRequest(now, { kind: "remove-from-wishlist" });
+    const ask = async () => (asked += 1) > 0;
+    await assert.rejects(changeWithUndo(shown, off, { api, ask }), lost);
+    unreachable = false;
+    const { polish: now, canUndo } = await changeWithUndo(shown, off, { api, ask });
+    assert.deepEqual([now.status, asked, canUndo], [null, 1, false]);
+    // `/polishes` has no `changeWithUndo`; the message asks for itself.
+    assert.equal(isDeletedForGood(now), true);
   });
 });

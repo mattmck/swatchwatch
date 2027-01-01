@@ -1,11 +1,12 @@
 "use client";
 
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { Lock } from "lucide-react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { AppShell } from "@/components/app-shell";
 import { BrandSpinner } from "@/components/brand-spinner";
-import { ErrorState } from "@/components/error-state";
+import { EmptyState } from "@/components/empty-state";
 import { RequireAuth } from "@/components/require-auth";
 import { useAuth, useDevAuth, useUnconfiguredAuth } from "@/hooks/use-auth";
 import { ADMIN_TAB_INFO, ADMIN_TABS, type AdminTab, buildAdminTabSearch, getTabFromQuery } from "@/lib/admin-tabs";
@@ -15,13 +16,16 @@ import { AdminJobsContent } from "@/app/(app)/admin/jobs/page";
 import { UsersTab } from "@/app/(admin)/admin/reference-data/components/users-tab";
 import { BottleEvalTab } from "./reference-data/components/bottle-eval-tab";
 import { BackfillsTab } from "./reference-data/components/backfills-tab";
+import { BarcodesTab } from "./reference-data/components/barcodes/barcodes-tab";
 import { ConfigTab } from "./reference-data/components/config-tab";
+import { FeaturesTab } from "./reference-data/components/features-tab";
 import { HexLabelingTab } from "./reference-data/components/hex-labeling-tab";
 import { InvitesTab } from "./reference-data/components/invites-tab";
 import { JobsTab } from "./reference-data/components/jobs-tab";
 import { ProductCategoryPanel } from "./reference-data/components/product-category-panel";
 import { ReviewQueueTab } from "./reference-data/components/review-queue-tab";
 import { SettingsTab } from "./reference-data/components/settings-tab";
+import { TrendsTab } from "./reference-data/components/trends-tab";
 import { SourcesTab } from "./reference-data/components/sources/sources-tab";
 
 const IS_DEV_BYPASS = process.env.NEXT_PUBLIC_AUTH_DEV_BYPASS === "true";
@@ -66,11 +70,16 @@ function AdminRoute({ isAdmin }: { isAdmin: boolean }) {
 
 function AdminAccessRequired() {
   return (
-    <ErrorState
-      title="Admin Access Required"
-      message="This page is only available to admin users."
-      className="min-h-[420px]"
-    />
+    <div className="space-y-2">
+      <h1 className="heading-page">Admin</h1>
+      <EmptyState
+        icon={Lock}
+        title="This page is for admins"
+        description="Your account doesn't have admin access."
+        actionLabel="Back to the dashboard"
+        actionHref="/dashboard"
+      />
+    </div>
   );
 }
 
@@ -91,6 +100,8 @@ function AdminContent() {
 function AdminTabs() {
   const searchParams = useSearchParams();
   const activeTab = getTabFromQuery(searchParams.get("tab"));
+  const [backfillsOpened, setBackfillsOpened] = useState(false);
+  if (activeTab === "backfills" && !backfillsOpened) setBackfillsOpened(true);
 
   // Next.js syncs history.replaceState into useSearchParams(), so the URL is the tab state
   // (deep links and reloads reopen the same tab) without a router navigation.
@@ -113,16 +124,16 @@ function AdminTabs() {
       <TabsPrimitive.List
         ref={listRef}
         aria-label="Admin sections"
-        className="flex h-11 max-w-full items-center justify-start overflow-x-auto rounded-md bg-muted p-1 text-foreground/75 xl:inline-flex"
+        className="flex max-w-full items-center justify-start overflow-x-auto rounded-lg border bg-muted p-1 xl:inline-flex"
       >
         {ADMIN_TABS.map((tab) => (
           <TabsPrimitive.Trigger
             key={tab}
             value={tab}
             className={cn(
-              "inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-sm px-3 text-sm font-medium transition-colors",
-              "outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              "data-[state=active]:bg-accent data-[state=active]:text-accent-foreground"
+              "inline-flex h-8 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-3 text-sm font-semibold transition-colors pointer-coarse:h-11",
+              "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              "data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
             )}
           >
             {ADMIN_TAB_INFO[tab].label}
@@ -155,6 +166,18 @@ function AdminTabs() {
         <InvitesTab />
       </TabsPrimitive.Content>
 
+      <TabsPrimitive.Content value="barcodes" className="outline-none">
+        <BarcodesTab />
+      </TabsPrimitive.Content>
+
+      <TabsPrimitive.Content value="features" className="outline-none">
+        <FeaturesTab />
+      </TabsPrimitive.Content>
+
+      <TabsPrimitive.Content value="trends" className="outline-none">
+        <TrendsTab />
+      </TabsPrimitive.Content>
+
       <TabsPrimitive.Content value="users" className="outline-none">
         <UsersTab />
       </TabsPrimitive.Content>
@@ -172,8 +195,9 @@ function AdminTabs() {
         <BottleEvalTab />
       </TabsPrimitive.Content>
 
-      {/* Force-mounted so the reports and form stay as they were while another tab is open. */}
-      <TabsPrimitive.Content forceMount value="backfills" className="outline-none data-[state=inactive]:hidden">
+      {/* Force-mounted once it has been opened, so the reports and the form stay as they were while another
+          tab is open; not before, since it asks the server for the sources. */}
+      <TabsPrimitive.Content forceMount={backfillsOpened || undefined} value="backfills" className="outline-none data-[state=inactive]:hidden">
         <BackfillsTab onOpenProductCategories={() => selectTab("review-queue")} />
       </TabsPrimitive.Content>
     </TabsPrimitive.Root>

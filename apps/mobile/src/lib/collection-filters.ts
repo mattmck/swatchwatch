@@ -1,14 +1,17 @@
 import {
-  COLOR_FAMILIES,
-  PRODUCT_CATEGORIES,
-  isColorFamily,
-  isProductCategory,
+  canHavePlace,
+  parsePlaceFilter,
+  parseColorFamilyParam,
+  parseProductCategoryParam,
   type ColorFamily,
   type PolishFilters,
   type PolishStatus,
   type ProductCategory,
 } from "swatchwatch-shared";
 import { COLLECTION_PRESETS, type CollectionPreset } from "./status";
+
+/** Shared with the web (`packages/shared/src/constants/filter-params.ts`). */
+export { parseColorFamilyParam as parseFamilies, parseProductCategoryParam as parseCategories, toggleInOrder as toggleInList } from "swatchwatch-shared";
 
 /**
  * Collection tab view state (web: `/polishes` list state, `apps/web/src/lib/polish-list-url.ts`).
@@ -43,6 +46,8 @@ export interface CollectionView {
   untried: boolean;
   families: ColorFamily[];
   categories: ProductCategory[];
+  /** A storage place's id, `none`, or "" for any (#1117); only where every polish is one the user has. */
+  place: string;
   sort: CollectionSortKey;
 }
 
@@ -51,6 +56,7 @@ export const DEFAULT_COLLECTION_VIEW: CollectionView = {
   untried: false,
   families: [],
   categories: [],
+  place: "",
   sort: "recent",
 };
 
@@ -60,32 +66,6 @@ function presetFor(statuses: PolishStatus[]): StatusPresetKey | null {
   const key = [...statuses].sort().join(",");
   const match = STATUS_PRESETS.find((p) => [...(p.filters.status ?? [])].sort().join(",") === key);
   return match ? (match.key as StatusPresetKey) : null;
-}
-
-/** Families in canonical order; unknown values dropped, `gray` read as `grey` (web parity). */
-export function parseFamilies(value: string | null | undefined): ColorFamily[] {
-  if (!value) return [];
-  const wanted = new Set(
-    value
-      .split(",")
-      .map((part) => part.trim().toLowerCase())
-      .map((part) => (part === "gray" ? "grey" : part))
-      .filter(isColorFamily),
-  );
-  return COLOR_FAMILIES.filter((f) => wanted.has(f));
-}
-
-/** Categories in canonical order; `top-coat` / `top coat` spellings accepted like the API. */
-export function parseCategories(value: string | null | undefined): ProductCategory[] {
-  if (!value) return [];
-  const wanted = new Set(
-    value
-      .split(",")
-      .map((part) => part.trim().toLowerCase().replace(/[\s-]+/g, "_"))
-      .map((part) => (part === "topcoat" ? "top_coat" : part === "basecoat" ? "base_coat" : part === "toppers" ? "topper" : part))
-      .filter(isProductCategory),
-  );
-  return PRODUCT_CATEGORIES.filter((c) => wanted.has(c));
 }
 
 function flag(value: string | null | undefined): boolean {
@@ -99,6 +79,7 @@ export function parseCollectionParams(params: {
   untried?: string | string[];
   family?: string | string[];
   category?: string | string[];
+  place?: string | string[];
   sort?: string | string[];
 }): CollectionView {
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -112,27 +93,37 @@ export function parseCollectionParams(params: {
     preset,
     // Untried implies owned (a bare `?untried=1` is the owned preset).
     untried: flag(one(params.untried)) && preset === "owned",
-    families: parseFamilies(one(params.family)),
-    categories: parseCategories(one(params.category)),
+    families: parseColorFamilyParam(one(params.family)),
+    categories: parseProductCategoryParam(one(params.category)),
+    place: presetHasPlaces(preset) ? (parsePlaceFilter(one(params.place)) ?? "") : "",
     sort: COLLECTION_SORTS.some((s) => s.key === sort) ? (sort as CollectionSortKey) : DEFAULT_COLLECTION_VIEW.sort,
   };
 }
 
 /** Stable string for a view, used to notice a changed deep link. */
 export function collectionViewKey(view: CollectionView): string {
-  return [view.preset, view.untried ? 1 : 0, view.families.join(","), view.categories.join(","), view.sort].join("|");
-}
-
-export function toggleInList<T>(list: readonly T[], value: T, order: readonly T[]): T[] {
-  const next = new Set(list);
-  if (next.has(value)) next.delete(value);
-  else next.add(value);
-  return order.filter((item) => next.has(item));
+  return [view.preset, view.untried ? 1 : 0, view.families.join(","), view.categories.join(","), view.place, view.sort].join("|");
 }
 
 /** Switching away from owned clears the untried flag (untried = owned and never tried). */
 export function setPreset(view: CollectionView, preset: StatusPresetKey): CollectionView {
-  return { ...view, preset, untried: preset === "owned" ? view.untried : false };
+  return { ...view, preset, untried: preset === "owned" ? view.untried : false, place: presetHasPlaces(preset) ? view.place : "" };
+}
+
+/** Without the mani log nothing is tried or untried, so a view from a link or from before loses that filter. */
+export function withoutUntried(view: CollectionView): CollectionView {
+  return view.untried ? { ...view, untried: false } : view;
+}
+
+/** Whether every polish of the preset is one the user has, so it can live somewhere. */
+export function presetHasPlaces(preset: StatusPresetKey): boolean {
+  const statuses = STATUS_PRESETS.find((p) => p.key === preset)?.filters.status ?? [];
+  return statuses.length > 0 && statuses.every(canHavePlace);
+}
+
+/** With the feature off, or for a place that is gone, a view from a link or from before loses that filter. */
+export function withoutPlace(view: CollectionView): CollectionView {
+  return view.place ? { ...view, place: "" } : view;
 }
 
 /** Number of filters beyond the default view (status preset excluded), for the badge. */
@@ -141,13 +132,14 @@ export function activeFilterCount(view: CollectionView): number {
     (view.untried ? 1 : 0) +
     view.families.length +
     view.categories.length +
+    (view.place ? 1 : 0) +
     (view.sort !== DEFAULT_COLLECTION_VIEW.sort ? 1 : 0)
   );
 }
 
 /** Clear everything the filter bar owns; the status preset stays. */
 export function clearBarFilters(view: CollectionView): CollectionView {
-  return { ...view, untried: false, families: [], categories: [], sort: DEFAULT_COLLECTION_VIEW.sort };
+  return { ...view, untried: false, families: [], categories: [], place: "", sort: DEFAULT_COLLECTION_VIEW.sort };
 }
 
 /** View + search text → `GET /api/polishes` filters. */
@@ -159,6 +151,7 @@ export function toPolishFilters(view: CollectionView, search?: string): PolishFi
     ...(view.untried && view.preset === "owned" ? { untried: true } : {}),
     ...(view.families.length > 0 ? { families: view.families } : {}),
     ...(view.categories.length > 0 ? { categories: view.categories } : {}),
+    ...(view.place ? { place: view.place } : {}),
     search: search || undefined,
     sortBy: sort.sortBy,
     sortOrder: sort.sortOrder,

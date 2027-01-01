@@ -14,7 +14,7 @@ packages/shared    → Shared TypeScript types (polish, user, voice)
 infrastructure/    → Terraform (azurerm ~4.50) for all Azure resources
 ```
 
-**Data flow:** Clients → Azure Functions REST API (`/api/polishes`, `/api/polish-imports`, `/api/auth/*`, `/api/voice`) → Azure Database for PostgreSQL Flexible Server (schema in `docs/schema.sql`). Voice input goes through Azure Speech Services → Azure OpenAI for parsing polish details from transcriptions. Full canonical schema uses `pg_trgm` for fuzzy shade matching and `pgvector` for swatch similarity/dupe search.
+**Data flow:** Clients → Azure Functions REST API (`/api/polishes`, `/api/polish-imports`, `/api/auth/*`) → Azure Database for PostgreSQL Flexible Server (schema in `docs/schema.sql`). Voice input (`/api/voice`) is not built. Full canonical schema uses `pg_trgm` for fuzzy shade matching and `pgvector` for swatch similarity/dupe search.
 
 ### Rules that are easy to break
 
@@ -42,7 +42,7 @@ You MUST read the matching topic file before working in its area; this file only
 | Finishes, finish catalog, product categories, accessories | `docs/agents/catalog-finishes-and-categories.md` |
 | Color families, color search / sort, harmonies, gaps, Looks color rules | `docs/agents/color.md` |
 | Vendor / detected / name hexes, hex labels, snap step, thumbnails, galleries | `docs/agents/hexes-and-images.md` |
-| Inventory status, wear stats, collection stats, wishlist value | `docs/agents/inventory-and-wear.md` |
+| Inventory status, storage places, wear stats, collection stats, wishlist value | `docs/agents/inventory-and-wear.md` |
 | Barcodes, capture API, Rapid Add bottle flow | `docs/agents/capture-barcodes-bottle.md` |
 | Ingestion, data sources, connectors, retailers, buy links, MakeupAPI | `docs/agents/ingestion-sources.md` |
 | Private media, nail / mani photos, capture frames, share links | `docs/agents/private-media-and-sharing.md` |
@@ -58,7 +58,7 @@ You MUST read the matching topic file before working in its area; this file only
 ```bash
 # From repo root — all use npm workspaces
 npm run setup            # Install workspace dependencies (npm ci)
-npm run setup:worktree   # Ready a new worktree: copy .env + local.settings.json from the primary checkout, npm ci if needed, build shared types
+npm run setup:worktree   # Ready a new worktree (see Agent Worktrees)
 npm run dev              # Shared types + Functions + web (parallel)
 npm run dev:infra        # Start local Postgres + Azurite containers
 npm run dev:web          # Next.js dev server (port 3000)
@@ -102,7 +102,7 @@ npm run build:shared
 - **Shared types** live in `packages/shared/src/types/` and are re-exported from `packages/shared/src/index.ts`. The canonical domain types are `Polish`, `PolishFinish`, `User`, `AuthProvider`, `VoiceProcessRequest`, `VoiceProcessResponse`, etc. When adding new domain types, add them here and re-export.
 - **Web app** uses `@/*` path alias pointing to `apps/web/src/*`. Styling uses Tailwind v4 via `@tailwindcss/postcss`.
 - **UI components:** shadcn/ui primitives in `apps/web/src/components/ui/`. Custom components in `apps/web/src/components/`. Add new shadcn components with `cd apps/web && npx shadcn@latest add <name>`.
-- **Color utilities:** use OKLAB for any color matching/sorting logic. Pure color rules shared by web and mobile (harmonies, gaps, dupes, Looks) live in `packages/shared/src/color/` and `packages/shared/src/looks/`; the web files are re-export shims. Full rules: `docs/agents/color.md`.
+- **Color utilities:** use OKLAB for any color matching/sorting logic. Every rule web and mobile share is written in `packages/shared` from the start, never copied (catalog in its README); app files re-export it. Full rules: `docs/agents/color.md`.
 - **Mock data:** all pages use the live API (`mock-data.ts` is unused). Dev DB is seeded via migration 003.
 - **Infrastructure as Code:** All Azure resources defined in `infrastructure/main.tf`. Resource naming follows `${base_name}-${environment}-{resource}-${random_suffix}` convention.
 
@@ -118,7 +118,7 @@ Route → file (under `apps/web/`). Behaviour notes for every route: `docs/agent
 | `/admin` | `src/app/(admin)/admin/page.tsx` (tabs via `?tab=`) |
 | `/admin/reference-data`, `/admin/jobs` | legacy redirects to `/admin?tab=…` |
 | `/polishes` | `src/app/(app)/polishes/page.tsx` |
-| `/polishes/<sub>` for `new`, `detail`, `looks`, `gaps`, `match`, `import`, `search` | `src/app/(app)/polishes/<sub>/page.tsx` |
+| `/polishes/<sub>` for `new`, `detail`, `looks`, `gaps`, `match`, `import`, `search`, `places` | `src/app/(app)/polishes/<sub>/page.tsx` |
 | `/manis` | `src/app/(app)/manis/page.tsx` |
 | `/account` | `src/app/(app)/account/page.tsx` |
 | `/rapid-add` | `src/app/rapid-add/page.tsx` |
@@ -134,8 +134,8 @@ Route → file (under `apps/web/`). Behaviour notes for every route: `docs/agent
 
 ## Known State & TODOs
 
-Early development. The web UI is fully API-driven. Backend stubs are marked with `TODO` comments:
-- Voice processing in `voice.ts` stubs Speech-to-text and OpenAI parsing (returns empty transcription + zero-confidence parsed details)
+Early development. The web UI is fully API-driven.
+- Voice is not built: `POST /api/voice` answers 501 (design: `docs/voice-rapid-add-design.md`)
 
 ## Environment Variables
 
@@ -223,15 +223,15 @@ These worktrees start on a temporary `claude/*` branch with no `node_modules` an
 
 ```bash
 git fetch origin dev && git switch -c feat/42-new-feature origin/dev
-npm run setup:worktree   # copies .env + local.settings.json from the primary checkout, npm ci, builds shared types
+npm run setup:worktree   # copies .env, local.settings.json, apps/web/.env.local from the primary checkout; npm ci; builds shared types
 ```
 
 Skip the setup for work that only reads or edits docs: it costs about 3 GB of `node_modules` per worktree.
 
-`scripts/agent-worktree.sh <branch> [base]` (base defaults to `dev`) still creates a hand-made worktree at `../swatchwatch-worktrees/<branch>` and runs the same setup, but the app does not know about those worktrees (not in its sidebar or storage cleanup), so use it only when no Claude session owns the work.
+`scripts/agent-worktree.sh <branch> [base]` (base defaults to `dev`) still creates a hand-made worktree at `../swatchwatch-worktrees/<branch>` and runs the same setup, but the app does not track those worktrees (sidebar, storage cleanup), so use it only when no Claude session owns the work.
 
 **Rules:**
+- After switching branch, run `npm run build:shared` before committing (a stale build fails the hook's tests).
 - Never switch branches in the primary checkout during agent work — use a worktree.
-- Each worktree is independent: changes in one don't affect the other.
-- Run `git worktree list` to see active worktrees.
+- Worktrees are independent; `git worktree list` shows the active ones.
 - Remove worktrees after the branch is merged: archive the app session (its worktree goes with it), or `git worktree remove <path>` for a hand-made one.

@@ -46,43 +46,63 @@ export interface AccessTokenProviderDeps {
   onOffline?: (offline: boolean) => void;
 }
 
+export interface AccessTokenOptions {
+  /**
+   * False for a request nobody asked for (a timer): a renewal that fails then never leaves the page
+   * for the sign-in, which would lose what the user is typing. Default true.
+   */
+  interactive?: boolean;
+}
+
+export type AccessTokenProvider = (options?: AccessTokenOptions) => Promise<string | null>;
+
 /**
  * Returns a function that resolves to a fresh access token, or null when there is none (signed out,
- * or renewal failed and the user is being sent to sign-in). Concurrent calls share one acquisition.
+ * or renewal failed and the user is being sent to sign-in). Concurrent calls share one renewal and
+ * one redirect; a background call never starts the redirect, nor keeps another call from it.
  */
-export function createAccessTokenProvider(deps: AccessTokenProviderDeps): () => Promise<string | null> {
-  let inFlight: Promise<string | null> | null = null;
+export function createAccessTokenProvider(deps: AccessTokenProviderDeps): AccessTokenProvider {
+  let renewal: Promise<{ token: string | null; needsSignIn: boolean }> | null = null;
+  let signIn: Promise<void> | null = null;
 
-  const acquire = async (): Promise<string | null> => {
+  const renew = async () => {
     try {
       const token = await deps.acquireSilent();
       deps.onOffline?.(false);
-      return token;
+      return { token, needsSignIn: false };
     } catch (error) {
       deps.onError?.(error);
-      if (deps.isOfflineFailure?.(error)) {
-        deps.onOffline?.(true);
-        return null;
-      }
-      // The host answered. Still "offline", the app would blame the connection when a sign-in is needed.
-      deps.onOffline?.(false);
-      if (deps.claimRedirect()) {
-        try {
-          await deps.acquireInteractive();
-        } catch (redirectError) {
-          deps.onError?.(redirectError);
-        }
-      }
-      return null;
+      const offline = deps.isOfflineFailure?.(error) ?? false;
+      // When the host answered: still "offline", the app would blame the connection when a sign-in is needed.
+      deps.onOffline?.(offline);
+      return { token: null, needsSignIn: !offline };
     }
   };
 
-  return () => {
-    if (!inFlight) {
-      inFlight = acquire().finally(() => {
-        inFlight = null;
-      });
+  const goToSignIn = async () => {
+    if (!deps.claimRedirect()) return;
+    try {
+      await deps.acquireInteractive();
+    } catch (redirectError) {
+      deps.onError?.(redirectError);
     }
-    return inFlight;
+  };
+
+  return async ({ interactive = true } = {}) => {
+    if (!signIn) {
+      renewal ??= renew().finally(() => {
+        renewal = null;
+      });
+      const { token, needsSignIn } = await renewal;
+      if (!needsSignIn || !interactive) return token;
+    }
+    // The page is on its way to the sign-in: there is no token until it is back.
+    if (interactive) {
+      signIn ??= goToSignIn().finally(() => {
+        signIn = null;
+      });
+      await signIn;
+    }
+    return null;
   };
 }

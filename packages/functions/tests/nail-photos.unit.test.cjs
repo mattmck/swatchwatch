@@ -597,7 +597,7 @@ describe("functions/polishes — DELETE removes the nail photo atomically (#270)
   function deletePolish() {
     const req = fakeRequest({
       method: "DELETE",
-      // Its photo goes with it, so the request says that the user was asked (#1071).
+      // Its photo goes with it, so the request says that the user was asked (#1039).
       url: `http://localhost:7071/api/polishes/${SHADE_ID}`,
       params: { id: String(SHADE_ID) },
       headers: { "content-type": "application/json" },
@@ -646,7 +646,7 @@ describe("functions/polishes — DELETE removes the nail photo atomically (#270)
     const req = fakeRequest({
       method: "DELETE",
       userId: 2,
-      // Its photo goes with it, so the request says that the user was asked (#1071).
+      // Its photo goes with it, so the request says that the user was asked (#1039).
       url: `http://localhost:7071/api/polishes/${SHADE_ID}`,
       params: { id: String(SHADE_ID) },
       headers: { "content-type": "application/json" },

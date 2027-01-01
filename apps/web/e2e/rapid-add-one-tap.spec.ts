@@ -2,8 +2,8 @@
  * Rapid Add (#675): Add is the last tap for a bottle, and no save counts a bottle twice or lowers
  * a count. The API is mocked in the browser.
  */
-import { expect, test, type Page } from "@playwright/test";
-import { alerts, MATCH, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
+import { expect, test } from "@playwright/test";
+import { alerts, MATCH, mockCountedPolish, mockRapidAddApi, uploadFrontPhoto } from "./rapid-add-mock-api";
 
 test.use({ viewport: { width: 375, height: 667 } });
 
@@ -102,34 +102,20 @@ test("the shelf counts from what the user owns now, and a retry does not count t
 
   // Three bottles by now, though the shelf remembers one. The first save reaches the server, but
   // its answer is lost.
-  let quantity = 3;
-  const saves: number[] = [];
-  await page.route("**/api/polishes/7", async (route) => {
-    const request = route.request();
-    if (request.method() === "PUT") {
-      quantity = request.postDataJSON().quantity;
-      saves.push(quantity);
-      if (saves.length === 1) return route.abort("connectionreset");
-    } else if (request.method() !== "GET") {
-      return route.fallback();
-    }
-    return route.fulfill({
-      headers: { "Access-Control-Allow-Origin": "*" },
-      json: { id: "7", brand: "E2E Smoke", name: "Test Coral", status: "owned", quantity },
-    });
-  });
+  const counts = await mockCountedPolish(page, { quantity: 3, lost: 1 });
   await another.click();
   await expect(alerts(page)).toContainText("no connection");
   await another.click();
   await expect(alerts(page)).toHaveCount(0);
-  await expect.poll(() => saves).toEqual([4, 4]);
+  await expect.poll(() => counts).toEqual([4, 4]);
 });
 
 for (const { relationship, tap, expected } of [
   { relationship: "owned", tap: "Add another bottle", expected: [2, 3, 3] },
-  { relationship: "notOwned", tap: "Add to collection", expected: [2, 2, 2] },
+  // The shelf's bottle makes the card say that the user owns it, and its button counts another (#1039).
+  { relationship: "notOwned", tap: "Add another bottle", expected: [2, 3, 3] },
 ]) {
-  test(`${tap} counts a bottle added from the shelf while the card was up`, async ({ page }) => {
+  test(`${tap}, on a card that said ${relationship}, counts a bottle added from the shelf while it was up`, async ({ page }) => {
     await mockRapidAddApi(page, {
       answers: {
         check: {
@@ -142,34 +128,21 @@ for (const { relationship, tap, expected } of [
         },
       },
     });
-    let quantity = 1;
-    const saves: number[] = [];
-    await page.route("**/api/polishes/7", async (route) => {
-      const request = route.request();
-      if (request.method() === "PUT") {
-        quantity = request.postDataJSON().quantity;
-        saves.push(quantity);
-        // The card's first save reaches the server, but its answer is lost.
-        if (saves.length === 2) return route.abort("connectionreset");
-      } else if (request.method() !== "GET") {
-        return route.fallback();
-      }
-      return route.fulfill({
-        headers: { "Access-Control-Allow-Origin": "*" },
-        json: { id: "7", brand: "E2E Smoke", name: "Test Coral", status: "owned", quantity, inventoryItemId: "70" },
-      });
-    });
+    // The card's first save reaches the server, but its answer is lost.
+    const saves = await mockCountedPolish(page, { quantity: 1, lost: 2 });
     // An earlier scan of the same shade.
     await page.addInitScript(() => {
-      const entry = { key: "capture:old", captureId: "old", verdict: "new", acted: "added", shadeId: "7", display: "E2E Smoke — Test Coral" };
+      const captureId = "22222222-2222-4222-8222-222222222222";
+      const entry = { key: "capture:old", captureId, verdict: "new", acted: "added", shadeId: "7", display: "E2E Smoke — Test Coral" };
       const times = { firstScannedAt: 1, lastScannedAt: 1, scanCount: 1 };
       localStorage.setItem("swatchwatch.rapid-add.shelf:1", JSON.stringify({ savedAt: Date.now(), entries: [{ ...entry, ...times }] }));
     });
     await page.goto("/rapid-add/");
     await uploadFrontPhoto(page);
-    await expect(page.getByRole("button", { name: tap })).toBeVisible();
+    await expect(page.getByRole("button", { name: relationship === "owned" ? tap : "Add to collection" })).toBeVisible();
     await page.getByRole("button", { name: /^I bought another/ }).click();
     await expect.poll(() => saves).toEqual([2]);
+    await expect(page.getByText("You have 2 bottles.")).toBeVisible();
     await expect(page.getByRole("button", { name: /^I bought another/ })).toBeEnabled();
 
     await page.getByRole("button", { name: tap }).click();
@@ -178,29 +151,9 @@ for (const { relationship, tap, expected } of [
   });
 }
 
-/** `PUT` / `GET /api/polishes/7` with a count that lasts; the save numbered `lost` arrives, but its answer does not. */
-async function mockOwnedPolish(page: Page, { quantity, lost }: { quantity: number; lost: number }) {
-  const saves: number[] = [];
-  await page.route("**/api/polishes/7", async (route) => {
-    const request = route.request();
-    if (request.method() === "PUT") {
-      quantity = request.postDataJSON().quantity ?? quantity;
-      saves.push(quantity);
-      if (saves.length === lost) return route.abort("connectionreset");
-    } else if (request.method() !== "GET") {
-      return route.fallback();
-    }
-    return route.fulfill({
-      headers: { "Access-Control-Allow-Origin": "*" },
-      json: { id: "7", brand: "E2E Smoke", name: "Test Coral", status: "owned", quantity, inventoryItemId: "70" },
-    });
-  });
-  return saves;
-}
-
 test("Wishlist after an add whose answer was lost says the bottle is in the collection", async ({ page }) => {
   await mockRapidAddApi(page);
-  const saves = await mockOwnedPolish(page, { quantity: 0, lost: 1 });
+  const saves = await mockCountedPolish(page, { status: null, quantity: 0, lost: 1 });
   await page.goto("/rapid-add/");
   await uploadFrontPhoto(page);
   await page.getByRole("button", { name: "Add to collection" }).click();
@@ -227,9 +180,10 @@ test("I didn't buy another keeps a bottle added from the shelf, and a retry take
       },
     },
   });
-  const saves = await mockOwnedPolish(page, { quantity: 1, lost: 3 });
+  const saves = await mockCountedPolish(page, { quantity: 1, lost: 3 });
   await page.addInitScript(() => {
-    const entry = { key: "capture:old", captureId: "old", verdict: "new", acted: "added", shadeId: "7", display: "E2E Smoke — Test Coral" };
+    const captureId = "22222222-2222-4222-8222-222222222222";
+      const entry = { key: "capture:old", captureId, verdict: "new", acted: "added", shadeId: "7", display: "E2E Smoke — Test Coral" };
     const times = { firstScannedAt: 1, lastScannedAt: 1, scanCount: 1 };
     localStorage.setItem("swatchwatch.rapid-add.shelf:1", JSON.stringify({ savedAt: Date.now(), entries: [{ ...entry, ...times }] }));
   });

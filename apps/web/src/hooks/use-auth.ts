@@ -10,6 +10,7 @@ import { accountDisplayName } from "@/lib/account-menu";
 import { accountProfileStore } from "@/lib/account-profile-store";
 import { useSignInKnown } from "@/hooks/use-sign-in-known";
 import { forgetDeviceAccount } from "@/lib/device-account";
+import { clearPhotoMatchSession } from "@/lib/photo-match-session";
 import { safeLocalStorage } from "@/lib/sticky-hints-store";
 import { signOutOrLeave } from "@/lib/sign-out";
 import { signingOut } from "@/lib/signing-out";
@@ -92,6 +93,7 @@ export function useAuth(): UseAuthReturn {
     signingOut.start();
     // Nothing of this account stays for the next person on a shared phone or browser.
     forgetDeviceAccount(safeLocalStorage());
+    clearPhotoMatchSession();
     // Target the active SwatchWatch account explicitly so sign-out is
     // deterministic in multi-account browser sessions, and redirect back to
     // the app root. `logoutHint` (sourced from the `login_hint` optional
@@ -138,16 +140,24 @@ export function useUnconfiguredAuth(): UseAuthReturn {
   };
 }
 
+/** Dev bypass only: set to `user` in localStorage to see the app as someone who is not an admin. */
+const DEV_ROLE_STORAGE_KEY = "swatchwatch:dev-role";
+
 /**
- * Stub auth state for dev bypass mode.
+ * Stub auth state for dev bypass mode: an admin, unless `DEV_ROLE_STORAGE_KEY` says otherwise.
  * No MSAL hooks — safe to call anywhere.
  */
 export function useDevAuth(): UseAuthReturn {
+  const isAdmin = useSyncExternalStore(
+    () => () => {},
+    () => safeLocalStorage()?.getItem(DEV_ROLE_STORAGE_KEY) !== "user",
+    () => true
+  );
   return {
     isAuthenticated: true,
     user: { name: "Dev User", email: "dev@swatchwatch.app" },
-    role: "admin",
-    isAdmin: true,
+    role: isAdmin ? "admin" : "user",
+    isAdmin,
     login: async () => {},
     logout: () => {},
   };

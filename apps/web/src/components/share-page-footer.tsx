@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 export function SharePageFooter() {
   return (
     <aside aria-label="About SwatchWatch" className="border-t">
-      <div className="mx-auto max-w-5xl px-4 py-10 sm:py-14">
+      <div className="mx-auto max-w-5xl px-4 pt-10 pb-[calc(2.5rem+var(--safe-bottom))] sm:pt-14 sm:pb-[calc(3.5rem+var(--safe-bottom))]">
         <div className="gap-10 sm:flex sm:items-end sm:justify-between">
           <div>
             <h2 className="heading-page">Know every polish you own</h2>

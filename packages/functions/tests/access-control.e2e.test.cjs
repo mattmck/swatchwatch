@@ -12,7 +12,7 @@
  * dev-bypass mode, so it is safe to include in any test run; with E2E_REQUIRE_HOST=true (CI's
  * "API E2E" job) it fails instead.
  *
- * Needs the host's Postgres too (DATABASE_URL, else PG*, else local.settings.json), to create the one
+ * Needs the host's Postgres too (named in PGDATABASE or DATABASE_URL), to create the one
  * catalog shade the attacker does not hold.
  *
  * Override with env vars: E2E_API_BASE, E2E_OWNER_TOKEN, E2E_ATTACKER_TOKEN, and E2E_OWNER_ID
@@ -282,6 +282,7 @@ test("access control e2e: users cannot access or modify each other's data", asyn
       ["POST", "/capture/start"],
       ["GET", "/polishes/export?format=csv"],
       ["GET", "/polishes/export?format=json"],
+      ["GET", "/polishes/ids"],
     ]) {
       const res = await api(path, { method, body: method === "GET" || method === "DELETE" ? undefined : {} });
       assert.equal(res.status, 401, `${method} ${path} without auth → ${res.status}`);
@@ -353,6 +354,72 @@ test("access control e2e: users cannot access or modify each other's data", asyn
     for (const hint of Object.values(batch.body.results)) {
       assert.ok(!hint.best || hint.best.shadeId !== shadeId, "owner's shade is not the attacker's dupe");
     }
+  });
+
+  await t.test("the Gap Map never counts or lists another user's private polish (#993)", async () => {
+    // No other suite puts a polish on this square: they run at the same time on this database.
+    const square = "purples-violets:medium-light";
+    const count = async (headers) => {
+      const res = await api("/catalog/gap-squares", { headers });
+      assert.equal(res.status, 200, res.text);
+      return res.body.squares[square];
+    };
+    const list = async (headers) => {
+      const ids = [];
+      for (let page = 1; ; page++) {
+        const res = await api(`/polishes?gap=${square}&availability=not-owned&pageSize=250&page=${page}`, { headers });
+        assert.equal(res.status, 200, res.text);
+        ids.push(...res.body.polishes.map((p) => p.id));
+        if (ids.length >= res.body.total || res.body.polishes.length === 0) return ids;
+      }
+    };
+
+    const before = { owner: await count(OWNER), attacker: await count(ATTACKER) };
+    const created = await api("/polishes", {
+      method: "POST",
+      headers: OWNER,
+      body: { brand: TEST_BRAND, name: `ACL Gap ${RUN_ID}`, vendorHex: "#AB90CC", status: "wishlist" },
+    });
+    assert.equal(created.status, 201, created.text);
+
+    assert.deepEqual(await count(ATTACKER), before.attacker, "the attacker's count does not move");
+    assert.ok(!(await list(ATTACKER)).includes(created.body.id), "the attacker's list does not have it");
+    const { available, measured } = before.owner;
+    assert.deepEqual(await count(OWNER), { available: available + 1, measured: measured + 1 }, "positive control: the owner's count does");
+    assert.ok((await list(OWNER)).includes(created.body.id), "positive control: the owner's list does");
+  });
+
+  await t.test("a color search never lists or names another user's private polish (#1040)", async () => {
+    // A green of its own: the shades of earlier runs stay with their owner.
+    const hex = `5${crypto.randomInt(16).toString(16)}7F${crypto.randomInt(0x40).toString(16).padStart(2, "0")}`.toUpperCase();
+    const created = await api("/polishes", {
+      method: "POST",
+      headers: OWNER,
+      body: { brand: TEST_BRAND, name: `ACL Nearest ${RUN_ID}`, vendorHex: `#${hex}`, status: "wishlist" },
+    });
+    assert.equal(created.status, 201, created.text);
+    // The exact color, alone and among others: nothing can be nearer than the private polish.
+    const seen = async (headers) => {
+      const list = await api(`/polishes?nearHex=${hex},C4113C&category=color&pageSize=250`, { headers });
+      const nearest = await api(`/catalog/nearest-colors?hex=${hex},C4113C`, { headers });
+      assert.equal(list.status, 200, list.text);
+      assert.equal(nearest.status, 200, nearest.text);
+      assert.deepEqual(nearest.body.colors.map((color) => color.hex), [`#${hex}`, "#C4113C"]);
+      return {
+        listed: list.body.polishes.some((p) => p.id === created.body.id),
+        named: nearest.text.includes(RUN_ID),
+        shadeId: nearest.body.colors[0].nearest?.shadeId,
+      };
+    };
+    const attacker = await seen(ATTACKER);
+    assert.deepEqual([attacker.listed, attacker.named], [false, false], "not for the attacker, an admin");
+    assert.notEqual(attacker.shadeId, created.body.id);
+    assert.deepEqual(await seen(OWNER), { listed: true, named: true, shadeId: created.body.id }, "positive control: the owner's");
+
+    // Owned, it is no longer one to buy, for the owner either.
+    const owned = await api(`/polishes/${created.body.id}`, { method: "PUT", headers: OWNER, body: { status: "owned", quantity: 1 } });
+    assert.equal(owned.status, 200, owned.text);
+    assert.notEqual((await seen(OWNER)).shadeId, created.body.id);
   });
 
   // ── Collection export (#264) ───────────────────────────────────────────
@@ -570,6 +637,7 @@ test("access control e2e: users cannot access or modify each other's data", asyn
       ["POST", "/shades-admin/retailer-code-names/backfill"],
       ["POST", "/shades-admin/collection-names/backfill"],
       ["POST", "/shades-admin/name-duplicates/backfill"],
+      ["POST", "/shades-admin/private-matches/backfill"],
       ["POST", "/shades-admin/split-brands/backfill"],
       ["POST", "/ingestion-admin/stranded-jobs/backfill"],
       ["POST", "/ingestion-admin/batch-files/cleanup"],

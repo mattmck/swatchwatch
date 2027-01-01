@@ -8,8 +8,12 @@ import {
   type PolishDupesBatchResponse,
   type PolishDupesResponse,
   resolveProductCategory,
+  similarText,
 } from "swatchwatch-shared";
 import { detailHref } from "./detail-href";
+
+/** What both apps say about dupes (`packages/shared/src/color/dupe-words.ts`). */
+export { dupeCalloutText, similarText, splitDupes } from "swatchwatch-shared";
 
 /**
  * Client helpers for the dupe finder (#265). Pure (the API calls are injected), so the
@@ -27,9 +31,9 @@ export const DUPE_GRADE_META: Record<DupeGrade, { label: string; badgeClassName:
     description: "Reads as the same color",
   },
   medium: {
-    label: "Near dupe",
+    label: "Similar",
     badgeClassName: "border border-border bg-card font-medium text-muted-foreground",
-    description: "Same color family, slightly different shade or finish",
+    description: "A similar color, or the same color in another finish",
   },
 };
 
@@ -101,32 +105,23 @@ export function keepDupeHints(
   return kept;
 }
 
-/** Short row hint ("Dupe owned" / "Near dupe owned"), or null when there is no owned dupe. */
+/** Short row hint ("Dupe owned" / "Similar to 3 you own"), or null when there is nothing like it. */
 export function dupeHintLabel(hint: PolishDupeHint | null | undefined): string | null {
   if (!hint?.best) return null;
-  return hint.best.grade === "high" ? "Dupe owned" : "Near dupe owned";
+  return hint.best.grade === "high" ? "Dupe owned" : similarText(hint.dupeCount);
 }
 
-/** Tooltip text for a row hint, naming the best owned dupe. */
+/**
+ * The row hint in full, naming the closest owned polish: its tooltip and spoken name, which begins
+ * with the words on screen so that voice control finds it.
+ */
 export function dupeHintTitle(hint: PolishDupeHint | null | undefined): string | null {
-  if (!hint?.best) return null;
+  const label = dupeHintLabel(hint);
+  if (!hint?.best || !label) return null;
   const { best } = hint;
   const others = hint.dupeCount - 1;
-  const suffix = others > 0 ? ` (+${others} more)` : "";
-  return `You own ${best.brand} ${best.name} — ${DUPE_GRADE_META[best.grade].label.toLowerCase()}, ${FINISH_COMPATIBILITY_LABELS[best.finishCompatibility].toLowerCase()}${suffix}`;
-}
-
-/** Detail-page callout headline, e.g. "You own 2 close dupes"; null when there are none. */
-export function dupeCalloutText(response: Pick<PolishDupesResponse, "dupeCount" | "highCount"> | null | undefined): string | null {
-  if (!response || response.dupeCount <= 0) return null;
-  const { dupeCount, highCount } = response;
-  if (highCount === dupeCount) {
-    return `You own ${dupeCount} close ${dupeCount === 1 ? "dupe" : "dupes"}`;
-  }
-  if (highCount === 0) {
-    return `You own ${dupeCount} near ${dupeCount === 1 ? "dupe" : "dupes"}`;
-  }
-  return `You own ${dupeCount} possible dupes (${highCount} close)`;
+  const more = others > 0 ? `, and ${others} more` : "";
+  return `${label}: ${best.brand} ${best.name}, ${FINISH_COMPATIBILITY_LABELS[best.finishCompatibility].toLowerCase()}${more}`;
 }
 
 /**

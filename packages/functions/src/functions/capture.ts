@@ -10,6 +10,7 @@ import {
   CaptureCheckCandidate,
   CaptureCheckResponse,
   CaptureDismissResponse,
+  CaptureFinalizeRequest,
   CaptureFinalizeResponse,
   CaptureFrameRequest,
   CaptureFrameRequestSpec,
@@ -28,6 +29,7 @@ import {
   resolveDisplayHex,
   type BottleSurface,
   type CaptureSessionOutcome,
+  type ExtraColor,
 } from "swatchwatch-shared";
 import { query, transaction } from "../lib/db";
 import { loadFinishCatalog } from "../lib/finishes";
@@ -48,6 +50,7 @@ import {
   isValidUuid,
   lockCaptureSession,
   recordCaptureOutcome,
+  type LockedCaptureSession,
 } from "../lib/capture-session";
 import { captureFrameLimitResponse, reserveCaptureFrameFailOpen } from "../lib/capture-rate-limit";
 import { capturePhotoKey, findRepeatedFrame, PhotosBeingRead, withPhotoKey } from "../lib/capture-frame-repeat";
@@ -88,6 +91,14 @@ import {
 } from "../lib/sticker-read";
 import { withCors } from "../lib/http";
 import { internalServerError } from "../lib/errors";
+import { readJsonObject, RequestBodyError } from "../lib/request-body";
+import { EXTRA_COLORS_JSON_SQL } from "../lib/extra-color";
+import { evaluateFeatures, loadFeatureRows } from "../lib/user-features";
+import { rememberConfidentMatch } from "../lib/capture-auto-add";
+import { assertOwnPlace, OWN_PLACE_SQL } from "../lib/storage-places";
+import { readScanPlace, storagePlaceAnswer } from "../lib/storage-places-http";
+import { readLearnedBarcode, readSavedRow, recordSaveUndo } from "../lib/capture-undo";
+import { POLISH_MAX_QUANTITY } from "../lib/polish-request";
 import { trackEvent, trackException } from "../lib/telemetry";
 import { invalidatePolishCachesForUser } from "../lib/polish-cache";
 import { extractTextFromImage, OcrLine, OcrResult } from "../lib/ocr";
@@ -1035,12 +1046,14 @@ function normalizeAnswerForQuestion(questionKey: string, answer: unknown): unkno
  * Barcode lookup for the capture resolver (#21, #325), first hit wins:
  * 1. catalog `barcode` rows (written by ingestion and the admin backfill) by canonical key, so a
  *    UPC-A scan finds the EAN-13 form a vendor published; the raw string is also tried for rows
- *    stored before normalization. Shades the caller cannot see are skipped.
+ *    stored before normalization. Shades the caller cannot see are skipped, and so is a code an
+ *    admin retired (#1023).
  * 2. the caller's own learned barcodes (`user_shade_barcode`, scoped by user_id), following an
  *    admin merge to the surviving shade.
  * 3. fallback until the backfill has run everywhere: connector products whose raw GTIN equals
  *    any spelling of the code, through `shade_source_product`, active shades only. Only a GTIN
- *    that leads to exactly one shade matches; several shades fall through to label matching.
+ *    that leads to exactly one shade matches; several shades fall through to label matching. Never a
+ *    retired code: the product still carries the mapping the admin took out of service.
  * Every hit is exact, so confidence is 1 (as before).
  */
 async function resolveByBarcode(
@@ -1075,6 +1088,7 @@ async function resolveByBarcode(
      LEFT JOIN brand b ON s.brand_id = b.brand_id
      LEFT JOIN shade sh ON s.shade_id = sh.shade_id
      WHERE bc.gtin = ANY($1::text[])
+       AND bc.retired_at IS NULL
        AND (
          sh.shade_id IS NULL
          OR (sh.merged_into_shade_id IS NULL AND (sh.status <> 'user_submitted' OR sh.created_by_user_id = $2))
@@ -1145,8 +1159,11 @@ async function resolveByBarcode(
        AND regexp_replace(ep.gtin, '[[:space:]-]', '', 'g') = ANY($1::text[])
        AND sh.status = 'active'
        AND sh.merged_into_shade_id IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM barcode bc WHERE bc.gtin = ANY($2::text[]) AND bc.retired_at IS NOT NULL
+       )
      LIMIT 2`,
-    [spellings]
+    [spellings, catalogKeys]
   );
   if (products.rows.length !== 1) return null;
   const product = products.rows[0];
@@ -1161,6 +1178,17 @@ async function resolveByBarcode(
       confidence: 1,
     },
   };
+}
+
+/** The shade a match is about; null for a SKU without one. */
+async function shadeOfEntity(client: PoolClient, entityType: "shade" | "sku", entityId: number): Promise<number | null> {
+  if (entityType === "shade") return entityId;
+  const { rows } = await client.query<{ shadeId: number | string | null }>(
+    `SELECT shade_id AS "shadeId" FROM sku WHERE sku_id = $1`,
+    [entityId]
+  );
+  const shadeId = Number(rows[0]?.shadeId ?? NaN);
+  return Number.isSafeInteger(shadeId) ? shadeId : null;
 }
 
 /**
@@ -1181,16 +1209,8 @@ async function rememberScannedBarcode(
   if (barcodeVia || !evidence.gtin) return;
   const normalized = normalizeGtin(evidence.gtin, evidence.gtinFormat);
   if (!normalized) return;
-  let shadeId: number | null = entityType === "shade" ? entityId : null;
-  if (entityType === "sku") {
-    const sku = await client.query<{ shadeId: number | string | null }>(
-      `SELECT shade_id AS "shadeId" FROM sku WHERE sku_id = $1`,
-      [entityId]
-    );
-    const found = sku.rows[0]?.shadeId;
-    shadeId = found === undefined || found === null ? null : Number(found);
-  }
-  if (shadeId === null || !Number.isSafeInteger(shadeId)) return;
+  const shadeId = await shadeOfEntity(client, entityType, entityId);
+  if (shadeId === null) return;
   await rememberUserShadeBarcode(client, { userId, shadeId, gtin: normalized, captureSessionId: sessionId });
 }
 
@@ -1591,6 +1611,51 @@ class CaptureShadeNotFoundError extends Error {
   }
 }
 
+/**
+ * The count of the caller's row once a scanned bottle is in the hand: one more, or exactly one on a
+ * wishlist or archived row, which holds no bottles whatever count it kept (the rule of `upsertInventoryItem`).
+ */
+const BOTTLE_IN_HAND_SQL = `CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 1
+           ELSE LEAST(user_inventory_item.quantity + 1, ${POLISH_MAX_QUANTITY}) END`;
+
+/**
+ * Its place then (#1117): a polish the user has stays where it is. One out of the wishlist or the archive is a new
+ * bottle, which lives where this scan puts it (`placeId`, a placeholder that may be NULL) or nowhere yet.
+ */
+const BOTTLE_PLACE_SQL = (userId: string, placeId: string) =>
+  `CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN ${OWN_PLACE_SQL(userId, placeId)}
+           ELSE user_inventory_item.storage_place_id END`;
+
+/**
+ * Save the polish a scan matched: the bottle, the barcode it teaches, and what `undoCaptureSave` needs to
+ * take the bottle back ("I didn't buy another"). No note is written: notes are the user's own. Runs under the session's lock.
+ */
+async function saveScanMatch(
+  client: PoolClient,
+  session: LockedCaptureSession,
+  userId: number,
+  match: {
+    entityType: "shade" | "sku";
+    entityId: number;
+    evidence: CaptureEvidence | null;
+    barcodeVia?: BarcodeMatchVia;
+  },
+  placeId: number | null
+): Promise<{ inventoryItemId: number; status: PolishStatus; shadeId: number | null }> {
+  const { entityType, entityId, evidence, barcodeVia } = match;
+  const shadeId = await shadeOfEntity(client, entityType, entityId);
+  const before = shadeId === null ? null : await readSavedRow(client, userId, shadeId);
+  const saved = await addToInventoryFromMatch(client, userId, entityType, entityId, placeId);
+  const gtin = barcodeVia || !evidence?.gtin ? null : normalizeGtin(evidence.gtin, evidence.gtinFormat);
+  const barcode = gtin && shadeId !== null ? await readLearnedBarcode(client, userId, gtin.gtin) : null;
+  if (evidence) await rememberScannedBarcode(client, userId, session.id, evidence, entityType, entityId, barcodeVia);
+  // Not for a row that is about the SKU alone: the undo knows a row by its shade.
+  if (shadeId !== null && saved.shadeId === shadeId) {
+    await recordSaveUndo(client, { session, userId, shadeId, before, barcode });
+  }
+  return saved;
+}
+
 /** The polish a match is about, for the caches; none for a SKU, whose shade only its save looks up. */
 const savedShadeIds = (match: { entityType: "shade" | "sku"; entityId: number }): number[] =>
   match.entityType === "shade" ? [match.entityId] : [];
@@ -1599,18 +1664,11 @@ async function addToInventoryFromMatch(
   client: PoolClient,
   userId: number,
   entityType: "shade" | "sku",
-  entityId: number
+  entityId: number,
+  placeId: number | null
 ): Promise<{ inventoryItemId: number; status: PolishStatus; shadeId: number | null }> {
   if (entityType === "sku") {
-    const skuResult = await client.query<{ shadeId: number | null }>(
-      `SELECT shade_id AS "shadeId"
-       FROM sku
-       WHERE sku_id = $1`,
-      [entityId]
-    );
-    const skuShadeId = skuResult.rows[0]?.shadeId ?? null;
-    // bigint comes back as text.
-    const shadeId = skuShadeId === null ? null : Number(skuShadeId);
+    const shadeId = await shadeOfEntity(client, entityType, entityId);
 
     // A user has at most one row per shade, so the caller's row for the SKU's shade is the one
     // to bump, with or without a sku_id. A row already carrying this SKU wins over a shade row.
@@ -1627,34 +1685,37 @@ async function addToInventoryFromMatch(
     );
 
     if (existing.rows.length > 0) {
-      const bumped = await client.query<{ status: PolishStatus }>(
+      const bumped = await client.query<{ status: PolishStatus; shadeId: number | string | null }>(
         `UPDATE user_inventory_item
-         SET quantity = quantity + 1,
+         SET quantity = ${BOTTLE_IN_HAND_SQL},
              sku_id = COALESCE(sku_id, $3),
              -- Capturing a bottle means the caller has it: a wishlist/archived row becomes owned.
              status = CASE WHEN status IN ('wishlist', 'archived') THEN 'owned' ELSE status END,
+             storage_place_id = ${BOTTLE_PLACE_SQL("$2", "$4")},
              updated_at = now()
          WHERE inventory_item_id = $1 AND user_id = $2
-         RETURNING status`,
-        [existing.rows[0].id, userId, entityId]
+         RETURNING status, shade_id AS "shadeId"`,
+        [existing.rows[0].id, userId, entityId, placeId]
       );
-      return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status, shadeId };
+      const row = bumped.rows[0];
+      return { inventoryItemId: existing.rows[0].id, status: row?.status, shadeId: row?.shadeId ? Number(row.shadeId) : null };
     }
 
     // ON CONFLICT covers a concurrent finalize that inserted the same shade first. The predicate
     // makes the partial idx_user_inventory_unique_shade an arbiter too; without it the race
     // fails on that index instead of bumping.
     const inserted = await client.query<{ id: number; status: PolishStatus }>(
-      `INSERT INTO user_inventory_item (user_id, sku_id, shade_id, quantity, status, notes)
-       VALUES ($1, $2, $3, 1, 'owned', $4)
+      `INSERT INTO user_inventory_item (user_id, sku_id, shade_id, quantity, status, storage_place_id)
+       VALUES ($1, $2, $3, 1, 'owned', ${OWN_PLACE_SQL("$1", "$4")})
        ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
-         SET quantity = user_inventory_item.quantity + 1,
+         SET quantity = ${BOTTLE_IN_HAND_SQL},
              sku_id = COALESCE(user_inventory_item.sku_id, EXCLUDED.sku_id),
              status = CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 'owned'
                            ELSE user_inventory_item.status END,
+             storage_place_id = ${BOTTLE_PLACE_SQL("$1", "$4")},
              updated_at = now()
        RETURNING inventory_item_id AS id, status`,
-      [userId, entityId, shadeId, "Added via Rapid Add capture"]
+      [userId, entityId, shadeId, placeId]
     );
 
     return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status, shadeId };
@@ -1694,26 +1755,28 @@ async function addToInventoryFromMatch(
   if (existing.rows.length > 0) {
     const bumped = await client.query<{ status: PolishStatus }>(
       `UPDATE user_inventory_item
-       SET quantity = quantity + 1,
+       SET quantity = ${BOTTLE_IN_HAND_SQL},
            status = CASE WHEN status IN ('wishlist', 'archived') THEN 'owned' ELSE status END,
+           storage_place_id = ${BOTTLE_PLACE_SQL("$2", "$3")},
            updated_at = now()
        WHERE inventory_item_id = $1 AND user_id = $2
        RETURNING status`,
-      [existing.rows[0].id, userId]
+      [existing.rows[0].id, userId, placeId]
     );
     return { inventoryItemId: existing.rows[0].id, status: bumped.rows[0]?.status, shadeId: entityId };
   }
 
   const inserted = await client.query<{ id: number; status: PolishStatus }>(
-    `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status, notes)
-     VALUES ($1, $2, 1, 'owned', $3)
+    `INSERT INTO user_inventory_item (user_id, shade_id, quantity, status, storage_place_id)
+     VALUES ($1, $2, 1, 'owned', ${OWN_PLACE_SQL("$1", "$3")})
      ON CONFLICT (user_id, shade_id) WHERE shade_id IS NOT NULL DO UPDATE
-       SET quantity = user_inventory_item.quantity + 1,
+       SET quantity = ${BOTTLE_IN_HAND_SQL},
            status = CASE WHEN user_inventory_item.status IN ('wishlist', 'archived') THEN 'owned'
                          ELSE user_inventory_item.status END,
+           storage_place_id = ${BOTTLE_PLACE_SQL("$1", "$3")},
            updated_at = now()
      RETURNING inventory_item_id AS id, status`,
-    [userId, entityId, "Added via Rapid Add capture"]
+    [userId, entityId, placeId]
   );
   return { inventoryItemId: inserted.rows[0].id, status: inserted.rows[0].status, shadeId: entityId };
 }
@@ -1727,7 +1790,7 @@ async function addToInventoryFromMatch(
 async function writeScanResult(
   session: { captureId: string; readStatus: CaptureStatus },
   userId: number,
-  write: (client: PoolClient) => Promise<void>
+  write: (client: PoolClient, session: LockedCaptureSession) => Promise<void>
 ): Promise<{ written: true } | { written: false; status: CaptureStatus }> {
   return transaction(async (client) => {
     const locked = await lockCaptureSession(client, { userId, captureId: session.captureId });
@@ -1736,7 +1799,7 @@ async function writeScanResult(
     if (locked.status !== session.readStatus && locked.status !== "processing") {
       return { written: false, status: locked.status };
     }
-    await write(client);
+    await write(client, locked);
     return { written: true };
   });
 }
@@ -2386,6 +2449,11 @@ async function finalizeCapture(
   }
 
   try {
+    // Clients from before places (#1117) send no body.
+    const body: CaptureFinalizeRequest = request.headers.get("content-type")?.includes("json")
+      ? await readJsonObject(request, 1024)
+      : {};
+    const placeId = readScanPlace(body.storagePlaceId);
     const session = await getCaptureSession(captureId, userId);
     if (!session) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
@@ -2400,6 +2468,9 @@ async function finalizeCapture(
       };
       return { status: 200, jsonBody: response };
     }
+    // Before the match is looked for. One deleted while it is leaves the bottle without a place, or, deleted in the
+    // very moment of the save, answers 404 like this check, with nothing saved (`isPlaceDeletedMeanwhile`).
+    await assertOwnPlace({ query }, userId, placeId);
     const finalizeStartedAt = new Date().toISOString();
     const finalizeRunId = randomUUID();
     const outcome = await resolveCaptureSession(session, userId);
@@ -2435,19 +2506,10 @@ async function finalizeCapture(
     if (outcome.status === "matched") {
       let ended: EndedCaptureSession | null = null;
       let shadeIds = savedShadeIds(outcome);
-      const result = await writeScanResult(scan, userId, async (client) => {
-        const added = await addToInventoryFromMatch(client, userId, outcome.entityType, outcome.entityId);
-        const { inventoryItemId, status: savedStatus } = added;
-        if (added.shadeId !== null) shadeIds = [added.shadeId];
-        await rememberScannedBarcode(
-          client,
-          userId,
-          session.id,
-          outcome.evidence,
-          outcome.entityType,
-          outcome.entityId,
-          outcome.barcodeVia
-        );
+      const result = await writeScanResult(scan, userId, async (client, locked) => {
+        const saved = await saveScanMatch(client, locked, userId, outcome, placeId);
+        const { inventoryItemId, status: savedStatus } = saved;
+        if (saved.shadeId !== null) shadeIds = [saved.shadeId];
 
         await client.query(
           `UPDATE capture_question
@@ -2484,7 +2546,7 @@ async function finalizeCapture(
         });
         ended = recorded?.ended ?? null;
       });
-      if (!result.written) return answerWithCurrent(result.status);
+      if (!result.written) return await answerWithCurrent(result.status);
       reportScanEnded(ended);
       // Rapid Add added a bottle: drop the caller's polish list, that polish and the collection stats caches.
       await invalidatePolishCachesForUser(userId, shadeIds);
@@ -2543,7 +2605,7 @@ async function finalizeCapture(
 
         question = inserted.rows[0];
       });
-      if (!result.written) return answerWithCurrent(result.status);
+      if (!result.written) return await answerWithCurrent(result.status);
 
       const response: CaptureFinalizeResponse = {
         captureId: session.captureId,
@@ -2574,7 +2636,7 @@ async function finalizeCapture(
         [session.id, outcome.confidence, metadataPatch]
       );
     });
-    if (!result.written) return answerWithCurrent(result.status);
+    if (!result.written) return await answerWithCurrent(result.status);
 
     await releaseSessionFrames(context, session, userId);
 
@@ -2587,6 +2649,9 @@ async function finalizeCapture(
     if (error instanceof CaptureSessionNotFoundError) {
       return { status: 404, jsonBody: { error: "Capture session not found" } };
     }
+    if (error instanceof RequestBodyError) return { status: error.status, jsonBody: { error: error.message } };
+    const placeAnswer = storagePlaceAnswer(error);
+    if (placeAnswer) return placeAnswer;
     return internalServerError(context, error, "Failed to finalize capture", "capture.finalize");
   }
 }
@@ -2652,10 +2717,12 @@ function sameEntity(a: CaptureMatchCandidate, b: CaptureMatchCandidate): boolean
   return a.entityType === b.entityType && a.entityId === b.entityId;
 }
 
+type SwatchLook = { hex?: string; finishes: string[]; extraColors?: ExtraColor[] };
+
 /** What a swatch of each shade shows: its display hex (vendor > detected > name), and the finishes it is painted with. */
-async function loadSwatchLooks(shadeIds: Array<number | null>): Promise<Map<string, { hex?: string; finishes: string[] }>> {
+async function loadSwatchLooks(shadeIds: Array<number | null>): Promise<Map<string, SwatchLook>> {
   const ids = Array.from(new Set(shadeIds.filter((id): id is number => id !== null)));
-  const looks = new Map<string, { hex?: string; finishes: string[] }>();
+  const looks = new Map<string, SwatchLook>();
   if (ids.length === 0) return looks;
   const result = await query<{
     shadeId: string;
@@ -2663,11 +2730,13 @@ async function loadSwatchLooks(shadeIds: Array<number | null>): Promise<Map<stri
     detectedHex: string | null;
     nameHex: string | null;
     finishes: string[] | null;
+    extraColors?: ExtraColor[] | null;
   }>(
     `SELECT shade_id::text AS "shadeId", vendor_hex AS "vendorHex", detected_hex AS "detectedHex", name_hex AS "nameHex",
             CASE WHEN cardinality(finishes) > 0 THEN finishes
-                 WHEN NULLIF(btrim(finish), '') IS NOT NULL THEN ARRAY[finish]::text[] END AS finishes
-     FROM shade
+                 WHEN NULLIF(btrim(finish), '') IS NOT NULL THEN ARRAY[finish]::text[] END AS finishes,
+            ${EXTRA_COLORS_JSON_SQL} AS "extraColors"
+     FROM shade s
      WHERE shade_id = ANY($1::bigint[])`,
     [ids]
   );
@@ -2677,7 +2746,11 @@ async function loadSwatchLooks(shadeIds: Array<number | null>): Promise<Map<stri
       detectedHex: row.detectedHex ?? undefined,
       nameHex: row.nameHex ?? undefined,
     });
-    looks.set(row.shadeId, { ...(hex ? { hex } : {}), finishes: row.finishes ?? [] });
+    looks.set(row.shadeId, {
+      ...(hex ? { hex } : {}),
+      finishes: row.finishes ?? [],
+      ...(row.extraColors ? { extraColors: row.extraColors } : {}),
+    });
   }
   return looks;
 }
@@ -2752,6 +2825,7 @@ async function computeCaptureCheckWithResolution(
       ownership: ownerships[i],
       ...(look?.hex ? { hex: look.hex } : {}),
       ...(look?.finishes.length ? { finishes: look.finishes } : {}),
+      ...(look?.extraColors ? { extraColors: look.extraColors } : {}),
       ...(c.brandId !== undefined ? { brandId: String(c.brandId) } : {}),
       // Measured against a color the model did not pick, it would say something about the wrong thing.
       ...(typeof c.colorDistance === "number" && !resolution?.evidence.glassHexGuessed ? { colorDistance: c.colorDistance } : {}),
@@ -2805,12 +2879,14 @@ function trackCaptureChecked(response: CaptureCheckResponse, trigger: "check" | 
  * (owned/wishlisted/notOwned) to the match and to each candidate. Strictly read-only:
  * only SELECTs, no transaction, and nothing is written to inventory, inventory_event,
  * capture_session (status/metadata), capture_question or capture_answer. The session
- * stays exactly as it was, so a later finalize still resolves and adds as before.
+ * stays exactly as it was, so a later finalize still resolves and adds as before. The one
+ * exception is `matched_shade_id`, for a caller who has inventory mode (`rememberConfidentMatch`).
  */
 async function checkCapture(
   request: HttpRequest,
   context: InvocationContext,
-  userId: number
+  userId: number,
+  auth?: AuthResult
 ): Promise<HttpResponseInit> {
   context.log("POST /api/capture/{captureId}/check");
 
@@ -2835,6 +2911,10 @@ async function checkCapture(
 
     trackCaptureChecked(response, "check");
     if (resolution) trackCaptureResolved(session.captureId, resolution);
+    // Inventory mode only: what an automatic add of this scan may add (#533).
+    if (evaluateFeatures(await loadFeatureRows(), { userId, role: auth?.role ?? "user" }).inventoryMode) {
+      await rememberConfidentMatch({ userId, captureId: session.captureId, response });
+    }
 
     return { status: 200, jsonBody: response };
   } catch (error: any) {
@@ -3018,11 +3098,13 @@ async function answerCaptureQuestion(
       if (!skipped) {
         return { status: 400, jsonBody: { error: `skipSurface must be one of: ${BOTTLE_SURFACES.join(", ")}` } };
       }
-      return skipBottleSurface(captureId, skipped, userId);
+      return await skipBottleSurface(captureId, skipped, userId);
     }
     if (body?.answer === undefined) {
       return { status: 400, jsonBody: { error: "answer is required" } };
     }
+    const placeId = readScanPlace(body.storagePlaceId);
+    await assertOwnPlace({ query }, userId, placeId);
     if (jsonTooLarge(body.answer, CAPTURE_MAX_ANSWER_CHARS)) {
       return { status: 400, jsonBody: { error: "answer is too long" } };
     }
@@ -3135,15 +3217,11 @@ async function answerCaptureQuestion(
 
       if (selectedShadeId) {
         updatedStatus = "matched";
-        const { inventoryItemId, status: savedStatus } = await addToInventoryFromMatch(
-          client,
-          userId,
-          "shade",
-          selectedShadeId
-        );
-        if (answerEvidence) {
-          await rememberScannedBarcode(client, userId, session.id, answerEvidence, "shade", selectedShadeId, undefined);
-        }
+        const { inventoryItemId, status: savedStatus } = await saveScanMatch(client, locked, userId, {
+          entityType: "shade",
+          entityId: selectedShadeId,
+          evidence: answerEvidence,
+        }, placeId);
 
         await client.query(
           `UPDATE capture_session
@@ -3227,19 +3305,10 @@ async function answerCaptureQuestion(
         if (outcome.status === "matched") {
           let endedByAnswer: EndedCaptureSession | null = null;
           let shadeIds = savedShadeIds(outcome);
-          const result = await writeScanResult(scan, userId, async (client) => {
-            const added = await addToInventoryFromMatch(client, userId, outcome.entityType, outcome.entityId);
-            const { inventoryItemId, status: savedStatus } = added;
-            if (added.shadeId !== null) shadeIds = [added.shadeId];
-            await rememberScannedBarcode(
-              client,
-              userId,
-              refreshedSession.id,
-              outcome.evidence,
-              outcome.entityType,
-              outcome.entityId,
-              outcome.barcodeVia
-            );
+          const result = await writeScanResult(scan, userId, async (client, locked) => {
+            const saved = await saveScanMatch(client, locked, userId, outcome, placeId);
+            const { inventoryItemId, status: savedStatus } = saved;
+            if (saved.shadeId !== null) shadeIds = [saved.shadeId];
             await client.query(
               `UPDATE capture_question SET status = 'expired' WHERE capture_session_id = $1 AND status = 'open'`,
               [refreshedSession.id]
@@ -3322,6 +3391,8 @@ async function answerCaptureQuestion(
     if (error instanceof CaptureShadeNotFoundError) {
       return { status: 404, jsonBody: { error: "Shade not found" } };
     }
+    const placeAnswer = storagePlaceAnswer(error);
+    if (placeAnswer) return placeAnswer;
     return internalServerError(context, error, "Failed to answer capture question", "capture.answer");
   }
 }

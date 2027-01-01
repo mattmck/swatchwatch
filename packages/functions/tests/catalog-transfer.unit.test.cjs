@@ -76,12 +76,19 @@ describe("color copy", () => {
   ];
   const run = async (items, dryRun = false) => {
     const updates = [];
-    const query = async (sql, params) => {
-      if (!/^\s*UPDATE/.test(sql)) return { rows: SHADES.filter((shade) => params[0].includes(shade.listing)) };
-      updates.push(JSON.parse(params[0]));
-      return { rows: updates[0].map(({ shadeId }) => ({ shadeId: String(shadeId) })) };
-    };
-    return { result: await applyHexCopy(query, items, dryRun), updates };
+    const statements = [];
+    const query = async (sql, params) => ({ rows: SHADES.filter((shade) => params[0].includes(shade.listing)) });
+    // The write is made in a transaction, on the client it hands out.
+    const transaction = (work) =>
+      work({
+        query: async (sql, params) => {
+          statements.push({ sql, params });
+          if (!/^\s*UPDATE/.test(sql)) return { rows: [] };
+          updates.push(JSON.parse(params[0]));
+          return { rows: updates[0].map(({ shadeId }) => ({ shadeId: String(shadeId) })) };
+        },
+      });
+    return { result: await applyHexCopy(query, items, dryRun, transaction), updates, statements };
   };
 
   it("writes the sender's color to every shade with one of its listings", async () => {
@@ -93,6 +100,14 @@ describe("color copy", () => {
     ]);
     assert.deepEqual([result.received, result.unmatched, result.updated], [3, 1, 3]);
     assert.equal(updates[0][0].model, "gpt-5.4-mini-color");
+  });
+
+  it("locks the polishes, in id order, before the write, and the write looks at a thermal's check again", async () => {
+    const { statements } = await run([color(["S|4", "R|4"], "#BBBBBB"), color(["S|1"], "#AAAAAA")]);
+    assert.equal(statements.length, 2);
+    assert.match(statements[0].sql, /^SELECT 1 FROM shade WHERE shade_id = ANY\(\$1::bigint\[\]\) ORDER BY shade_id FOR UPDATE$/);
+    assert.deepEqual(statements[0].params, [[10, 40, 41]]);
+    assert.match(statements[1].sql, /^\s*UPDATE shade s[\s\S]*AND NOT EXISTS \([\s\S]*shade_extra_color/);
   });
 
   it("leaves store colors and colors already copied alone, and writes nothing in a dry run", async () => {

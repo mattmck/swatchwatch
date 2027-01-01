@@ -737,10 +737,12 @@ describe("functions/admin-users — merge guards", () => {
       /UPDATE user_shade_barcode /,
       /UPDATE polish_import_session /,
       /UPDATE shade SET created_by_user_id/,
+      /UPDATE feature_flag/,
     ]) {
       assert.ok(at(pattern) >= 0 && at(pattern) < deleted, String(pattern));
     }
     assert.ok(at(/UPDATE inventory_nail_photo/) < at(/DELETE FROM user_inventory_item/));
+    assert.deepEqual(statements[at(/UPDATE feature_flag/)].params, [20, 10]);
   });
 
   it("drops the target's unsent email of a kind the source was sent, then moves sent email and preference (#1081)", async () => {
@@ -785,6 +787,18 @@ describe("functions/admin-users — merge guards", () => {
     assert.ok(collected < at(/UPDATE user_inventory_item target/), "read before the rows move");
     assert.ok(recomputed > at(/UPDATE manicure\s/) && recomputed < at(/DELETE FROM app_user/), "after the mani log moved");
     assert.doesNotMatch(statements[at(/UPDATE user_inventory_item target/)].sql, /wear_count|last_worn_at/);
+    // An undo of an earlier automatic add must see that the row changed (#533).
+    assert.match(statements[at(/UPDATE user_inventory_item target/)].sql, /updated_at = now\(\)/);
+  });
+
+  it("drops the request ids of the manis it moves, so none can clash with the target's (#990)", async () => {
+    queryMock = adminQueryMock(async () => ({ rows: [] }));
+    const statements = mergeTx(false);
+    assert.equal((await merge({ sourceUserId: 10, targetUserId: 20 })).status, 200);
+    const [moved, ...others] = statements.filter((s) => /UPDATE manicure\s/.test(s.sql));
+    assert.deepEqual(others, []);
+    assert.match(moved.sql, /SET user_id = \$1,\s+client_request_id = NULL\s+WHERE user_id = \$2/);
+    assert.deepEqual(moved.params, [20, 10]);
   });
 
   it("leaves the target's state alone when the source is active", async () => {

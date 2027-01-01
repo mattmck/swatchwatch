@@ -1,10 +1,12 @@
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import {
   colorDistance,
+  PRIVATE_MATCH_DIFFERENCES,
   resolveDisplayHexDetailed,
   resolveProductCategory,
   type ShadeReviewActionResponse,
   type ShadeReviewCandidatesResponse,
+  type ShadeReviewExactMatch,
   type ShadeReviewHexes,
   type ShadeReviewItem,
   type ShadeReviewListResponse,
@@ -24,9 +26,9 @@ import { trackEvent } from "../lib/telemetry";
 import { loadFinishCatalog } from "../lib/finishes";
 import { toImageProxyUrl } from "../lib/image-proxy";
 import { isCatalogStorageUrl } from "../lib/blob-storage";
+import { EXACT_MATCH_ORDER_SQL, loadPrivateShades, matchPrivateShade, mergeReviewedShade } from "../lib/private-matches";
 import {
   approveShade,
-  mergeShadeInto,
   parseApproveEdits,
   parseReviewNote,
   rejectShade,
@@ -267,6 +269,17 @@ interface QueueRow extends HexRow {
   productCategory: string | null;
 }
 
+async function loadExactMatches(shadeIds: string[]): Promise<Map<string, ShadeReviewExactMatch>> {
+  const matches = new Map<string, ShadeReviewExactMatch>();
+  for (const row of await loadPrivateShades({ query }, shadeIds)) {
+    const match = matchPrivateShade(row);
+    if (match.outcome !== "exact") continue;
+    const { shadeId, brand, name } = match.target;
+    matches.set(row.shadeId, { shadeId, brand, name, differences: match.differences });
+  }
+  return matches;
+}
+
 const QUEUE_STATE_SQL: Record<ShadeReviewQueueState, string> = {
   pending: "s.review_status IS NULL",
   rejected: "s.review_status = 'rejected'",
@@ -277,7 +290,8 @@ const QUEUE_STATE_SQL: Record<ShadeReviewQueueState, string> = {
  *
  * Query: `state` (`pending` default | `rejected`), `page` (1), `pageSize` (25, max 100),
  * `q` (brand/name substring), `candidates` (merge candidates per item, 5, max 10; 0 disables).
- * Oldest submissions first.
+ * Pending submissions the catalog has by now (`exactMatch`, the rule of `lib/private-matches.ts`)
+ * come first; oldest first within each group.
  */
 async function listReviewQueue(request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> {
   context.log("GET /api/shades-admin/review");
@@ -335,11 +349,13 @@ async function listReviewQueue(request: HttpRequest, context: InvocationContext)
        FROM shade s
        JOIN brand b ON b.brand_id = s.brand_id
        WHERE ${where}
-       ORDER BY s.created_at ASC, s.shade_id ASC
+       ORDER BY ${state === "pending" ? `${EXACT_MATCH_ORDER_SQL}, ` : ""}s.created_at ASC, s.shade_id ASC
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, pageSize, (page - 1) * pageSize]
     );
 
+    const exactMatches =
+      state === "pending" ? await loadExactMatches(rowsResult.rows.map((row) => row.shadeId)) : new Map<string, ShadeReviewExactMatch>();
     const items: ShadeReviewItem[] = rowsResult.rows.map((row) => ({
       shadeId: row.shadeId,
       brandId: row.brandId,
@@ -358,6 +374,7 @@ async function listReviewQueue(request: HttpRequest, context: InvocationContext)
       reviewedByUserId: toNumberOrNull(row.reviewedByUserId),
       reviewNote: row.reviewNote ?? null,
       productCategory: resolveProductCategory(row.productCategory),
+      exactMatch: exactMatches.get(row.shadeId) ?? null,
       candidates: [],
     }));
 
@@ -500,16 +517,21 @@ async function merge(request: HttpRequest, context: InvocationContext, adminUser
     if (body?.keepNameAsAlias !== undefined && typeof body.keepNameAsAlias !== "boolean") {
       return { status: 400, jsonBody: { error: "keepNameAsAlias must be a boolean" } };
     }
+    const acknowledged = body?.acknowledgedDifferences ?? [];
+    if (!Array.isArray(acknowledged) || !acknowledged.every((value) => PRIVATE_MATCH_DIFFERENCES.includes(value))) {
+      return { status: 400, jsonBody: { error: `acknowledgedDifferences must be a list of: ${PRIVATE_MATCH_DIFFERENCES.join(", ")}` } };
+    }
     const note = parseReviewNote(body?.note);
     const creatorId = await createdByUserId(shadeId);
 
     const outcome = await transaction((client) =>
-      mergeShadeInto(client, {
-        sourceShadeId: shadeId,
+      mergeReviewedShade(client, {
+        shadeId,
         targetShadeId,
         adminUserId,
-        keepNameAsAlias: body?.keepNameAsAlias as boolean | undefined,
         note,
+        keepNameAsAlias: body?.keepNameAsAlias as boolean | undefined,
+        acknowledged,
       })
     );
 

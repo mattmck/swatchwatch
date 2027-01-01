@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import {
   formatShelfAge,
   SHELF_VERDICT_LABELS,
@@ -9,7 +9,9 @@ import {
 } from "@/lib/shelf";
 import { useTheme } from "@/theme/theme";
 import { ColorDot } from "./swatch";
-import { AppText, Button, Card, Chip } from "./ui";
+import { AppText, Button, Card, Chip, MIN_TOUCH_TARGET } from "./ui";
+
+const shelfEntryName = (entry: ShelfEntry) => entry.display ?? (entry.gtin ? `Barcode ${entry.gtin}` : "Unknown bottle");
 
 const ACTED_LABELS = { added: "Added", wishlisted: "Wishlisted", bought_another: "Bought another" } as const;
 const ACTION_LABELS: Record<ShelfQuickAction, string> = { add: "Add", wishlist: "♡ Wishlist", bought_another: "I bought another" };
@@ -63,9 +65,17 @@ export function ShelfList({
             <View style={{ flexDirection: "row", alignItems: "center", gap: theme.spacing(3) }}>
               <ColorDot hex={entry.hex} size={28} />
               <View style={{ flex: 1 }}>
-                <AppText style={{ fontWeight: "600" }} numberOfLines={2} onPress={entry.shadeId ? () => onOpen(entry) : undefined}>
-                  {entry.display ?? (entry.gtin ? `Barcode ${entry.gtin}` : "Unknown bottle")}
-                </AppText>
+                <Pressable
+                  accessibilityRole={entry.shadeId ? "button" : undefined}
+                  accessibilityHint={entry.shadeId ? "Opens the polish" : undefined}
+                  disabled={!entry.shadeId}
+                  onPress={() => onOpen(entry)}
+                  style={entry.shadeId ? { minHeight: MIN_TOUCH_TARGET, justifyContent: "center" } : undefined}
+                >
+                  <AppText style={{ fontWeight: "600" }} numberOfLines={2}>
+                    {shelfEntryName(entry)}
+                  </AppText>
+                </Pressable>
                 <AppText variant="tiny" muted>
                   {repeatKey === entry.key
                     ? `Scanned already · ${formatShelfAge(entry.firstScannedAt, now)}`
@@ -89,6 +99,7 @@ export function ShelfList({
                   <Button
                     key={action}
                     title={ACTION_LABELS[action]}
+                    accessibilityLabel={`${ACTION_LABELS[action].replace("♡ ", "")}: ${shelfEntryName(entry)}`}
                     variant="outline"
                     compact
                     loading={busy}

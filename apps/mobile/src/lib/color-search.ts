@@ -1,13 +1,13 @@
 /**
  * Search tab "By color" (#384): pure helpers behind the hue strip, lightness steps and the
  * ranked results. Mirrors the web `/polishes/search` behaviour (OKLAB distance with the shared
- * `colorDistance`, color polishes only, D23) without its canvas color wheel.
+ * `nearestDistance`, by either color of a thermal, color polishes only, D23) without its canvas color wheel.
  */
 import {
-  colorDistance,
   colorSearchConfidence,
   compareColorSearchRank,
   isEstimatedDisplayHex,
+  nearestDistance,
   oklabToHex,
   resolveDisplayHex,
   resolveProductCategory,
@@ -15,6 +15,7 @@ import {
   type MatchConfidence,
   type Polish,
   type PolishFilters,
+  type ThermalState,
 } from "swatchwatch-shared";
 
 /** 12 hue stops around the OKLCH wheel (degrees). */
@@ -71,6 +72,8 @@ export interface ColorMatch {
   polish: Polish;
   hex: string;
   distance: number;
+  /** The state of a thermal whose second color matched; null when the first one did (#1070). */
+  role: ThermalState | null;
   /** The hex is only a guess from the color name (`isEstimatedDisplayHex`). */
   estimated: boolean;
   /** The dupe rule's color grade: high ≤ 0.05, medium ≤ 0.10, else low; always low when estimated. */
@@ -78,11 +81,15 @@ export interface ColorMatch {
 }
 
 /**
- * Color polishes with a usable hex: measured hexes before estimated name-only ones, nearest to
- * `targetHex` first within each (ties by brand, then name), like the server's `?nearHex=` order.
- * Other product categories (toppers, coats, …) never appear (D23).
+ * What the API ranked for `targetHex` (`?nearHex=`), graded, in the API's order. A page of the catalog is
+ * never sorted again here: only the API has seen the polishes that are not on it.
  */
-export function rankByColor(polishes: readonly Polish[], targetHex: string, limit = COLOR_RESULT_LIMIT): ColorMatch[] {
+export function matchesInOrder(polishes: readonly Polish[], targetHex: string, limit = COLOR_RESULT_LIMIT): ColorMatch[] {
+  return colorMatches(polishes, targetHex).slice(0, limit);
+}
+
+/** Color polishes with a usable hex, each once, in the order given. Other product categories never appear (D23). */
+function colorMatches(polishes: readonly Polish[], targetHex: string): ColorMatch[] {
   const seen = new Set<string>();
   const matches: ColorMatch[] = [];
   for (const polish of polishes) {
@@ -90,17 +97,28 @@ export function rankByColor(polishes: readonly Polish[], targetHex: string, limi
     const hex = polishHex(polish);
     if (!hex) continue;
     seen.add(polish.id);
-    const distance = colorDistance(hex, targetHex);
+    const own = nearestDistance(polish, targetHex) ?? { distance: Infinity, role: null };
+    const distance = polish.colorDistance ?? own.distance;
+    const role = polish.colorDistance == null ? own.role : (polish.colorDistanceRole ?? null);
     const estimated = isEstimatedDisplayHex(polish);
-    matches.push({ polish, hex, distance, estimated, grade: colorSearchConfidence(distance, estimated) });
+    matches.push({ polish, hex, distance, role, estimated, grade: colorSearchConfidence(distance, estimated) });
   }
-  matches.sort(
-    (a, b) =>
-      compareColorSearchRank(a, b) ||
-      a.polish.brand.localeCompare(b.polish.brand) ||
-      a.polish.name.localeCompare(b.polish.name),
-  );
-  return matches.slice(0, limit);
+  return matches;
+}
+
+/**
+ * The whole owned collection by color: measured hexes before estimated name-only ones, nearest to
+ * `targetHex` first within each (ties by brand, then name). Only for a list that is loaded in full.
+ */
+export function rankByColor(polishes: readonly Polish[], targetHex: string, limit = COLOR_RESULT_LIMIT): ColorMatch[] {
+  return colorMatches(polishes, targetHex)
+    .sort(
+      (a, b) =>
+        compareColorSearchRank(a, b) ||
+        a.polish.brand.localeCompare(b.polish.brand) ||
+        a.polish.name.localeCompare(b.polish.name),
+    )
+    .slice(0, limit);
 }
 
 /**

@@ -1,8 +1,9 @@
 import { useState } from "react";
+import { MatchesWhen, ThermalMark } from "@/components/thermal-mark";
 import { PolishSwatch, SwatchWords } from "@/components/polish-tip";
 import Link from "next/link";
 import type { Polish } from "swatchwatch-shared";
-import { resolveDisplayHex } from "swatchwatch-shared";
+import { describeHexColor, resolveDisplayHex, shownCollection } from "swatchwatch-shared";
 import { Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { QuantityControls } from "@/components/quantity-controls";
@@ -10,10 +11,12 @@ import { isOwnedPolish } from "@/lib/inventory-status";
 import { SwatchThumbnail } from "@/components/swatch-thumbnail";
 import { FinishBadges } from "@/components/finish-badges";
 import type { FinishTypeLike } from "@/lib/finish-options";
+import { colorWords, matchPercent } from "@/lib/color-search-match";
 import { detailHref } from "@/lib/detail-href";
 
 interface ColorSearchResultsProps {
   polishes: (Polish & {
+    /** OKLAB distance to the nearest color of the list. */
     distance: number;
     /** The hex is only a guess from the color name (`isEstimatedDisplayHex`): no match %. */
     estimated: boolean;
@@ -23,6 +26,8 @@ interface ColorSearchResultsProps {
   harmonyColors: string[];
   /** Said above the list instead of its length, which over the whole catalog is only what was fetched. */
   countLabel?: string;
+  /** Said under the last row, when the list ends before the matching polishes do. */
+  endLabel?: string;
   showMatchDots?: boolean;
   /** Reference finish rows used for finish badge labels. */
   finishTypes?: readonly FinishTypeLike[] | null;
@@ -30,6 +35,8 @@ interface ColorSearchResultsProps {
   onQuantityChange?: (polishId: string, delta: number) => void;
   /** True while an Add for this polish waits on the add-guard dupe check (#266). */
   isAddPending?: (polishId: string) => boolean;
+  /** True while a change of this polish is being saved: its stepper is disabled. */
+  isSaving?: (polishId: string) => boolean;
   onAddFocus?: (hex: string) => void;
   /** Header dot hover — affects wheel marker + table filter */
   onSwatchHover?: (hex: string) => void;
@@ -59,6 +66,7 @@ export const COLOR_SEARCH_RESULTS_PAGE_SIZE = 30;
  * @param polishes - Array of polish objects augmented with `distance`, `matchedHarmonyHex`, and `matchedHarmonyIndex`.
  * @param harmonyColors - Array of hex color strings used to render the header swatches.
  * @param countLabel - Replaces the number of rows above the list.
+ * @param endLabel - Said under the last row.
  * @param finishTypes - Optional reference finish rows used for finish badge labels.
  * @param showMatchDots - When true and more than one harmony color exists, show a small matched-harmony dot for each polish.
  * @param focusedTargetHex - Hex string of the currently focused harmony swatch; used to highlight the corresponding header swatch.
@@ -77,11 +85,13 @@ export function ColorSearchResults({
   polishes,
   harmonyColors,
   countLabel,
+  endLabel,
   showMatchDots = false,
   finishTypes,
   focusedTargetHex,
   onQuantityChange,
   isAddPending,
+  isSaving,
   onAddFocus,
   onSwatchHover,
   onSwatchLeave,
@@ -93,16 +103,6 @@ export function ColorSearchResults({
   provisional = false,
 }: ColorSearchResultsProps) {
   const [visibleCount, setVisibleCount] = useState(COLOR_SEARCH_RESULTS_PAGE_SIZE);
-
-  if (polishes.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center py-12 text-center">
-        <p className="text-sm text-muted-foreground">
-          {provisional ? "Looking…" : "Nothing fits these filters."}
-        </p>
-      </div>
-    );
-  }
 
   const showMatchDot = showMatchDots && harmonyColors.length > 1;
   const visiblePolishes = polishes.slice(0, visibleCount);
@@ -116,21 +116,28 @@ export function ColorSearchResults({
       <div className="flex flex-wrap items-center gap-2 pb-2">
         {showMatchDots &&
           harmonyColors.map((hex, i) => (
+            // Touch: 44 px to tap around the dot.
             <button
               key={i}
               type="button"
-              aria-label={`Show only polishes near ${hex}`}
+              aria-label={`Show only polishes near ${colorWords(hex)}`}
               aria-pressed={focusedTargetHex === hex}
-              className={`size-6 shrink-0 rounded-full outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-8 ${
-                focusedTargetHex === hex
-                  ? "border-2 border-white ring-2 ring-brand-purple/75"
-                  : "border border-border"
-              }`}
-              style={{ backgroundColor: hex }}
+              title={colorWords(hex)}
+              className="group flex size-6 shrink-0 items-center justify-center rounded-full outline-none pointer-coarse:size-11"
               onMouseEnter={() => onSwatchHover?.(hex)}
               onMouseLeave={onSwatchLeave}
               onClick={() => onSwatchClick?.(hex)}
-            />
+            >
+              <span
+                data-dot=""
+                className={`size-6 rounded-full transition-shadow group-focus-visible:ring-2 group-focus-visible:ring-ring pointer-coarse:size-8 ${
+                  focusedTargetHex === hex
+                    ? "border-2 border-white ring-2 ring-brand-purple/75"
+                    : "border border-border"
+                }`}
+                style={{ backgroundColor: hex }}
+              />
+            </button>
           ))}
         <p className="text-xs text-muted-foreground">
           {countLabel ?? `${polishes.length.toLocaleString()} ${polishes.length === 1 ? "polish" : "polishes"}`}
@@ -164,7 +171,7 @@ export function ColorSearchResults({
                 <span
                   className="inline-block h-3 w-3 shrink-0 rounded-full border border-border"
                   style={{ backgroundColor: polish.matchedHarmonyHex }}
-                  title={`Matched harmony color ${polish.matchedHarmonyIndex + 1}`}
+                  title={`Closest to the ${describeHexColor(polish.matchedHarmonyHex)}`}
                   onMouseEnter={() => onColorHover?.(polish.matchedHarmonyHex)}
                   onMouseLeave={onColorLeave}
                   onClick={(e) => {
@@ -175,15 +182,17 @@ export function ColorSearchResults({
                 />
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">
-                  {polish.name}
+                <p className="flex items-center font-medium">
+                  <span className="truncate">{polish.name}</span>
                   <SwatchWords polish={polish} />
+                  <ThermalMark polish={polish} />
                 </p>
                 <p className="truncate text-sm text-muted-foreground">
                   {owned && <span className="font-medium text-emerald-700 dark:text-emerald-300">Owned · </span>}
                   {polish.brand}
-                  {polish.collection ? ` · ${polish.collection}` : ""}
+                  {shownCollection(polish) ? ` · ${shownCollection(polish)}` : ""}
                 </p>
+                <MatchesWhen polish={polish} />
               </div>
               {polish.swatchImageUrl && (
                 <SwatchThumbnail
@@ -204,7 +213,7 @@ export function ColorSearchResults({
                 </span>
               ) : (
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground w-12 text-right">
-                  {((1 - polish.distance) * 100).toFixed(0)}%
+                  {matchPercent(polish.distance)}%
                 </span>
               )}
             </Link>
@@ -230,7 +239,7 @@ export function ColorSearchResults({
               </div>
             )}
             {onQuantityChange && (
-              <div className="flex shrink-0 justify-end sm:w-[92px]">
+              <div className="flex shrink-0 justify-end sm:min-w-[92px]">
                 <QuantityControls
                   owned={owned}
                   quantity={polish.quantity ?? 0}
@@ -238,7 +247,8 @@ export function ColorSearchResults({
                   onDecrement={() => onQuantityChange(polish.id, -1)}
                   onAdd={() => onQuantityChange(polish.id, 1)}
                   addPending={isAddPending?.(polish.id) ?? false}
-                  name={`${polish.brand} ${polish.name}`}
+                  label={`${polish.brand} ${polish.name}`}
+                  disabled={isSaving?.(polish.id) ?? false}
                 />
               </div>
             )}
@@ -259,6 +269,7 @@ export function ColorSearchResults({
           </Button>
         </div>
       )}
+      {hiddenCount <= 0 && endLabel && <p className="pt-2 text-center text-xs text-muted-foreground">{endLabel}</p>}
     </div>
   );
 }

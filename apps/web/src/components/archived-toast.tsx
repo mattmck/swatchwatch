@@ -1,10 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { ARCHIVE_REASONS, ARCHIVE_REASON_LABELS, type ArchiveReason, type Polish } from "swatchwatch-shared";
+import { ARCHIVE_REASONS, ARCHIVE_REASON_LABELS, isPolishUnchanged, type ArchiveReason, type Polish, type PolishStatus } from "swatchwatch-shared";
 import { toast } from "sonner";
-import { changeFreshPolish, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
+import { changeFreshPolish, notUndoneMessage, notWrittenMessage, PolishChangedError } from "@/lib/fresh-row";
 import { archiveReasonUpdate, bottlesText, undoArchiveUpdate } from "@/lib/inventory-status";
+import { isApiUnreachable, loadErrorMessage } from "@/lib/offline";
+import { notifyPolishChanged } from "@/lib/polish-changes";
+import { showPolishToast } from "@/lib/polish-toast";
 import { cn } from "@/lib/utils";
 
 /** How long the archive toast stays up: long enough to pick a reason. */
@@ -13,52 +16,88 @@ const ARCHIVED_TOAST_MS = 10_000;
 interface ArchivedToastOptions {
   /** The polish as it was archived. */
   polish: Polish;
-  /** Called with the polish as it is after a reason change or an undo, or as someone else left it. */
-  onUpdated?: (polish: Polish) => void;
-}
-
-/** The polish was changed somewhere else, so nothing was written: say so and show it as it is. */
-function tellChanged(err: PolishChangedError, onUpdated: ArchivedToastOptions["onUpdated"]) {
-  onUpdated?.(err.current);
-  const { title, description } = notWrittenMessage(err);
-  toast(title, { description });
+  /**
+   * Where it was before: the API recorded `used_up` for one out of the collection, `decluttered` out of Destash.
+   * Null when that is not known: no reason is shown as chosen then.
+   */
+  from?: PolishStatus | null;
 }
 
 /**
  * "Archived — Used up · Gave away · Undo" (decision D5c). Shown after an owned polish is
  * archived by running out (− on the last bottle, or saving 0 bottles in the edit form) or from the
- * menu. The API already recorded `used_up`; picking Gave away corrects the reason. Undo puts back what
- * the API recorded with it: the status and every bottle there were (#1071).
+ * menu, or a Destash one from the menu. The API already recorded the reason; picking the other one corrects it.
+ * Undo puts back what the API recorded with it, the status and every bottle there were (#1039), and only while
+ * nothing but the reason was changed since (#1133). The page on screen by then hears of both through
+ * `onPolishChanged`.
  */
-export function showArchivedToast({ polish, onUpdated }: ArchivedToastOptions) {
-  const id = toast.success("Archived", {
-    description: <ArchiveReasonPicker polish={polish} onUpdated={onUpdated} />,
-    duration: ARCHIVED_TOAST_MS,
-    action: {
-      label: "Undo",
-      onClick: () => {
-        changeFreshPolish(polish, (now) => ({ method: "update", body: undoArchiveUpdate(now) }))
-          .then((restored) => {
-            onUpdated?.(restored);
-            toast(`${polish.brand} ${polish.name} is back in your collection`, { description: bottlesText(restored) });
-          })
-          .catch((err: unknown) => {
-            if (err instanceof PolishChangedError) {
-              tellChanged(err, onUpdated);
-              return;
-            }
-            toast.error("Undo failed", {
-              description: err instanceof Error ? err.message : "Could not restore the polish.",
-            });
-          });
-      },
-    },
-  });
-  return id;
+export function showArchivedToast({ polish, from = "owned" }: ArchivedToastOptions): void {
+  const label = `${polish.brand} ${polish.name}`;
+  const reason: ArchiveReason | null = from && (from === "destash" ? "decluttered" : "used_up");
+  /** The polish as this toast left it: archived, and with the reason that was picked in it. */
+  let left = polish;
+  /** The reason on its way: an Undo tapped meanwhile is about the polish with it. */
+  let saving: Promise<unknown> = Promise.resolve();
+
+  async function correctReason(next: ArchiveReason): Promise<void> {
+    // Saved over a change made elsewhere, it is not all that was changed: `left` stays, and Undo is refused.
+    let isAsLeft = false;
+    const saved = await changeFreshPolish(polish, (now) => {
+      isAsLeft = isPolishUnchanged(left, now);
+      return { method: "update", body: archiveReasonUpdate(next) };
+    });
+    if (isAsLeft) left = saved;
+    notifyPolishChanged(saved);
+  }
+
+  function saveReason(next: ArchiveReason): Promise<void> {
+    const write = correctReason(next);
+    saving = write.catch(() => undefined);
+    return write;
+  }
+
+  async function undo() {
+    await saving;
+    changeFreshPolish(polish, (now) => ({ method: "update", body: undoArchiveUpdate(now) }), { untouchedSince: left })
+      .then((restored) => {
+        notifyPolishChanged(restored);
+        toast(restored.status === "destash" ? `${label} is marked Destash again` : `${label} is back in your collection`, {
+          description: bottlesText(restored),
+        });
+      })
+      .catch((err: unknown) => {
+        if (err instanceof PolishChangedError) {
+          notifyPolishChanged(err.current);
+          const { title, description } = notUndoneMessage(err, left);
+          toast(title, { description });
+          return;
+        }
+        toast.error(`${label} is still archived`, {
+          duration: ARCHIVED_TOAST_MS,
+          description: isApiUnreachable(err) ? loadErrorMessage(err, "") : "Undo didn’t work. Try again in a moment.",
+          action: { label: "Try again", onClick: () => void undo() },
+        });
+      });
+  }
+  showPolishToast(polish.id, () =>
+    toast.success("Archived", {
+      description: <ArchiveReasonPicker label={label} recorded={reason} onChoose={saveReason} onOutdated={notifyPolishChanged} />,
+      duration: ARCHIVED_TOAST_MS,
+      action: { label: "Undo", onClick: () => void undo() },
+    })
+  );
 }
 
-function ArchiveReasonPicker({ polish, onUpdated }: ArchivedToastOptions) {
-  const [reason, setReason] = useState<ArchiveReason>("used_up");
+interface ArchiveReasonPickerProps {
+  label: string;
+  recorded: ArchiveReason | null;
+  onChoose: (reason: ArchiveReason) => Promise<void>;
+  /** The polish is not archived any more, so there is no reason to correct. */
+  onOutdated: (now: Polish) => void;
+}
+
+function ArchiveReasonPicker({ label, recorded, onChoose, onOutdated }: ArchiveReasonPickerProps) {
+  const [reason, setReason] = useState(recorded);
   const [pending, setPending] = useState(false);
 
   async function choose(next: ArchiveReason) {
@@ -67,15 +106,17 @@ function ArchiveReasonPicker({ polish, onUpdated }: ArchivedToastOptions) {
     setReason(next);
     setPending(true);
     try {
-      onUpdated?.(await changeFreshPolish(polish, () => ({ method: "update", body: archiveReasonUpdate(next) })));
+      await onChoose(next);
     } catch (err: unknown) {
       setReason(previous);
       if (err instanceof PolishChangedError) {
-        tellChanged(err, onUpdated);
+        onOutdated(err.current);
+        const { title, description } = notWrittenMessage(err);
+        toast(title, { description });
         return;
       }
       toast.error("Couldn't save the reason", {
-        description: err instanceof Error ? err.message : "Please try again.",
+        description: loadErrorMessage(err, "Please try again."),
       });
     } finally {
       setPending(false);
@@ -84,15 +125,13 @@ function ArchiveReasonPicker({ polish, onUpdated }: ArchivedToastOptions) {
 
   return (
     <span className="flex flex-wrap items-center gap-1">
-      <span className="w-full">
-        {polish.brand} {polish.name}
-      </span>
+      <span className="w-full">{label}</span>
       {ARCHIVE_REASONS.map((value) => (
         <button
           key={value}
           type="button"
           className={cn(
-            "-ml-1 mr-2 rounded px-1 underline-offset-2 hover:underline disabled:opacity-60",
+            "-ml-1 mr-2 rounded px-1 underline-offset-2 hover:underline disabled:opacity-60 pointer-coarse:min-h-11 pointer-coarse:px-2",
             reason === value && "font-semibold underline"
           )}
           aria-pressed={reason === value}

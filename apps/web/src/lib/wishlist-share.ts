@@ -1,5 +1,7 @@
+import { describeHexColor, type PublicWishlistItem } from "swatchwatch-shared";
+
 /**
- * Pure helpers for the shareable wishlist (#268): the owner share card and the public `/w` page.
+ * Pure helpers for the shareable wishlist (#268): the owner's share dialog and the public `/w` page.
  *
  * The web app is a static export (`output: "export"`), so the public page cannot have a dynamic
  * `/w/[token]` segment; the token travels as `/w/?token=…`, like `/polishes/detail?id=`.
@@ -14,29 +16,32 @@ export function readShareToken(params: { get(name: string): string | null } | nu
   return SHARE_TOKEN_PATTERN.test(raw) ? raw : null;
 }
 
-/** Absolute share URL for the owner to copy, from the page origin and the API's `path`. */
-export function buildWishlistShareUrl(origin: string, path: string): string {
-  return new URL(path, origin).toString();
-}
-
 /** Public page heading: the owner's chosen name, or a generic title. */
 export function publicWishlistTitle(displayName: string | null | undefined): string {
   const name = displayName?.trim();
   return name ? `${name}'s wishlist` : "A SwatchWatch wishlist";
 }
 
-/** Viewer-facing message for a failed public wishlist load. */
-export function publicWishlistErrorMessage(status: number | undefined): string {
-  if (status === 404) {
-    return "This wishlist link doesn't exist, or its owner has turned sharing off or replaced the link.";
-  }
-  if (status === 429) {
-    return "Too many requests for this wishlist right now. Wait a minute and try again.";
-  }
-  return "We couldn't load this wishlist. Try again in a moment.";
+/** "3 polishes", or "Showing 500 of 734 polishes, by brand" when the API cut the list. */
+export function publicWishlistCount(shown: number, total: number): string {
+  if (total > shown) return `Showing ${shown} of ${total} polishes, by brand`;
+  return `${shown} ${shown === 1 ? "polish" : "polishes"}`;
 }
 
-/** Short privacy note shown on the owner share card. */
+/** A color for people who don't read hex codes: "Pale pink", "Dark blue". */
+export function sharedColorName(hex: string | null): string {
+  if (!hex) return "Color not known";
+  const words = describeHexColor(hex);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** What the pages say under a shared polish, as `swatchLabel` does in the app: a guess and a topper are named. */
+export function sharedColorWords({ hex, estimated, topper }: Pick<PublicWishlistItem, "hex" | "estimated" | "topper">): string {
+  if (topper) return "Topper, no color of its own";
+  return hex && estimated ? `${sharedColorName(hex)}, guessed from the name` : sharedColorName(hex);
+}
+
+/** Short privacy note shown in the owner's share dialog. */
 export function wishlistSharePrivacyNote(visibleCount: number, hiddenCount: number): string {
   const items = `${visibleCount} ${visibleCount === 1 ? "polish" : "polishes"}`;
   const hidden =
@@ -44,7 +49,7 @@ export function wishlistSharePrivacyNote(visibleCount: number, hiddenCount: numb
       ? ` ${hiddenCount} ${hiddenCount === 1 ? "polish you added that isn't" : "polishes you added that aren't"} in the shared catalog yet ${hiddenCount === 1 ? "stays" : "stay"} hidden.`
       : "";
   return (
-    `Anyone with the link can see the brand, shade, finish and color of the ${items} on your wishlist, ` +
+    `Anyone with the link can see the brand, shade, finish, color and catalog picture of the ${items} on your wishlist, ` +
     "plus the display name you choose. They can't see your email, notes, prices, quantities or the " +
     `rest of your collection.${hidden} Search engines are asked not to index the page. ` +
     "Replace or turn off the link at any time; the old link stops working immediately."

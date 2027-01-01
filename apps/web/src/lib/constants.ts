@@ -7,7 +7,4 @@ import { CANONICAL_FINISHES } from "swatchwatch-shared";
  */
 export const FINISHES = CANONICAL_FINISHES;
 
-export function finishLabel(finish: string): string {
-  if (!finish) return "";
-  return finish.charAt(0).toUpperCase() + finish.slice(1);
-}
+export { finishLabel } from "swatchwatch-shared";
