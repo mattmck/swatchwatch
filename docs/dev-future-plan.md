@@ -240,6 +240,23 @@ the PR what changes for those callers.
 
 ## 7. For the owner
 
+**Owner answers, 2027-01-01 (after the join; his words are quoted)**
+
+- **Share links in the beta:** "turn then off in prod". Done the same day on prod's
+  `/admin?tab=settings`: Shareable wishlists and Shareable looks are off (checked after a reload).
+  The override holds until it is removed. The `prod` GitHub variables
+  `SHAREABLE_WISHLIST_ENABLED` and `SHAREABLE_LOOKS_ENABLED` still read `true`; setting them to
+  `false` is yours. They had been on in prod since D1 (2026-10-18; looks 2026-10-23).
+- **Features in dev (join step 7):** "i'll turn them on one by one".
+- **The catalog keeps every polish:** "we never want to remove polishes, especially when
+  discontinued or retired. users will make collections from old polishes all the time, that's the
+  purpose of this site, a repo of ALL polishes". This is a standing rule.
+- **`retirement` / `dearly-departed` as a collection name:** "No label". Unchanged: the polish
+  stays, only the store's status list is not shown as its collection.
+- **Permission emails:** "all of them have been sent, assume all are good to go". Replies are not
+  recorded here. Recording an OK on a source and enabling a source (Clionadh included) remain
+  yours, in `/admin?tab=sources`.
+
 **Where the track stands (2026-12-29, after pass 7).** The track met its stop rule in pass 6: the
 sixth audit found nothing worth another round of lanes. Since then the owner answered six of the
 questions in this list, and pass 7 built the answers (#1160, #1163, #1162). The two CI changes for
