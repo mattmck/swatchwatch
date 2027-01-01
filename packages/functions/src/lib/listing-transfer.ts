@@ -76,13 +76,34 @@ export async function loadListingKeys(query: QueryFn): Promise<ListingKeys> {
   };
 }
 
-/** One keyset page of the listings of active catalog shades (never a user's own shade). */
+/**
+ * One keyset page of the listings of active catalog shades (never a user's own shade).
+ *
+ * Shades from before links were recorded have no `shade_source_product` row, though their listing is
+ * stored. Such a listing's shade is found by its photo: `buildBlobName` (`lib/blob-storage.ts`) names
+ * the file `<source>/<external id>-<checksum>`. Only shades without any link are found this way, so a
+ * listing that moved on to another shade never brings its old copy along.
+ */
 export async function exportListings(
   query: QueryFn,
   options: { afterId: number; limit: number }
 ): Promise<{ listings: TransferListing[]; nextAfterId: number | null }> {
   const { rows } = await query(
-    `SELECT ep.external_product_id::text AS "externalProductId",
+    `WITH photo AS (
+       SELECT DISTINCT ON (key) key, shade_id
+       FROM (
+         SELECT (regexp_match(ia.storage_url, '/([^/]+/[^/]+)-[0-9a-f]{12}[.][a-z]+$'))[1] AS key,
+                sw.shade_id, sw.swatch_id
+         FROM shade s
+         JOIN swatch sw ON sw.shade_id = s.shade_id AND sw.swatch_type = 'source_product'
+         JOIN image_asset ia ON ia.image_id = sw.image_id_original AND ia.owner_type = 'source'
+         WHERE s.status = 'active'
+           AND NOT EXISTS (SELECT 1 FROM shade_source_product ssp WHERE ssp.shade_id = s.shade_id)
+       ) stored
+       WHERE key IS NOT NULL
+       ORDER BY key, swatch_id DESC
+     )
+     SELECT ep.external_product_id::text AS "externalProductId",
             ds.name AS source,
             ep.external_id AS "externalId",
             s.shade_id::text AS "shadeId",
@@ -98,13 +119,17 @@ export async function exportListings(
             ep.raw_json AS raw
      FROM external_product ep
      JOIN data_source ds ON ds.data_source_id = ep.data_source_id
-     JOIN LATERAL (
+     LEFT JOIN LATERAL (
        SELECT shade_id FROM shade_source_product
        WHERE external_product_id = ep.external_product_id
        ORDER BY last_seen_at DESC, shade_id
        LIMIT 1
      ) link ON true
-     JOIN shade s ON s.shade_id = link.shade_id
+     LEFT JOIN photo
+       ON link.shade_id IS NULL
+      AND photo.key = regexp_replace(lower(ds.name), '[^a-z0-9-]', '-', 'g') || '/'
+                   || regexp_replace(lower(ep.external_id), '[^a-z0-9-]', '-', 'g')
+     JOIN shade s ON s.shade_id = COALESCE(link.shade_id, photo.shade_id)
      JOIN brand b ON b.brand_id = s.brand_id
      WHERE ep.external_product_id > $1
        AND ep.external_id IS NOT NULL
