@@ -244,9 +244,10 @@ the PR what changes for those callers.
 
 - **Share links in the beta:** "turn then off in prod". Done the same day on prod's
   `/admin?tab=settings`: Shareable wishlists and Shareable looks are off (checked after a reload).
-  The override holds until it is removed. The `prod` GitHub variables
-  `SHAREABLE_WISHLIST_ENABLED` and `SHAREABLE_LOOKS_ENABLED` still read `true`; setting them to
-  `false` is yours. They had been on in prod since D1 (2026-10-18; looks 2026-10-23).
+  The override holds until it is removed. "you can change them to off in github": the `prod`
+  GitHub variables `SHAREABLE_WISHLIST_ENABLED` and `SHAREABLE_LOOKS_ENABLED` were set to `false`
+  the same day, so the deployed default is off from the next Deploy Infra. Dev is unchanged. They
+  had been on in prod since D1 (2026-10-18; looks 2026-10-23).
 - **Features in dev (join step 7):** "i'll turn them on one by one".
 - **The catalog keeps every polish:** "we never want to remove polishes, especially when
   discontinued or retired. users will make collections from old polishes all the time, that's the
@@ -256,6 +257,15 @@ the PR what changes for those callers.
 - **Permission emails:** "all of them have been sent, assume all are good to go". Replies are not
   recorded here. Recording an OK on a source and enabling a source (Clionadh included) remain
   yours, in `/admin?tab=sources`.
+- **The Settings tab's "Features" card:** "fine Features is an admin tab, server switches is the
+  card under settings". Rename the card to "Server switches". Proposed as its own task, not built
+  here.
+- **The `AZURE_OPENAI_KEY` that reached a transcript:** "it was in a transcript and never
+  compromised let it go". Not rotating. Closed; do not raise it again.
+- **Still waiting:** sharing learned barcodes (stays off; blocks nothing else), voice (blocks
+  building voice Rapid Add; `POST /api/voice` answers 501), and the Expo app's question before
+  adding an owned polish (stays as built). Also open: a verdict per feature after looking at it in
+  dev, which blocks switching it on in prod.
 
 **Where the track stands (2026-12-29, after pass 7).** The track met its stop rule in pass 6: the
 sixth audit found nothing worth another round of lanes. Since then the owner answered six of the
@@ -296,7 +306,7 @@ are "Pass 6" and "Pass 7" in section 10.
    name for one of them may help.
 3. ~~`BARCODE_PROMOTION_MIN_USERS` on the Settings tab?~~ Answered yes; built in #1163.
 
-**A key to rotate (2026-12-29).** A lane printed `packages/functions/local.settings.json` while
+**A key to rotate (2026-12-29).** *Closed 2027-01-01: the owner decided not to rotate it.* A lane printed `packages/functions/local.settings.json` while
 checking its setup and its masking missed one line: the real `AZURE_OPENAI_KEY` is in that agent's
 transcript on this machine. The lane reports it was not used and is in no commit or PR. Rotating
 it is yours. Every brief since says: never print that file or any `.env` file, masked or not.
