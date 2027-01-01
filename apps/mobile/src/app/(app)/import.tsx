@@ -28,7 +28,13 @@ import {
   importColumns,
   importDataRowCount,
   importMappingError,
-  importableCount,
+  importPlanText,
+  importRowPlans,
+  LOWERED_SHOWN,
+  loweredCounts,
+  loweredCountsText,
+  lowersCount,
+  polishesToImport,
   rowSummary,
   setActionForState,
   setColumnField,
@@ -38,6 +44,7 @@ import {
   tabCounts,
   undecidedStatusCount,
   type ImportPreview,
+  type ImportRowPlan,
   type ImportTab,
 } from "@/lib/polish-import";
 import { pickImportFile } from "@/lib/read-import-file";
@@ -348,7 +355,9 @@ function ReviewStep({
   const tabRows = useMemo(() => sortedTabRows(rows, tab), [rows, tab]);
   const actions = useMemo(() => actionCounts(rows), [rows]);
   const undecided = useMemo(() => undecidedStatusCount(rows), [rows]);
-  const importable = useMemo(() => importableCount(rows), [rows]);
+  const plans = useMemo(() => importRowPlans(rows), [rows]);
+  const importable = useMemo(() => polishesToImport(rows, plans), [rows, plans]);
+  const lowering = useMemo(() => loweredCounts(rows, plans), [rows, plans]);
   const pending = actions.pending - counts.invalid;
 
   const decide = useCallback(
@@ -362,6 +371,20 @@ function ReviewStep({
 
   const header = (
     <View style={{ gap: theme.spacing(3), paddingBottom: theme.spacing(3) }}>
+      {lowering.length > 0 ? (
+        <Card testID="import-lowered">
+          <AppText style={{ fontWeight: "700", color: theme.colors.warning }}>{loweredCountsText(lowering.length)}</AppText>
+          {lowering.slice(0, LOWERED_SHOWN).map(({ row, from, to }) => (
+            <AppText key={row.rowNumber} variant="small">
+              {`${row.values.brand} ${row.values.name}: ${from} now, ${to} after`}
+            </AppText>
+          ))}
+          {lowering.length > LOWERED_SHOWN ? <AppText variant="small">{`And ${lowering.length - LOWERED_SHOWN} more, marked on their rows.`}</AppText> : null}
+          <AppText variant="small" muted>
+            The number in your sheet replaces the one you have here. To keep yours, choose “Skip”.
+          </AppText>
+        </Card>
+      ) : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.spacing(2) }}>
         {IMPORT_TABS.map((t) => (
           <Chip key={t} label={`${IMPORT_TAB_LABELS[t]} ${counts[t]}`} selected={tab === t} onPress={() => setTab(t)} />
@@ -403,7 +426,7 @@ function ReviewStep({
         ListEmptyComponent={<AppText muted>Nothing here.</AppText>}
         initialNumToRender={8}
         windowSize={7}
-        renderItem={({ item }) => <ReviewRow row={item} onDecide={decide} onStatus={chooseStatus} />}
+        renderItem={({ item }) => <ReviewRow row={item} plan={plans.get(item.rowNumber)} onDecide={decide} onStatus={chooseStatus} />}
       />
       <View
         style={{
@@ -428,10 +451,12 @@ function ReviewStep({
 
 const ReviewRow = memo(function ReviewRow({
   row,
+  plan,
   onDecide,
   onStatus,
 }: {
   row: PolishImportRow;
+  plan: ImportRowPlan | undefined;
   onDecide: (rowNumber: number, action: PolishImportAction, shadeId?: string | null) => void;
   onStatus: (rowNumber: number, choice: PolishImportStatusChoice, reason?: ArchiveReason) => void;
 }) {
@@ -486,6 +511,11 @@ const ReviewRow = memo(function ReviewRow({
                 Not in the catalog.
               </AppText>
             )}
+          {plan ? (
+            <AppText variant="small" style={lowersCount(plan) ? { color: theme.colors.warning, fontWeight: "700" } : undefined} muted={!lowersCount(plan)} testID="import-row-plan">
+              {importPlanText(plan)}
+            </AppText>
+          ) : null}
           <View style={{ flexDirection: "row", gap: theme.spacing(2), flexWrap: "wrap" }}>
             <Chip label="Add as private shade" selected={row.action === "create"} onPress={() => onDecide(row.rowNumber, "create")} />
             <Chip label="Skip" selected={row.action === "skip"} onPress={() => onDecide(row.rowNumber, "skip")} />

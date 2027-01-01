@@ -1,6 +1,6 @@
 /**
  * CSV import wizard (#263): the rules it shares with the web (`packages/shared/src/import/import-review.ts`), and what
- * only the app needs. The app does not yet say what an import does to a bottle count (`importRowPlans`).
+ * only the app needs.
  */
 import { rowsForTab, type ImportTab, type PolishImportRow } from "swatchwatch-shared";
 
@@ -15,11 +15,18 @@ export {
   formatConfidence,
   IMPORT_TAB_LABELS,
   IMPORT_TABS,
-  importableCount,
   type ImportColumn,
   importColumns,
   importDataRowCount,
   importMappingError,
+  importPlanText,
+  importRowPlans,
+  type ImportRowPlan,
+  LOWERED_SHOWN,
+  loweredCounts,
+  loweredCountsText,
+  lowersCount,
+  polishesToImport,
   type ImportPreview,
   type ImportTab,
   parseDecisionValue,
