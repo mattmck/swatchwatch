@@ -1146,3 +1146,48 @@ Add's pick rows say "Same color as your photo" in words) and #988 (this record).
   to `main`, secret scanning and push protection), and the governing-law and liability wording
   of the terms. Proposed, not built: a daily cap of 1,000 photo readings per account beside the
   300 an hour.
+
+#### Releases #1123 to #1195 (2026-12-29 to 2026-12-31, on the owner's word each time)
+
+Seven releases to production, each asked for by the owner and each followed by a Deploy Prod run
+that succeeded. Merge times are UTC.
+
+| Release | Merged | What production got |
+|---|---|---|
+| #1123 | 12-29 02:13 | Everything on `dev` up to #1116: OPI names without HTML codes (#1094), the finish guess (#1034), the "O&J" alias (#1116), 15 more stores (none imports by itself), the admin Settings tab (#1093), bulk source actions (#1050), sortable job runs (#1055), accounts created only on request (#1087), archive Undo (#1086), site email switched off (#1106), storage connection as a Key Vault reference (#1084). 20 migrations. |
+| #1139 | 12-29 05:41 | Colors from plain product photos (#1128), the re-measure job (#1129, #1138), the first email key no longer breaks the refresh step (#1125). |
+| #1135 | 12-29 16:20 | What #1139 left behind: the privacy page and email consent (#1137). |
+| #1169 | 12-30 01:16 | Colors read by `gpt-5.4-mini` instead of `gpt-4o-mini` (#1164), garbled store names corrected (#1161). `HEX_DETECTION_SNAP_ENABLED=false` on production. |
+| #1182 | 12-30 04:00 | Gel-only DND and Kiara Sky products kept out (#1172), admin copy of polishes and colors between the two sites (#1178), CI fixes (#1173, #1174). One migration. Squash-merged, which split the history of `main` and `dev`. |
+| #1185 | 12-31 07:58 | OPI colors measured from the smear of polish behind the bottle, F.U.N Lacquer gels and powders kept out (#1184). Cut from `main` with a cherry-pick because of the squash. The import test's date that had passed was fixed here and on `dev` (#1186). |
+| #1195 | 12-31 14:38 | The beta invite list (#1180, #1183) and measured OPI colors kept out of the re-measure backfill (#1187). `dev` joined with `main`, merged with a merge commit, so the two share history again and the next release can be a plain `dev` → `main` pull request. |
+
+- **#1195 on production:** the Terraform apply changed 4 resources and destroyed none: the new
+  setting `OPEN_SIGN_UP_ENABLED=false` on the Function App, and three attribute-only differences
+  (the two color deployments, the Static Web App). Migration `20261230040000000_beta-invitations`
+  ran. Existing accounts need no invitation; a sign-in without an account is refused until its
+  address is invited. The coordinating session did not sign in to production or open the Invites
+  tab after the deploy.
+- **Invites, tested by the owner on dev only** (2026-12-31, before #1183 was deployed): an invited
+  address got the email, joined and signed in again; an address that was not invited was refused.
+  Left for the owner on production, in this order: turn sign-up on in the tenant (`signupsignin`,
+  sign-in method stays "Email with password"), turn site email on, test one address that is not
+  invited and one that is, then paste the real list on Admin → Invites.
+- **Catalog, as the catalog session reported it** (its ledger has the detail; not re-counted
+  here): production's colors were all read again with `gpt-5.4-mini` (11,100 scanned), the 538
+  OPI colors were measured from the smear, 19 more stores were turned on with no permission
+  recorded, 89 F.U.N gel products and loose powders were hidden on both sites on the owner's yes,
+  and 1,246 of the 1,248 listings only dev had were copied to production. Production is the
+  ground truth for colors (owner decision, 2026-12-29): its colors are copied back to dev by a
+  file the owner carries between the two admin pages.
+- **Do not turn `HEX_DETECTION_SNAP_ENABLED` on in production without the owner.** #1187 is live
+  there, so the backfill no longer touches the measured OPI colors, but the switch itself is the
+  owner's decision.
+- **`dev-future`** is another session's line of work and is not in any of these releases. Its
+  join into `dev` (#1192) re-stamped its 15 migrations to sort after
+  `20261230040000000_beta-invitations`: a new migration on `dev` before that join means the
+  re-stamp has to be repeated, so tell the owner and that session first.
+- **Still the owner's, unchanged:** the 13-step hand check on a phone, a scan of two or three
+  bottles, the GitHub settings (the `prod` environment restricted to `main`, secret scanning and
+  push protection), and the governing-law and liability wording of the terms. Still proposed,
+  not built: the daily cap of 1,000 photo readings per account.
