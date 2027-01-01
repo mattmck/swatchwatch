@@ -241,6 +241,34 @@ test("shades under an old brand spelling merge into the brand's own", async (t) 
 
     const again = await runSplitBrandBatch(db, { ...options, dryRun: false });
     assert.equal(again.merged, 0, "idempotent");
+
+    // Two brands that stay two: only the approved pair merges, into the shade a brand store lists.
+    const lacquer = await brand("Loud Lacquer");
+    const limited = await brand("LOUD Limited");
+    const witchCopy = await shade(lacquer, "Witch Cat");
+    const witch = await shade(limited, "🐈‍⬛ Witch Cat? 🐈‍⬛");
+    const lyraCopy = await shade(lacquer, "Lyra");
+    const lyra = await shade(limited, "Lyra");
+    const shop = await source("Shop", {});
+    const retailer = await source("Beyond", { kind: "retailer" });
+    for (const id of [witch, lyra]) await product(shop, id);
+    for (const id of [witchCopy, lyraCopy]) await product(retailer, id);
+    await client.query(`UPDATE shade SET detected_hex = CASE WHEN shade_id = $1 THEN '#ff0000' ELSE '#0000ff' END WHERE shade_id IN ($1, $2)`, [witchCopy, witch]);
+    await hold(mover, witchCopy, "owned", 1);
+    const pairOptions = { ...options, approvedPairs: [[witch, witchCopy], [lyra, lacquer + 1e9]] };
+    const pairDry = await runSplitBrandBatch(db, { ...pairOptions, dryRun: true });
+    assert.deepEqual(
+      pairDry.merges.map((m) => [m.fromBrand, m.sourceName, m.sourceShadeId, m.targetShadeId, m.review.includes("color_approved"), m.review.includes("names_differ")]),
+      [[`Loud Lacquer ${tag}`, "Witch Cat", witchCopy, witch, true, true]]
+    );
+    assert.deepEqual(pairDry.unmatchedPairs.map((p) => p.reason), ["not_active"]);
+    assert.equal((await holdings(mover)).some((row) => row.shadeId === witchCopy), true, "a dry run changes nothing");
+    const pairRun = await runSplitBrandBatch(db, { ...pairOptions, dryRun: false });
+    assert.deepEqual([pairRun.merged, pairRun.listingsMoved, pairRun.nextAfterBrandId], [1, 1, null]);
+    assert.equal((await holdings(mover)).some((row) => row.shadeId === witch && row.status === "owned"), true);
+    const left = await client.query(`SELECT shade_id::int AS id, status FROM shade WHERE shade_id = ANY($1::bigint[]) ORDER BY shade_id`, [[witchCopy, witch, lyraCopy, lyra]]);
+    assert.deepEqual(left.rows.map((row) => row.status), ["excluded", "active", "active", "active"]);
+    assert.equal((await runSplitBrandBatch(db, { ...pairOptions, dryRun: false })).merged, 0, "a second run finds nothing");
   } finally {
     await client.query("ROLLBACK").catch(() => {});
     await client.end();
