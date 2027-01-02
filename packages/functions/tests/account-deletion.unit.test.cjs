@@ -1,6 +1,7 @@
 /**
  * Self-serve account deletion (#539): `DELETE /api/account` (functions/account) and its two
- * phases in lib/account-deletion.
+ * phases in lib/account-deletion. The admin route that runs the same two phases (#1214) is tested
+ * in admin-users.unit.test.cjs; the rule for a stored admin role is tested here.
  *
  * Runs without a database or storage account: the DB is an in-memory fake keyed on the exported
  * SQL constants (so a statement this file does not know fails the test), blob deletes and the
@@ -93,7 +94,7 @@ async function fakeQuery(sql, params = []) {
   if (text === lib.LOCK_ACCOUNT_SQL) {
     if (failExistsCheck && !db.inTransaction) throw new Error("simulated account check failure");
     const user = db.users.get(Number(params[0]));
-    return { rows: user ? [{ role: user.role }] : [] };
+    return { rows: user ? [{ role: user.role, suspended: user.suspended === true }] : [] };
   }
   if (text === lib.OWNS_BOTTLE_EVAL_SQL) {
     const caller = Number(params[0]);
@@ -218,6 +219,11 @@ const originalResolve = Module._resolveFilename;
 function registerMock(id, exports) {
   mockModules[id] = exports;
 }
+/** A module of `lib/`, as the handlers (`../lib/x`) and as other `lib/` modules (`./x`) ask for it. */
+function registerLibMock(name, exports) {
+  registerMock(`../lib/${name}`, exports);
+  registerMock(path.resolve(__dirname, `../dist/lib/${name}.js`), exports);
+}
 Module._resolveFilename = function (request, parent, ...rest) {
   for (const key of Object.keys(mockModules)) {
     if (request === key || request.endsWith(key)) return key;
@@ -236,8 +242,7 @@ registerMock("jose", {
   },
 });
 const dbMock = { query: fakeQuery, transaction: fakeTransaction, getPool: () => ({}), closePool: async () => {} };
-registerMock(path.resolve(__dirname, "../dist/lib/db.js"), dbMock);
-registerMock("../lib/db", dbMock);
+registerLibMock("db", dbMock);
 
 let storage;
 function resetStorage() {
@@ -248,7 +253,7 @@ function resetStorage() {
   }
 }
 const realBlobStorage = require("../dist/lib/blob-storage");
-registerMock("../lib/blob-storage", {
+registerLibMock("blob-storage", {
   ...realBlobStorage,
   deleteBlobFromStorageUrl: async (url, options) => {
     assert.deepEqual(options.allowedContainers, ["nail-photos"], "deletes are limited to the user-media container");
@@ -259,18 +264,19 @@ registerMock("../lib/blob-storage", {
 });
 
 const telemetry = { events: [], exceptions: [] };
-registerMock("../lib/telemetry", {
-  trackEvent: (name, properties) => telemetry.events.push({ name, properties }),
+registerLibMock("telemetry", {
+  // lib/auth shares this stand-in; its own sign-in events are not what these tests count.
+  trackEvent: (name, properties) => name.startsWith("auth.") || telemetry.events.push({ name, properties }),
   trackException: (error, properties) => telemetry.exceptions.push({ error, properties }),
   trackMetric: () => {},
 });
 const cache = { polishInvalidations: [], prefixDeletes: [] };
-registerMock("../lib/polish-cache", {
+registerLibMock("polish-cache", {
   invalidatePolishCachesForUser: async (userId, shadeIds = []) => {
     cache.polishInvalidations.push({ userId, shadeIds });
   },
 });
-registerMock("../lib/cache", {
+registerLibMock("cache", {
   cacheDeleteByPrefix: async (prefix) => {
     cache.prefixDeletes.push(prefix);
   },
@@ -398,6 +404,14 @@ describe("functions/account — registration and guards", () => {
     assert.ok(db.users.has(ADMIN));
     assertNothingDeleted();
     assert.deepEqual(telemetry.events.map((event) => event.name), ["account.delete_refused"]);
+  });
+
+  it("refuses an admin account whatever else the body says: only an admin can call its role out of date (#1214)", async () => {
+    db.users.get(ADMIN).suspended = true;
+    const res = await call({ userId: ADMIN, body: { ...CONFIRM, staleAdminRole: true } });
+    assert.equal(res.status, 403);
+    assert.equal(res.jsonBody.code, "admin_account");
+    assertNothingDeleted();
   });
 
   it("refuses an account that still owns bottle-eval samples with 409", async () => {
@@ -702,6 +716,40 @@ describe("lib/account-deletion", () => {
     const outcome = await lib.deleteAccountRows({ query: fakeQuery }, 999);
     assert.deepEqual(outcome, { status: "not_found" });
     assert.equal(db.statements.length, 1, "nothing ran after the lock found no row");
+  });
+
+  it("reports the stored role of the account it deleted", async () => {
+    const outcome = await lib.deleteAccountRows({ query: fakeQuery }, USER);
+    assert.equal(outcome.status, "deleted");
+    assert.equal(outcome.role, "user");
+  });
+
+  it("deletes an admin row only when it is suspended and the caller says its role is out of date (#1214)", async () => {
+    const refused = { status: "refused", reason: "admin_account" };
+    const attempt = (options) => lib.deleteAccountRows({ query: fakeQuery }, ADMIN, options);
+
+    // Active: refused whatever the caller says.
+    assert.deepEqual(await attempt(), refused);
+    assert.deepEqual(await attempt({ staleAdminRole: true }), refused);
+
+    // Suspended, but nobody said the role is out of date.
+    db.users.get(ADMIN).suspended = true;
+    assert.deepEqual(await attempt(), refused);
+    assert.deepEqual(await attempt({ staleAdminRole: false }), refused);
+    assert.ok(db.users.has(ADMIN), "nothing was deleted by the refused tries");
+    assert.ok(!db.statements.some((entry) => /^\s*(DELETE|UPDATE)/.test(entry.sql)), "and nothing was written");
+
+    const outcome = await attempt({ staleAdminRole: true });
+    assert.equal(outcome.status, "deleted");
+    assert.equal(outcome.role, "admin");
+    assert.ok(!db.users.has(ADMIN));
+  });
+
+  it("still refuses a suspended admin that owns bottle-eval samples", async () => {
+    db.users.set(EVAL_OWNER, { role: "admin", suspended: true });
+    const outcome = await lib.deleteAccountRows({ query: fakeQuery }, EVAL_OWNER, { staleAdminRole: true });
+    assert.deepEqual(outcome, { status: "refused", reason: "owns_admin_data" });
+    assert.ok(db.users.has(EVAL_OWNER));
   });
 
   it("leaves a media row in unknown storage in place and counts it", async () => {

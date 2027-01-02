@@ -13,6 +13,10 @@
  * route (403 for an admin, 409 for the owner of a bottle-eval sample and for the owner of a frame
  * in someone else's sample).
  *
+ * The last case is the admin route, `DELETE /api/users-admin/{id}` (#1214), against the real SQL:
+ * the refusals, the way through for a suspended account whose stored role is still `admin`, the
+ * audit row, and that nobody else's rows change.
+ *
  * Runs against a live local Functions host started with AUTH_DEV_BYPASS=true (default
  * http://localhost:7071/api) and needs the host's Postgres (named in PGDATABASE or
  * DATABASE_URL) to create the users and to check the rows. The users are
@@ -812,5 +816,86 @@ test("account deletion e2e: one user's delete removes their data and nobody else
       rows.rows,
       cases.map(([, , , , status, quantity]) => ({ status, quantity }))
     );
+  });
+
+  await t.test("an admin deletes another person's account from User Management, audited (#1214)", async () => {
+    const admin = { id: 2, headers: { Authorization: "Bearer dev:2" } };
+    const gone = await createUser(db, "admin-deleted");
+    const bystander = await createUser(db, "admin-bystander");
+    const activeAdmin = await createUser(db, "active-admin", "admin");
+    const staleAdmin = await createUser(db, "stale-admin", "admin");
+    createdUserIds.push(gone.id, bystander.id, activeAdmin.id, staleAdmin.id);
+
+    const shade = (await db.query(`SELECT shade_id::int AS id FROM shade WHERE status = 'active' ORDER BY shade_id LIMIT 1`)).rows[0].id;
+    for (const user of [gone, bystander]) {
+      const added = await api("/polishes", { method: "POST", headers: user.headers, body: { shadeId: String(shade), quantity: 1 } });
+      assert.equal(added.status, 201, added.text);
+    }
+    const remove = (as, id, body) => api(`/users-admin/${id}`, { method: "DELETE", headers: as.headers, body });
+    const exists = async (id) => (await db.query(`SELECT 1 FROM app_user WHERE user_id = $1`, [id])).rows.length === 1;
+    const CONFIRM = { confirm: "DELETE" };
+
+    // Nobody but an admin, and never without the word.
+    assert.equal((await remove(gone, bystander.id, CONFIRM)).status, 403, "a regular user is refused");
+    for (const body of [undefined, {}, { confirm: "delete" }]) {
+      const res = await remove(admin, gone.id, body);
+      assert.equal(res.status, 400, res.text);
+      assert.equal(res.json.code, "confirmation_required");
+    }
+    const self = await remove(admin, admin.id, CONFIRM);
+    assert.equal(self.status, 409, self.text);
+    assert.equal(self.json.code, "cannot_modify_self");
+
+    // A stored admin role: refused while the account is active, whatever is sent.
+    for (const body of [CONFIRM, { ...CONFIRM, staleAdminRole: true }]) {
+      const res = await remove(admin, activeAdmin.id, body);
+      assert.equal(res.status, 403, res.text);
+      assert.equal(res.json.code, "admin_account");
+    }
+    // Suspended first, and then only when the admin says the role is out of date.
+    const suspended = await api(`/users-admin/${staleAdmin.id}`, { method: "PATCH", headers: admin.headers, body: { suspended: true } });
+    assert.equal(suspended.status, 200, suspended.text);
+    const unflagged = await remove(admin, staleAdmin.id, CONFIRM);
+    assert.equal(unflagged.status, 403, unflagged.text);
+    assert.equal(unflagged.json.code, "admin_account");
+    assert.equal(await exists(staleAdmin.id), true);
+    const flagged = await remove(admin, staleAdmin.id, { ...CONFIRM, staleAdminRole: true });
+    assert.equal(flagged.status, 200, flagged.text);
+    assert.equal(await exists(staleAdmin.id), false);
+
+    // The deletion itself.
+    const deleted = await remove(admin, gone.id, { ...CONFIRM, note: `e2e ${RUN_ID}` });
+    assert.equal(deleted.status, 200, deleted.text);
+    assert.deepEqual(deleted.json, { deleted: true, userId: gone.id, mediaPending: 0 });
+    assert.equal(await exists(gone.id), false);
+    const left = await db.query(
+      `SELECT user_id::int AS id, count(*)::int AS rows FROM user_inventory_item WHERE user_id = ANY($1::bigint[]) GROUP BY user_id`,
+      [[gone.id, bystander.id]]
+    );
+    assert.deepEqual(left.rows, [{ id: bystander.id, rows: 1 }], "only the deleted account's collection went");
+    assert.equal(await exists(bystander.id), true);
+    assert.equal(await exists(activeAdmin.id), true);
+    assert.equal(await exists(admin.id), true);
+    assert.equal((await api("/polishes?pageSize=1", { headers: gone.headers })).status, 401, "the deleted id no longer signs in");
+    assert.equal((await api("/polishes?pageSize=1", { headers: bystander.headers })).status, 200);
+
+    // One audit row per deletion, in numbers: who, which id, what kind of account, how much.
+    const audit = await db.query(
+      `SELECT target_user_id::int AS target, actor_user_id::int AS actor, action, changes, note
+       FROM admin_audit_event WHERE action = 'user.delete' AND target_user_id = ANY($1::bigint[]) ORDER BY target_user_id`,
+      [[gone.id, staleAdmin.id, activeAdmin.id]]
+    );
+    assert.deepEqual(
+      audit.rows.map((row) => [row.target, row.actor, row.changes.role, row.changes.staleAdminRole ?? null, row.note]),
+      [
+        [gone.id, admin.id, "user", null, `e2e ${RUN_ID}`],
+        [staleAdmin.id, admin.id, "admin", true, null],
+      ]
+    );
+    assert.equal(audit.rows[0].changes.inventoryItems, 1);
+    assert.ok(!JSON.stringify(audit.rows).includes(EXTERNAL_ID_PREFIX), "the audit rows name nobody");
+
+    // An earlier try already deleted it.
+    assert.equal((await remove(admin, gone.id, CONFIRM)).status, 404);
   });
 });

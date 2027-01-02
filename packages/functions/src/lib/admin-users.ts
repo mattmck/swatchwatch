@@ -1,5 +1,6 @@
 import type { PoolClient, QueryResultRow } from "pg";
 import {
+  ACCOUNT_DELETE_CONFIRMATION,
   ADMIN_USER_SORTS,
   ADMIN_USER_STATES,
   type AdminAuditAction,
@@ -8,13 +9,16 @@ import {
   type AdminUserIdentity,
   type AdminUserListItem,
   type AdminUserSort,
+  type AdminUserDeleteRequest,
   type AdminUserState,
   type AdminUserUpdateRequest,
 } from "swatchwatch-shared";
+import type { AccountDeletionCounts } from "./account-deletion";
 
 /**
  * Admin user management (issue #45): list query parsing + SQL, PATCH validation and planning,
- * and the `admin_audit_event` writer. Handlers live in `functions/admin-users.ts`.
+ * DELETE validation (#1214) and the `admin_audit_event` writer. Handlers live in
+ * `functions/admin-users.ts`.
  *
  * Role is deliberately not editable: `findOrLinkUser` (lib/auth.ts) rewrites `app_user.role`
  * from the Entra `roles` claim on every sign-in, so Entra app-role assignment is authoritative.
@@ -384,6 +388,73 @@ export function planUserUpdate(
 
   if (setSql.length === 0) return { ok: true, value: null };
   return { ok: true, value: { setSql, params, action, changes } };
+}
+
+export interface ParsedUserDelete {
+  /** See `AccountDeletionOptions.staleAdminRole`. */
+  staleAdminRole: boolean;
+  note?: string;
+}
+
+const DELETE_FIELDS = new Set<keyof AdminUserDeleteRequest>(["confirm", "staleAdminRole", "note"]);
+
+/**
+ * Validate a `DELETE /api/users-admin/{id}` body (#1214). Without the exact confirmation word
+ * nothing else is looked at (400 `confirmation_required`), so a stray or replayed request cannot
+ * delete an account. An admin deleting their own account is refused (409 `cannot_modify_self`).
+ */
+export function parseUserDelete(
+  body: unknown,
+  actorUserId: number,
+  targetUserId: number
+): ParseResult<ParsedUserDelete> {
+  const input = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+  if (input?.confirm !== ACCOUNT_DELETE_CONFIRMATION) {
+    return {
+      ok: false,
+      code: "confirmation_required",
+      error: `Send { "confirm": "${ACCOUNT_DELETE_CONFIRMATION}" } to delete the account`,
+    };
+  }
+  const unknown = Object.keys(input).filter((key) => !DELETE_FIELDS.has(key as keyof AdminUserDeleteRequest));
+  if (unknown.length > 0) {
+    return { ok: false, error: `Unknown field(s): ${unknown.join(", ")}` };
+  }
+  if (input.staleAdminRole !== undefined && typeof input.staleAdminRole !== "boolean") {
+    return { ok: false, error: "staleAdminRole must be a boolean" };
+  }
+  const note = parseOptionalText(input.note, "note");
+  if (!note.ok) return note;
+
+  if (actorUserId === targetUserId) {
+    return {
+      ok: false,
+      status: 409,
+      code: "cannot_modify_self",
+      error: "You cannot delete your own account here.",
+    };
+  }
+
+  return { ok: true, value: { staleAdminRole: input.staleAdminRole === true, ...(note.value ? { note: note.value } : {}) } };
+}
+
+/**
+ * `changes` of a `user.delete` audit event: what kind of account went and how much, in numbers.
+ * Never a name, an email address, a handle or a sign-in id: the person's data is being deleted,
+ * and this row stays.
+ */
+export function userDeleteAuditChanges(deleted: {
+  role: string;
+  counts: AccountDeletionCounts;
+  media: readonly unknown[];
+}): Record<string, unknown> {
+  return {
+    role: deleted.role,
+    // An admin row goes only when the acting admin said its role was out of date.
+    ...(deleted.role === "admin" ? { staleAdminRole: true } : {}),
+    ...deleted.counts,
+    photos: deleted.media.length,
+  };
 }
 
 export interface AuditEventInput {

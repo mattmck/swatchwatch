@@ -1,8 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { AdminAuditEvent, AdminUserDetailResponse, AdminUserUpdateRequest } from "swatchwatch-shared";
+import type {
+  AdminAuditEvent,
+  AdminUserDetailResponse,
+  AdminUserListItem,
+  AdminUserUpdateRequest,
+} from "swatchwatch-shared";
 import { toast } from "sonner";
+import { deleteBlockedReason } from "@/lib/admin-user-delete";
 import { getAdminUser, updateAdminUser } from "@/lib/api";
 import { configuredEntraTenantId, entraUserAdminUrl, passwordResetInstructions } from "@/lib/entra-admin-links";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -18,6 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { DeleteUserDialog } from "./delete-user-dialog";
 
 /** Editable fields of the detail form. */
 export interface UserEditForm {
@@ -70,6 +77,8 @@ const ACTION_LABELS: Record<AdminAuditEvent["action"], string> = {
   "user.suspend": "Suspended",
   "user.unsuspend": "Reactivated",
   "user.merge": "Merged account into this one",
+  // The account is gone once this is written (#1214), so its own history never shows it.
+  "user.delete": "Deleted the account",
   // Shade actions (#321) have no target user, so they never appear in a user's history.
   "shade.vendor_hex_promote": "Promoted a hex label to a vendor hex",
   "shade.vendor_hex_demote": "Undid a vendor hex promotion",
@@ -136,18 +145,22 @@ export function formatDateTime(value: string | undefined): string {
  * Admin detail panel for one user (issue #45): state, auth linkage, edit form (handle,
  * suspend / reactivate with reason, audit note), linked identities and audit history.
  * Role is read-only (assigned in Entra). Password reset hands off to the sign-in provider: copyable
- * instructions for the user, plus an Entra admin center link per linked identity.
+ * instructions for the user, plus an Entra admin center link per linked identity. "Delete account"
+ * (#1214) opens `DeleteUserDialog`; it is not offered for your own account or an active admin's.
  */
 export function UserDetailDialog({
   userId,
   currentUserId,
   onClose,
   onUpdated,
+  onDeleted,
 }: {
   userId: number | null;
   currentUserId: number | null;
   onClose: () => void;
   onUpdated: () => void;
+  /** The account was deleted: the parent closes this panel and reloads its list. */
+  onDeleted: (user: AdminUserListItem) => void;
 }) {
   const [detail, setDetail] = useState<AdminUserDetailResponse | null>(null);
   const [form, setForm] = useState<UserEditForm | null>(null);
@@ -155,6 +168,7 @@ export function UserDetailDialog({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const entraTenantId = configuredEntraTenantId();
   const { confirm, dialog: confirmDialog } = useConfirm();
 
@@ -187,6 +201,7 @@ export function UserDetailDialog({
 
   const isSelf = detail !== null && currentUserId !== null && detail.user.userId === currentUserId;
   const pendingRequest = detail && form ? buildUserUpdateRequest(detail, form) : null;
+  const deleteBlocked = detail ? deleteBlockedReason(detail.user, currentUserId) : null;
 
   async function handleSave() {
     if (!detail || !form || !pendingRequest) return;
@@ -220,6 +235,15 @@ export function UserDetailDialog({
     <Dialog open={userId !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-2xl">
         {confirmDialog}
+        <DeleteUserDialog
+          user={deleteOpen && detail ? detail.user : null}
+          lastSeen={formatDateTime(detail?.user.lastSeenAt)}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={(user) => {
+            setDeleteOpen(false);
+            onDeleted(user);
+          }}
+        />
         <DialogHeader>
           <DialogTitle>User #{userId}</DialogTitle>
           <DialogDescription>
@@ -376,6 +400,30 @@ export function UserDetailDialog({
                     </li>
                   ))}
                 </ul>
+              )}
+            </section>
+
+            <section className="space-y-2 rounded-md border border-destructive/40 p-3">
+              <h4 className="font-medium">Delete account</h4>
+              <p className="text-xs text-muted-foreground">
+                Permanently deletes this person’s account and everything in it: collection, wishlist, mani log, photos,
+                saved looks and share links. For someone who can’t delete it themselves, for example because their
+                sign-in was deleted in Entra. It cannot be undone. To lock someone out and keep their data, use Suspend.
+              </p>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={deleteBlocked !== null}
+                aria-describedby={deleteBlocked ? "user-delete-blocked" : undefined}
+                onClick={() => setDeleteOpen(true)}
+              >
+                Delete account…
+              </Button>
+              {deleteBlocked && (
+                <p id="user-delete-blocked" className="text-xs text-muted-foreground">
+                  {deleteBlocked}
+                </p>
               )}
             </section>
           </div>

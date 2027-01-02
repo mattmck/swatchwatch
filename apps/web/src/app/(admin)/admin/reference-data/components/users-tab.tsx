@@ -178,6 +178,19 @@ export function mergeConfirmation(source: AdminUserListItem, target: AdminUserLi
   };
 }
 
+/** What the list says once an admin has deleted an account (#1214). */
+export function deletedNotice(user: Pick<AdminUserListItem, "userId" | "displayName" | "email" | "handle">): string {
+  return `Deleted ${describeUser(user)}. Their sign-in in Entra is not touched.`;
+}
+
+/**
+ * The page to show after a row of `page` was deleted: the one before, when that row was the last
+ * one on a later page, so the list never lands on an empty page.
+ */
+export function pageAfterDelete(page: number, rowsOnPage: number): number {
+  return page > 0 && rowsOnPage <= 1 ? page - 1 : page;
+}
+
 /**
  * Validate, confirm, and execute an admin merge operation.
  *
@@ -239,8 +252,8 @@ function StateBadge({ user }: { user: AdminUserListItem }) {
 
 /**
  * Admin UI for user management (issue #45): server-side searchable, filterable, sortable user
- * table, a per-user detail dialog (edit handle, suspend/reactivate, identities, audit history),
- * and duplicate-account merges.
+ * table, a per-user detail dialog (edit handle, suspend/reactivate, identities, audit history,
+ * delete account #1214), and duplicate-account merges.
  *
  * @returns The User Management tab panel.
  */
@@ -260,6 +273,7 @@ export function UsersTab() {
   const [mergeError, setMergeError] = useState<string | null>(null);
   const [mergePending, setMergePending] = useState(false);
   const [lastMergeResult, setLastMergeResult] = useState<AdminUserMergeResponse | null>(null);
+  const [deleteNotice, setDeleteNotice] = useState<string | null>(null);
 
   /**
    * Load the current page from the admin API and synchronize loading/error state.
@@ -347,6 +361,15 @@ export function UsersTab() {
   const { users, total } = result;
   const hasNextPage = (filters.page + 1) * USERS_PAGE_SIZE < total;
 
+  /** The detail panel deleted an account: close it, say so, and show the list without it. */
+  function handleDeleted(user: AdminUserListItem) {
+    setSelectedUserId(null);
+    setDeleteNotice(deletedNotice(user));
+    const page = pageAfterDelete(filters.page, users.length);
+    if (page !== filters.page) updateFilter("page", page);
+    else void loadUsers();
+  }
+
   return (
     <div className="space-y-6">
       {confirmDialog}
@@ -410,6 +433,7 @@ export function UsersTab() {
         </div>
 
         {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
+        {deleteNotice && <p role="status" className="text-sm text-muted-foreground">{deleteNotice}</p>}
 
         <div className="rounded-md border">
           <Table>
@@ -557,6 +581,7 @@ export function UsersTab() {
         currentUserId={currentUserId}
         onClose={() => setSelectedUserId(null)}
         onUpdated={() => void loadUsers()}
+        onDeleted={handleDeleted}
       />
     </div>
   );

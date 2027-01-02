@@ -1,3 +1,5 @@
+import type { ACCOUNT_DELETE_CONFIRMATION } from "./account";
+
 export interface User {
   id: string;
   externalId?: string;
@@ -104,13 +106,16 @@ export interface AdminUserIdentity {
  * source or brand id is in `changes`. Neither has `feature_flag.update` (#969): the feature's name
  * is in `changes`. The `barcode.*` actions (#1023) have none either: the code and the shades are in
  * `changes`, never who learned the code. The `setting.*` actions (admin Settings tab) carry the setting
- * name and its value before and after in `changes`.
+ * name and its value before and after in `changes`. `user.delete` (#1214) keeps the deleted
+ * account's id as its target and holds the stored role and row counts in `changes`, never a name,
+ * an email address or a sign-in id.
  */
 export const ADMIN_AUDIT_ACTIONS = [
   "user.update",
   "user.suspend",
   "user.unsuspend",
   "user.merge",
+  "user.delete",
   "shade.vendor_hex_promote",
   "shade.vendor_hex_demote",
   "shade.catalog_merge",
@@ -171,6 +176,51 @@ export interface AdminUserUpdateRequest {
   suspended?: boolean;
   suspendedReason?: string | null;
   note?: string;
+}
+
+/**
+ * Body of `DELETE /api/users-admin/{id}` (#1214): an admin deletes another person's account and
+ * data. A missing or different `confirm` is a 400 and deletes nothing.
+ */
+export interface AdminUserDeleteRequest {
+  /** `ACCOUNT_DELETE_CONFIRMATION`, exactly: the same word the self-serve route asks for. */
+  confirm: typeof ACCOUNT_DELETE_CONFIRMATION;
+  /**
+   * The admin states that the account's stored `admin` role is out of date: its Entra user is
+   * deleted or no longer has the role. The stored role is refreshed only when the person signs
+   * in, so the API cannot see this itself. It counts only for an account that is suspended; an
+   * active admin account is refused whatever is sent.
+   */
+  staleAdminRole?: boolean;
+  /** Optional audit note (≤ 500 characters). */
+  note?: string;
+}
+
+/** `code` values of the error bodies `DELETE /api/users-admin/{id}` answers with. */
+export type AdminUserDeleteErrorCode =
+  /** 400: `confirm` is missing or is not `ACCOUNT_DELETE_CONFIRMATION`. */
+  | "confirmation_required"
+  /** 409: an admin cannot delete their own account. */
+  | "cannot_modify_self"
+  /**
+   * 403: the stored role is `admin`, and the account is not suspended or the request did not
+   * carry `staleAdminRole: true`.
+   */
+  | "admin_account"
+  /** 409: the account still owns admin bottle-eval samples, or frames in another admin's sample. */
+  | "owns_admin_data"
+  /** 500: the database transaction was rolled back, so nothing was deleted. */
+  | "delete_failed";
+
+/**
+ * 200 body of `DELETE /api/users-admin/{id}`. The account's rows are gone when this is returned.
+ * `mediaPending` counts the private photo blobs known to be still in storage (each once); the
+ * daily orphan-media sweep retries those, so it is normally 0.
+ */
+export interface AdminUserDeleteResponse {
+  deleted: true;
+  userId: number;
+  mediaPending: number;
 }
 
 /**

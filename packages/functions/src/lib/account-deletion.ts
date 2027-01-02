@@ -2,7 +2,9 @@ import type { QueryResult, QueryResultRow } from "pg";
 import { isSweepableUserMediaUrl } from "./orphan-media-sweep";
 
 /**
- * Self-serve account deletion (#539, `DELETE /api/account`).
+ * Account deletion: self-serve (#539, `DELETE /api/account`) and by an admin (#1214,
+ * `DELETE /api/users-admin/{id}`). Both routes run the two phases below and nothing else deletes
+ * an account's data; `lib/account-deletion-finish.ts` holds what they share after the commit.
  *
  * Two phases, so a failure part-way never leaves the account row gone with blobs nobody can find:
  *
@@ -32,7 +34,7 @@ type Queryable = {
   query<R extends QueryResultRow = any>(text: string, values?: unknown[]): Promise<QueryResult<R>>;
 };
 
-/** Why an account is not deleted through this route. */
+/** Why an account is not deleted. */
 export type AccountDeletionRefusal = "admin_account" | "owns_admin_data";
 
 /** Row counts of one deletion. Numbers only: safe to send to telemetry. */
@@ -59,14 +61,21 @@ export interface UserMediaAsset {
 }
 
 export type AccountRowsOutcome =
-  | { status: "deleted"; counts: AccountDeletionCounts; media: UserMediaAsset[]; mediaLeftInPlace: number }
+  | {
+      status: "deleted";
+      /** The stored role of the account that was deleted. */
+      role: string;
+      counts: AccountDeletionCounts;
+      media: UserMediaAsset[];
+      mediaLeftInPlace: number;
+    }
   | { status: "refused"; reason: AccountDeletionRefusal }
   /** No `app_user` row (a second request raced the first): nothing left to delete. */
   | { status: "not_found" };
 
 /** `$1` user id. The row lock makes a concurrent insert for this user wait, then fail its foreign key. */
 export const LOCK_ACCOUNT_SQL = `
-  SELECT COALESCE(role, 'user') AS "role"
+  SELECT COALESCE(role, 'user') AS "role", suspended_at IS NOT NULL AS "suspended"
   FROM app_user
   WHERE user_id = $1
   FOR UPDATE`;
@@ -281,15 +290,32 @@ function emptyCounts(): AccountDeletionCounts {
   };
 }
 
+export interface AccountDeletionOptions {
+  /**
+   * Only the admin route sends this (#1214): the acting admin states that the stored `admin` role
+   * is out of date, because the account's Entra user is deleted or lost the role. The stored role
+   * is rewritten only when the person signs in, and nothing here can ask Entra. It is honoured
+   * only for an account that is suspended, so an admin account that can still use the app is
+   * refused whatever the caller says.
+   */
+  staleAdminRole?: boolean;
+}
+
 /**
  * Phase 1: delete everything `userId` owns in the database. Call inside `transaction()`; any
  * thrown error must roll the transaction back.
  */
-export async function deleteAccountRows(client: Queryable, userId: number): Promise<AccountRowsOutcome> {
-  const locked = await client.query<{ role: string }>(LOCK_ACCOUNT_SQL, [userId]);
+export async function deleteAccountRows(
+  client: Queryable,
+  userId: number,
+  options: AccountDeletionOptions = {}
+): Promise<AccountRowsOutcome> {
+  const locked = await client.query<{ role: string; suspended: boolean }>(LOCK_ACCOUNT_SQL, [userId]);
   const account = locked.rows[0];
   if (!account) return { status: "not_found" };
-  if (account.role === "admin") return { status: "refused", reason: "admin_account" };
+  if (account.role === "admin" && !(options.staleAdminRole === true && account.suspended === true)) {
+    return { status: "refused", reason: "admin_account" };
+  }
 
   const evalCheck = await client.query<{ ownsEvalSamples: boolean }>(OWNS_BOTTLE_EVAL_SQL, [userId]);
   if (evalCheck.rows[0]?.ownsEvalSamples === true) return { status: "refused", reason: "owns_admin_data" };
@@ -329,6 +355,7 @@ export async function deleteAccountRows(client: Queryable, userId: number): Prom
 
   return {
     status: "deleted",
+    role: account.role,
     counts,
     media,
     // Neither a blob under the user's folder nor a placeholder: unknown storage, so the row stays.

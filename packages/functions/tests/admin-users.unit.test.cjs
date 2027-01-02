@@ -2,12 +2,15 @@
  * Admin user management (issue #45): list query parsing + SQL building, PATCH validation and
  * planning, the self-suspension guard, suspension enforcement in withAuth / withAdmin /
  * authenticateRequestReadOnly, and the users-admin handlers (audit row written in the same
- * transaction as the change). Runs without a database: lib/db and jose are swapped out via
- * require interception (same approach as handlers.unit.test.cjs).
+ * transaction as the change), including the admin "Delete account" route (#1214). Runs without a
+ * database or storage: lib/db and jose are swapped out via require interception (same approach as
+ * handlers.unit.test.cjs), and what a delete does after its commit (caches, blobs, telemetry) is
+ * recorded.
  */
 const { describe, it, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
+const path = require("node:path");
 
 const registeredRoutes = {};
 let queryMock = async () => ({ rows: [] });
@@ -59,6 +62,39 @@ for (const [id, exports] of Object.entries(mockModules)) {
   require.cache[id] = { id, filename: id, loaded: true, exports };
 }
 
+// What the delete route does after its commit (#1214), recorded. Each stand-in keeps the rest of
+// the real module, and is found both by the handlers (`../lib/x`) and by other lib modules (`./x`).
+const afterCommit = { polishInvalidations: [], prefixDeletes: [], blobDeletes: [], events: [], failBlob: false };
+function recordLib(name, overrides) {
+  const exports = { ...require(`../dist/lib/${name}`), ...overrides };
+  for (const id of [`../lib/${name}`, path.resolve(__dirname, `../dist/lib/${name}.js`)]) {
+    mockModules[id] = exports;
+    require.cache[id] = { id, filename: id, loaded: true, exports };
+  }
+}
+recordLib("polish-cache", {
+  invalidatePolishCachesForUser: async (userId) => {
+    afterCommit.polishInvalidations.push(userId);
+  },
+});
+recordLib("cache", {
+  cacheDeleteByPrefix: async (prefix) => {
+    afterCommit.prefixDeletes.push(prefix);
+  },
+});
+recordLib("blob-storage", {
+  deleteBlobFromStorageUrl: async (url, options) => {
+    assert.deepEqual(options.allowedContainers, ["nail-photos"], "deletes are limited to the user-media container");
+    if (afterCommit.failBlob) throw new Error("storage down");
+    afterCommit.blobDeletes.push(url);
+    return true;
+  },
+});
+recordLib("telemetry", {
+  trackEvent: (name, properties) => afterCommit.events.push({ name, properties }),
+  trackException: () => {},
+});
+
 const lib = require("../dist/lib/admin-users");
 const auth = require("../dist/lib/auth");
 require("../dist/functions/admin-users");
@@ -73,11 +109,23 @@ const OTHER = 10;
 
 const savedEnv = {};
 beforeEach(() => {
-  for (const key of ["AUTH_DEV_BYPASS", "AZURE_AD_B2C_TENANT", "AZURE_AD_B2C_CLIENT_ID", "WEBSITE_INSTANCE_ID", "WEBSITE_HOSTNAME"]) {
+  for (const key of [
+    "AUTH_DEV_BYPASS",
+    "AZURE_AD_B2C_TENANT",
+    "AZURE_AD_B2C_CLIENT_ID",
+    "WEBSITE_INSTANCE_ID",
+    "WEBSITE_HOSTNAME",
+    "AZURE_STORAGE_CONNECTION",
+    "SOURCE_IMAGE_CONTAINER",
+    "USER_MEDIA_CONTAINER",
+  ]) {
     savedEnv[key] = process.env[key];
     delete process.env[key];
   }
   process.env.AUTH_DEV_BYPASS = "true";
+  process.env.AZURE_STORAGE_CONNECTION =
+    "DefaultEndpointsProtocol=https;AccountName=swatchwatchacct;AccountKey=dGVzdA==;EndpointSuffix=core.windows.net";
+  Object.assign(afterCommit, { polishInvalidations: [], prefixDeletes: [], blobDeletes: [], events: [], failBlob: false });
   jwtPayload = null;
   lockRows = activeRows;
   queryMock = async () => ({ rows: [] });
@@ -375,11 +423,11 @@ describe("auth — suspended accounts are rejected", () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe("functions/admin-users — routes", () => {
-  it("registers list, item (GET + PATCH on one route) and merge", () => {
+  it("registers list, item (GET + PATCH + DELETE on one route) and merge", () => {
     assert.deepEqual(registeredRoutes["admin-users-list"].methods, ["GET", "OPTIONS"]);
-    // The Functions host rejects two functions on one route template, so GET and PATCH share one.
+    // The Functions host rejects two functions on one route template, so the three share one.
     assert.equal(registeredRoutes["admin-users-item"].route, "users-admin/{id}");
-    assert.deepEqual(registeredRoutes["admin-users-item"].methods, ["GET", "PATCH", "OPTIONS"]);
+    assert.deepEqual(registeredRoutes["admin-users-item"].methods, ["GET", "PATCH", "DELETE", "OPTIONS"]);
     assert.equal(registeredRoutes["admin-users-merge"].route, "users-admin/merge");
     const routes = Object.values(registeredRoutes).map((r) => r.route);
     assert.equal(new Set(routes).size, routes.length, "no two functions share a route");
@@ -884,5 +932,371 @@ describe("functions/admin-users — merge is audited", () => {
     assert.ok(moveIndex < deleteIndex, "samples move before the source user is deleted");
     const audit = statements.find((s) => /INSERT INTO admin_audit_event/.test(s.sql));
     assert.equal(JSON.parse(audit.params[3]).bottleEvalSamplesMoved, 4);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// DELETE /api/users-admin/{id} (#1214)
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe("admin-users — parseUserDelete", () => {
+  it("asks for the exact confirmation word before anything else", () => {
+    for (const body of [null, undefined, "DELETE", [], {}, { confirm: "delete" }, { confirm: true }, { confirm: "DELETE " }]) {
+      const parsed = lib.parseUserDelete(body, ADMIN, OTHER);
+      assert.equal(parsed.ok, false);
+      assert.equal(parsed.code, "confirmation_required", JSON.stringify(body));
+    }
+    // Also for the admin's own id: the word comes first.
+    assert.equal(lib.parseUserDelete({}, ADMIN, ADMIN).code, "confirmation_required");
+  });
+
+  it("refuses an admin's own account with 409 cannot_modify_self", () => {
+    const parsed = lib.parseUserDelete({ confirm: "DELETE" }, ADMIN, ADMIN);
+    assert.equal(parsed.ok, false);
+    assert.equal(parsed.status, 409);
+    assert.equal(parsed.code, "cannot_modify_self");
+  });
+
+  it("refuses unknown fields, a flag that is not a boolean and an over-long note", () => {
+    assert.equal(lib.parseUserDelete({ confirm: "DELETE", userId: 3 }, ADMIN, OTHER).ok, false);
+    assert.equal(lib.parseUserDelete({ confirm: "DELETE", staleAdminRole: "yes" }, ADMIN, OTHER).ok, false);
+    assert.equal(lib.parseUserDelete({ confirm: "DELETE", note: "x".repeat(501) }, ADMIN, OTHER).ok, false);
+  });
+
+  it("reads the flag as false unless it is true, and trims the note", () => {
+    assert.deepEqual(lib.parseUserDelete({ confirm: "DELETE" }, ADMIN, OTHER).value, { staleAdminRole: false });
+    assert.deepEqual(lib.parseUserDelete({ confirm: "DELETE", staleAdminRole: false, note: "  " }, ADMIN, OTHER).value, {
+      staleAdminRole: false,
+    });
+    assert.deepEqual(lib.parseUserDelete({ confirm: "DELETE", staleAdminRole: true, note: " gone in Entra " }, ADMIN, OTHER).value, {
+      staleAdminRole: true,
+      note: "gone in Entra",
+    });
+  });
+});
+
+describe("functions/admin-users — DELETE", () => {
+  const deletion = require("../dist/lib/account-deletion");
+  const CONFIRM = { confirm: "DELETE" };
+  const MEDIA_ACCOUNT = "https://swatchwatchacct.blob.core.windows.net/nail-photos";
+
+  function remove(body, { as = ADMIN, id = OTHER } = {}) {
+    return registeredRoutes["admin-users-item"].handler(
+      fakeRequest({
+        method: "DELETE",
+        url: `http://localhost/api/users-admin/${id}`,
+        headers: { authorization: `Bearer dev:${as}` },
+        params: { id: String(id) },
+        body,
+      }),
+      fakeContext()
+    );
+  }
+
+  /**
+   * The deletion's transaction: answers the statements of lib/account-deletion for one account and
+   * records every statement, in order. `account: null` is an id with no account.
+   */
+  function deleteTx({ account = { role: "user", suspended: false }, ownsEvalSamples = false, media = [], failOn } = {}) {
+    const statements = [];
+    const state = { transactions: 0, committed: false, lockedIds: null };
+    lockRows = (ids) => {
+      state.lockedIds = ids;
+      return activeRows(ids);
+    };
+    transactionMock = async (cb) => {
+      state.transactions++;
+      const result = await cb({
+        query: async (sql, params) => {
+          statements.push({ sql, params });
+          if (failOn?.test(sql)) throw new Error("simulated database failure");
+          if (sql === deletion.LOCK_ACCOUNT_SQL) return { rows: account ? [account] : [] };
+          if (sql === deletion.OWNS_BOTTLE_EVAL_SQL) return { rows: [{ ownsEvalSamples }] };
+          if (sql === deletion.SELECT_USER_MEDIA_SQL) return { rows: media };
+          if (sql === deletion.SELECT_PRIVATE_SHADES_SQL) return { rows: [] };
+          if (/^DELETE FROM user_inventory_item/.test(sql)) return { rows: [], rowCount: 3 };
+          if (/^DELETE FROM manicure/.test(sql)) return { rows: [], rowCount: 2 };
+          return { rows: [], rowCount: 0 };
+        },
+      });
+      state.committed = true;
+      return result;
+    };
+    const indexOf = (match) =>
+      statements.findIndex((entry) => (typeof match === "string" ? entry.sql === match : match.test(entry.sql)));
+    return { statements, state, indexOf, ran: (match) => indexOf(match) !== -1 };
+  }
+
+  /** Outside the transaction: auth, the "is the row still there" read and the media row cleanup. */
+  function outsideQueries({ accountStillThere = true } = {}) {
+    const statements = [];
+    queryMock = adminQueryMock(async (sql, params) => {
+      statements.push({ sql, params });
+      if (sql === deletion.LOCK_ACCOUNT_SQL) return { rows: accountStillThere ? [{ role: "user", suspended: false }] : [] };
+      return { rows: [] };
+    });
+    return statements;
+  }
+
+  function assertNothingDeleted(tx) {
+    assert.ok(!tx.ran(/^\s*DELETE/), "no row was deleted");
+    assert.ok(!tx.ran(/admin_audit_event/), "no audit row was written");
+    assert.deepEqual(afterCommit.blobDeletes, []);
+    assert.deepEqual(afterCommit.polishInvalidations, []);
+    assert.ok(!afterCommit.events.some((event) => event.name === "admin.user_deleted"));
+  }
+
+  it("a regular user gets 403 and nothing runs", async () => {
+    outsideQueries();
+    const tx = deleteTx();
+    const res = await remove(CONFIRM, { as: OTHER, id: 77 });
+    assert.equal(res.status, 403);
+    assert.equal(tx.state.transactions, 0);
+  });
+
+  it("deletes nothing without the exact confirmation word, and opens no transaction", async () => {
+    outsideQueries();
+    const tx = deleteTx();
+    for (const body of [undefined, {}, { confirm: "delete" }, { confirm: "yes" }, ["DELETE"]]) {
+      const res = await remove(body);
+      assert.equal(res.status, 400, JSON.stringify(body));
+      assert.equal(res.jsonBody.code, "confirmation_required");
+    }
+    assert.equal(tx.state.transactions, 0);
+  });
+
+  it("400 on an id that is not a positive integer, and on a field it does not know", async () => {
+    outsideQueries();
+    const tx = deleteTx();
+    assert.equal((await remove(CONFIRM, { id: "12abc" })).status, 400);
+    assert.equal((await remove(CONFIRM, { id: "0" })).status, 400);
+    assert.equal((await remove({ ...CONFIRM, userId: ADMIN })).status, 400);
+    assert.equal(tx.state.transactions, 0);
+  });
+
+  it("an admin cannot delete their own account (409) and no transaction runs", async () => {
+    outsideQueries();
+    const tx = deleteTx({ account: { role: "admin", suspended: false } });
+    const res = await remove(CONFIRM, { id: ADMIN });
+    assert.equal(res.status, 409);
+    assert.equal(res.jsonBody.code, "cannot_modify_self");
+    assert.equal(tx.state.transactions, 0);
+  });
+
+  it("deletes the account with the self-serve route's own statements, and audits it in the same transaction", async () => {
+    outsideQueries();
+    const tx = deleteTx();
+    const res = await remove({ ...CONFIRM, note: "Entra user deleted" });
+
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.jsonBody, { deleted: true, userId: OTHER, mediaPending: 0 });
+    assert.equal(tx.state.transactions, 1);
+    assert.deepEqual([...tx.state.lockedIds].sort((a, b) => a - b), [ADMIN, OTHER], "the acting admin's row is locked with the target's");
+
+    // Every statement of the shared delete list ran, for the target and nobody else.
+    for (const step of deletion.USER_OWNED_DELETES) {
+      const ran = tx.statements.filter((entry) => entry.sql === step.sql);
+      assert.equal(ran.length, 1, step.table);
+      assert.deepEqual(ran[0].params, [OTHER], step.table);
+    }
+    const accountDelete = tx.indexOf(deletion.DELETE_ACCOUNT_SQL);
+    assert.deepEqual(tx.statements[accountDelete].params, [OTHER]);
+
+    const audit = tx.statements[tx.indexOf(/INSERT INTO admin_audit_event/)];
+    assert.ok(tx.indexOf(/INSERT INTO admin_audit_event/) > accountDelete, "written once the account is deleted");
+    assert.equal(audit.params[0], ADMIN);
+    assert.equal(audit.params[1], OTHER);
+    assert.equal(audit.params[2], "user.delete");
+    assert.deepEqual(JSON.parse(audit.params[3]), {
+      role: "user",
+      inventoryItems: 3,
+      manicures: 2,
+      captureSessions: 0,
+      looks: 0,
+      shareLinks: 0,
+      importSessions: 0,
+      privateShades: 0,
+      photos: 0,
+    });
+    assert.equal(audit.params[4], "Entra user deleted");
+  });
+
+  it("drops the deleted account's caches and sends one telemetry event with counts only", async () => {
+    outsideQueries();
+    deleteTx();
+    assert.equal((await remove(CONFIRM)).status, 200);
+
+    assert.deepEqual(afterCommit.polishInvalidations, [OTHER]);
+    assert.deepEqual(afterCommit.prefixDeletes, [`polishes:detail:u:${OTHER}:`]);
+    const events = afterCommit.events.filter((event) => event.name.startsWith("admin."));
+    assert.deepEqual(events.map((event) => event.name), ["admin.user_deleted"]);
+    assert.deepEqual(events[0].properties, {
+      inventoryItems: 3,
+      manicures: 2,
+      captureSessions: 0,
+      looks: 0,
+      shareLinks: 0,
+      importSessions: 0,
+      privateShades: 0,
+      adminRole: false,
+      mediaDeleted: 0,
+      mediaFailed: 0,
+      mediaLeftInPlace: 0,
+      blobsRemaining: 0,
+    });
+  });
+
+  it("deletes the account's photos after the commit, blob first and then the row", async () => {
+    const outside = outsideQueries();
+    const photo = `${MEDIA_ACCOUNT}/${OTHER}/nail/a.jpg`;
+    const thumb = `${MEDIA_ACCOUNT}/${OTHER}/nail/a.thumb.jpg`;
+    const tx = deleteTx({ media: [{ imageId: "101", storageUrl: photo, thumbUrl: thumb, ownerId: String(OTHER) }] });
+    const realDelete = afterCommit.blobDeletes.push.bind(afterCommit.blobDeletes);
+    afterCommit.blobDeletes.push = (url) => {
+      assert.equal(tx.state.committed, true, "no blob is deleted before the rows are committed");
+      return realDelete(url);
+    };
+
+    const res = await remove(CONFIRM);
+    assert.equal(res.status, 200);
+    assert.equal(res.jsonBody.mediaPending, 0);
+    assert.deepEqual([...afterCommit.blobDeletes], [photo, thumb]);
+    const rows = outside.find((entry) => entry.sql === deletion.DELETE_MEDIA_ROWS_SQL);
+    assert.deepEqual(rows.params, [["101"], [OTHER]]);
+    assert.equal(JSON.parse(tx.statements[tx.indexOf(/admin_audit_event/)].params[3]).photos, 1);
+  });
+
+  it("still answers 200 when a photo's blob cannot be deleted, and keeps its row for the sweep", async () => {
+    const outside = outsideQueries();
+    deleteTx({
+      media: [{ imageId: "101", storageUrl: `${MEDIA_ACCOUNT}/${OTHER}/nail/a.jpg`, thumbUrl: null, ownerId: String(OTHER) }],
+    });
+    afterCommit.failBlob = true;
+    const res = await remove(CONFIRM);
+    assert.equal(res.status, 200);
+    assert.equal(res.jsonBody.mediaPending, 1);
+    assert.ok(!outside.some((entry) => entry.sql === deletion.DELETE_MEDIA_ROWS_SQL));
+  });
+
+  it("refuses an active admin account with 403, whatever the request says", async () => {
+    outsideQueries();
+    for (const body of [CONFIRM, { ...CONFIRM, staleAdminRole: true }]) {
+      const tx = deleteTx({ account: { role: "admin", suspended: false } });
+      const res = await remove(body);
+      assert.equal(res.status, 403);
+      assert.equal(res.jsonBody.code, "admin_account");
+      assertNothingDeleted(tx);
+    }
+    assert.deepEqual(
+      afterCommit.events.filter((event) => event.name.startsWith("admin.")).map((event) => [event.name, event.properties.reason]),
+      [
+        ["admin.user_delete_refused", "admin_account"],
+        ["admin.user_delete_refused", "admin_account"],
+      ]
+    );
+  });
+
+  it("refuses a suspended admin account until the admin says its role is out of date", async () => {
+    outsideQueries();
+    const refused = deleteTx({ account: { role: "admin", suspended: true } });
+    const first = await remove(CONFIRM);
+    assert.equal(first.status, 403);
+    assert.equal(first.jsonBody.code, "admin_account");
+    assertNothingDeleted(refused);
+
+    const tx = deleteTx({ account: { role: "admin", suspended: true } });
+    const res = await remove({ ...CONFIRM, staleAdminRole: true });
+    assert.equal(res.status, 200);
+    assert.ok(tx.ran(deletion.DELETE_ACCOUNT_SQL));
+    const changes = JSON.parse(tx.statements[tx.indexOf(/admin_audit_event/)].params[3]);
+    assert.equal(changes.role, "admin");
+    assert.equal(changes.staleAdminRole, true, "the audit row says the admin role was called out of date");
+    assert.equal(afterCommit.events.find((event) => event.name === "admin.user_deleted").properties.adminRole, true);
+  });
+
+  it("refuses an account that still owns bottle-eval samples with 409", async () => {
+    outsideQueries();
+    const tx = deleteTx({ ownsEvalSamples: true });
+    const res = await remove(CONFIRM);
+    assert.equal(res.status, 409);
+    assert.equal(res.jsonBody.code, "owns_admin_data");
+    assertNothingDeleted(tx);
+  });
+
+  it("404 for an id with no account, with no audit row", async () => {
+    outsideQueries();
+    const tx = deleteTx({ account: null });
+    const res = await remove(CONFIRM);
+    assert.equal(res.status, 404);
+    assertNothingDeleted(tx);
+  });
+
+  it("the audit row never holds the person's name, email, handle or sign-in id", async () => {
+    outsideQueries();
+    const tx = deleteTx();
+    await remove({ ...CONFIRM, staleAdminRole: true });
+    const changes = JSON.parse(tx.statements[tx.indexOf(/admin_audit_event/)].params[3]);
+    for (const [key, value] of Object.entries(changes)) {
+      assert.ok(key === "role" || typeof value === "number", `${key} is the role or a count`);
+    }
+    assert.equal(changes.staleAdminRole, undefined, "not claimed for an account that was not an admin");
+  });
+
+  it("says that nothing was deleted (500 delete_failed) only when the account row is still there", async () => {
+    outsideQueries({ accountStillThere: true });
+    deleteTx({ failOn: /^\s*DELETE FROM app_user/ });
+    const rolledBack = await remove(CONFIRM);
+    assert.equal(rolledBack.status, 500);
+    assert.equal(rolledBack.jsonBody.code, "delete_failed");
+    assert.deepEqual(afterCommit.polishInvalidations, []);
+
+    // The failure arrived while the commit was being acknowledged: the row is gone.
+    outsideQueries({ accountStillThere: false });
+    deleteTx({ failOn: /^\s*DELETE FROM app_user/ });
+    const unknown = await remove(CONFIRM);
+    assert.equal(unknown.status, 500);
+    assert.equal(unknown.jsonBody.code, undefined);
+    assert.deepEqual(afterCommit.polishInvalidations, [OTHER], "its caches are dropped all the same");
+    assert.ok(afterCommit.events.some((event) => event.name === "admin.user_deleted_unconfirmed"));
+  });
+
+  it("an audit row that cannot be written fails the whole deletion", async () => {
+    outsideQueries({ accountStillThere: true });
+    const tx = deleteTx({ failOn: /INSERT INTO admin_audit_event/ });
+    const res = await remove(CONFIRM);
+    assert.equal(res.status, 500);
+    assert.equal(res.jsonBody.code, "delete_failed");
+    assert.equal(tx.state.committed, false, "the transaction did not commit");
+    assert.deepEqual(afterCommit.blobDeletes, []);
+  });
+
+  it("changes nothing for an admin who was suspended or removed meanwhile", async () => {
+    outsideQueries();
+    const tx = deleteTx();
+    lockRows = (ids) => ids.map((id) => ({ lockedUserId: String(id), isSuspended: id === ADMIN }));
+    const suspended = await remove(CONFIRM);
+    assert.equal(suspended.status, 403);
+    assert.equal(suspended.jsonBody.code, "account_suspended");
+
+    lockRows = (ids) => activeRows(ids.filter((id) => id !== ADMIN));
+    assert.equal((await remove(CONFIRM)).status, 403);
+    assert.equal(tx.statements.length, 0, "nothing ran after the lock");
+  });
+
+  it("answers 405 to a method the item route does not know, and never deletes as a fallback", async () => {
+    outsideQueries();
+    const tx = deleteTx();
+    const res = await registeredRoutes["admin-users-item"].handler(
+      fakeRequest({
+        method: "PUT",
+        url: `http://localhost/api/users-admin/${OTHER}`,
+        headers: { authorization: `Bearer dev:${ADMIN}` },
+        params: { id: String(OTHER) },
+        body: CONFIRM,
+      }),
+      fakeContext()
+    );
+    assert.equal(res.status, 405);
+    assert.equal(tx.state.transactions, 0);
   });
 });

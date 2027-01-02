@@ -43,15 +43,13 @@ import {
   type DeleteAccountResponse,
   type EmailPreferences,
 } from "swatchwatch-shared";
+import { deleteAccountRows } from "../lib/account-deletion";
 import {
-  deleteAccountRows,
-  deleteUserMedia,
-  LOCK_ACCOUNT_SQL,
-  type UserMediaDeleteResult,
-} from "../lib/account-deletion";
+  accountRowStillThere,
+  deleteDeletedAccountMedia,
+  dropDeletedAccountCaches,
+} from "../lib/account-deletion-finish";
 import { authFailureResponse, createAccount, withAuth } from "../lib/auth";
-import { deleteBlobFromStorageUrl, userMediaContainer, withoutStorageResponseBody } from "../lib/blob-storage";
-import { cacheDeleteByPrefix } from "../lib/cache";
 import { query, transaction } from "../lib/db";
 import {
   hasNo,
@@ -64,8 +62,7 @@ import {
 import { internalServerError } from "../lib/errors";
 import { isFeatureEnabled } from "../lib/feature-flags";
 import { withCors } from "../lib/http";
-import { invalidatePolishCachesForUser } from "../lib/polish-cache";
-import { trackEvent, trackException } from "../lib/telemetry";
+import { trackEvent } from "../lib/telemetry";
 import { readJsonObject } from "../lib/request-body";
 
 /** A name, choices about email or a confirmation word; anything longer is refused before it is parsed. */
@@ -81,47 +78,6 @@ function isConfirmed(body: unknown): boolean {
     body !== null &&
     (body as { confirm?: unknown }).confirm === ACCOUNT_DELETE_CONFIRMATION
   );
-}
-
-const NO_MEDIA: UserMediaDeleteResult = {
-  assetsDeleted: 0,
-  assetsFailed: 0,
-  blobsRemaining: 0,
-};
-
-const ACCOUNT_CHECK_TIMEOUT_MS = 5_000;
-
-/**
- * After a failed transaction call: is the account row still there? Reads it with the same
- * `FOR UPDATE` as the deletion, so the read waits for a commit that is still being applied
- * instead of seeing the row just before it goes. `null` when it cannot tell in time.
- */
-async function accountRowStillThere(userId: number): Promise<boolean | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const check = query(LOCK_ACCOUNT_SQL, [userId]).then(
-      (result): boolean | null => result.rows.length > 0,
-      (): boolean | null => null
-    );
-    const timeout = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), ACCOUNT_CHECK_TIMEOUT_MS);
-    });
-    return await Promise.race([check, timeout]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-/** Best effort: the deleted user's cached responses must not outlive the account. */
-async function dropUserCaches(context: InvocationContext, userId: number): Promise<void> {
-  try {
-    await Promise.all([
-      invalidatePolishCachesForUser(userId),
-      cacheDeleteByPrefix(`polishes:detail:u:${userId}:`),
-    ]);
-  } catch (error) {
-    context.warn("[account.delete] Cache invalidation failed", error);
-  }
 }
 
 async function deleteAccount(
@@ -155,7 +111,7 @@ async function deleteAccount(
     if (accountStillThere === false) {
       // Deleted after all. The photos' rows are still there, so the orphan-media sweep removes them.
       trackEvent("account.deleted_unconfirmed");
-      await dropUserCaches(context, userId);
+      await dropDeletedAccountCaches(context, userId);
     }
     return failure;
   }
@@ -177,32 +133,8 @@ async function deleteAccount(
   }
 
   // The account is gone from here on: nothing below may turn the answer into an error.
-  await dropUserCaches(context, userId);
-
-  let media = NO_MEDIA;
-  try {
-    const mediaContainer = userMediaContainer();
-    media = await deleteUserMedia(
-      {
-        query,
-        deleteBlob: (storageUrl) => deleteBlobFromStorageUrl(storageUrl, { allowedContainers: [mediaContainer] }),
-        warn: (message, error) => {
-          // Storage errors can echo the blob path, which starts with the user id.
-          const safe = withoutStorageResponseBody(error);
-          context.warn(`${message}: ${safe.message}`);
-          trackException(safe, { area: "account-deletion", stage: "media" });
-        },
-      },
-      userId,
-      outcome.media
-    );
-  } catch (error) {
-    const safe = withoutStorageResponseBody(error);
-    context.warn(`[account.delete] Media cleanup failed: ${safe.message}`);
-    trackException(safe, { area: "account-deletion", stage: "media" });
-    const urls = outcome.media.flatMap((asset) => [asset.storageUrl, asset.thumbUrl].filter(Boolean));
-    media = { ...NO_MEDIA, assetsFailed: outcome.media.length, blobsRemaining: new Set(urls).size };
-  }
+  await dropDeletedAccountCaches(context, userId);
+  const media = await deleteDeletedAccountMedia(context, userId, outcome.media);
 
   // Counts only: no user id, email or names.
   trackEvent("account.deleted", {

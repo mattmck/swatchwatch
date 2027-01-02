@@ -1,11 +1,19 @@
 import type { PoolClient } from "pg";
 import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/functions";
 import type {
+  AdminUserDeleteErrorCode,
+  AdminUserDeleteResponse,
   AdminUserDetailResponse,
   AdminUserListResponse,
   AdminUserMergeRequest,
   AdminUserMergeResponse,
 } from "swatchwatch-shared";
+import { deleteAccountRows } from "../lib/account-deletion";
+import {
+  accountRowStillThere,
+  deleteDeletedAccountMedia,
+  dropDeletedAccountCaches,
+} from "../lib/account-deletion-finish";
 import { withAdmin } from "../lib/auth";
 import { cacheDeleteByPrefix } from "../lib/cache";
 import { query, transaction } from "../lib/db";
@@ -28,11 +36,13 @@ import {
   MOVE_EMAIL_PREFERENCE_SQL,
   MOVE_SENT_EMAIL_SQL,
   parseListQuery,
+  parseUserDelete,
   parseUserId,
   parseUserUpdate,
   planUserUpdate,
   recordAdminAuditEvent,
   toAdminUserListItem,
+  userDeleteAuditChanges,
   type AdminUserRow,
   type CurrentUserState,
 } from "../lib/admin-users";
@@ -40,10 +50,11 @@ import {
 /**
  * Admin user management (issues #45, account merge). All routes are admin-only (`withAdmin`).
  *
- * GET   /api/users-admin        — search / filter / sort / paginate users
- * GET   /api/users-admin/{id}   — one user + linked identities + recent audit events
- * PATCH /api/users-admin/{id}   — edit handle, suspend / reactivate (audited)
- * POST  /api/users-admin/merge  — merge a duplicate account into another (audited)
+ * GET    /api/users-admin        — search / filter / sort / paginate users
+ * GET    /api/users-admin/{id}   — one user + linked identities + recent audit events
+ * PATCH  /api/users-admin/{id}   — edit handle, suspend / reactivate (audited)
+ * DELETE /api/users-admin/{id}   — delete the account and its data (audited, #1214)
+ * POST   /api/users-admin/merge  — merge a duplicate account into another (audited)
  */
 
 function parsePositiveInteger(value: unknown): number | null {
@@ -724,6 +735,134 @@ async function updateUser(
   }
 }
 
+/** A confirmation word, a flag and a note; anything longer is refused before it is parsed. */
+const MAX_DELETE_BODY_BYTES = 8 * 1024;
+
+function deleteRefusal(status: number, code: AdminUserDeleteErrorCode, error: string): HttpResponseInit {
+  return { status, jsonBody: { error, code } };
+}
+
+/**
+ * `DELETE /api/users-admin/{id}` (#1214): an admin deletes another person's account and data, for
+ * someone who cannot do it themselves (`DELETE /api/account`) because their sign-in is gone.
+ *
+ * It is the self-serve deletion run for another id: the same `deleteAccountRows` in one
+ * transaction, then the same photo cleanup (`lib/account-deletion.ts` has the tables, the order
+ * and what a partial failure leaves). What this route adds:
+ *
+ * - The body must be `{ "confirm": "DELETE" }` (400 `confirmation_required`).
+ * - An admin cannot delete their own account (409 `cannot_modify_self`).
+ * - The acting admin's row is locked with the target's, and the `user.delete` audit event is
+ *   written in the same transaction as the deletion.
+ * - A stored `admin` role still refuses (403 `admin_account`), with one way through: the account
+ *   is suspended and the body carries `staleAdminRole: true`. The stored role is rewritten only
+ *   when the person signs in, so the row of a deleted Entra user says `admin` for ever, and this
+ *   API cannot ask Entra. Suspending first is a separate, audited and reversible step, and it
+ *   means the account that goes is one that could not use the app anyway; an active admin account
+ *   is never deleted here.
+ * - `owns_admin_data` (409) is unchanged: delete the bottle-eval samples first, or merge the
+ *   account into another.
+ * - An id with no account is 404, also when an earlier try already deleted it.
+ *
+ * The Entra user is not touched: this API has no permission to, and makes no Graph call.
+ */
+async function deleteUser(
+  request: HttpRequest,
+  context: InvocationContext,
+  adminUserId: number
+): Promise<HttpResponseInit> {
+  const userId = parseUserId(request.params.id);
+  if (!userId) {
+    return { status: 400, jsonBody: { error: "User id must be a positive integer" } };
+  }
+  context.log(`DELETE /api/users-admin/${userId}`);
+
+  const body = await readJsonObject(request, MAX_DELETE_BODY_BYTES).catch(() => null);
+  const parsed = parseUserDelete(body, adminUserId, userId);
+  if (!parsed.ok) {
+    return {
+      status: parsed.status ?? 400,
+      jsonBody: { error: parsed.error, ...(parsed.code ? { code: parsed.code } : {}) },
+    };
+  }
+  const { staleAdminRole, note } = parsed.value;
+
+  let outcome: Awaited<ReturnType<typeof deleteAccountRows>>;
+  try {
+    outcome = await transaction(async (client) => {
+      await lockWithActor(client, adminUserId, [userId]);
+      const rows = await deleteAccountRows(client, userId, { staleAdminRole });
+      if (rows.status === "deleted") {
+        await recordAdminAuditEvent(client, {
+          actorUserId: adminUserId,
+          targetUserId: userId,
+          action: "user.delete",
+          changes: userDeleteAuditChanges(rows),
+          note,
+        });
+      }
+      return rows;
+    });
+  } catch (error) {
+    if (error instanceof UserUpdateConflict) {
+      return { status: error.status, jsonBody: error.payload };
+    }
+    const failure = internalServerError(context, error, "Failed to delete the account", "admin-users.delete");
+    // A failure can also arrive after the commit was applied. Only an account row that is still
+    // there proves that nothing was deleted.
+    const accountStillThere = await accountRowStillThere(userId);
+    if (accountStillThere === true) {
+      const code: AdminUserDeleteErrorCode = "delete_failed";
+      return { ...failure, jsonBody: { ...(failure.jsonBody as Record<string, unknown>), code } };
+    }
+    if (accountStillThere === false) {
+      // Deleted after all. The photos' rows are still there, so the orphan-media sweep removes them.
+      trackEvent("admin.user_deleted_unconfirmed");
+      forgetFeatureRows();
+      await dropDeletedAccountCaches(context, userId);
+    }
+    return failure;
+  }
+
+  if (outcome.status === "not_found") {
+    return { status: 404, jsonBody: { error: "User not found" } };
+  }
+  if (outcome.status === "refused") {
+    trackEvent("admin.user_delete_refused", { reason: outcome.reason });
+    return outcome.reason === "admin_account"
+      ? deleteRefusal(
+          403,
+          "admin_account",
+          "This account has the admin role, so it is not deleted. If its Entra user is gone or is no longer an admin, suspend the account first, then delete it and confirm that."
+        )
+      : deleteRefusal(
+          409,
+          "owns_admin_data",
+          "This account still owns bottle-eval samples or frames. Delete them first, or merge the account into another."
+        );
+  }
+
+  // The account is gone from here on: nothing below may turn the answer into an error.
+  forgetFeatureRows();
+  await dropDeletedAccountCaches(context, userId);
+  const media = await deleteDeletedAccountMedia(context, userId, outcome.media);
+
+  // Counts only: the audit event says who deleted which id.
+  trackEvent("admin.user_deleted", {
+    ...outcome.counts,
+    adminRole: outcome.role === "admin",
+    mediaDeleted: media.assetsDeleted,
+    mediaFailed: media.assetsFailed,
+    mediaLeftInPlace: outcome.mediaLeftInPlace,
+    blobsRemaining: media.blobsRemaining,
+  });
+
+  return {
+    status: 200,
+    jsonBody: { deleted: true, userId, mediaPending: media.blobsRemaining } satisfies AdminUserDeleteResponse,
+  };
+}
+
 app.http("admin-users-list", {
   methods: ["GET", "OPTIONS"],
   authLevel: "anonymous",
@@ -733,13 +872,17 @@ app.http("admin-users-list", {
 
 // One function per route: the Functions host refuses two functions on the same route template.
 app.http("admin-users-item", {
-  methods: ["GET", "PATCH", "OPTIONS"],
+  methods: ["GET", "PATCH", "DELETE", "OPTIONS"],
   authLevel: "anonymous",
   route: "users-admin/{id}",
   handler: withCors(
-    withAdmin(async (request, context, adminUserId) =>
-      request.method === "PATCH" ? updateUser(request, context, adminUserId) : getUser(request, context)
-    )
+    withAdmin(async (request, context, adminUserId) => {
+      if (request.method === "GET") return getUser(request, context);
+      if (request.method === "PATCH") return updateUser(request, context, adminUserId);
+      // Deleting is never the fallback for a method this handler does not know.
+      if (request.method === "DELETE") return deleteUser(request, context, adminUserId);
+      return { status: 405, jsonBody: { error: "Method not allowed" } };
+    })
   ),
 });
 
