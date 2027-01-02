@@ -847,7 +847,7 @@ async function deleteUser(
   await dropDeletedAccountCaches(context, userId);
   const media = await deleteDeletedAccountMedia(context, userId, outcome.media);
 
-  // Counts only: the audit event says who deleted which id.
+  // Counts only: the audit event says who deleted which id, and whose account it was.
   trackEvent("admin.user_deleted", {
     ...outcome.counts,
     adminRole: outcome.role === "admin",

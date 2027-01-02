@@ -1085,7 +1085,7 @@ describe("functions/admin-users — DELETE", () => {
 
   it("deletes the account with the self-serve route's own statements, and audits it in the same transaction", async () => {
     outsideQueries();
-    const tx = deleteTx();
+    const tx = deleteTx({ account: { role: "user", suspended: false, email: "gone@test.dev" } });
     const res = await remove({ ...CONFIRM, note: "Entra user deleted" });
 
     assert.equal(res.status, 200);
@@ -1109,6 +1109,7 @@ describe("functions/admin-users — DELETE", () => {
     assert.equal(audit.params[2], "user.delete");
     assert.deepEqual(JSON.parse(audit.params[3]), {
       role: "user",
+      email: "gone@test.dev",
       inventoryItems: 3,
       manicures: 2,
       captureSessions: 0,
@@ -1121,9 +1122,20 @@ describe("functions/admin-users — DELETE", () => {
     assert.equal(audit.params[4], "Entra user deleted");
   });
 
+  it("audits an account with no stored email as email null", async () => {
+    outsideQueries();
+    const tx = deleteTx();
+    assert.equal((await remove(CONFIRM)).status, 200);
+    const audit = tx.statements[tx.indexOf(/INSERT INTO admin_audit_event/)];
+    const changes = JSON.parse(audit.params[3]);
+    assert.ok("email" in changes, "the key is always there");
+    assert.equal(changes.email, null);
+  });
+
   it("drops the deleted account's caches and sends one telemetry event with counts only", async () => {
     outsideQueries();
-    deleteTx();
+    // The email is for the audit row alone: it must not reach telemetry.
+    deleteTx({ account: { role: "user", suspended: false, email: "gone@test.dev" } });
     assert.equal((await remove(CONFIRM)).status, 200);
 
     assert.deepEqual(afterCommit.polishInvalidations, [OTHER]);
@@ -1231,12 +1243,14 @@ describe("functions/admin-users — DELETE", () => {
     assertNothingDeleted(tx);
   });
 
-  it("the audit row never holds the person's name, email, handle or sign-in id", async () => {
+  it("the audit row holds the email and nothing else about the person: no name, handle or sign-in id", async () => {
     outsideQueries();
-    const tx = deleteTx();
+    const tx = deleteTx({ account: { role: "user", suspended: false, email: "gone@test.dev" } });
     await remove({ ...CONFIRM, staleAdminRole: true });
     const changes = JSON.parse(tx.statements[tx.indexOf(/admin_audit_event/)].params[3]);
+    assert.equal(changes.email, "gone@test.dev");
     for (const [key, value] of Object.entries(changes)) {
+      if (key === "email") continue;
       assert.ok(key === "role" || typeof value === "number", `${key} is the role or a count`);
     }
     assert.equal(changes.staleAdminRole, undefined, "not claimed for an account that was not an admin");

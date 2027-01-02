@@ -250,9 +250,9 @@ export default function PrivacyPage() {
             to you.
           </li>
           <li>
-            <strong>Administration records.</strong> If an administrator changed, suspended or
-            merged your account, the record of that action is kept, and it can include your handle
-            or email address.
+            <strong>Administration records.</strong> If an administrator changed, suspended,
+            merged or deleted your account, the record of that action is kept, and it can include
+            your handle or email address.
           </li>
           <li>
             <strong>Usage and error data</strong> carries your account number and Microsoft account
