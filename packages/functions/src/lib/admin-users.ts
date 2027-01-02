@@ -431,7 +431,7 @@ export function parseUserDelete(
       ok: false,
       status: 409,
       code: "cannot_modify_self",
-      error: "You cannot delete your own account here. Another admin can, or use Delete account on your Account page.",
+      error: "You cannot delete your own account here.",
     };
   }
 

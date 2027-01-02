@@ -68,6 +68,14 @@ describe("sources admin migration", () => {
     assert.deepEqual(setters.slice(-4), steps.map(([file]) => file), "nothing sets the list between or after them");
   });
 
+  it("the Down of the admin delete-account migration never deletes audit rows (#1214)", () => {
+    const down = fs.readFileSync(path.join(MIGRATIONS, AUDIT_LAST), "utf8").split("-- Down Migration")[1];
+    const statements = down.replace(/--.*$/gm, "");
+    assert.doesNotMatch(statements, /DELETE\s+FROM/i, "a user.delete row is the only record of an admin's deletion");
+    // It narrows the CHECK only when no such row exists.
+    assert.match(statements, /IF EXISTS \(SELECT 1 FROM admin_audit_event WHERE action = 'user\.delete'\) THEN\s+RAISE NOTICE/);
+  });
+
   it("platform CHECK matches the seven platforms", () => {
     const expected = [...BRAND_PLATFORMS].sort();
     assert.equal(expected.length, 7);
