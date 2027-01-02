@@ -11,11 +11,13 @@ import type {
 import {
   buildUserListQuery,
   DEFAULT_USER_TABLE_FILTERS,
+  deletedNotice,
   describePageRange,
   describeUser,
   handleMergeAction,
   loadUsersState,
   mergeConfirmation,
+  pageAfterDelete,
   USERS_PAGE_SIZE,
 } from "../app/(admin)/admin/reference-data/components/users-tab";
 import {
@@ -383,5 +385,22 @@ describe("UsersTab merge", () => {
     assert.deepEqual(errors, [null, "merge failed"]);
     assert.equal(sourceSetCount, 0);
     assert.equal(targetSetCount, 0);
+  });
+});
+
+describe("users tab — after an account is deleted (#1214)", () => {
+  it("says who was deleted, and that the sign-in is not touched", () => {
+    assert.equal(
+      deletedNotice(buildUser({ userId: 12, displayName: "Ada Lovelace", email: "ada@example.com" })),
+      "Deleted Ada Lovelace (ada@example.com), #12. Their sign-in in Entra is not touched."
+    );
+    assert.equal(deletedNotice(buildUser({ userId: 7 })), "Deleted #7. Their sign-in in Entra is not touched.");
+  });
+
+  it("steps back a page only when the deleted row was the last one on a later page", () => {
+    assert.equal(pageAfterDelete(0, 1), 0);
+    assert.equal(pageAfterDelete(2, 5), 2);
+    assert.equal(pageAfterDelete(2, 1), 1);
+    assert.equal(pageAfterDelete(2, 0), 1);
   });
 });

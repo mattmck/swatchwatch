@@ -42,6 +42,8 @@ import type {
   CaptureStartResponse,
   CaptureStatusResponse,
   AdminJobsListResponse,
+  AdminUserDeleteRequest,
+  AdminUserDeleteResponse,
   AdminUserDetailResponse,
   AdminUserListQuery,
   AdminUserListResponse,
@@ -214,11 +216,11 @@ export async function getAuthHeaders(
 }
 
 /** Rejects once `signal` aborts: renewing the token can hang before any request is sent (#936). */
-async function getAuthHeadersWithin(signal: AbortSignal): Promise<Record<string, string>> {
+async function getAuthHeadersWithin(signal: AbortSignal, options?: { admin?: boolean }): Promise<Record<string, string>> {
   const timedOut = new Promise<never>((_resolve, reject) => {
     signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   });
-  return Promise.race([getAuthHeaders(), timedOut]);
+  return Promise.race([getAuthHeaders(options), timedOut]);
 }
 
 async function handleResponse<T>(response: Response): Promise<T> {
@@ -1404,6 +1406,33 @@ export async function updateAdminUser(
     body: JSON.stringify(data),
   });
   return handleResponse<AdminUserDetailResponse>(response);
+}
+
+/**
+ * Delete another person's account and data (`DELETE /api/users-admin/{id}`, #1214); audited
+ * server-side. Call only after the admin has seen whose account it is and typed the confirmation
+ * word; the body's confirmation value is what the API requires. `staleAdminRole` is the admin's
+ * word that a suspended account's stored admin role is out of date. A 404 means the account is
+ * already gone. The dialog cannot be closed while this runs, so it does not wait for ever.
+ */
+export async function deleteAdminUser(
+  userId: number,
+  options: { staleAdminRole?: boolean; note?: string } = {}
+): Promise<AdminUserDeleteResponse> {
+  const body: AdminUserDeleteRequest = {
+    confirm: ACCOUNT_DELETE_CONFIRMATION,
+    ...(options.staleAdminRole ? { staleAdminRole: true } : {}),
+    ...(options.note ? { note: options.note } : {}),
+  };
+  const signal = AbortSignal.timeout(ACCOUNT_DELETE_TIMEOUT_MS);
+  const authHeaders = await getAuthHeadersWithin(signal, { admin: true });
+  const response = await fetch(`${API_BASE_URL}/users-admin/${userId}`, {
+    method: "DELETE",
+    headers: { ...authHeaders, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  return handleResponse<AdminUserDeleteResponse>(response);
 }
 
 /** Merge one duplicate user into another (`POST /api/users-admin/merge`). */

@@ -630,6 +630,9 @@ CREATE TABLE admin_audit_event (
   CONSTRAINT admin_audit_event_action_check
     CHECK (action IN (
       'user.update', 'user.suspend', 'user.unsuspend', 'user.merge',
+      -- #1214 (migration 20270102015908823): an admin deleted the account; target_user_id is its
+      -- id, the stored role and row counts in changes, never a name, an email or a sign-in id
+      'user.delete',
       -- #321 vendor-hex promotions: target_user_id NULL, shade id in changes
       'shade.vendor_hex_promote', 'shade.vendor_hex_demote',
       -- MakeupAPI dedupe backfill (migration 20261026045216957): one per merged / deleted catalog

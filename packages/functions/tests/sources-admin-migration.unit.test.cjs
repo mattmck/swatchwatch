@@ -15,9 +15,11 @@ const MIGRATION = fs.readFileSync(
 const UP = MIGRATION.split("-- Down Migration")[0];
 const MIGRATIONS = path.join(__dirname, "../migrations");
 const upOf = (file) => fs.readFileSync(path.join(MIGRATIONS, file), "utf8").split("-- Down Migration")[0];
-// The last migration that sets the audit CHECK. Re-stamped after `dev`'s for the join (#1190), it
-// carries the actions of both lines, so no migration is needed to put their lists together (#1100).
-const AUDIT_LAST = "20261231084007000_barcode-corrections.sql";
+// Re-stamped after `dev`'s for the join (#1190), it carries the actions of both lines, so no
+// migration is needed to put their lists together (#1100).
+const AUDIT_BARCODES = "20261231084007000_barcode-corrections.sql";
+// The last migration that sets the audit CHECK: the admin "Delete account" action (#1214).
+const AUDIT_LAST = "20270102015908823_admin-delete-account-audit.sql";
 const SCHEMA = fs.readFileSync(path.join(__dirname, "../../../docs/schema.sql"), "utf8");
 
 /** Quoted strings inside `CHECK (<column> IN (...))` of the named constraint or column. */
@@ -35,7 +37,7 @@ function quotedList(sql, anchorRegex) {
 describe("sources admin migration", () => {
   it("audit CHECK: the last migration that sets it, schema.sql and ADMIN_AUDIT_ACTIONS list the same actions", () => {
     const expected = [...ADMIN_AUDIT_ACTIONS].sort();
-    assert.equal(expected.length, 22);
+    assert.equal(expected.length, 23);
     const anchor = /admin_audit_event_action_check\s+CHECK/;
     const last = fs.readdirSync(MIGRATIONS).sort().filter((file) => anchor.test(upOf(file))).at(-1);
     assert.deepEqual(quotedList(upOf(last), anchor).sort(), expected);
@@ -53,7 +55,8 @@ describe("sources admin migration", () => {
       ["20261228220000000_runtime-setting-overrides.sql", ["setting.override", "setting.reset"], []],
       // Its Up allows the barcode actions too: a database that ran the old names runs it again with such rows.
       ["20261231084000000_feature-flags.sql", ["feature_flag.update"], barcode],
-      [AUDIT_LAST, barcode, []],
+      [AUDIT_BARCODES, barcode, []],
+      [AUDIT_LAST, ["user.delete"], []],
     ];
     let before = first;
     for (const [file, own, ahead] of steps) {
@@ -62,7 +65,7 @@ describe("sources admin migration", () => {
       before = [...before, ...own];
     }
     const setters = fs.readdirSync(MIGRATIONS).sort().filter((file) => anchor.test(upOf(file)));
-    assert.deepEqual(setters.slice(-3), steps.map(([file]) => file), "nothing sets the list between or after them");
+    assert.deepEqual(setters.slice(-4), steps.map(([file]) => file), "nothing sets the list between or after them");
   });
 
   it("platform CHECK matches the seven platforms", () => {
