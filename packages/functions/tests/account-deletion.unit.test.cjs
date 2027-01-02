@@ -94,7 +94,7 @@ async function fakeQuery(sql, params = []) {
   if (text === lib.LOCK_ACCOUNT_SQL) {
     if (failExistsCheck && !db.inTransaction) throw new Error("simulated account check failure");
     const user = db.users.get(Number(params[0]));
-    return { rows: user ? [{ role: user.role, suspended: user.suspended === true }] : [] };
+    return { rows: user ? [{ role: user.role, suspended: user.suspended === true, email: user.email ?? null }] : [] };
   }
   if (text === lib.OWNS_BOTTLE_EVAL_SQL) {
     const caller = Number(params[0]);
@@ -722,6 +722,17 @@ describe("lib/account-deletion", () => {
     const outcome = await lib.deleteAccountRows({ query: fakeQuery }, USER);
     assert.equal(outcome.status, "deleted");
     assert.equal(outcome.role, "user");
+  });
+
+  it("reports the stored email of the account it deleted, or null when there is none", async () => {
+    db.users.set(USER, { role: "user", email: "leaver@test.dev" });
+    const withEmail = await lib.deleteAccountRows({ query: fakeQuery }, USER);
+    assert.equal(withEmail.status, "deleted");
+    assert.equal(withEmail.email, "leaver@test.dev");
+
+    const without = await lib.deleteAccountRows({ query: fakeQuery }, OTHER);
+    assert.equal(without.status, "deleted");
+    assert.equal(without.email, null);
   });
 
   it("deletes an admin row only when it is suspended and the caller says its role is out of date (#1214)", async () => {

@@ -631,7 +631,7 @@ CREATE TABLE admin_audit_event (
     CHECK (action IN (
       'user.update', 'user.suspend', 'user.unsuspend', 'user.merge',
       -- #1214 (migration 20270102015908823): an admin deleted the account; target_user_id is its
-      -- id, the stored role and row counts in changes, never a name, an email or a sign-in id
+      -- id, the stored role, the stored email (or null) and row counts in changes, never a name, a handle or a sign-in id
       'user.delete',
       -- #321 vendor-hex promotions: target_user_id NULL, shade id in changes
       'shade.vendor_hex_promote', 'shade.vendor_hex_demote',

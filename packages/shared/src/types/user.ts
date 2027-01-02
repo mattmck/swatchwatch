@@ -107,8 +107,8 @@ export interface AdminUserIdentity {
  * is in `changes`. The `barcode.*` actions (#1023) have none either: the code and the shades are in
  * `changes`, never who learned the code. The `setting.*` actions (admin Settings tab) carry the setting
  * name and its value before and after in `changes`. `user.delete` (#1214) keeps the deleted
- * account's id as its target and holds the stored role and row counts in `changes`, never a name,
- * an email address or a sign-in id.
+ * account's id as its target and holds the stored role, the account's stored email (`email`,
+ * `null` when it had none) and row counts in `changes`, never a name, a handle or a sign-in id.
  */
 export const ADMIN_AUDIT_ACTIONS = [
   "user.update",

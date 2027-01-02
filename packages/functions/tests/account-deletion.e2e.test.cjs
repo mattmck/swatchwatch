@@ -825,6 +825,9 @@ test("account deletion e2e: one user's delete removes their data and nobody else
     const activeAdmin = await createUser(db, "active-admin", "admin");
     const staleAdmin = await createUser(db, "stale-admin", "admin");
     createdUserIds.push(gone.id, bystander.id, activeAdmin.id, staleAdmin.id);
+    // One account with a stored address and one without: the audit row keeps what there was.
+    const goneEmail = `admin-deleted-${RUN_ID}@example.test`;
+    await db.query(`UPDATE app_user SET email = $2 WHERE user_id = $1`, [gone.id, goneEmail]);
 
     const shade = (await db.query(`SELECT shade_id::int AS id FROM shade WHERE status = 'active' ORDER BY shade_id LIMIT 1`)).rows[0].id;
     for (const user of [gone, bystander]) {
@@ -879,7 +882,7 @@ test("account deletion e2e: one user's delete removes their data and nobody else
     assert.equal((await api("/polishes?pageSize=1", { headers: gone.headers })).status, 401, "the deleted id no longer signs in");
     assert.equal((await api("/polishes?pageSize=1", { headers: bystander.headers })).status, 200);
 
-    // One audit row per deletion, in numbers: who, which id, what kind of account, how much.
+    // One audit row per deletion: who, which id, whose account (its stored email), what kind, how much.
     const audit = await db.query(
       `SELECT target_user_id::int AS target, actor_user_id::int AS actor, action, changes, note
        FROM admin_audit_event WHERE action = 'user.delete' AND target_user_id = ANY($1::bigint[]) ORDER BY target_user_id`,
@@ -893,7 +896,12 @@ test("account deletion e2e: one user's delete removes their data and nobody else
       ]
     );
     assert.equal(audit.rows[0].changes.inventoryItems, 1);
-    assert.ok(!JSON.stringify(audit.rows).includes(EXTERNAL_ID_PREFIX), "the audit rows name nobody");
+    assert.deepEqual(
+      audit.rows.map((row) => row.changes.email),
+      [goneEmail, null],
+      "the stored email, and null for an account that had none"
+    );
+    assert.ok(!JSON.stringify(audit.rows).includes(EXTERNAL_ID_PREFIX), "the audit rows hold no handle or sign-in id");
 
     // An earlier try already deleted it.
     assert.equal((await remove(admin, gone.id, CONFIRM)).status, 404);

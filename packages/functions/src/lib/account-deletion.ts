@@ -65,6 +65,11 @@ export type AccountRowsOutcome =
       status: "deleted";
       /** The stored role of the account that was deleted. */
       role: string;
+      /**
+       * `app_user.email` of the account that was deleted, `null` when none was stored. Read for the
+       * admin route's audit row (#1214) and for nothing else: never log it or send it to telemetry.
+       */
+      email: string | null;
       counts: AccountDeletionCounts;
       media: UserMediaAsset[];
       mediaLeftInPlace: number;
@@ -75,7 +80,7 @@ export type AccountRowsOutcome =
 
 /** `$1` user id. The row lock makes a concurrent insert for this user wait, then fail its foreign key. */
 export const LOCK_ACCOUNT_SQL = `
-  SELECT COALESCE(role, 'user') AS "role", suspended_at IS NOT NULL AS "suspended"
+  SELECT COALESCE(role, 'user') AS "role", suspended_at IS NOT NULL AS "suspended", email
   FROM app_user
   WHERE user_id = $1
   FOR UPDATE`;
@@ -310,7 +315,9 @@ export async function deleteAccountRows(
   userId: number,
   options: AccountDeletionOptions = {}
 ): Promise<AccountRowsOutcome> {
-  const locked = await client.query<{ role: string; suspended: boolean }>(LOCK_ACCOUNT_SQL, [userId]);
+  const locked = await client.query<{ role: string; suspended: boolean; email: string | null }>(LOCK_ACCOUNT_SQL, [
+    userId,
+  ]);
   const account = locked.rows[0];
   if (!account) return { status: "not_found" };
   if (account.role === "admin" && !(options.staleAdminRole === true && account.suspended === true)) {
@@ -356,6 +363,7 @@ export async function deleteAccountRows(
   return {
     status: "deleted",
     role: account.role,
+    email: account.email ?? null,
     counts,
     media,
     // Neither a blob under the user's folder nor a placeholder: unknown storage, so the row stays.

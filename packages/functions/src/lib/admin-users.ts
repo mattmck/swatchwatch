@@ -439,17 +439,21 @@ export function parseUserDelete(
 }
 
 /**
- * `changes` of a `user.delete` audit event: what kind of account went and how much, in numbers.
- * Never a name, an email address, a handle or a sign-in id: the person's data is being deleted,
- * and this row stays.
+ * `changes` of a `user.delete` audit event: what kind of account went, whose it was and how much.
+ * `email` is the account's stored address (`null` when it had none), kept so the row says who was
+ * deleted once the id means nothing (owner decision, 2027-01-02). It is the only thing about the
+ * person here: never a name, a handle or a sign-in id, since their data is being deleted and this
+ * row stays.
  */
 export function userDeleteAuditChanges(deleted: {
   role: string;
+  email: string | null;
   counts: AccountDeletionCounts;
   media: readonly unknown[];
 }): Record<string, unknown> {
   return {
     role: deleted.role,
+    email: deleted.email,
     // An admin row goes only when the acting admin said its role was out of date.
     ...(deleted.role === "admin" ? { staleAdminRole: true } : {}),
     ...deleted.counts,
